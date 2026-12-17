@@ -41,9 +41,13 @@ def served_by(health: Any) -> bool:
 
 
 #: no fetch of any kind: only the inline style and scripts run, and nothing is loaded, framed or posted
-POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; "
+          "form-action 'none'")
+#: the card file's page (`emporia card`): the card is shown from the page itself as a data: image, for the PNG button
+POLICY_CARD = POLICY + "; img-src data:"
 #: the same, for a page that also loads the boards bundle from this relay (a meta policy is the file's fallback only)
-POLICY_BOARD = "default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+POLICY_BOARD = ("default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline'; font-src data:; "
+                "base-uri 'none'; form-action 'none'")
 PRACTICE = "practice"
 PRACTICE_NOTE = "a practice game: it counts toward nothing"
 SAME_OPERATOR_NOTE = "seats of one operator: it counts toward nothing"
@@ -82,25 +86,51 @@ def boards_sri() -> str:
     return "sha256-" + base64.b64encode(hashlib.sha256(boards_js()).digest()).decode("ascii")
 
 
-def policy(scripts: tuple[str, ...], *, boards: bool = False, connect_self: bool = False) -> str:
+#: The looks a relay's own page takes, by the reader's system setting (it cannot know anyone's dashboard).
+RELAY_LOOKS = ("dark-green", "pastel-green")
+
+
+def _look_vars(look: str) -> str:
+    from emporia import brand
+    c = brand.colors(look)
+    return (f':root{{--bg:{c["bg"]};--panel:{c["panel"]};--line:{c["line"]};--ink:{c["ink"]};--dim:{c["dim"]};'
+            f'--ok:{c["accent"]};--bad:{c["bad"]};--open:{c["warn"]};color-scheme:{"dark" if c["name"].startswith("dark-") else "light"}}}')
+
+
+def brand_style(look: str = "") -> str:
+    """The text of the page's second style element: the wordmark's pixel face, inlined (`brand.font_css`), and the colors.
+    With `look` (the file `emporia card` writes), that look; without (a relay's page), dark or pastel green by the
+    reader's system setting (`RELAY_LOOKS`)."""
+    from emporia import brand
+    if look:
+        return "\n" + brand.font_css() + _look_vars(look) + "\n"
+    dark, light = RELAY_LOOKS
+    return "\n" + brand.font_css() + _look_vars(dark) + f"\n@media (prefers-color-scheme: light){{{_look_vars(light)}}}\n"
+
+
+def policy(scripts: tuple[str, ...], *, boards: bool = False, connect_self: bool = False, branded: bool = False) -> str:
     """The content policy of a page whose inline scripts are `scripts` (names in `replay_files/`) and whose style is
     `page.css`: each named by its sha256 (no `unsafe-inline`), nothing framed or posted. With `boards`, also the boards
-    bundle (a served script, named by its hash) and `boards.css`; with `connect_self`, a fetch to this relay only.
+    bundle (a served script, named by its hash) and `boards.css`; with `connect_self`, a fetch to this relay only; with
+    `branded`, the wordmark's font style (`brand_style`, by its hash) and fonts from data: URLs only (no network).
     The record and the data blocks are `application/json`, which no policy runs. The ONE place a policy is built."""
     sources = [_hash(_inline(n)) for n in scripts]
     styles = [_hash(_inline("page.css"))]
     if boards:
         sources.append(f"'{boards_sri()}'")
         styles.append(_hash(_inline("boards.css")))
+    if branded:
+        styles.append(_hash(brand_style()))
     return "; ".join(["default-src 'none'", f"script-src {' '.join(sources)}", f"style-src {' '.join(styles)}",
-                      f"connect-src {SELF if connect_self else NONE}", *(f"{d} {NONE}" for d in NO_NETWORK)])
+                      f"connect-src {SELF if connect_self else NONE}",
+                      *(f"{d} {'data:' if branded and d == 'font-src' else NONE}" for d in NO_NETWORK)])
 
 
 def header_policy(*, board: bool = False) -> str:
     """The replay page's policy as a response header: its scripts (`check.js`, `view.js`; with `board`, the mount
     script and the boards bundle too). The page's own `POLICY` (a meta element, for a file opened from disk) stays; a
     browser applies both, so the stricter holds."""
-    return policy(("check.js", "view.js", *(["boards-mount.js"] if board else [])), boards=board)
+    return policy(("check.js", "view.js", *(["boards-mount.js"] if board else [])), boards=board, branded=True)
 
 
 def record_text(line: dict[str, Any]) -> str:
@@ -143,6 +173,7 @@ def facts(line: dict[str, Any]) -> dict[str, Any]:
     return {
         "session_id": _name(line.get("session_id"), 80),
         "game": game_name(line.get("module")),
+        "module": _name(line.get("module"), 80),
         "players": [{"name": _name(s.get("agent_id")), "stable_id": str(s.get("stable_id") or "")} for s in seats],
         "winner": _name(winner) if isinstance(winner, str) and winner else "",
         "outcome": f"{_name(winner)} won" if isinstance(winner, str) and winner else outcome,
@@ -165,12 +196,16 @@ def _report(report: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any] | None = None,
-           made_by: str = "", made_at: str = "", board: dict[str, Any] | None = None) -> str:
+           made_by: str = "", made_at: str = "", board: dict[str, Any] | None = None, card_svg: str = "",
+           look: str = "") -> str:
     """The replay page of one public record, as text. `relay_host`: where the record was read (shown, never fetched);
     `report`: the full checker's answer for this line (`game_export.verify_line`), shown as `made_by`'s word.
     `board`: a relay's public view of the game (`watch_feed.view`: session, actions, talk), which the page draws as
     the dashboard's board with a step-through, above the checks. It is not part of the record and the checks never
-    read it; without it (a file `emporia card` writes) the page is the same text as ever and loads nothing."""
+    read it; without it (a file `emporia card` writes) the page is the same text as ever and loads nothing.
+    `card_svg`: the result card (`result_card.svg`), shown at the top as a data: image with a button that saves it as a
+    PNG in the browser; only the file `emporia card` writes carries it (a relay's page does not). `look`: the page's
+    colors (`brand_style`; a relay's page names none)."""
     if not isinstance(line, dict) or line.get("format") != FORMAT:
         raise ValueError(f"not an {FORMAT} record")
     text = record_text(line)
@@ -200,19 +235,36 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
                          f'\n<script src="{BOARDS_PATH}" integrity="{boards_sri()}"></script>'
                          f'\n<script>{_inline("boards-mount.js")}</script>')
     facts_html = "".join(f"<dt>{e(k)}</dt><dd>{e(v)}</dd>" for k, v in rows)
+    from emporia import brand
+    title, mark = brand.game_mark(f["module"])
+    mark_svg = (f'<svg viewBox="0 0 12 12" aria-hidden="true">{brand.pixels(mark, 0, 0, 1, ".mk-i", ".mk-a")}</svg>'
+                if mark else "")
+    header = (f'<header class="brand"><span class="wordmark">EMPORIA{brand.star_svg()}</span>'
+              f'<span class="game">{mark_svg}{e(title.upper())}</span></header>')
+    card_html = card_script = ""
+    if card_svg:
+        data = base64.b64encode(card_svg.encode("utf-8")).decode("ascii")
+        card_html = (f'<section class="card"><img id="card" src="data:image/svg+xml;base64,{data}" width="1200" height="630" '
+                     f'alt="{e(title)}: {e(f["outcome"])}" data-name="{e(f["session_id"])}">'
+                     '<div class="bar"><button id="save-card" type="button">Save card as PNG</button>'
+                     '<span class="note">drawn here from the card above; nothing is sent</span></div></section>\n')
+        card_script = f'\n<script>{_inline("card.js")}</script>'
+    page_policy = POLICY_BOARD if board else POLICY_CARD if card_svg else POLICY
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="{POLICY_BOARD if board else POLICY}">
+<meta http-equiv="Content-Security-Policy" content="{page_policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Emporia replay: {e(f["game"])} {e(f["session_id"])}</title>
-<style>{_inline("page.css")}</style>{boards_style}
+<style>{_inline("page.css")}</style>
+<style>{brand_style(look)}</style>{boards_style}
 </head>
 <body>
 <main>
-<h1>{players}{notes}</h1>
+{header}
+{card_html}<h1>{players}{notes}</h1>
 <p class="sub">An Emporia game record that checks itself. This file loads nothing: every check below was computed by your browser, just now, from the record inside it.</p>
 <dl class="facts">{facts_html}</dl>
 <p id="verdict" class="verdict v-unchecked">Not checked yet: this page needs scripts to run its checks. Without them nothing here is checked.</p>
@@ -242,7 +294,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 <script type="application/json" id="record">{text}</script>
 <script type="application/json" id="made">{_embedded(json.dumps(made, sort_keys=True))}</script>
 <script>{_inline("check.js")}</script>
-<script>{_inline("view.js")}</script>{board_scripts}
+<script>{_inline("view.js")}</script>{board_scripts}{card_script}
 </body>
 </html>
 """

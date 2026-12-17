@@ -56,7 +56,7 @@ NOT_PLUGIN_FILES = {
     "prompt.txt": "a name inside a key-guard pattern, not written",
     "rounds_gate.py.txt": "a template resource shipped in the package, read",
     "facts.json": "a package data resource, read",
-    "lore_decks.json": "a package data resource, read",
+    "lore_decks.json": "a package data resource, read", "card_looks.json": "a package data resource, read (the dashboard's looks)",
     "emporia_source.json": "a file the plugin ships (where its runtime comes from), read",
     "hermes_tree.json": "a file the plugin ships (Hermes's command tree as recorded, for the key guard), read",
     "emporia_tree.json": "a file the plugin ships (Emporia's command tree as recorded, for the key guard), read",

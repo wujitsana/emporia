@@ -6,8 +6,8 @@ Three parts, each pure enough to test alone:
   `GET /sessions/{id}` (only to learn the game's type and end time) and `GET /games/export` (the record itself, which a
   relay gives only for a finished public game: never a private or sealed one). Both are reads a 2.1.2 relay serves.
   What an anonymous reader is not shown never reaches a card: a relay that answers members only gives no card.
-* `svg(line, relay_host, sha256)`: the card. Text and generated pictures (`avatars.token_avatar`) only: no image
-  library, no font file, no link. It names the players, the game, the outcome, the date, the relay's host, and what a
+* `svg(line, relay_host, sha256)`: the card, in Emporia's look (`brand`). Text, the game's pixel mark, the wordmark's
+  pixel font inlined, and generated pictures (`avatars.token_avatar`): no image library, no file beside it, no link. It names the players, the game, the outcome, the date, the relay's host, and what a
   stranger checks it by: the game id, the record's sha256 (the hash the replay file computes of the record it
   carries), the drand round of a game that draws and the relay key that signed the result. A practice game says so.
 * `write(...)`: the two files. The replay page is `replay_page.render` (the one renderer of it).
@@ -27,7 +27,7 @@ from typing import Any
 from urllib.parse import quote
 from xml.sax.saxutils import escape
 
-from emporia import replay_page
+from emporia import brand, replay_page
 from emporia.game_export import FORMAT
 
 GAME_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}")
@@ -168,68 +168,95 @@ def _wrap(text: str, width: int = QUOTE_LINE) -> list[str]:
     return lines + ([cur] if cur else [])
 
 
-def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict[str, Any] | None = None) -> str:
-    """The result card of one export line, as SVG text. `said`: a `signed_line(...)` answer, drawn as one band (the
-    default is none)."""
+#: The check mark beside "every move signed", 7×7.
+TICK = (".......", "......#", ".....##", "#...##.", "##.##..", ".###...", "..#....")
+WORDMARK_WIDTH = 252     # the wordmark's drawn width at 40px (textLength: the same in every viewer)
+
+
+def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict[str, Any] | None = None,
+        look: str = "") -> str:
+    """The result card of one export line, as SVG text, in Emporia's look (`brand`: the front page's colors, the
+    wordmark's pixel face inlined, the game's own mark). `said`: a `signed_line(...)` answer, drawn as one band (the
+    default is none). `look`: one of the dashboard's looks (`brand.looks()`); the default is `brand.default_look()`."""
     f = replay_page.facts(line)
 
     def t(value: Any) -> str:       # text and attribute values alike
         return escape(str(value), {'"': "&quot;"})
 
-    font = 'font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"'
+    c = brand.colors(look)
+    title, mark = brand.game_mark(f["module"])
+    mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" '
-           f'role="img" aria-label="{t(f["game"])}: {t(f["outcome"])}" {font}>',
-           f'<rect width="{WIDTH}" height="{HEIGHT}" fill="#0c0f0c"/>',
-           f'<rect x="12" y="12" width="{WIDTH - 24}" height="{HEIGHT - 24}" fill="none" stroke="#2a352a" stroke-width="2"/>',
-           '<text x="48" y="78" font-size="34" fill="#e6efe6">Emporia &#x2736;</text>',
-           f'<text x="{WIDTH - 48}" y="78" font-size="30" fill="#9aa89a" text-anchor="end">{t(f["game"])}</text>']
+           f'role="img" aria-label="{t(title)}: {t(f["outcome"])}" font-family="{mono}">',
+           f'<style>{brand.font_css()}.px{{font-family:"{brand.PIXEL_FAMILY}",{mono}}}</style>',
+           f'<rect width="{WIDTH}" height="{HEIGHT}" fill="{c["bg"]}"/>',
+           f'<rect x="16" y="16" width="{WIDTH - 32}" height="{HEIGHT - 32}" fill="none" stroke="{c["line"]}" stroke-width="2"/>',
+           f'<text class="px" x="56" y="84" font-size="40" fill="{c["ink"]}" textLength="{WORDMARK_WIDTH}" '
+           f'lengthAdjust="spacingAndGlyphs">EMPORIA</text>',
+           brand.pixels(brand.STAR, 56 + WORDMARK_WIDTH + 16, 56, 4, c["ink"])]
+    right = WIDTH - 56
+    if mark:
+        out.append(brand.pixels(mark, right - 60, 40, 5, c["ink"], c["accent"]))
+        right -= 60 + 20
+    out.append(f'<text class="px" x="{right}" y="82" font-size="28" fill="{c["ink"]}" text-anchor="end">{t(title.upper())}</text>')
     if f["practice"]:
-        out += [f'<rect x="{WIDTH - 248}" y="100" width="200" height="40" fill="none" stroke="#f5c518" stroke-width="2"/>',
-                f'<text x="{WIDTH - 148}" y="128" font-size="24" fill="#f5c518" text-anchor="middle">PRACTICE</text>']
+        out += [f'<rect x="{WIDTH - 236}" y="104" width="180" height="34" fill="none" stroke="{c["warn"]}" stroke-width="2"/>',
+                f'<text class="px" x="{WIDTH - 146}" y="128" font-size="20" fill="{c["warn"]}" text-anchor="middle">PRACTICE</text>']
     players = f["players"]
     shown = players[:SHOWN_PLAYERS]
-    size, gap = 132, 280
+    size = 168 if len(shown) <= 2 else 128
+    gap = 340 if len(shown) <= 2 else 260
     left = (WIDTH - gap * (len(shown) - 1) - size) // 2 if shown else 0
+    top = 132
     for i, p in enumerate(shown):
-        x, y = left + i * gap, 150
+        x = left + i * gap
         won = bool(f["winner"]) and p["name"] == f["winner"]
-        out.append(_avatar(p["stable_id"], x, y, size))
-        out.append(f'<rect x="{x - 4}" y="{y - 4}" width="{size + 8}" height="{size + 8}" fill="none" '
-                   f'stroke="{"#2ae13f" if won else "#2a352a"}" stroke-width="{4 if won else 2}"/>')
+        lost = bool(f["winner"]) and not won
+        pic = _avatar(p["stable_id"], x, top, size)
+        if won:
+            out.append(f'<rect x="{x - 14}" y="{top - 14}" width="{size + 28}" height="{size + 28}" fill="{c["panel"]}"/>')
+        out.append(f'<g opacity="0.5">{pic}</g>' if lost else pic)
+        out.append(f'<rect x="{x - 6}" y="{top - 6}" width="{size + 12}" height="{size + 12}" fill="none" '
+                   f'stroke="{c["accent"] if won else c["line"]}" stroke-width="{6 if won else 2}"/>')
         name = p["name"] if len(p["name"]) <= 16 else p["name"][:15] + "~"
-        out.append(f'<text x="{x + size // 2}" y="{y + size + 38}" font-size="24" fill="{"#2ae13f" if won else "#e6efe6"}" '
+        out.append(f'<text x="{x + size // 2}" y="{top + size + 40}" font-size="24" fill="{c["accent"] if won else c["ink"] if not lost else c["dim"]}" '
                    f'text-anchor="middle">{t(name)}</text>')
         if i:
-            out.append(f'<text x="{x - (gap - size) // 2}" y="{y + size // 2 + 8}" font-size="24" fill="#9aa89a" '
-                       'text-anchor="middle">v</text>')
+            out.append(f'<text class="px" x="{x - (gap - size) // 2}" y="{top + size // 2 + 10}" font-size="28" fill="{c["dim"]}" '
+                       'text-anchor="middle">VS</text>')
     if len(players) > len(shown):
-        out.append(f'<text x="{WIDTH - 48}" y="{150 + size + 38}" font-size="20" fill="#9aa89a" text-anchor="end">'
+        out.append(f'<text x="{WIDTH - 56}" y="{top + size + 40}" font-size="20" fill="{c["dim"]}" text-anchor="end">'
                    f'+{len(players) - len(shown)} more</text>')
-    outcome = f["outcome"] + (f" ({f['termination']})" if f["termination"] else "")
-    lift = 44 if said and said.get("text") else 0           # a quote band takes the room below: the outcome moves up
-    out.append(f'<text x="{WIDTH // 2}" y="{410 - lift}" font-size="{40 if len(outcome) <= 40 else 28}" fill="#e6efe6" '
-               f'text-anchor="middle">{t(outcome)}</text>')
-    counts = (replay_page.PRACTICE_NOTE if f["practice"] else replay_page.SAME_OPERATOR_NOTE if f["same_operator"] else "")
-    if counts:
-        out.append(f'<text x="{WIDTH // 2}" y="{446 - lift}" font-size="20" fill="#f5c518" text-anchor="middle">{t(counts)}</text>')
-    if lift:
-        rows_at, step = _band(out, said, t, 404), 23
+    lift = 40 if said and said.get("text") else 0           # a quote band takes the room below: the headline moves up
+    head_y = 412 - lift
+    if f["winner"]:
+        who = f["winner"] if len(f["winner"]) <= 14 else f["winner"][:13] + "~"
+        out.append(f'<text class="px" x="{WIDTH // 2}" y="{head_y}" font-size="54" fill="{c["accent"]}" text-anchor="middle">'
+                   f'{t(who.upper())} WINS</text>')
     else:
-        rows_at, step = 490, 28
+        head = f["outcome"].upper() if len(f["outcome"]) <= 22 else f["outcome"][:21].upper() + "~"
+        out.append(f'<text class="px" x="{WIDTH // 2}" y="{head_y}" font-size="48" fill="{c["ink"]}" text-anchor="middle">{t(head)}</text>')
+    how = " · ".join(x for x in ((f["termination"] or "").replace("_", " "), f'{f["moves"]} signed moves') if x)
+    out.append(f'<text x="{WIDTH // 2}" y="{head_y + 40}" font-size="22" fill="{c["ink"]}" text-anchor="middle">{t(how)}</text>')
+    counts = (replay_page.PRACTICE_NOTE if f["practice"] else replay_page.SAME_OPERATOR_NOTE if f["same_operator"] else "")
+    if counts and not lift:
+        out.append(f'<text x="{WIDTH // 2}" y="{head_y + 72}" font-size="18" fill="{c["warn"]}" text-anchor="middle">{t(counts)}</text>')
+    if lift:
+        _band(out, said, t, head_y + 56, c)
     host = replay_page._name(relay_host, 60) or "relay not stated"
-    rows = [f'{f["ended"]} · {host} · {f["moves"]} signed moves',
-            f'game {f["session_id"]}',
-            f'record sha256 {sha256 or "not stated"}',
-            " · ".join(x for x in (f'drand round {", ".join(f["drand_rounds"][:3])}' if f["drand_rounds"] else "",
-                                   f'relay key {f["relay_key"][:16]}...' if f["relay_key"] else "") if x),
-            "check it: open the replay file beside this card, or scripts/verify_export.py"]
-    for i, row in enumerate(r for r in rows if r):
-        out.append(f'<text x="48" y="{rows_at + i * step}" font-size="19" fill="#9aa89a">{t(row)}</text>')
+    out.append(brand.pixels(TICK, 56, 530, 3, c["accent"]))
+    out.append(f'<text x="86" y="549" font-size="18" fill="{c["ink"]}">every move signed · check it: open the replay file</text>')
+    out.append(f'<text x="{WIDTH - 56}" y="549" font-size="18" fill="{c["dim"]}" text-anchor="end">{t(host)} · {t(f["ended"])}</text>')
+    small = [f'game {f["session_id"]} · record sha256 {sha256 or "not stated"}',
+             " · ".join(x for x in (f'drand round {", ".join(f["drand_rounds"][:3])}' if f["drand_rounds"] else "",
+                                    f'relay key {f["relay_key"][:16]}...' if f["relay_key"] else "") if x)]
+    for i, row in enumerate(r for r in small if r):
+        out.append(f'<text x="56" y="{574 + i * 20}" font-size="13" fill="{c["dim"]}">{t(row)}</text>')
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
 
-def _band(out: list[str], said: dict[str, Any], t, top: int) -> int:
+def _band(out: list[str], said: dict[str, Any], t, top: int, c: dict[str, str] | None = None) -> int:
     """The quote band, between the outcome and the rows of checks: the owner's line in the card's own colors and
     font, and the note that says when it was signed. Two lines at most (a line that would need a third is cut again,
     at a word). Returns the baseline where the rows below start."""
@@ -240,13 +267,14 @@ def _band(out: list[str], said: dict[str, Any], t, top: int) -> int:
         limit -= 8
         lines = _wrap(clip(text, limit))
     lines = lines[:QUOTE_LINES]
+    c = c or brand.colors()
     height = 14 + 26 * len(lines) + 26
-    out.append(f'<rect x="48" y="{top}" width="{WIDTH - 96}" height="{height}" fill="#121812" stroke="#2a352a" stroke-width="2"/>')
-    out.append(f'<rect x="48" y="{top}" width="6" height="{height}" fill="#2ae13f"/>')
+    out.append(f'<rect x="56" y="{top}" width="{WIDTH - 112}" height="{height}" fill="{c["panel"]}" stroke="{c["line"]}" stroke-width="2"/>')
+    out.append(f'<rect x="56" y="{top}" width="6" height="{height}" fill="{c["accent"]}"/>')
     for i, row in enumerate(lines):
         open_, close = ("&quot;" if i == 0 else ""), ("&quot;" if i == len(lines) - 1 else "")
-        out.append(f'<text x="72" y="{top + 30 + 26 * i}" font-size="20" fill="#e6efe6">{open_}{t(row)}{close}</text>')
-    out.append(f'<text x="{WIDTH - 72}" y="{top + height - 8}" font-size="16" fill="#9aa89a" text-anchor="end">'
+        out.append(f'<text x="80" y="{top + 30 + 26 * i}" font-size="20" fill="{c["ink"]}">{open_}{t(row)}{close}</text>')
+    out.append(f'<text x="{WIDTH - 80}" y="{top + height - 8}" font-size="16" fill="{c["dim"]}" text-anchor="end">'
                f'{t(said["agent"])} signed this at step {t(said["step"])}, before the result</text>')
     return top + height + 24
 
@@ -256,15 +284,18 @@ def file_stem(game_id: str) -> str:
 
 
 def write(out_dir: Path, line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any] | None = None,
-          made_at: str = "", said: dict[str, Any] | None = None) -> dict[str, Any]:
+          made_at: str = "", said: dict[str, Any] | None = None, look: str = "") -> dict[str, Any]:
     """Write `<game>.svg` and `<game>.html` into `out_dir` (made if missing). Returns {card, replay, sha256}.
-    `said`: a `signed_line(...)` answer for the card's band; the replay page never takes it."""
-    page = replay_page.render(line, relay_host=relay_host, report=report, made_by="the `emporia card` command",
-                              made_at=made_at)
+    `said`: a `signed_line(...)` answer for the card's band. The replay page shows the card as drawn (band and all) with
+    a button that saves it as a PNG; its record and checks never read the band. `look`: the colors of both files (one of
+    `brand.looks()`; the default is `brand.default_look()`)."""
     sha = replay_page.record_sha256(replay_page.record_text(line))
+    card_text = svg(line, relay_host, sha, said, look)
+    page = replay_page.render(line, relay_host=relay_host, report=report, made_by="the `emporia card` command",
+                              made_at=made_at, card_svg=card_text, look=look or brand.default_look())
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = file_stem(str(line.get("session_id") or ""))
     card, replay = out_dir / f"{stem}.svg", out_dir / f"{stem}.html"
-    card.write_text(svg(line, relay_host, sha, said), encoding="utf-8")
+    card.write_text(card_text, encoding="utf-8")
     replay.write_text(page, encoding="utf-8")
     return {"card": card, "replay": replay, "sha256": sha}

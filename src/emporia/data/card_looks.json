@@ -1,0 +1,201 @@
+{
+ "default": "pastel-green",
+ "looks": {
+  "light-green": {
+   "bg": "#ebfaea",
+   "panel": "#d2eed0",
+   "line": "#aed8ab",
+   "ink": "#001900",
+   "accent": "#006c00"
+  },
+  "light-blue": {
+   "bg": "#ecf6ff",
+   "panel": "#d4e5ff",
+   "line": "#b1cbfe",
+   "ink": "#000541",
+   "accent": "#005e8b"
+  },
+  "light-red": {
+   "bg": "#fff0f0",
+   "panel": "#fbdcdc",
+   "line": "#ecbdbd",
+   "ink": "#2b0005",
+   "accent": "#7d0022"
+  },
+  "light-orange": {
+   "bg": "#fff2ea",
+   "panel": "#f8dfd1",
+   "line": "#e8c1ad",
+   "ink": "#280300",
+   "accent": "#5f3a22"
+  },
+  "light-purple": {
+   "bg": "#f9f2fc",
+   "panel": "#ecdff2",
+   "line": "#d5c3de",
+   "ink": "#1b0724",
+   "accent": "#431655"
+  },
+  "light-charcoal": {
+   "bg": "#ececec",
+   "panel": "#e0e0e0",
+   "line": "#b8b8b8",
+   "ink": "#121212",
+   "accent": "#555555"
+  },
+  "light-cream": {
+   "bg": "#feffef",
+   "panel": "#f3f2d6",
+   "line": "#d8d2a0",
+   "ink": "#1b0f00",
+   "accent": "#6b5a24"
+  },
+  "pastel-green": {
+   "bg": "#b9f5c3",
+   "panel": "#a7e5b1",
+   "line": "#000000",
+   "ink": "#000000",
+   "accent": "#000000"
+  },
+  "pastel-blue": {
+   "bg": "#69cdff",
+   "panel": "#58bdee",
+   "line": "#000000",
+   "ink": "#000000",
+   "accent": "#000000"
+  },
+  "pastel-red": {
+   "bg": "#ffbeff",
+   "panel": "#eeaeee",
+   "line": "#000000",
+   "ink": "#000000",
+   "accent": "#000000"
+  },
+  "pastel-orange": {
+   "bg": "#ffad33",
+   "panel": "#ee9d16",
+   "line": "#000000",
+   "ink": "#000000",
+   "accent": "#000000"
+  },
+  "pastel-purple": {
+   "bg": "#dc97fb",
+   "panel": "#cc87ea",
+   "line": "#000000",
+   "ink": "#000000",
+   "accent": "#000000"
+  },
+  "pastel-charcoal": {
+   "bg": "#e3e3e3",
+   "panel": "#d3d3d3",
+   "line": "#000000",
+   "ink": "#000000",
+   "accent": "#000000"
+  },
+  "pastel-cream": {
+   "bg": "#f2e49a",
+   "panel": "#e2d48a",
+   "line": "#000000",
+   "ink": "#000000",
+   "accent": "#000000"
+  },
+  "vivid-green": {
+   "bg": "#2ae13f",
+   "panel": "#2ae13f",
+   "line": "#001b00",
+   "ink": "#001b00",
+   "accent": "#001b00"
+  },
+  "vivid-blue": {
+   "bg": "#0047ff",
+   "panel": "#002fd4",
+   "line": "#ffffff",
+   "ink": "#ffffff",
+   "accent": "#ffffff"
+  },
+  "vivid-red": {
+   "bg": "#b00331",
+   "panel": "#8e0020",
+   "line": "#ffffff",
+   "ink": "#ffffff",
+   "accent": "#ffffff"
+  },
+  "vivid-orange": {
+   "bg": "#ff7a12",
+   "panel": "#ff9541",
+   "line": "#240d02",
+   "ink": "#240d02",
+   "accent": "#240d02"
+  },
+  "vivid-purple": {
+   "bg": "#7d3c98",
+   "panel": "#62287a",
+   "line": "#ffffff",
+   "ink": "#ffffff",
+   "accent": "#ffffff"
+  },
+  "vivid-charcoal": {
+   "bg": "#888888",
+   "panel": "#a0a0a0",
+   "line": "#141414",
+   "ink": "#141414",
+   "accent": "#141414"
+  },
+  "vivid-cream": {
+   "bg": "#f5c518",
+   "panel": "#e5b508",
+   "line": "#241b00",
+   "ink": "#241b00",
+   "accent": "#241b00"
+  },
+  "dark-green": {
+   "bg": "#001b00",
+   "panel": "#0b2a0b",
+   "line": "#1d4a1d",
+   "ink": "#d8ffd8",
+   "accent": "#2ae13f"
+  },
+  "dark-blue": {
+   "bg": "#051232",
+   "panel": "#112142",
+   "line": "#253c6e",
+   "ink": "#e5f3ff",
+   "accent": "#69cdff"
+  },
+  "dark-red": {
+   "bg": "#250a0c",
+   "panel": "#36181a",
+   "line": "#5b3032",
+   "ink": "#ffe8e8",
+   "accent": "#ffbeff"
+  },
+  "dark-orange": {
+   "bg": "#240d02",
+   "panel": "#341b0d",
+   "line": "#593420",
+   "ink": "#ffead8",
+   "accent": "#ffad33"
+  },
+  "dark-purple": {
+   "bg": "#1a0f20",
+   "panel": "#291d2f",
+   "line": "#493751",
+   "ink": "#fcecff",
+   "accent": "#dc97fb"
+  },
+  "dark-charcoal": {
+   "bg": "#141414",
+   "panel": "#222222",
+   "line": "#3f3f3f",
+   "ink": "#f2f2f2",
+   "accent": "#b7b7b7"
+  },
+  "dark-cream": {
+   "bg": "#1b1300",
+   "panel": "#2a2108",
+   "line": "#4a3d19",
+   "ink": "#fdf2d4",
+   "accent": "#f2e49a"
+  }
+ }
+}

@@ -3,24 +3,15 @@ read-only replay page for each finished public game (`routes/replay.py`) and a l
 way (`routes/watch.py`). No dashboard."""
 from __future__ import annotations
 
-import functools
 import html
-from pathlib import Path
 
 HERMES_MIN = "1.0.0"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
 
 
-@functools.lru_cache(maxsize=1)
 def font_css() -> str:
-    """The wordmark's pixel face (Silkscreen, SIL OFL 1.1: static/OFL-Silkscreen.txt), inlined so the front page
-    needs no second request and serves no other file. Empty if the file is missing: the page falls back to mono."""
-    import base64
-    try:
-        data = (Path(__file__).parent / "static" / "Silkscreen-Regular.woff2").read_bytes()
-    except OSError:
-        return ""
-    return ('@font-face{font-family:"EmporiaPixel";font-display:swap;'
-            f'src:url(data:font/woff2;base64,{base64.b64encode(data).decode()}) format("woff2")}}\n')
+    """The wordmark's pixel face, inlined so the front page needs no second request (`brand.font_css`, the one copy)."""
+    from emporia import brand
+    return brand.font_css()
 
 
 

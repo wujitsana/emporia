@@ -30,12 +30,16 @@ def _anonymous_get(base: str, *, public_only: bool = False):
 
 
 def cmd_card(args: argparse.Namespace) -> int:
-    """`emporia card GAME_ID [--out DIR] [--agent NAME] [--relay URL] [--quote STEP]`: read the game's public record from the relay
+    """`emporia card GAME_ID [--out DIR] [--agent NAME] [--relay URL] [--quote STEP] [--look LOOK]`: read the game's public record from the relay
     with no sign-in (the agent's relay, or `--relay`), check it (`game_export.verify_line`), and write two files: an SVG
     result card and one HTML replay file that re-checks the record in whoever's browser opens it. It writes those two
     files and nothing else, sends nothing, and reads no secret. On a relay that serves the game's replay page it also
     prints that public address (`public_address`). See `emporia.result_card` and `emporia.replay_page`."""
-    from emporia import game_export, result_card
+    from emporia import brand, game_export, result_card
+    look = getattr(args, "look", "") or brand.default_look()
+    if look not in brand.looks():
+        print(f"card: no look named {look[:40]!r}. The looks: {', '.join(brand.looks())}. Nothing was written.")
+        return 1
     found = None if args.relay else _own_profile(args)
     base = (args.relay or (_mcp_env(found[0]).get("EMPORIA_RELAY_URL", "") if found else "")).rstrip("/")
     parts = urlsplit(base)
@@ -88,7 +92,7 @@ def cmd_card(args: argparse.Namespace) -> int:
             return 1
     try:
         made = result_card.write(out, line, relay_host=parts.netloc, report=report,
-                                 made_at=datetime.now(UTC).strftime("%Y-%m-%d"), said=said)
+                                 made_at=datetime.now(UTC).strftime("%Y-%m-%d"), said=said, look=look)
     except OSError as e:
         print(f"card: could not write into {out}: {e}")
         return 1
@@ -154,6 +158,10 @@ def add_card_parser(sub) -> None:
     cd.add_argument("--quote", type=int, default=None, metavar="STEP",
                     help="put one line on the card: what your agent said at step STEP (its table talk, else its signed "
                          "reason; about 160 characters; only your agent's own words; a public game only; default: no quote)")
+    cd.add_argument("--look", default="", metavar="LOOK",
+                    help="the colors, one of the dashboard's looks: THEME-TINT, THEME light, pastel, vivid or dark, TINT green, "
+                         "blue, red, orange, purple, charcoal or cream (default: pastel-green; the dashboard's command "
+                         "names the look it shows)")
     cd.set_defaults(func=cmd_card)
 
 

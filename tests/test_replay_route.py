@@ -139,7 +139,7 @@ def test_the_content_policy_allows_only_the_pages_own_inline_parts_by_hash_and_n
     r = client.get(f"/replay/{sid}")
     policy = _policy(r)
     styles, scripts = _inline(r.text, "style"), _inline(r.text, "script")
-    assert len(styles) == 2 and len(scripts) == 3, "page.css and boards.css; check.js, view.js and the board's mount"
+    assert len(styles) == 3 and len(scripts) == 3, "page.css, the look and boards.css; check.js, view.js and the board's mount"
     bundle = client.get("/replay-assets/boards.js").content
     sri = "sha256-" + base64.b64encode(hashlib.sha256(bundle).digest()).decode()
     assert f'<script src="/replay-assets/boards.js" integrity="{sri}"></script>' in r.text
@@ -147,8 +147,9 @@ def test_the_content_policy_allows_only_the_pages_own_inline_parts_by_hash_and_n
     assert set(policy["script-src"].split()) == {_sha(s) for s in scripts} | {f"'{sri}'"}
     assert set(policy["style-src"].split()) == {_sha(s) for s in styles}
     assert "unsafe" not in r.headers["content-security-policy"] and "http" not in r.headers["content-security-policy"]
-    for directive in ("connect-src", "img-src", "font-src", "frame-ancestors", "base-uri", "form-action", "object-src"):
+    for directive in ("connect-src", "img-src", "frame-ancestors", "base-uri", "form-action", "object-src"):
         assert policy[directive] == "'none'", directive
+    assert policy["font-src"] == "data:", "the wordmark's font, inlined: no font is fetched"
 
 
 def test_the_page_needs_no_inline_style_attribute_or_handler(client):

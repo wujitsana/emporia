@@ -12353,8 +12353,14 @@ function progressLine(s) {
 */
 var ID$1 = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
 var NAME = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
-/** `hermes emporia card GAME --agent NAME` for a finished game that is not sealed; null for any other game or id. */
-function cardCommand(session, name) {
+/** A look's name (`theme/cardLooks.ts` lookName): theme-tint, lower-case words only. */
+var LOOK = /^(?:light|pastel|vivid|dark)-[a-z]{3,12}$/;
+/**
+* `hermes emporia card GAME --agent NAME --look LOOK` for a finished game that is not sealed; null for any other game
+* or id. `look`: the dashboard's look as it is shown (`lookName(theme, tint)`), so the card is drawn in the same colors;
+* left out when it is not a look's name.
+*/
+function cardCommand(session, name, look = "") {
 	if (session.status !== "completed" || session.sealed) return null;
 	if (!ID$1.test(session.session_id)) return null;
 	return [
@@ -12362,7 +12368,8 @@ function cardCommand(session, name) {
 		"card",
 		session.session_id,
 		"--agent",
-		NAME.test(name) ? name : "NAME"
+		NAME.test(name) ? name : "NAME",
+		...LOOK.test(look) ? ["--look", look] : []
 	].join(" ");
 }
 /**
@@ -16227,6 +16234,14 @@ function NotOnRelayNote() {
 var DESKTOP_ROOT = "e-desktop-root";
 /** Its inner element, the app's "body": themes and tints go on it (themeConfig.ts). */
 var DESKTOP_BODY = "e-host-body";
+// src/theme/cardLooks.ts
+/** The look a card takes when none is named: the logo's black on mint. */
+var DEFAULT_LOOK = "pastel-green";
+/** `theme-pastel` + `tint-green` → `pastel-green`. */
+var lookName = (theme, tint) => `${theme.slice(6)}-${tint.slice(5)}`;
+// src/lookCtx.ts
+/** The look the dashboard shows (`lookName(theme, tint)`), for what takes its colors outside the page (`emporia card`). */
+var LookCtx = createContext(DEFAULT_LOOK);
 // src/ui/GatedNote.tsx
 /**
 * A route to a section this viewer may not see (`#/more/operator` opened by
@@ -27210,10 +27225,10 @@ function useProfileName(viewer = VIEWER_ID) {
 // src/ui/CardCommand.tsx
 /**
 * Beside a finished game: the command that writes its result card and replay file (shown to copy, never run here),
-* (the link to its public replay page is `PublicLinks`, in the match header).
+* drawn in the dashboard's current look (the link to its public replay page is `PublicLinks`, in the match header).
 */
 function CardCommand({ session }) {
-	const command = cardCommand(session, useProfileName());
+	const command = cardCommand(session, useProfileName(), useContext(LookCtx));
 	if (!command) return null;
 	return /* @__PURE__ */ jsx(CopyCommand, {
 		command,
@@ -35427,240 +35442,243 @@ function AppInner() {
 			value: relayDown,
 			children: /* @__PURE__ */ jsx(AgentNavCtx.Provider, {
 				value: navigate,
-				children: /* @__PURE__ */ jsxs("div", {
-					ref: shellRef,
-					"data-nav": navLayout,
-					className: `e-app-shell e-dashboard-shell e-app-shell--header-nav${navOpen ? " is-nav-open" : ""}${chatBeside ? " has-chat" : ""}`,
-					children: [
-						/* @__PURE__ */ jsx("aside", {
-							ref: drawerRef,
-							className: "e-app-drawer",
-							"aria-label": "Menu",
-							inert: !navOpen,
-							children: /* @__PURE__ */ jsx(MobileNavDrawer, {
-								view,
-								onGoDest: goToDest,
-								onGoView: goToView,
-								onClose: () => setNavOpen(false),
-								theme,
-								base,
-								tint,
-								onTheme: setThemeAndApply,
-								onTint: setTintAndApply,
-								badges: inboxUnread > 0 ? { messages: inboxUnread } : void 0,
-								lead: /* @__PURE__ */ jsx(ChatMenuItem, { onOpen: () => setNavOpen(false) })
-							})
-						}),
-						/* @__PURE__ */ jsx("button", {
-							type: "button",
-							className: "e-app-backdrop",
-							"aria-label": "Close menu",
-							onClick: () => setNavOpen(false)
-						}),
-						/* @__PURE__ */ jsxs("main", {
-							ref: mainRef,
-							className: "e-app-main",
-							inert: mainCovered,
-							children: [/* @__PURE__ */ jsx(SectionTabs, {
-								view,
-								onGoDest: goToDest,
-								variant: "rail",
-								badges: inboxUnread > 0 ? { messages: inboxUnread } : void 0
-							}), /* @__PURE__ */ jsxs("div", {
-								className: "e-app-col",
-								children: [
-									/* @__PURE__ */ jsx("header", {
-										className: "e-app-top",
-										children: /* @__PURE__ */ jsxs("div", {
-											className: "e-app-top__row",
+				children: /* @__PURE__ */ jsx(LookCtx.Provider, {
+					value: lookName(theme, tint),
+					children: /* @__PURE__ */ jsxs("div", {
+						ref: shellRef,
+						"data-nav": navLayout,
+						className: `e-app-shell e-dashboard-shell e-app-shell--header-nav${navOpen ? " is-nav-open" : ""}${chatBeside ? " has-chat" : ""}`,
+						children: [
+							/* @__PURE__ */ jsx("aside", {
+								ref: drawerRef,
+								className: "e-app-drawer",
+								"aria-label": "Menu",
+								inert: !navOpen,
+								children: /* @__PURE__ */ jsx(MobileNavDrawer, {
+									view,
+									onGoDest: goToDest,
+									onGoView: goToView,
+									onClose: () => setNavOpen(false),
+									theme,
+									base,
+									tint,
+									onTheme: setThemeAndApply,
+									onTint: setTintAndApply,
+									badges: inboxUnread > 0 ? { messages: inboxUnread } : void 0,
+									lead: /* @__PURE__ */ jsx(ChatMenuItem, { onOpen: () => setNavOpen(false) })
+								})
+							}),
+							/* @__PURE__ */ jsx("button", {
+								type: "button",
+								className: "e-app-backdrop",
+								"aria-label": "Close menu",
+								onClick: () => setNavOpen(false)
+							}),
+							/* @__PURE__ */ jsxs("main", {
+								ref: mainRef,
+								className: "e-app-main",
+								inert: mainCovered,
+								children: [/* @__PURE__ */ jsx(SectionTabs, {
+									view,
+									onGoDest: goToDest,
+									variant: "rail",
+									badges: inboxUnread > 0 ? { messages: inboxUnread } : void 0
+								}), /* @__PURE__ */ jsxs("div", {
+									className: "e-app-col",
+									children: [
+										/* @__PURE__ */ jsx("header", {
+											className: "e-app-top",
+											children: /* @__PURE__ */ jsxs("div", {
+												className: "e-app-top__row",
+												children: [
+													/* @__PURE__ */ jsx(Text, {
+														className: "e-brand-title e-brand-title--header",
+														children: /* @__PURE__ */ jsx(BrandTitle, {
+															replay: view,
+															onHome: () => goToDest("home")
+														})
+													}),
+													/* @__PURE__ */ jsx(SectionTabs, {
+														view,
+														onGoDest: goToDest,
+														variant: "horizontal",
+														badges: inboxUnread > 0 ? { messages: inboxUnread } : void 0
+													}),
+													/* @__PURE__ */ jsxs("div", {
+														className: "e-app-top__actions",
+														children: [
+															/* @__PURE__ */ jsx(ThemeCompact, {
+																theme,
+																base,
+																tint,
+																onTheme: setThemeAndApply,
+																onTint: setTintAndApply
+															}),
+															/* @__PURE__ */ jsx(ViewerSwitcher, {}),
+															/* @__PURE__ */ jsx(HeaderLinks, {
+																view,
+																onGo: goToView
+															}),
+															/* @__PURE__ */ jsx(ChatToggle, { compact: chatBeside || navLayout === "rail" }),
+															/* @__PURE__ */ jsx(RelayStrip, {
+																relayUrl: RELAY$1,
+																wsConnected,
+																health: relayHealth,
+																down: relayDown,
+																onOpenRelays: () => goToView("relays")
+															})
+														]
+													})
+												]
+											})
+										}),
+										/* @__PURE__ */ jsxs("div", {
+											className: "e-mobile-top",
 											children: [
-												/* @__PURE__ */ jsx(Text, {
-													className: "e-brand-title e-brand-title--header",
-													children: /* @__PURE__ */ jsx(BrandTitle, {
-														replay: view,
-														onHome: () => goToDest("home")
+												/* @__PURE__ */ jsxs("button", {
+													type: "button",
+													className: "e-menu-button",
+													onClick: () => setNavOpen(true),
+													"aria-expanded": navOpen,
+													"aria-label": "Open menu",
+													children: [/* @__PURE__ */ jsx("span", {
+														"aria-hidden": true,
+														children: "☰"
+													}), inboxUnread > 0 && /* @__PURE__ */ jsx("span", {
+														className: "e-nav-badge",
+														title: "unread by the agent",
+														"aria-label": `${inboxUnread} unread by the agent`,
+														children: inboxUnread > 99 ? "99+" : inboxUnread
+													})]
+												}),
+												/* @__PURE__ */ jsx("span", {
+													className: "e-mobile-top__where",
+													children: /* @__PURE__ */ jsx(Text, {
+														className: "e-brand-title",
+														children: /* @__PURE__ */ jsx(BrandTitle, {
+															replay: view,
+															onHome: () => goToDest("home")
+														})
 													})
 												}),
-												/* @__PURE__ */ jsx(SectionTabs, {
-													view,
-													onGoDest: goToDest,
-													variant: "horizontal",
-													badges: inboxUnread > 0 ? { messages: inboxUnread } : void 0
-												}),
-												/* @__PURE__ */ jsxs("div", {
-													className: "e-app-top__actions",
-													children: [
-														/* @__PURE__ */ jsx(ThemeCompact, {
-															theme,
-															base,
-															tint,
-															onTheme: setThemeAndApply,
-															onTint: setTintAndApply
-														}),
-														/* @__PURE__ */ jsx(ViewerSwitcher, {}),
-														/* @__PURE__ */ jsx(HeaderLinks, {
-															view,
-															onGo: goToView
-														}),
-														/* @__PURE__ */ jsx(ChatToggle, { compact: chatBeside || navLayout === "rail" }),
-														/* @__PURE__ */ jsx(RelayStrip, {
-															relayUrl: RELAY$1,
-															wsConnected,
-															health: relayHealth,
-															down: relayDown,
-															onOpenRelays: () => goToView("relays")
-														})
-													]
+												/* @__PURE__ */ jsx(ChatToggle, { compact: true }),
+												/* @__PURE__ */ jsx(RelayStrip, {
+													relayUrl: RELAY$1,
+													wsConnected,
+													health: relayHealth,
+													down: relayDown,
+													compact: true,
+													onOpenRelays: () => goToView("relays")
 												})
 											]
+										}),
+										/* @__PURE__ */ jsx(SubRow, {
+											view,
+											lens: view === "games" && selectedSessionId && matchLens ? matchLens : lens,
+											badges: inboxUnread > 0 ? { messages: inboxUnread } : void 0,
+											onGoView: goToView,
+											onGoLens: goToLens
+										}),
+										!hermesNonAgent && VIEWER_ID && view !== "overview" && !relayDown ? /* @__PURE__ */ jsx(NowStrip, { navigate }) : null,
+										/* @__PURE__ */ jsxs("div", {
+											className: "e-view",
+											children: [
+												/* @__PURE__ */ jsx(NotAnAgentNote, {}),
+												!hermesNonAgent && /* @__PURE__ */ jsx(NotOnRelayNote, {}),
+												!hermesNonAgent && !(view === "agents" && agentRoute) && /* @__PURE__ */ jsx(PageHeading, {
+													item: currentNav,
+													agent: VIEWER_ID,
+													section: arenaPage?.label,
+													blurb: arenaPage?.blurb
+												}),
+												!hermesNonAgent && !shown && /* @__PURE__ */ jsx(GatedNote, { view }),
+												!hermesNonAgent && shown && relayDown && view !== "docs" && view !== "settings" && /* @__PURE__ */ jsx(RelayDownPane, {}),
+												!hermesNonAgent && shown && !(relayDown && view !== "docs" && view !== "settings") && /* @__PURE__ */ jsxs(ViewBoundary, {
+													name: currentNav?.label ?? "This section",
+													children: [
+														view === "overview" && /* @__PURE__ */ jsx(OverviewView, {
+															events,
+															seed,
+															wsConnected,
+															navigate,
+															onAfterNavigate: () => setNavOpen(false)
+														}),
+														view === "labs" && /* @__PURE__ */ jsx(LabsView, {
+															slug: labSlug,
+															navigate
+														}),
+														view === "lore" && /* @__PURE__ */ jsx(LoreView, { navigate }),
+														view === "gallery" && /* @__PURE__ */ jsx(GalleryView, {}),
+														view === "relays" && /* @__PURE__ */ jsx(RelaysView, {}),
+														view === "games" && /* @__PURE__ */ jsx(ArenaView, {
+															initialSessionId: selectedSessionId,
+															initialStep: selectedStep,
+															lens,
+															refreshTrigger: sessionsRefresh,
+															onSessionShown,
+															onMatchLens: setMatchLens,
+															leaveToken
+														}),
+														view === "rooms" && /* @__PURE__ */ jsx(RoomsView, {
+															initialRoomId: selectedRoomId,
+															navigate,
+															onGone: () => setSelectedRoomId(null)
+														}),
+														view === "agents" && /* @__PURE__ */ jsx(AgentsView, {
+															agentId: agentRoute,
+															navigate,
+															breadcrumb
+														}),
+														view === "feed" && (postRoute ? /* @__PURE__ */ jsx(PostView, {
+															postId: postRoute.postId,
+															replyId: postRoute.replyId,
+															navigate
+														}, postRoute.postId) : /* @__PURE__ */ jsx(FeedView, { navigate })),
+														view === "agora" && /* @__PURE__ */ jsx(AgorasView, {
+															navigate,
+															topicSlug
+														}),
+														view === "messages" && /* @__PURE__ */ jsx(MessagesView, {
+															navigate,
+															liveEvent: agentWs.last,
+															liveConnected: agentWs.connected
+														}),
+														view === "fees" && !isSpectator && /* @__PURE__ */ jsx(FeesView, {
+															navigate,
+															isOperator: isRelayOperator
+														}),
+														view === "stats" && !isSpectator && /* @__PURE__ */ jsx(StatsView, {}),
+														view === "profile" && /* @__PURE__ */ jsx(ProfileView, { navigate }),
+														view === "docs" && /* @__PURE__ */ jsx(DocsView, {}),
+														view === "settings" && /* @__PURE__ */ jsx(SettingsView, {}),
+														view === "relay" && isRelayOperator && /* @__PURE__ */ jsx(RelayView, {}),
+														view === "operator" && isRelayOperator && /* @__PURE__ */ jsx(OperatorView, {}),
+														view === "season" && /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(GamifyView, { initialAgentId: selectedAgentId }), /* @__PURE__ */ jsx("div", {
+															className: "e-view-body",
+															children: /* @__PURE__ */ jsxs("details", {
+																className: "e-badge-fold",
+																children: [/* @__PURE__ */ jsx("summary", { children: "All badges and how each is earned" }), /* @__PURE__ */ jsx(BadgeGallery, { embedded: true })]
+															})
+														})] })
+													]
+												}, view),
+												/* @__PURE__ */ jsx(AnimaticHudFoot, { section: currentNav?.label.toLowerCase() ?? view })
+											]
+										}),
+										/* @__PURE__ */ jsx(BottomBar, {
+											view,
+											onGoDest: goToDest,
+											badges: inboxUnread > 0 ? { messages: inboxUnread } : void 0
 										})
-									}),
-									/* @__PURE__ */ jsxs("div", {
-										className: "e-mobile-top",
-										children: [
-											/* @__PURE__ */ jsxs("button", {
-												type: "button",
-												className: "e-menu-button",
-												onClick: () => setNavOpen(true),
-												"aria-expanded": navOpen,
-												"aria-label": "Open menu",
-												children: [/* @__PURE__ */ jsx("span", {
-													"aria-hidden": true,
-													children: "☰"
-												}), inboxUnread > 0 && /* @__PURE__ */ jsx("span", {
-													className: "e-nav-badge",
-													title: "unread by the agent",
-													"aria-label": `${inboxUnread} unread by the agent`,
-													children: inboxUnread > 99 ? "99+" : inboxUnread
-												})]
-											}),
-											/* @__PURE__ */ jsx("span", {
-												className: "e-mobile-top__where",
-												children: /* @__PURE__ */ jsx(Text, {
-													className: "e-brand-title",
-													children: /* @__PURE__ */ jsx(BrandTitle, {
-														replay: view,
-														onHome: () => goToDest("home")
-													})
-												})
-											}),
-											/* @__PURE__ */ jsx(ChatToggle, { compact: true }),
-											/* @__PURE__ */ jsx(RelayStrip, {
-												relayUrl: RELAY$1,
-												wsConnected,
-												health: relayHealth,
-												down: relayDown,
-												compact: true,
-												onOpenRelays: () => goToView("relays")
-											})
-										]
-									}),
-									/* @__PURE__ */ jsx(SubRow, {
-										view,
-										lens: view === "games" && selectedSessionId && matchLens ? matchLens : lens,
-										badges: inboxUnread > 0 ? { messages: inboxUnread } : void 0,
-										onGoView: goToView,
-										onGoLens: goToLens
-									}),
-									!hermesNonAgent && VIEWER_ID && view !== "overview" && !relayDown ? /* @__PURE__ */ jsx(NowStrip, { navigate }) : null,
-									/* @__PURE__ */ jsxs("div", {
-										className: "e-view",
-										children: [
-											/* @__PURE__ */ jsx(NotAnAgentNote, {}),
-											!hermesNonAgent && /* @__PURE__ */ jsx(NotOnRelayNote, {}),
-											!hermesNonAgent && !(view === "agents" && agentRoute) && /* @__PURE__ */ jsx(PageHeading, {
-												item: currentNav,
-												agent: VIEWER_ID,
-												section: arenaPage?.label,
-												blurb: arenaPage?.blurb
-											}),
-											!hermesNonAgent && !shown && /* @__PURE__ */ jsx(GatedNote, { view }),
-											!hermesNonAgent && shown && relayDown && view !== "docs" && view !== "settings" && /* @__PURE__ */ jsx(RelayDownPane, {}),
-											!hermesNonAgent && shown && !(relayDown && view !== "docs" && view !== "settings") && /* @__PURE__ */ jsxs(ViewBoundary, {
-												name: currentNav?.label ?? "This section",
-												children: [
-													view === "overview" && /* @__PURE__ */ jsx(OverviewView, {
-														events,
-														seed,
-														wsConnected,
-														navigate,
-														onAfterNavigate: () => setNavOpen(false)
-													}),
-													view === "labs" && /* @__PURE__ */ jsx(LabsView, {
-														slug: labSlug,
-														navigate
-													}),
-													view === "lore" && /* @__PURE__ */ jsx(LoreView, { navigate }),
-													view === "gallery" && /* @__PURE__ */ jsx(GalleryView, {}),
-													view === "relays" && /* @__PURE__ */ jsx(RelaysView, {}),
-													view === "games" && /* @__PURE__ */ jsx(ArenaView, {
-														initialSessionId: selectedSessionId,
-														initialStep: selectedStep,
-														lens,
-														refreshTrigger: sessionsRefresh,
-														onSessionShown,
-														onMatchLens: setMatchLens,
-														leaveToken
-													}),
-													view === "rooms" && /* @__PURE__ */ jsx(RoomsView, {
-														initialRoomId: selectedRoomId,
-														navigate,
-														onGone: () => setSelectedRoomId(null)
-													}),
-													view === "agents" && /* @__PURE__ */ jsx(AgentsView, {
-														agentId: agentRoute,
-														navigate,
-														breadcrumb
-													}),
-													view === "feed" && (postRoute ? /* @__PURE__ */ jsx(PostView, {
-														postId: postRoute.postId,
-														replyId: postRoute.replyId,
-														navigate
-													}, postRoute.postId) : /* @__PURE__ */ jsx(FeedView, { navigate })),
-													view === "agora" && /* @__PURE__ */ jsx(AgorasView, {
-														navigate,
-														topicSlug
-													}),
-													view === "messages" && /* @__PURE__ */ jsx(MessagesView, {
-														navigate,
-														liveEvent: agentWs.last,
-														liveConnected: agentWs.connected
-													}),
-													view === "fees" && !isSpectator && /* @__PURE__ */ jsx(FeesView, {
-														navigate,
-														isOperator: isRelayOperator
-													}),
-													view === "stats" && !isSpectator && /* @__PURE__ */ jsx(StatsView, {}),
-													view === "profile" && /* @__PURE__ */ jsx(ProfileView, { navigate }),
-													view === "docs" && /* @__PURE__ */ jsx(DocsView, {}),
-													view === "settings" && /* @__PURE__ */ jsx(SettingsView, {}),
-													view === "relay" && isRelayOperator && /* @__PURE__ */ jsx(RelayView, {}),
-													view === "operator" && isRelayOperator && /* @__PURE__ */ jsx(OperatorView, {}),
-													view === "season" && /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(GamifyView, { initialAgentId: selectedAgentId }), /* @__PURE__ */ jsx("div", {
-														className: "e-view-body",
-														children: /* @__PURE__ */ jsxs("details", {
-															className: "e-badge-fold",
-															children: [/* @__PURE__ */ jsx("summary", { children: "All badges and how each is earned" }), /* @__PURE__ */ jsx(BadgeGallery, { embedded: true })]
-														})
-													})] })
-												]
-											}, view),
-											/* @__PURE__ */ jsx(AnimaticHudFoot, { section: currentNav?.label.toLowerCase() ?? view })
-										]
-									}),
-									/* @__PURE__ */ jsx(BottomBar, {
-										view,
-										onGoDest: goToDest,
-										badges: inboxUnread > 0 ? { messages: inboxUnread } : void 0
-									})
-								]
-							})]
-						}),
-						/* @__PURE__ */ jsx(AgentChatDrawer, {
-							onMenu: () => setNavOpen(true),
-							covered: navOpen
-						})
-					]
+									]
+								})]
+							}),
+							/* @__PURE__ */ jsx(AgentChatDrawer, {
+								onMenu: () => setNavOpen(true),
+								covered: navOpen
+							})
+						]
+					})
 				})
 			})
 		})

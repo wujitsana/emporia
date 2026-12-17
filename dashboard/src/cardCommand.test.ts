@@ -11,6 +11,12 @@ describe("the result card's command", () => {
     expect(cardCommand({ session_id: "sess_ab12", status: "cancelled" }, "shop")).toBeNull();
     expect(cardCommand({ session_id: "sess_ab12", status: "completed", sealed: true }, "shop")).toBeNull();
   });
+  it("names the dashboard's look, and only a look's name", () => {
+    expect(cardCommand({ session_id: "sess_ab12", status: "completed" }, "shop", "pastel-green"))
+      .toBe("hermes emporia card sess_ab12 --agent shop --look pastel-green");
+    expect(cardCommand({ session_id: "sess_ab12", status: "completed" }, "shop", "dark-x; id"))
+      .toBe("hermes emporia card sess_ab12 --agent shop");
+  });
   it("never carries text that is not an id or a profile name", () => {
     expect(cardCommand({ session_id: "sess_x; rm -rf ~", status: "completed" }, "shop")).toBeNull();
     expect(cardCommand({ session_id: "$(id)", status: "completed" }, "shop")).toBeNull();

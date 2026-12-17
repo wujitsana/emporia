@@ -1,4 +1,10 @@
-:root { color-scheme: dark; --bg: #0c0f0c; --panel: #141a14; --line: #2a352a; --ink: #e6efe6; --dim: #9aa89a; --ok: #2ae13f; --bad: #ff5a5a; --open: #f5c518; }
+:root { color-scheme: dark; --bg: #0d1210; --panel: #121a15; --line: #26352c; --ink: #d6e4da; --dim: #8aa093; --ok: #6fe39a; --bad: #ff5a5a; --open: #f5c518; }
+.brand { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 20px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.wordmark { font: 400 24px "EmporiaPixel", ui-monospace, monospace; letter-spacing: .08em; display: flex; align-items: center; }
+.wordmark svg { width: .62em; height: .62em; margin-left: .45em; fill: currentColor; }
+.game { display: flex; align-items: center; gap: 10px; font: 400 16px "EmporiaPixel", ui-monospace, monospace; letter-spacing: .06em; }
+.game svg { width: 36px; height: 36px; } .mk-i { fill: var(--ink); } .mk-a { fill: var(--ok); }
+.card { margin: 0 0 20px; } .card img { display: block; width: 100%; max-width: 600px; height: auto; } .card .bar { margin: 8px 0 0; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 main { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }

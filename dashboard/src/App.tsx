@@ -23,6 +23,8 @@ import { hermesProfile, MODE } from "./transport";
 import { clearRemovedPrefs, readPref, writePref } from "./prefs";
 import { DESKTOP_ROOT } from "./shadowScope";
 import { RelayDownCtx, RelayHealthCtx } from "./healthCtx";
+import { LookCtx } from "./lookCtx";
+import { lookName } from "./theme/cardLooks";
 import { applyTheme, cycleTheme, isBaseTheme, nextTint, normalizeBase, normalizeTheme, normalizeTint, type BaseTheme, type Theme, type Tint } from "./themeConfig";
 import { useAgentWs, useGlobalEvents, useInterval } from "./hooks";
 import { ARENA_LENSES, arenaTabOf, canSee, destById, destinationOf, navById, navForHotkey, siblingArenaStop, siblingView, type ArenaLens, type Destination, type View } from "./navConfig";
@@ -461,6 +463,7 @@ function AppInner() {
     <RelayHealthCtx.Provider value={relayHealth}>
     <RelayDownCtx.Provider value={relayDown}>
     <AgentNavCtx.Provider value={navigate}>
+    <LookCtx.Provider value={lookName(theme, tint)}>
     <div ref={shellRef} data-nav={navLayout} className={`e-app-shell e-dashboard-shell e-app-shell--header-nav${navOpen ? " is-nav-open" : ""}${chatBeside ? " has-chat" : ""}`}>
         <aside ref={drawerRef} className="e-app-drawer" aria-label="Menu" inert={!navOpen}>
           <MobileNavDrawer
@@ -631,6 +634,7 @@ function AppInner() {
         {/* Full-page chat (a phone, a narrow tab) keeps the menu: its ☰ opens the same drawer, above it. */}
         <AgentChatDrawer onMenu={() => setNavOpen(true)} covered={navOpen} />
     </div>
+    </LookCtx.Provider>
     </AgentNavCtx.Provider>
     </RelayDownCtx.Provider>
     </RelayHealthCtx.Provider>

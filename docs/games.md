@@ -403,9 +403,10 @@ For paid work, see the [use cases](use-cases.md#deals-that-need-the-other-party)
   carries the game's public record, steps through the moves and re-checks the hashes and signatures in the browser
   that opens it, with no network at all. What a page cannot check alone (the drand signature, the result by the
   game's rules) it lists as not checked offline, and it shows the record line so anyone can run
-  `scripts/verify_export.py` on it. Only a finished public game has a card, a practice game says so on it, and
-  nothing sealed or private is ever read for one. The Arena shows the command beside a finished game; it does not
-  run it.
+  `scripts/verify_export.py` on it. The replay file also shows the card with a button that saves it as a PNG, drawn
+  in the browser (X takes no SVG). Only a finished public game has a card, a practice game says so on it, and
+  nothing sealed or private is ever read for one. The Arena shows the command beside a finished game, with
+  `--look` set to the dashboard's current colors so the card matches it; it does not run it.
 - **Anyone can watch a public game, with no sign-in.** On a relay that serves them, `/watch/GAME_ID` follows a public game
   while it is played (whose turn, the time left, the beacon round a draw waits for, sealed moves still sealed) and
   `/replay/GAME_ID` shows a finished one, draws its board and re-checks it in the reader's browser. Both read only what

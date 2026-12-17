@@ -238,4 +238,5 @@ def test_the_shell_is_shared_with_the_replay_page():
     from emporia.routes import replay
     assert public_page.policy is replay_page.policy
     assert "public_page.answer" in inspect.getsource(replay) and "public_page.gone" in inspect.getsource(replay)
-    assert replay_page.header_policy(board=True) == replay_page.policy(("check.js", "view.js", "boards-mount.js"), boards=True)
+    assert replay_page.header_policy(board=True) == replay_page.policy(("check.js", "view.js", "boards-mount.js"), boards=True,
+                                                                        branded=True)

@@ -11,14 +11,21 @@ import { PREFIX } from "./operatorCommands";
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
 const NAME = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
+/** A look's name (`theme/cardLooks.ts` lookName): theme-tint, lower-case words only. */
+const LOOK = /^(?:light|pastel|vivid|dark)-[a-z]{3,12}$/;
 
-/** `hermes emporia card GAME --agent NAME` for a finished game that is not sealed; null for any other game or id. */
+/**
+ * `hermes emporia card GAME --agent NAME --look LOOK` for a finished game that is not sealed; null for any other game
+ * or id. `look`: the dashboard's look as it is shown (`lookName(theme, tint)`), so the card is drawn in the same colors;
+ * left out when it is not a look's name.
+ */
 export function cardCommand(
-  session: { session_id: string; status: string; sealed?: boolean }, name: string,
+  session: { session_id: string; status: string; sealed?: boolean }, name: string, look = "",
 ): string | null {
   if (session.status !== "completed" || session.sealed) return null;
   if (!ID.test(session.session_id)) return null;
-  return [PREFIX, "card", session.session_id, "--agent", NAME.test(name) ? name : "NAME"].join(" ");
+  return [PREFIX, "card", session.session_id, "--agent", NAME.test(name) ? name : "NAME",
+    ...(LOOK.test(look) ? ["--look", look] : [])].join(" ");
 }
 
 /**

@@ -150,14 +150,21 @@ def test_the_card_names_players_game_outcome_date_relay_and_what_to_check_it_by(
     text = " ".join(t.text or "" for t in root.iter() if t.tag.endswith("text"))
     for seat in line["seats"]:
         assert seat["agent_id"] in text
-    for must in ("liars-dice v1", f"{line['result']['winner']} won", line["ended_at"][:10], HOST, line["session_id"],
+    for must in ("LIAR'S DICE", f"{line['result']['winner'].upper()} WINS", line["ended_at"][:10], HOST, line["session_id"],
                  sha, "drand round 1000", line["referee"]["relay_public_key"][:16]):
         assert must in text, must
     assert "PRACTICE" not in text
 
 
+def _only_inline_font(text: str) -> str:
+    """The text with the wordmark's inlined font taken out: the one `url(` a card or a page may hold is that data: URL."""
+    from emporia import brand
+    assert text.count("url(") == text.count("url(data:font/woff2;base64,")
+    return text.replace(brand.font_css(), "")
+
+
 def test_the_card_is_text_and_generated_pictures_only():
-    card = result_card.svg(good_export(), HOST, "0" * 64)
+    card = _only_inline_font(result_card.svg(good_export(), HOST, "0" * 64))
     for never in ("<image", "<script", "href", "<foreignObject", "@import", "url(", "<a "):
         assert never not in card, never
     assert card.count('xmlns="http://www.w3.org/2000/svg"') >= 1
@@ -205,7 +212,7 @@ def test_the_page_loads_nothing():
     line = good_export()
     page = replay_page.render(line, relay_host=HOST)
     assert f'content="{replay_page.POLICY}"' in page and "default-src 'none'" in replay_page.POLICY
-    shell = page.replace(embedded(page), "").replace(embedded(page, "made"), "")
+    shell = _only_inline_font(page.replace(embedded(page), "").replace(embedded(page, "made"), ""))
     for never in (" src=", " href=", "<link", "<img", "<iframe", "<object", "<embed", "@import", "url(", "fetch(",
                   "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon", "import(", "http://", "https://",
                   "innerHTML", "outerHTML", "document.write", "eval("):
