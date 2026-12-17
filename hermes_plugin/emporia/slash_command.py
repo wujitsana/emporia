@@ -539,7 +539,27 @@ def _notices_args(words: list[str]) -> tuple[str, str, str] | None:
     return None if (platform or every) and action != "on" else (action, platform, every)
 
 
-def _notices_cmd(words: list[str]) -> str | None:
+#: Where a chat command comes from that is not a messaging chat Hermes can send a job's output to.
+_NOT_A_CHAT = frozenset({"", "local", "cli", "tui", "desktop", "webapp", "web", "dashboard", "acp", "emporia",
+                         "api_server", "webhook", "email", "relay", "bot_room"})
+
+
+def _origin(platform: str, source) -> str:
+    """The chat `/emporia notices on` was typed in, as a delivery target (`platform:chat_id`), when it is a direct
+    chat with the person on a messaging platform; "" otherwise (a group would show the person's reports to everyone
+    in it; a Desktop, Webapp or phone chat is no messaging chat: the report goes by push or the home channel)."""
+    if source is None:
+        return ""
+    name = str(getattr(getattr(source, "platform", None), "value", "") or platform or "").lower()
+    chat = str(getattr(source, "chat_id", "") or "")
+    n = setup_cli._notices()
+    if (name in _NOT_A_CHAT or str(getattr(source, "chat_type", "") or "") != "dm" or getattr(source, "thread_id", None)
+            or not n._PLATFORM.fullmatch(name) or not n._CHAT.fullmatch(chat)):
+        return ""
+    return f"{name}:{chat}"
+
+
+def _notices_cmd(words: list[str], origin: str = "") -> str | None:
     """`/emporia notices …`: the report job on, off or looked at. Calls the plugin's own `notices` code (the one
     `hermes emporia notices` runs). Person-only (the dispatcher refuses everyone else before this)."""
     parsed = _notices_args(words)
@@ -553,7 +573,7 @@ def _notices_cmd(words: list[str]) -> str | None:
     if os.environ.get(setup_cli.AGENT_MARK):
         return "No change made: an agent's run does not turn the report on or off. Do it from your own chat."
     try:
-        return n.turn_on(home, platform, every) if action == "on" else n.turn_off(home)
+        return n.turn_on(home, platform or origin, every) if action == "on" else n.turn_off(home)
     except (ValueError, OSError) as e:
         return f"Notices not changed: {e}"
 
@@ -637,7 +657,7 @@ READS = {"settings": _settings, "activity": _activity, "next": _next, "games": _
          "card": _card, "pending": _pending, "pause": _pause, "resume": _resume}
 
 
-def run(raw_args: str) -> str:
+def run(raw_args: str, origin: str = "") -> str:
     """The command's whole behavior, as text (handle() adds the platform check)."""
     words = _words(raw_args)
     if words is None:
@@ -654,7 +674,7 @@ def run(raw_args: str) -> str:
     if sub in ("deny", "approve") and len(rest) == 1 and _ID.fullmatch(rest[0]):
         return _clean(_deny(rest[0]) if sub == "deny" else _approve(rest[0]))
     if sub == "notices":
-        return _clean(_notices_cmd(words[1:]) or HELP)
+        return _clean(_notices_cmd(words[1:], origin) or HELP)
     if sub == "doctor" and not rest:
         scope = [] if setup_cli.profile_name() == "default" else ["--profile", setup_cli.profile_name()]
         return _clean(_cli("doctor", *scope)[1])
@@ -701,6 +721,7 @@ def handle(raw_args: str = "", platform: str = "", source=None, **_context) -> s
     if first not in GUEST_OK and not _from_person(platform, source):
         return NOT_THE_PERSON
     try:
-        return run(raw_args)
+        origin = _origin(platform, source)
+        return run(raw_args, origin) if origin else run(raw_args)
     except Exception as e:  # noqa: BLE001 — a chat reply, never a traceback; names the error type only; a chat reply, never a traceback
         return f"/emporia failed ({type(e).__name__}). Try /emporia doctor, or `hermes emporia doctor` in a terminal."

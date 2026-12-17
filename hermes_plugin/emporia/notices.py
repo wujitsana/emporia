@@ -82,6 +82,8 @@ _TIMEOUT_S = 90
 _ID_LINE = re.compile(r"^\s*([0-9a-f]{8,32})\s+\[([^\]]+)\]\s*$")
 _NAME_LINE = re.compile(r"^\s+Name:\s*(.*?)\s*$")
 _PLATFORM = re.compile(r"[a-z][a-z0-9_]{1,31}")
+#: One chat on a platform (`platform:chat_id`, the chat `/emporia notices on` was typed in): Hermes delivers a job there.
+_CHAT = re.compile(r"-?[A-Za-z0-9_@.+=-]{1,128}")
 _ID = re.compile(r"[A-Za-z0-9_-]{3,64}")          # a payment's id, as the chat command takes it
 
 #: The script written into the profile's `scripts/` folder (a bare filename is how Hermes resolves a no-agent job's
@@ -859,7 +861,9 @@ def push_available() -> bool:
 
 
 def where(deliver: str) -> str:
-    return PLATFORM_NAMES.get(deliver, deliver)
+    """How a delivery target reads in a reply: `push` as the mobile app, `telegram:123` as this chat on telegram."""
+    name, _, chat = deliver.partition(":")
+    return f"this chat on {name}" if chat else PLATFORM_NAMES.get(deliver, deliver)
 
 
 def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str:
@@ -872,12 +876,15 @@ def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str
     if every not in EVERY:
         raise ValueError(f"{every!r} is not a cadence: one of {', '.join(EVERY)}")
     found = channels()
-    deliver = (deliver or (found[0] if found else PUSH if push_available() else "")).strip().lower()
+    deliver = (deliver or (found[0] if found else PUSH if push_available() else "")).strip()
+    platform_part, _, chat_part = deliver.partition(":")
+    deliver = platform_part.lower() + (":" + chat_part if chat_part else "")
     if not deliver:
         raise ValueError("no delivery channel: set a home channel in Hermes first (`/sethome` in the chat you want them in), "
                          "or name one: `/emporia notices on telegram`, or `/emporia notices on push` for the Hermes mobile "
                          "app (in a terminal: `hermes emporia notices on --deliver push`)")
-    if not _PLATFORM.fullmatch(deliver) or deliver == "local":
+    if not _PLATFORM.fullmatch(platform_part.lower()) or platform_part.lower() == "local" or (
+            chat_part and not _CHAT.fullmatch(chat_part)):
         raise ValueError(f"{deliver!r} is not a delivery platform name (for example telegram, discord, signal, push)")
     _write_script(home)
     base = ["cron"]

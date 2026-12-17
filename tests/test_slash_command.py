@@ -320,3 +320,32 @@ def test_web_without_an_address_says_how_to_set_one(rt):
 
 def test_web_takes_no_arguments(rt, tmp_path):
     assert sc.HELP in sc.handle("web now")
+
+
+def test_notices_on_in_a_messaging_dm_go_back_to_that_chat(monkeypatch):
+    """`/emporia notices on` typed in a direct chat on a messaging platform delivers there (like `origin`); a group,
+    a thread, a Desktop/Webapp/phone chat or a platform named in the command does not."""
+    import types
+
+    seen = []
+    n = sc.setup_cli._notices()
+    monkeypatch.setattr(n, "turn_on", lambda home, deliver="", every="": seen.append(deliver) or "on")
+    monkeypatch.setattr(sc, "_from_person", lambda platform, source: True)
+    monkeypatch.delenv(sc.setup_cli.AGENT_MARK, raising=False)
+
+    def src(platform, chat, kind="dm", thread=None):
+        return types.SimpleNamespace(platform=types.SimpleNamespace(value=platform), chat_id=chat, chat_type=kind,
+                                     thread_id=thread, user_id="u1")
+    sc.handle("notices on", platform="telegram", source=src("telegram", "123456"))
+    sc.handle("notices on every 3h", platform="telegram", source=src("telegram", "-100777", kind="group"))
+    sc.handle("notices on", platform="discord", source=src("discord", "42", thread="9"))
+    sc.handle("notices on", platform="desktop", source=None)
+    sc.handle("notices on push", platform="telegram", source=src("telegram", "123456"))
+    sc.handle("notices on", platform="telegram", source=src("telegram", "12 34; rm"))
+    assert seen == ["telegram:123456", "", "", "", "push", ""]
+
+
+def test_a_chat_target_is_checked_and_named_as_this_chat():
+    n = sc.setup_cli._notices()
+    assert n.where("telegram:123456") == "this chat on telegram" and n.where("push") != "push:"
+    assert n._CHAT.fullmatch("-1001234567890") and not n._CHAT.fullmatch("12 34") and not n._CHAT.fullmatch("a;b")
