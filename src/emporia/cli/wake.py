@@ -383,16 +383,20 @@ def _setup_notices(profile: Path, existing: bool, fast: bool) -> str:
     if state.get("choice") in ("on", "off"):
         return state["choice"]
     channels = [str(c) for c in state.get("channels") or []]
+    if not channels and state.get("push") is True:
+        channels = ["push"]                 # no home channel set, but the Hermes mobile app is paired: deliver by its `push`
     if not channels:
         print(localize("  Notices: off (Hermes has no delivery channel for this profile yet: set a home channel, "
-                       "for example `/sethome` in your chat, then `hermes emporia notices on`)."))
+                       "for example `/sethome` in your chat, or pair the Hermes mobile app, then "
+                       "`hermes emporia notices on`, or `/emporia notices on` in a chat)."))
         return ""
     channel = channels[0]
     if _TTY:
         c = sc.CHOICES["notices"]
         heading("Notices", "A daily message when something needs you, sent by Hermes to your own channel.")
         print(sc.dim(f"  {c.matters}"))
-        on = choose(c.question.replace("{channel}", f"your Hermes delivery channel ({channel})"),
+        where = "the Hermes mobile app (push)" if channel == "push" else f"your Hermes delivery channel ({channel})"
+        on = choose(c.question.replace("{channel}", where),
                     c.labels(), c.index()) == "on"
     elif fast:
         on = True

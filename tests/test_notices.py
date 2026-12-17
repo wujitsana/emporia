@@ -718,3 +718,22 @@ def test_a_profile_with_strict_on_a_non_agent_profile_and_no_config_are_not_told
     (plain / "config.yaml").write_text("model: x\n")
     assert _media(plain) == []
     assert _media(tmp_path / "profiles" / "nowhere") == []
+
+
+def test_setup_delivers_by_push_when_no_home_channel_is_set_but_the_app_is_paired(monkeypatch, tmp_path):
+    """No home channel set, the Hermes mobile app paired (`push`): setup's all-yes path turns notices on by push."""
+    import json as _json
+
+    from emporia import cli, rounds
+    ran = []
+
+    def fake(argv):
+        ran.append(argv)
+        if argv[-1] == "channel":
+            return _json.dumps({"channels": [], "choice": "", "push": True}) + "\n"
+        return "Notices are on: push\n"
+    monkeypatch.setattr(rounds, "run_hermes", fake)
+    prof = tmp_path / "profiles" / "shop"
+    prof.mkdir(parents=True)
+    assert cli._setup_notices(prof, existing=False, fast=True) == "on"
+    assert any(a[-1] == "on" for a in ran)
