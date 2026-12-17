@@ -9,7 +9,8 @@ this client signs. The relay is not asked and not trusted for it.
 from __future__ import annotations
 
 #: the relay's one refusal for a private place made unsealed (a 2.1.2 client can ask for one; ours never do)
-UNSEALED_PRIVATE = "a private {what} must be sealed: update the Emporia plugin (2.1.3 seals private places)"
+UNSEALED_PRIVATE = ("a private {what} must be sealed: ask for it with encrypted=true, or update the Emporia plugin (2.1.3 "
+                    "seals private places)")
 
 
 def unsealed_private_refusal(what: str, private: bool, encrypted: bool) -> str:
