@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import html
 
-HERMES_MIN = "1.0.0"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
+HERMES_MIN = "1.0.5"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
 
 
 def font_css() -> str:

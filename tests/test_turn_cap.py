@@ -86,7 +86,7 @@ def test_the_counter_lives_in_plugin_data_and_an_old_one_is_moved_there(home):
 def test_the_plugin_registers_the_hook_and_requires_the_hermes_that_has_it():
     root = Path(__file__).resolve().parents[1] / "hermes_plugin"
     assert 'register_hook("pre_llm_call", turn_cap.pre_llm_call)' in (root / "emporia" / "__init__.py").read_text()
-    assert 'requires_hermes: ">=1.0.0"' in (root / "emporia" / "plugin.yaml").read_text()       # 1.0 has the hook
+    assert 'requires_hermes: ">=1.0.5"' in (root / "emporia" / "plugin.yaml").read_text()       # 1.0 has the hook
 
 
 def test_a_due_game_move_uses_the_reserve_inside_the_cap_then_waits_and_is_counted_once_a_day(home, monkeypatch):

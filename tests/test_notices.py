@@ -419,7 +419,7 @@ def test_the_cron_script_runs_the_check_and_prints_what_it_prints(tmp_path):
     prof = tmp_path / "prof"
     (prof / "scripts").mkdir(parents=True)
     script = prof / "scripts" / "emporia_notices.py"
-    script.write_text(notices.SCRIPT_TEXT.replace("__HERMES__", repr(str(fake))))
+    script.write_text(notices.script_text(str(fake)))
     run = lambda: subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=30,
                                  env={**os.environ, "HERMES_HOME": "/wrong"})
     assert run().stdout == ""                                                   # silent: nothing to say

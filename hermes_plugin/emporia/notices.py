@@ -34,7 +34,8 @@ from datetime import datetime
 from pathlib import Path
 
 try:
-    from ._common import _own_server_alone, data_of, home as _home, make_folder, profile_config, profile_paths
+    from ._common import (TOOL_ENV, HERMES_ENV, _own_server_alone, base_env as _base_env, data_of, home as _home, make_folder,
+                          profile_config, profile_paths)
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -44,6 +45,7 @@ except ImportError:                                  # loaded as a bare file (te
     _home, make_folder = _common.home, _common.make_folder
     data_of, profile_paths = _common.data_of, _common.profile_paths
     _own_server_alone, profile_config = _common._own_server_alone, _common.profile_config
+    TOOL_ENV, HERMES_ENV, _base_env = _common.TOOL_ENV, _common.HERMES_ENV, _common.base_env
 
 HERE = Path(__file__).resolve().parent
 JOB_NAME = "Emporia — notices"
@@ -66,7 +68,6 @@ CLOCK_SHOWN_MAX = 5
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _GAME_LABEL = re.compile(r"[a-z0-9-]{0,40}")
 _RUN_ROW = re.compile(r"^\s*[0-9a-f]{6,64}\s+(?P<status>\w+)\s+(?:delivery=.*?\s+)?job=(?P<job>[0-9a-f]+)\b")
-_BYPASS = ("HERMES_YOLO_MODE", "HERMES_YOLO", "HERMES_ACCEPT_HOOKS", "HERMES_ACP_AUTO_APPROVE", "PYTHONHOME", "PYTHONPATH")
 _TIMEOUT_S = 90
 _ID_LINE = re.compile(r"^\s*([0-9a-f]{8,32})\s+\[([^\]]+)\]\s*$")
 _NAME_LINE = re.compile(r"^\s+Name:\s*(.*?)\s*$")
@@ -83,6 +84,8 @@ import subprocess
 from pathlib import Path
 
 HERMES = __HERMES__
+#: The environment names a `hermes` child is given (the plugin's one allowlist, written in when the script is made).
+PASS_ENV = __PASS_ENV__
 PROFILE = Path(__file__).resolve().parent.parent
 
 
@@ -92,7 +95,8 @@ def main() -> None:
         return
     try:
         out = subprocess.run([hermes, "emporia", "notices", "check"], capture_output=True, text=True, timeout=240,
-                             stdin=subprocess.DEVNULL, env={**os.environ, "HERMES_HOME": str(PROFILE)})
+                             stdin=subprocess.DEVNULL, env={**{k: v for k, v in os.environ.items() if k in PASS_ENV or k.startswith("LC_")},
+                                  "HERMES_HOME": str(PROFILE)})
     except Exception:
         return
     if out.returncode == 0 and out.stdout.strip():
@@ -101,6 +105,11 @@ def main() -> None:
 
 main()
 '''
+
+
+def script_text(hermes: str) -> str:
+    """SCRIPT_TEXT with the Hermes program and the allowlisted environment names written in."""
+    return SCRIPT_TEXT.replace("__HERMES__", repr(hermes)).replace("__PASS_ENV__", repr(tuple(TOOL_ENV + HERMES_ENV)))
 
 
 def profile_name(home: Path | None = None) -> str:
@@ -177,6 +186,11 @@ def _turn_cap():
         return mod
 
 
+def _env_of(home: Path | None = None) -> dict[str, str]:
+    """The environment of every `hermes` child: the plugin's one allowlist (`_common.base_env`), HERMES_HOME the profile's."""
+    return _base_env(home)
+
+
 def hermes_bin() -> str:
     return os.environ.get("EMPORIA_HERMES_BIN", "").strip() or shutil.which("hermes") or ""
 
@@ -186,9 +200,7 @@ def run_hermes(argv: list[str], home: Path | None = None) -> str:
     hermes = hermes_bin()
     if not hermes:
         raise OSError("no hermes on PATH")
-    env = {k: v for k, v in os.environ.items() if k not in _BYPASS}
-    if home is not None:
-        env["HERMES_HOME"] = str(home)
+    env = _env_of(home)
     try:
         out = subprocess.run([hermes, *argv], capture_output=True, text=True, timeout=_TIMEOUT_S, check=False,
                              stdin=subprocess.DEVNULL, env=env)
@@ -678,7 +690,7 @@ def script_changed(home: Path, name: str) -> bool:
 
 def _write_script(home: Path) -> Path:
     path = script_path(home)
-    text = SCRIPT_TEXT.replace("__HERMES__", repr(hermes_bin()))
+    text = script_text(hermes_bin())
     make_folder(path.parent)
     if not path.exists() or path.read_text(encoding="utf-8") != text:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o700)

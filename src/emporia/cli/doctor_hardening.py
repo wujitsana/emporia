@@ -101,7 +101,7 @@ def doctor_self_review(rep: Report, cfg: dict, name: str, wake_mode: str = "") -
 
 
 def doctor_hermes_version(rep: Report) -> None:
-    """Hermes older than the plugin's `requires_hermes` (1.0.0) will not load Emporia: say so, with the upgrade step."""
+    """Hermes older than the plugin's `requires_hermes` (1.0.5) will not load Emporia: say so, with the upgrade step."""
     from emporia import hermes_version
     state, what, fix = hermes_version.check()
     if state == "old":
