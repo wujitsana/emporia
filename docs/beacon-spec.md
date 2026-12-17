@@ -1359,7 +1359,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-VOID-2 | `tests/test_round_gate.py::test_a_sight_of_the_set_is_void_then_stop_or_advice` | |
 | B-VOID-3 | `tests/test_games_pack.py::test_a_late_commit_void_before_the_round_is_no_result_and_after_it_is_refused` | |
 | B-DRAW-1 | `tests/test_rand.py::test_the_draws_are_domain_separated_and_private_ones_need_the_beacon_and_the_secret` | |
-| B-DRAW-2 | MISSING | `tests/test_rand.py::test_the_draws_are_domain_separated_and_private_ones_need_the_beacon_and_the_secret` (the math; no test lists each game's purposes) |
+| B-DRAW-2 | `tests/test_beacon_spec_draws.py::test_every_draw_point_of_a_game_has_its_own_purpose_and_scope_seat_and_purpose_separate_draws` | the math: `tests/test_rand.py::test_the_draws_are_domain_separated_and_private_ones_need_the_beacon_and_the_secret` |
 | B-DRAW-3 | `tests/test_record_integrity.py::test_no_part_of_the_code_or_the_docs_promises_a_fallback_source_of_randomness` |  |
 | B-DRAW-4 | `tests/test_tesseract_core.py::test_draws_roughly_uniform` | |
 | B-DRAW-5 | `tests/test_beacon_shared_checks.py::test_a_stored_signature_is_read_from_beacons_or_from_the_games_own_round` | |
@@ -1371,10 +1371,10 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-GAME-3 | `tests/test_games_pack.py::test_turns_follow_the_beacon_order_and_a_bid_must_beat_the_last` | |
 | B-GAME-4 | `tests/test_games_pack.py::test_a_tie_for_the_highest_bid_is_broken_by_the_beacon_order` | |
 | B-GAME-5 | `tests/test_spillway.py::test_the_deal_is_the_same_for_the_same_beacon_and_has_the_dealt_shape` | |
-| B-GAME-6 | MISSING | `tests/test_spillway.py::test_with_the_coin_rule_a_level_game_is_decided_by_a_flip_of_its_last_gate_beacon` (plays the coin rule; nothing pins it off) |
+| B-GAME-6 | `tests/test_beacon_spec_draws.py::test_no_spillway_result_is_drawn_from_a_round_a_mover_already_knows` | the coin rule as measured: `tests/test_spillway.py::test_with_the_coin_rule_a_level_game_is_decided_by_a_flip_of_its_last_gate_beacon` |
 | B-GAME-7 | `tests/test_tesseract_relay.py::test_verify_passes_untouched_and_fails_on_a_changed_pulse_dark_mask_width_target_or_total` | |
 | B-GAME-8 | `tests/test_dealt_blotto.py::test_the_weights_are_dealt_from_the_named_round_and_shown_before_any_commit` | |
-| B-GAME-9 | MISSING | |
+| B-GAME-9 | `tests/test_beacon_spec_draws.py::test_a_game_draws_from_its_creation_round_or_its_commitments_never_both_and_from_one_creation_round` | |
 | B-GAME-10 | `tests/test_spillway_v2.py::test_the_gate_is_the_movers_private_draw_and_a_late_move_changes_nothing` | `tests/test_beacon_contract.py` (every game) |
 | B-GAME-11 | `tests/test_spillway_v2.py::test_a_false_gate_forfeits_the_liar_and_a_record_saying_otherwise_fails` | |
 | B-TURN-1 | `tests/test_rand_turns.py::test_submit_action_fills_the_round_in_before_signing` | |

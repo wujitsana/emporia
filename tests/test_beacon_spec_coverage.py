@@ -41,11 +41,8 @@ _NAMED = re.compile(r"`tests/([\w/]+\.py)::(\w+)`")
 STATUSES = ("holds", "gap (", "planned 2.1.4 (")
 
 #: Rules no test covers as written. Shrink-only: cover the rule, name the test in the table, take the id off.
-MISSING = frozenset({
-    "B-DRAW-2",
-    "B-GAME-6", "B-GAME-9",
-})
-MISSING_AT_MOST = 3
+MISSING: frozenset = frozenset()
+MISSING_AT_MOST = 0
 
 #: Rules whose test (the table names it) does not carry the id yet. Shrink-only: mark the test, take the id off.
 UNMARKED = frozenset({
