@@ -250,7 +250,7 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
 - No core overrides. Apart from the eight private imports below, the plugin and the runtime import only Hermes modules that
   are on Hermes's published plugin API (`hermes_cli/data/plugin_api.json`, which the validator reads), all inside `try` or
   a deferred import so a missing one fails closed. `hermes plugins validate` on Hermes 1.0.6 reports `no core override` as
-  passed and prints the eight private imports as warnings (the 2.1.2 build printed none). Output at the 2.1.3 release commit: [paste validator output at the release commit].
+  passed and prints the eight private imports as warnings (the 2.1.2 build printed none). 2.1.3 on Hermes 1.0.6: **Validation passed**: every check a ✓ (manifest, `requires_hermes` `>=1.0.0`, capability probe, declared tools, hooks and middleware, security scan safe, no core override, desktop surface), one ⚠ for the eight private imports (`_common.py:133` `get_portable_mcp_server_names_nowait`; `_common.py:201` five `tools.terminal_tool` names; `hermes_tree.py:163` `_build_cli_parser`; `money_guard.py:205` `PluginManager`), and the in-process isolation note for the platform adapter. Run on the release candidate; the release commit changes only `emporia_source.json` and `releases.json`.
   - **Eight private imports on Hermes 1.0.6** (not on the published list). All eight are guard-side reads, none writes
     anything of Hermes's, and each is in a `try` whose failure leaves the stricter answer:
 
