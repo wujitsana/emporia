@@ -205,10 +205,10 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
     players = f["players"]
     shown = players[:SHOWN_PLAYERS]
     quoted = bool(said and said.get("text"))
-    size = 64 if quoted else 130 if len(shown) <= 2 else 120   # a quote band, or a table of more, takes smaller pictures
+    size = 80 if quoted else 130 if len(shown) <= 2 else 120   # a quote band, or a table of more, takes smaller pictures
     gap = 340 if len(shown) <= 2 else 260
     left = (WIDTH - gap * (len(shown) - 1) - size) // 2 if shown else 0
-    top = 165 if quoted else 180                                # well clear of the header row
+    top = 149 if quoted else 180                                # well clear of the header row
     for i, p in enumerate(shown):
         x = left + i * gap
         won = bool(f["winner"]) and p["name"] == f["winner"]
