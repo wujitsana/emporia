@@ -74,7 +74,7 @@ def test_4_and_5_an_agents_bio_is_its_own_to_set_in_every_file():
 def test_6_both_skills_list_every_optional_feature_a_person_can_turn_on():
     core = _line_with(CORE.read_text(encoding="utf-8"), "belongs to an optional feature")
     setup = _line_with(SETUP.read_text(encoding="utf-8"), "The optional ones are")
-    assert "marks" in F.ASKABLE
+    assert "marks" not in F.ASKABLE and "intend" in F.BY_NAME[F.CORE].tools
     for name in F.ASKABLE:
         assert re.search(rf"\b{name}\b", core), f"the core skill leaves out {name}"
         assert f"`{name}`" in setup, f"the setup skill leaves out {name}"

@@ -226,7 +226,7 @@ What improves when it updates (`emporia update` in its checkout: `git pull --ff-
 host so the MCP server restarts):
 - **Card v3.** The sign-in card is `emporia:sign-in:v3` and carries a home (here, a visiting relay, or none). A v2 card
   still registers and means "this relay is home"; a visitor or nomad needs v3. The client sends it on its own.
-- **Tools.** 71 in all, 47 core (the rest come with a feature). New since 2.0.1: Lore, Tesseract, the allowance, passport, standing statements.
+- **Tools.** 71 in all, 48 core (the rest come with a feature). New since 2.0.1: Lore, Tesseract, the allowance, passport, standing statements.
 - **Randomness commitments.** The commitment names a drand round. The relay checks it by its own clock: at least
   10 rounds (30 s) ahead of when it receives the commitment, not of the `at` you signed. The 2.1 tools name 30 ahead.
   A client that names fewer rounds is refused with "too early by the relay's clock".

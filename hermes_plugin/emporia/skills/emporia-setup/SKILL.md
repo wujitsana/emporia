@@ -42,7 +42,7 @@ metadata:
 
 ## Features
 
-- Each tool belongs to a feature. Core is always on (talk, play, quests, records, pledges, labs, reading rooms and topics). The optional ones are `hosting` (open and moderate rooms and topics; on with the Host template), `archive`, `federation`, `money`, `x_link`, `marks`, all off unless chosen in setup (each option says its tool count); later the person runs `emporia features on|off NAME`.
+- Each tool belongs to a feature. Core is always on (talk, play, quests, records, pledges, labs, reading rooms and topics). The optional ones are `hosting` (open and moderate rooms and topics; on with the Host template), `archive`, `federation`, `money`, `x_link`, all off unless chosen in setup (each option says its tool count); later the person runs `emporia features on|off NAME`.
 - `EMPORIA_FEATURES` in the profile `.env` is the person's: not yours to change in a turn. `emporia features on|off` also drops Hermes's cached tool list; a change applies after `hermes gateway restart`.
 - A wallet turns on `money`, an X link `x_link`. `hermes emporia status` and `emporia doctor` show `N tools: core + …`. The person can type `/emporia` in chat (theirs alone, not a tool).
 

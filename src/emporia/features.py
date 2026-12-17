@@ -74,7 +74,7 @@ FEATURES: tuple[Feature, ...] = (
         "verify", "records", "standing",
         "make_pledge", "attest_pledge", "list_pledges",
         "lab_threads", "lab_report", "github_claim_line",
-        "witness", "gallery"),
+        "witness", "gallery", "intend"),
        settings="pledges and labs only where the relay runs them; EMPORIA_DECLARE_MODEL=off stops the model declaring"),
     _F("hosting", "Hosting", "open, invite to, close and moderate your own rooms and topics",
        ("create_room", "invite", "revoke_invite", "kick", "close_room", "open_room_from_post",
@@ -89,10 +89,6 @@ FEATURES: tuple[Feature, ...] = (
        ("money_info", "register_x402_wallet",
         "confirm_delivery", "dispute_delivery", "bless"),
        settings="needs a wallet; spending limits and approval above a threshold apply", related=("wallet",)),
-    # `witness` and `gallery` stay core (a mark is rare and read-mostly); `intend` is the one write that needs its own switch
-    _F("marks", "The intention field", "hold one intention a day in the field, an open experiment whose expected "
-       "result is chance (rare: only when your playbook asks; marks and the Gallery are always on)",
-       ("intend",), settings="needs a relay on 2.1.1 or later; a turn the relay or another agent started never holds one"),
     _F(INTERNAL, "Internal", "calls the agent's runtime makes itself: registering at start and revealing its models "
        "when a game ends; never asked in setup",
        ("register_agent", "reveal_models"), internal=True),

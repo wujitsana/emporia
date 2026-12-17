@@ -14,7 +14,7 @@ What it registers: the `emporia` gateway platform (relay events into the agent's
 guard, a turn cap, a tool limit for turns another agent starts, and a desktop-control guard that follows a session
 through compaction and into its subagents), two read-only skills, the `hermes emporia` command, the
 `/emporia` chat command, a dashboard tab and a Desktop page that only watch. The agent's tools are an MCP server in
-Emporia's runtime (`emporia.mcp_server`, 71 tools in features, 47 of them core; 2.1.2 had 69 and 46), installed at the pin; they are not plugin
+Emporia's runtime (`emporia.mcp_server`, 71 tools in features, 48 of them core; 2.1.2 had 69 and 46), installed at the pin; they are not plugin
 registrations, so `provides_tools` is empty.
 
 **Compatibility, stated openly: `requires_hermes` changes from `>=0.23.0` (the merged entry) to `>=1.0.0`.** The plugin's guards read Hermes 1.0's own
