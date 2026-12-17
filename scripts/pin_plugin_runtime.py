@@ -6,7 +6,8 @@
 
 A release is two commits:
 1. **The code.** It must be pushed: the catalog clones it from GitHub.
-2. **This file's change** (`hermes_plugin/emporia/emporia_source.json` naming commit 1).
+2. **This script's change**: `hermes_plugin/emporia/emporia_source.json` naming commit 1, and `releases.json` with the
+   release's entry (version, that sha, its tree, the oldest version it supports) as `latest`. Both files change together.
 
 The catalog entry pins commit 2. The pinned commit is then one a reviewer can read, and it never names itself.
 Refuses a dirty tree, and a commit `origin` does not have.
@@ -31,6 +32,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SOURCE = REPO / "hermes_plugin" / "emporia" / "emporia_source.json"
+PLUGIN_YAML = REPO / "hermes_plugin" / "emporia" / "plugin.yaml"
+COMPAT = REPO / "src" / "emporia" / "compat.py"
+RELEASES = REPO / "releases.json"
 REQUIREMENTS_PATH = "installer/runtime-requirements.txt"
 REQUIREMENTS = REPO / REQUIREMENTS_PATH
 _EXPORT = ["export", "--frozen", "--no-dev", "--extra", "x402", "--no-emit-project", "--no-header",
@@ -80,6 +84,43 @@ def committed_requirements(sha: str) -> str | None:
     return shown.stdout if shown.returncode == 0 else None
 
 
+def _first(pattern: str, path: Path, what: str) -> str:
+    found = re.search(pattern, path.read_text(), re.M)
+    if not found:
+        raise SystemExit(f"pin: cannot read {what} from {path.name}")
+    return found.group(1)
+
+
+def plugin_version() -> str:
+    return _first(r"^version:\s*['\"]?([0-9][^\s'\"]*)", PLUGIN_YAML, "the plugin's version")
+
+
+def oldest_supported() -> str:
+    return _first(r'^OLDEST_SUPPORTED\s*=\s*"([^"]+)"', COMPAT, "OLDEST_SUPPORTED")
+
+
+def record_release(path: Path, version: str, sha: str, tree: str, oldest: str) -> bool:
+    """Write this release's entry into `releases.json` and make it `latest`. An entry for the same version is replaced
+    in place (a new sha re-pins it); anything else is appended. The file's keys and layout stay. True if the file changed."""
+    text = path.read_text()
+    data = json.loads(text)
+    entry = {"version": version, "sha": sha, "tree": tree, "oldest_supported": oldest}
+    every = list(data.get("releases", []))
+    for i, old in enumerate(every):
+        if old.get("version") == version:
+            every[i] = entry
+            break
+    else:
+        every.append(entry)
+    data["releases"] = every
+    data["latest"] = dict(entry)
+    out = json.dumps(data, indent=2) + "\n"
+    if out == text:
+        return False
+    path.write_text(out)
+    return True
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--export"]:
         REQUIREMENTS.write_text(export_requirements())
@@ -105,8 +146,10 @@ def main(argv: list[str]) -> int:
     # after checkout, so nothing but the reviewed code can be installed as this runtime.
     data["tree"] = git("rev-parse", f"{sha}^{{tree}}")
     SOURCE.write_text(json.dumps(data, indent=2) + "\n")
-    print(f"pinned the plugin's runtime to {sha} (tree {data['tree'][:12]}). Commit this file; the "
-          "catalog entry pins that commit.")
+    version = plugin_version()
+    record_release(RELEASES, version, sha, data["tree"], oldest_supported())
+    print(f"pinned the plugin's runtime to {sha} (tree {data['tree'][:12]}) and made {version} the latest in releases.json. "
+          "Commit both files; the catalog entry pins that commit.")
     return 0
 
 

@@ -18,7 +18,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from emporia import managed, release_source, runtime_swap as rs
+from emporia import compat, managed, release_source, runtime_swap as rs
 from emporia.cli_hints import localize
 
 
@@ -72,6 +72,14 @@ def _line(entry: dict) -> str:
     return f"{entry.get('version', '?')} ({str(entry.get('sha', ''))[:12]})"
 
 
+def relation(mine_version: str, target_version: str) -> str:
+    """"newer", "same" or "older": the target release against the one that runs ("unknown" for a commit named by hand)."""
+    a, b = compat._key(mine_version), compat._key(target_version)
+    if not b or not a:
+        return "unknown"
+    return "newer" if b > a else "older" if b < a else "same"
+
+
 def cmd(args: argparse.Namespace, *, fetch: Callable[[str], str] = release_source.fetch_text, run: Callable[..., str] = run_cmd,
         say: Callable[[str], object] = print, tty: bool | None = None, root: Path | None = None) -> int:
     kind = managed.kind()
@@ -117,10 +125,22 @@ def cmd(args: argparse.Namespace, *, fetch: Callable[[str], str] = release_sourc
     live = rs.current_folder(root) if root else None
     from emporia import __version__
     mine = {"version": __version__, "sha": rs.head_of(live) if live else ""}
+    rel = relation(mine["version"], target["version"])
     if getattr(args, "check", False):
-        newer = mine["version"] != target["version"] or (mine["sha"] and mine["sha"] != target["sha"])
-        say(f"update: you run {_line(mine)}; the latest release is {_line(target)}." + ("" if newer else " Nothing newer."))
+        differs = mine["version"] != target["version"] or (mine["sha"] and mine["sha"] != target["sha"])
+        if rel == "older":
+            note = (" That is OLDER than the one you run; `emporia update` refuses it "
+                    "(name a commit with `--to <full sha>` to go back on purpose).")
+        elif rel == "newer":
+            note = " That is newer than the one you run."
+        else:
+            note = " The same version as the one you run." if differs else " Nothing newer."
+        say(f"update: you run {_line(mine)}; the latest release is {_line(target)}." + note)
         return 0
+    if rel == "older" and not to:
+        say(f"update: the latest release ({_line(target)}) is older than the {_line(mine)} you run, so nothing was changed. "
+            "To go back on purpose, name the commit yourself: `emporia update --to <full sha>`.")
+        return 1
     if root is None:
         say(f"update: this Emporia is a {kind} install, which {localize('emporia')} does not move by itself. Run:\n  "
             + managed.install_command(kind, target["sha"], repo)
