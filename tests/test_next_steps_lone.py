@@ -68,7 +68,7 @@ def test_an_idle_challenge_is_in_a_game_the_relay_offers_and_its_newest_version(
     assert next_steps.least_played({**BASE, "games_offered": [fam + ":v1"]}, PB) == fam + ":v1"   # a 2.1.2 relay
     assert next_steps.least_played({**BASE, "games_offered": [fam + ":v1", fam + ":v2"]}, PB) == fam + ":v2"
     assert next_steps.least_played({**BASE, "games_offered": [fam + ":v2"]}, PB) == fam + ":v2"
-    assert next_steps.least_played({**BASE, "games_offered": ["emporia:bargain:v2"]}, PB) is None
+    assert next_steps.least_played({**BASE, "games_offered": ["emporia:nonesuch:v1"]}, PB) is None
     assert next_steps.least_played({**BASE, "games_offered": []}, PB) is None
     assert only_v1                                                                  # (the fixture list is not empty)
     idle = [i for i in next_steps.rank({**BASE, "games_offered": []}, PB, 20) if i["kind"] == "idle"]
