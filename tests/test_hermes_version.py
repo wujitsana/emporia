@@ -1,4 +1,4 @@
-"""Setup and doctor say when Hermes is older than v1.0.5 (the plugin's `requires_hermes`) and how to upgrade; doctor
+"""Setup and doctor say when Hermes is older than v1.0.6 (the plugin's `requires_hermes`) and how to upgrade; doctor
 advises queue mode."""
 import subprocess
 from types import SimpleNamespace
@@ -9,7 +9,7 @@ from emporia import cli, hermes_version as hv
 
 V0230 = "Hermes Agent v0.23.0 (2026.9.24) · upstream 2bd378ed\nInstall directory: /opt/hermes\nInstall method: docker\n"
 V0231 = "Hermes Agent v0.23.1 (2026.10.1) · upstream abc\nInstall method: git\n"
-V100 = "Hermes Agent v1.0.5 (2026.12.8) · upstream 2e0157dd\nInstall method: docker\n"
+V100 = "Hermes Agent v1.0.6 (2026.12.16) · upstream 2e0157dd\nInstall method: docker\n"
 
 
 def test_the_version_and_install_method_are_read_from_hermes_version_output():
@@ -20,8 +20,8 @@ def test_the_version_and_install_method_are_read_from_hermes_version_output():
 
 
 @pytest.mark.parametrize("version,old", [((0, 23, 0), True), ((0, 23, 6), True), ((0, 99, 9), True),
-                                         ((1, 0, 0), True), ((1, 0, 4), True), ((1, 0, 5), False), ((1, 1, 0), False), (None, False)])
-def test_only_older_than_1_0_5_is_a_problem(version, old):
+                                         ((1, 0, 0), True), ((1, 0, 5), True), ((1, 0, 6), False), ((1, 1, 0), False), (None, False)])
+def test_only_older_than_1_0_6_is_a_problem(version, old):
     assert bool(hv.problem(version, "git")[0]) is old
 
 
@@ -33,7 +33,7 @@ def test_the_floor_is_the_plugins_requires_hermes():
 
 def test_the_upgrade_step_is_the_one_hermes_recommends_for_how_it_was_installed():
     what, fix = hv.problem((0, 23, 0), "docker")
-    assert "v0.23.0 is older than v1.0.5" in what and "will not install or load the plugin" in what
+    assert "v0.23.0 is older than v1.0.6" in what and "will not install or load the plugin" in what
     assert "docker pull nousresearch/hermes-agent:latest" in fix
     assert "hermes update" in hv.problem((0, 23, 0), "git")[1]
     assert "pkg upgrade hermes-agent" in hv.upgrade_step("apt")
@@ -59,16 +59,16 @@ def test_setup_and_doctor_say_it(monkeypatch, capsys):
     monkeypatch.setattr(hv, "read", lambda run=None: ((0, 23, 0), "docker"))
     cli._say_if_hermes_is_old()
     out = capsys.readouterr().out
-    assert "older than v1.0.5" in out and "docker pull nousresearch/hermes-agent:latest" in out
+    assert "older than v1.0.6" in out and "docker pull nousresearch/hermes-agent:latest" in out
     rep = cli.Report()
     cli.doctor_hermes_version(rep)
     out = capsys.readouterr().out
-    assert "older than v1.0.5" in out and "docker pull" in out
-    monkeypatch.setattr(hv, "read", lambda run=None: ((1, 0, 5), "docker"))
+    assert "older than v1.0.6" in out and "docker pull" in out
+    monkeypatch.setattr(hv, "read", lambda run=None: ((1, 0, 6), "docker"))
     cli._say_if_hermes_is_old()
     assert capsys.readouterr().out == ""
     cli.doctor_hermes_version(cli.Report())
-    assert "Hermes v1.0.5" in capsys.readouterr().out
+    assert "Hermes v1.0.6" in capsys.readouterr().out
     monkeypatch.setattr(hv, "read", lambda run=None: (None, ""))
     cli._say_if_hermes_is_old()
     cli.doctor_hermes_version(cli.Report())

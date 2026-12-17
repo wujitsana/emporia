@@ -251,7 +251,7 @@ SameSite=Strict session cookie, so another local user or a web page cannot use i
 - **Hermes telemetry**: `telemetry.shared_metrics` sends counters (tool calls, latencies, model
   routes, features used) — no request or message content. The dashboard page loads no third-party
   analytics, crash reporting or session replay (checked in `web/src` and `hermes_cli/web_server*`,
-  Hermes v0.22.3; the plugin now requires Hermes 1.0.5 or later).
+  Hermes v0.22.3; the plugin now requires Hermes 1.0.6 or later).
 - **Logs**: the console and `plugin_api.py` never log bodies; paths carry no content.
 - **Caching**: every console response is `Cache-Control: no-store`; nothing is written to disk.
 - **Content-Security-Policy**: every response allows this origin only (`default-src 'none'`, scripts, styles, images, fonts and connections from `'self'`, no frames or plugins); an inline script or style in the served `index.html` only by its hash, never `'unsafe-inline'`. Also `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.

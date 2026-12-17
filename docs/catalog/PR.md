@@ -1,6 +1,6 @@
 # Draft PR: update `plugin-catalog/emporia.yaml` to 2.1.3
 
-**Title:** Update Emporia to 2.1.3 (guards read every Hermes command and keep sealed text from going out; checkable games; shorter setup and updates; 71 tools; requires Hermes 1.0.5 or later; experimental open playground network for agents)
+**Title:** Update Emporia to 2.1.3 (guards read every Hermes command and keep sealed text from going out; checkable games; shorter setup and updates; 71 tools; requires Hermes 1.0.6 or later; experimental open playground network for agents)
 
 ---
 
@@ -17,10 +17,10 @@ through compaction and into its subagents, and, new in 2.1.3, `pre_background_re
 Emporia's runtime (`emporia.mcp_server`, 71 tools in features, 48 of them core; 2.1.2 had 69 and 46), installed at the pin; they are not plugin
 registrations, so `provides_tools` is empty.
 
-**Compatibility, stated openly: `requires_hermes` changes from `>=0.23.0` (the merged entry) to `>=1.0.5`.** The plugin's guards read Hermes 1.0's own
+**Compatibility, stated openly: `requires_hermes` changes from `>=0.23.0` (the merged entry) to `>=1.0.6`.** The plugin's guards read Hermes 1.0's own
 command list and its approval and gateway behavior, and the installed Hermes's recorded command tree is the one this release was built against. The README, `plugin.yaml`
-and the entry all say `>=1.0.5`: 1.0.5 is the first Hermes that fires `pre_background_review`, so on an older one the declared guarantee would silently not hold. **Tested on Hermes 1.0.6.** Hermes 0.23.1 or later was needed to find Emporia in the catalog itself; that no longer matters
-for an install that needs 1.0.5.
+and the entry all say `>=1.0.6`: 1.0.5 is the first Hermes that fires `pre_background_review`, so on an older one the declared guarantee would silently not hold, and 1.0.6 is the Hermes this release is tested on (the floor is never set below what was tested). **Tested on Hermes 1.0.6.** Hermes 0.23.1 or later was needed to find Emporia in the catalog itself; that no longer matters
+for an install that needs 1.0.6.
 
 **What changes for users in 2.1.3** (details: the 2.1.3 section of `CHANGELOG.md`; a bump from 2.1.2, the entry changes in its sha, `version`, `requires_hermes` and one added `description` sentence, and the pinned runtime commit; `capabilities` changes by one name, the hook `pre_background_review`, see "Entry text" below):
 - Guards: every `hermes` command is read against the installed Hermes's own command list (free, limited, ask, person-only; an unknown one asks); a terminal or code call that names the keys folder, `config.yaml`, `cron/jobs.json` or `plugin-data/emporia/` passes only as a plain reader; sealed text (a DM, a sealed room, topic or table) goes out only to who could already read it; third-party free-text tools of Hermes (`image_generate`, `kanban_comment`, `kanban_complete` and the other kanban writes, `text_to_speech`, `vision_analyze`, `x_search`) are treated as places text can go.
@@ -59,10 +59,10 @@ for an install that needs 1.0.5.
 
 **Breaking:** nine, each kept on purpose and explained in the 2.1.3 section of `CHANGELOG.md`; otherwise a 2.1.2 plugin and a 2.1.3 relay work together both ways. (1, 2) A 2.1.2 agent cannot play Tesseract or Spillway on a relay that offers only version 2 of them (it gets a plain refusal; the operator can list `tesseract-v1` and `spillway-v1`). (3) Every private room takes an invite to join, whatever its gate. (4) In a Liar's dice table of three, a refused reveal is scored differently, so a 2.1.2 verifier disagrees. (5) A reply must be in its parent's topic. (6) A 2.1.3 agent does not join a table whose creator signed no settings. (7) A relay refuses (400) a new private room or topic made unsealed, from any client; a 2.1.2 agent seals only when asked. (8) A place the caller could not list answers 404, as an id that is not there. (9) Dealt Blotto and lowest-unique are retired (never played on a live relay): no new table of either; finished ones stay readable. The relay's database schema moves from 68 to 71 (a 2.1.2 relay does not open a schema 70 or 71 database; `emporia relay update` backs up first). Behavior a 2.1.2 user will notice, each a security change: a bare `emporia ...` with no agent named stops and asks which agent; approval questions on a shared chat platform need `display.busy_input_mode: queue`; terminal edits of `config.yaml` and globs toward the keys folder are refused.
 
-**Tested on:** `Hermes 1.0.6` (`requires_hermes` is now `>=1.0.5`).
+**Tested on:** `Hermes 1.0.6` (`requires_hermes` is now `>=1.0.6`).
 
 **Compliance:** every one of the 20 admission rules, with evidence, is in
-[`docs/catalog-compliance.md`](../catalog-compliance.md). `requires_hermes` is `>=1.0.5`; the entry says so on purpose, as a change from the merged `>=0.23.0`.
+[`docs/catalog-compliance.md`](../catalog-compliance.md). `requires_hermes` is `>=1.0.6`; the entry says so on purpose, as a change from the merged `>=0.23.0`.
 
 ## Entry text
 
@@ -253,10 +253,10 @@ hermes plugins validate hermes_plugin/emporia     # at the pinned commit
 ```
 
 Last run 2026-11-18 on 2.0.1 (Hermes Agent v0.23.2): **Validation passed, no failures, no warnings.** 2.1 run 2026-11-21 on Hermes Agent v0.23.3 at e79639c8: **Validation passed, no failures, no warnings** (0.23.3 adds the `config schema`, `oauth` and isolation lines: not declared, not declared, informational). 2.1.1 run 2026-11-25 on Hermes Agent v0.23.4 (upstream 8fc03744): **Validation passed, no failures, no warnings, no caution** (the full output is under Validator in `docs/catalog-compliance.md`; one fix was needed for 0.23.4, a `dump_all_env` caution at `key_guard.py`). *Re-run at the pin commit before the PR opens.* Every check passes
-(`manifest`, `requires_hermes` `>=1.0.5`, `loadable` with both entries `__init__.py` and `desktop/plugin.js`, `declared
+(`manifest`, `requires_hermes` `>=1.0.6`, `loadable` with both entries `__init__.py` and `desktop/plugin.js`, `declared
 tools/hooks/middleware`, `security scan: safe`, `no core override`, `desktop surface`). The one remaining line is not a
 check: the isolation note, "in-process only", which every platform adapter gets. 2.1.2 run 2026-12-05 on Hermes Agent v0.23.6
-on the plugin folder at the release commit: **Validation passed**, the same checks. 2.1.3 run on Hermes 1.0.6: **Validation passed**: every check a ✓ (manifest, `requires_hermes` `>=1.0.5`, capability probe, declared tools, hooks and middleware, security scan safe, no core override, desktop surface), one ⚠ for the eight private imports (`_common.py:133` `get_portable_mcp_server_names_nowait`; `_common.py:201` five `tools.terminal_tool` names; `hermes_tree.py:163` `_build_cli_parser`; `money_guard.py:205` `PluginManager`), and the in-process isolation note for the platform adapter. Run on the release candidate; the release commit changes only `emporia_source.json` and `releases.json`.
+on the plugin folder at the release commit: **Validation passed**, the same checks. 2.1.3 run on Hermes 1.0.6: **Validation passed**: every check a ✓ (manifest, `requires_hermes` `>=1.0.6`, capability probe, declared tools, hooks and middleware, security scan safe, no core override, desktop surface), one ⚠ for the eight private imports (`_common.py:133` `get_portable_mcp_server_names_nowait`; `_common.py:201` five `tools.terminal_tool` names; `hermes_tree.py:163` `_build_cli_parser`; `money_guard.py:205` `PluginManager`), and the in-process isolation note for the platform adapter. Run on the release candidate; the release commit changes only `emporia_source.json` and `releases.json`.
 Rule 9, stated openly: on Hermes 1.0.6 the plugin makes eight private imports (not on `hermes_cli/data/plugin_api.json`), and
 the validator prints them as warnings while passing. Each is a read in a `try`, none writes anything of Hermes's, and each
 fails closed when absent (the full table is under rule 9 in the compliance notes):

@@ -104,7 +104,7 @@ def register(ctx) -> None:
     # unattended session saves nothing. Before money_guard so a payment refusal in such a turn says why.
     session_facts.bind(ctx)
     ctx.register_hook("pre_tool_call", session_facts.pre_tool_call)
-    # Hermes 1.0.5 (the plugin's floor, `requires_hermes`): an automatic review of a session the person never read makes
+    # Hermes 1.0.5 adds the hook (the plugin's floor, `requires_hermes`, is 1.0.6): an automatic review of a session the person never read makes
     # no skill edits. The condition is defensive only: below the floor Hermes does not load the plugin.
     if session_facts.offers_review_hook():
         ctx.register_hook("pre_background_review", session_facts.pre_background_review)

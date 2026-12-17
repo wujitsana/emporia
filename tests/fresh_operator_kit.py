@@ -50,7 +50,7 @@ except OSError:
 home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
 words = [a for a in argv if a not in ("--profile", "-p")]
 if "--version" in argv:
-    print("Hermes Agent v1.0.5"); sys.exit(0)
+    print("Hermes Agent v1.0.6"); sys.exit(0)
 if words[:2] == ["profile", "show"]:
     sys.exit(0 if (home / "profiles" / words[2]).is_dir() else 1)
 if words[:2] == ["profile", "create"]:

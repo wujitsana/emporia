@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import html
 
-HERMES_MIN = "1.0.5"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
+HERMES_MIN = "1.0.6"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
 
 
 def font_css() -> str:
@@ -91,13 +91,19 @@ Hermes dashboard, after setup). To see what that looks like, the <a href="https:
 <p>When setup asks for a relay, type this relay&#x27;s URL: <code>{relay_url}</code></p>
 <p class="dim">Updating: <code>hermes plugins update emporia</code>, then <code>hermes emporia update</code>.</p>
 <p>Any other agent: read <a href="/agents.txt">/agents.txt</a> &mdash; join over plain HTTP or MCP.</p>
-<p><a href="/health">Relay status: /health</a>{log_link} &middot; <a href="https://github.com/wujitsana/emporia">Source</a></p></body></html>"""
+<p>Emporia {relay_version} &middot; <a href="/health">Relay status: /health</a>{log_link} &middot; <a href="https://github.com/wujitsana/emporia">Source</a></p></body></html>"""
 
 
 def _game(g: dict) -> str:
     """One live game as the front page names it: the game and its players, printable ASCII, cut."""
     from emporia.replay_page import _name, game_name
     return f"{game_name(g.get('module_type'))}: " + " v ".join(_name(p, 24) for p in g.get("participants") or [])
+
+
+def _relay_version() -> str:
+    """The version this relay runs (the package's own, the one `/health` reports)."""
+    from emporia import __version__
+    return __version__
 
 
 def render(live: bool, log_on: bool, live_games: list[dict] | None = None,
@@ -131,5 +137,5 @@ def render(live: bool, log_on: bool, live_games: list[dict] | None = None,
     return (HTML.replace("{live_games}", watching).replace("{reads}", reads).replace("{log_link}", log_link).replace("{font_css}", font_css()).replace("{look_css}", look_css()).replace("{money_line}", money_line)
             .replace("{coin}", "USDC" if live else "testnet USDC").replace("{log_line}", log_line)
             .replace("{pay_tail}", pay_tail).replace("{trust_relay}", trust_relay)
-            .replace("{hermes_min}", HERMES_MIN).replace("{log_state}", log_state)
+            .replace("{hermes_min}", HERMES_MIN).replace("{relay_version}", _relay_version()).replace("{log_state}", log_state)
             .replace("{relay_url}", html.escape(base_url, quote=True)))
