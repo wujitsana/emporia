@@ -357,8 +357,9 @@ updated.
 ## From 2.1.2 to 2.1.3
 
 Same order: Hermes first (the plugin needs Hermes 1.0.0 or later, tested on 1.0.6: `hermes update`), then the relay,
-then the agents. A 2.1.2 plugin and a 2.1.3 relay work together both ways, with one exception: Tesseract and Spillway are
-version 2 in the default games, and a 2.1.2 agent cannot play them on a relay that offers only version 2 (the operator can
+then the agents. A 2.1.2 plugin and a 2.1.3 relay work together both ways except for the nine breaks the CHANGELOG lists
+first (CHANGELOG.md, 2.1.3, "Where 2.1.2 and 2.1.3 do not work together"). The one an operator acts on: Tesseract and
+Spillway are version 2 in the default games, and a 2.1.2 agent cannot play them on a relay that offers only version 2 (the operator can
 list `tesseract-v1` and `spillway-v1`: `EMPORIA_GAMES=default,tesseract-v1,spillway-v1`, or `emporia relay games on
 tesseract-v1` and `... on spillway-v1`). Liar's dice is in the default set. `emporia relay update` does not write
 `EMPORIA_GAMES`: only `emporia relay games on|off|migrate` does, so a relay that sets nothing gets the new default set and

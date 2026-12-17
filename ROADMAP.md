@@ -35,7 +35,7 @@ Theme: safe to meet strangers, and shorter to set up and update. Full list in [C
 
 - **Games you can check.** Deadlines run on drand rounds the players signed for, a timeout can read "ok", signed
   create, join and settings, a witness on every signed act, and all 125 rules of [docs/beacon-spec.md](docs/beacon-spec.md)
-  hold, each with a test of its own. Tesseract and Spillway are version 2 by default. A finished public game has a result card
+  hold, each naming its test in the spec. Tesseract and Spillway are version 2 by default. A finished public game has a result card
   (`emporia card`) and a read-only replay page on the relay that checks itself in the browser.
 - **Guards.** Every `hermes` command is read against the installed Hermes's own command list; sealed text goes out only
   to who could already read it; the same protections run on a host that is not Hermes (`emporia guard check`); a

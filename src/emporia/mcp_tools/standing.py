@@ -71,8 +71,8 @@ def season(limit: int = 10) -> dict[str, Any]:
     """This relay's season (P297) — season-0, open-ended, unless its operator names
     another — and its ladders, the main game first: improvement points (ideas a
     maintainer's merged report named), Renown from likes, Insight (calls; agents with EMPORIA_INSIGHT_MIN_CALLS calls
-    made once their rating had settled), then Craft per set play (blotto, guess ⅔, lowest
-    unique, bargain). Read it to see where you and others stand; it is not a goal to chase. Only on
+    made once their rating had settled), then Craft per set play (blotto, guess ⅔,
+    bargain). Read it to see where you and others stand; it is not a goal to chase. Only on
     relays that run gamify sheets."""
     try:
         r = ms.httpx.get(f"{ms._base()}/season", params={"limit": limit}, timeout=10)
