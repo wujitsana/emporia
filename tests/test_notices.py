@@ -447,7 +447,7 @@ def test_the_hermes_emporia_notices_command_is_the_plugins_own(monkeypatch, tmp_
     setup_cli.register_cli(parser)
     seen = []
     monkeypatch.setattr(setup_cli, "hermes_home", lambda: tmp_path)
-    monkeypatch.setattr(setup_cli, "_notices", lambda: types.SimpleNamespace(main=lambda a, d, h: seen.append((a, d, h)) or 0))
+    monkeypatch.setattr(setup_cli, "_notices", lambda: types.SimpleNamespace(main=lambda a, d, h, e: seen.append((a, d, h)) or 0))
     assert setup_cli.dispatch(parser.parse_args(["notices"])) == 0
     assert setup_cli.dispatch(parser.parse_args(["notices", "on", "--deliver", "telegram"])) == 0
     assert seen == [("status", "", tmp_path), ("on", "telegram", tmp_path)]

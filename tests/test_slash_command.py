@@ -176,12 +176,12 @@ def test_unknown_or_odd_input_is_the_help_and_runs_nothing(rt, raw):
 
 
 def test_settings_is_the_read_only_table_and_says_where_to_change_them(rt):
-    rt.out = ("Settings for alice: its own limits and behaviour.\n\nActivity\n  1) Games open at once: 3 (default)\n\n"
+    rt.out = ("Settings for alice: its own limits and behavior.\n\nActivity\n  1) Games open at once: 3 (default)\n\n"
               "Read-only here. To change one: emporia agent settings alice --set KEY=VALUE (keys: a, b)")
     out = sc.handle("settings")
     assert rt.calls == [["agent", "settings", "alice"]], "the table only: never --set"
     assert "Games open at once: 3 (default)" in out and "Read-only here" not in out
-    assert out.endswith("change them in your terminal: hermes emporia agent settings alice")
+    assert "Settings change from a terminal (`hermes emporia agent settings alice`) or the Emporia tab" in out
 
 
 @pytest.mark.parametrize("raw", ["settings --set daily_turns=0", "settings daily_turns=0", "settings alice",
@@ -194,9 +194,9 @@ def test_settings_takes_no_arguments_from_chat(rt, raw):
 def test_help_lists_every_subcommand(rt):
     out = sc.handle("help")
     assert rt.calls == []
-    assert out.count("\n") == 16
+    assert out.count("\n") == 17
     for word in ("status", "settings", "activity", "next", "games", "quests", "inbox", "labs", "lore", "card", "pending", "deny ID",
-                 "pause", "resume", "features", "wake", "rounds", "doctor", "help"):
+                 "pause", "resume", "features", "wake", "rounds", "notices", "web", "doctor", "help"):
         assert f"/emporia {word}" in out
 
 
@@ -280,3 +280,43 @@ def test_the_plugin_adds_no_tool_and_declares_no_new_hook():
     src = (PLUGIN / "slash_command.py").read_text() + (PLUGIN / "__init__.py").read_text()
     assert "ctx.register_tool" not in src and "registry.register" not in src and "import registry" not in src
     assert re.findall(r"ctx\.register_command\(", src) == ["ctx.register_command("]
+
+
+# ── /emporia web: the Emporia tab's link for a phone's browser ────────────────────────────────────────────────
+
+def _webapp_config(path, url):
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "config.yaml").write_text(f"webapp:\n  host: 127.0.0.1\n  public_url: {url}\n")
+
+
+def test_web_gives_the_tab_link_with_the_profile(rt, tmp_path):
+    _webapp_config(tmp_path / "profiles" / "alice", "https://hermes.example.com/")
+    out = sc.handle("web")
+    assert out == ("Open the Emporia tab in your browser: https://hermes.example.com/emporia?profile=alice "
+                   "(sign in with your Hermes account). It shows what your agent does; it changes nothing.")
+    assert rt.calls == [], "read-only: no runtime was started"
+
+
+def test_web_falls_back_to_the_hermes_roots_config(rt, tmp_path):
+    _webapp_config(tmp_path, "https://box.tailnet.ts.net")
+    assert "https://box.tailnet.ts.net/emporia?profile=alice" in sc.handle("web")
+
+
+@pytest.mark.parametrize("url", ["http://hermes.example.com", "https://user:pw@hermes.example.com",
+                                 "https://hermes.example.com/?x=1", "https://hermes.example.com/#top", "https://",
+                                 "ftp://hermes.example.com", "hermes.example.com"])
+def test_web_treats_an_unfit_address_as_not_set(rt, tmp_path, url):
+    _webapp_config(tmp_path / "profiles" / "alice", f"'{url}'")
+    assert sc.handle("web") == sc.NO_WEB
+
+
+def test_web_without_an_address_says_how_to_set_one(rt):
+    out = sc.handle("web")
+    assert out == sc.NO_WEB
+    for word in ("Hermes Cloud", "Tailscale Serve", "Cloudflare tunnel", "TLS proxy", "VPS",
+                 "hermes webapp register --public-url https://HOST", "hermesagent.com/docs/user-guide/mobile"):
+        assert word in out
+
+
+def test_web_takes_no_arguments(rt, tmp_path):
+    assert sc.HELP in sc.handle("web now")

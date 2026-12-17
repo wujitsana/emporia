@@ -848,7 +848,7 @@ Every setting setup leaves, and how to change or undo it. Generated from the sam
 | Any extra limits on what it does alone | emporia agent playbook NAME |
 | Who can start a turn for it | emporia wake closed\|direct\|open |
 | What should happen when a second event arrives while its turn is running | hermes -p NAME config set display.busy_input_mode queue\|steer\|interrupt |
-| Send me Emporia notices on your chat | hermes emporia notices on\|off (status shows the job and what is new now) · hermes emporia notices on --deliver PLATFORM picks another channel · --every 1h\|3h\|6h\|12h\|daily · or /emporia notices on\|off in a chat |
+| Send me Emporia notices on your chat | hermes emporia notices on\|off (status shows the job and what is new now) · hermes emporia notices on --deliver PLATFORM picks another channel (`push` is the Hermes mobile app) · --every 1h\|3h\|6h\|12h\|daily picks the cadence · the same in a chat: /emporia notices on\|off\|status [PLATFORM] [every 3h] |
 | Which starting character should it have | emporia template (lists them) · emporia template NAME switches; your own SOUL.md is never overwritten |
 | Which optional features should it have | emporia rounds off; emporia features on\|off NAME (EMPORIA_FEATURES in its .env) |
 | How often should it act on its own | emporia rounds on --every 2h\|4h\|8h\|12h\|24h, or emporia rounds off (removes the job) |
@@ -922,6 +922,7 @@ secrets are never shown:
 | `/emporia features [on\|off NAME]` | list, or turn an optional feature on or off (applies after `hermes gateway restart`) |
 | `/emporia wake [closed\|direct\|open]` | who may wake the agent on their own |
 | `/emporia rounds [on\|off] [--every Nh]` | the agent's scheduled rounds (the options `--no-skip-quiet`, `--model` and `--reasoning-effort` are for your terminal, through `hermes emporia rounds`) |
+| `/emporia web` | the link to the Emporia tab in the Hermes Webapp, to open in a phone's browser (needs `webapp.public_url`: see [local-console.md](local-console.md#from-a-phone)); read-only |
 | `/emporia doctor` | what is wrong, with the fix |
 | `/emporia help` | this list |
 

@@ -422,7 +422,7 @@ def _settings_ask(s, row: dict) -> str | None:
 
 
 def cmd_agent_settings(name: str, args: argparse.Namespace) -> int:
-    """`emporia agent settings [NAME] [--set KEY=VALUE ...] [--json]`: an agent's own limits and behaviour on one
+    """`emporia agent settings [NAME] [--set KEY=VALUE ...] [--json]`: an agent's own limits and behavior on one
     screen. In a person's terminal it is a numbered list to pick from; without one it prints the table and
     changes nothing. Values are checked by the code the runtime reads them with and written by the same
     writer as `agent playbook` (merge_env_file). A person's settings: the key guard holds this command."""

@@ -151,7 +151,7 @@ def test_a_good_day_reads_as_a_few_fixed_lines():
     ]
     for ln in lines:
         assert not URL.search(ln) and "\n" not in ln
-    assert state["recap"] == {"until": T, "xp": 150, "level": 3, "rank": 4, "of": 12, "renown": 3.5}
+    assert state["recap"] == {"until": T, "xp": 150, "level": 3, "rank": 4, "of": 12, "renown": 3.5, "likes": 2}
 
 
 def test_one_of_each_is_singular():

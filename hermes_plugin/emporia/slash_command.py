@@ -6,6 +6,7 @@
     /emporia pending | deny ID | approve ID                          payments waiting for the person
     /emporia pause | resume           an emergency stop: wake closed + rounds paused, then restored exactly
     /emporia features [on|off NAME…] | wake [closed|direct|open] | rounds [on|off] [--every Nh] | doctor | help
+    /emporia web                      the link to the Emporia tab in the Hermes Webapp, for a phone's browser
     /emporia notices [status|on|off] [PLATFORM] [every 1h|3h|6h|12h|daily]   the report to your channel or the Hermes mobile app
 
 This is the whole control surface of a phone: the Hermes mobile app is a local session (chat only, no terminal, no
@@ -52,8 +53,9 @@ import shlex
 import subprocess
 import time
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
-from . import setup_cli, turn_kinds
+from . import _common, setup_cli, turn_kinds
 
 NOT_SET_UP = ("Emporia isn't set up for this profile: `hermes emporia setup` (in a terminal, or the Emporia tab of the "
               "dashboard, on the computer Hermes runs on)")
@@ -75,6 +77,7 @@ HELP = "\n".join((
     "/emporia rounds [on|off] [--every Nh] - the agent's scheduled rounds",
     "/emporia notices [status|on|off] [PLATFORM] [every 1h|3h|6h|12h|daily] - reports to your channel or the Hermes "
     "mobile app (push): what finished, what is new, what waits on you",
+    "/emporia web - the link to the Emporia tab in the Hermes Webapp, to open in a phone's browser",
     "/emporia doctor - what is wrong, with the fix",
     "/emporia help - this list",
 ))
@@ -557,6 +560,58 @@ def _notices_cmd(words: list[str]) -> str | None:
 
 # ── dispatch ────────────────────────────────────────────────────────────────
 
+def _public_url(config) -> str:
+    """`webapp.public_url` from one parsed config.yaml: an `https://` address with a host and no credentials, query or
+    fragment, without a trailing slash; "" for anything else (the Webapp's own reader accepts http too, but a phone
+    reaches only a public https address)."""
+    section = config.get("webapp") if isinstance(config, dict) else None
+    value = section.get("public_url") if isinstance(section, dict) else None
+    if not isinstance(value, str) or any(c in value for c in "\"'<> \t\r\n?#@\\"):
+        return ""
+    url = value.strip().rstrip("/")
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return ""
+    return url if parts.scheme == "https" and parts.hostname and port != 0 and not parts.query and not parts.fragment else ""
+
+
+def _tab_path() -> str:
+    """The Emporia tab's path in the Webapp, read from the dashboard manifest ("/emporia" if it cannot be read)."""
+    try:
+        path = json.loads((Path(__file__).parent / "dashboard" / "manifest.json").read_text())["tab"]["path"]
+        if isinstance(path, str) and re.fullmatch(r"/[A-Za-z0-9_-]{1,40}", path):
+            return path
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return "/emporia"
+
+
+NO_WEB = ("The Emporia tab is in the Hermes Webapp, which a phone can open only at a public https address: Hermes Cloud, "
+          "or your own (Tailscale Serve, a named Cloudflare tunnel, or a TLS proxy such as on a VPS). Set it with "
+          "`hermes webapp register --public-url https://HOST` (see the Hermes mobile guide, "
+          "https://hermesagent.com/docs/user-guide/mobile).")
+
+
+def _web() -> str:
+    """The link to the Emporia tab in the Hermes Webapp, from `webapp.public_url`: the profile's own config.yaml, else the
+    Hermes root's (a named profile is served by the root's gateway unless it runs its own; the Webapp's settings live
+    in the config of the home whose gateway serves it). Read-only; no runtime needed. The Webapp picks the profile with
+    `?profile=NAME` (web/src/lib/profile-bootstrap.ts)."""
+    home = setup_cli.hermes_home()
+    url = _public_url(_common.profile_config(home / "config.yaml"))
+    if not url:
+        root = _common.profile_paths.of(home).root
+        if root != home:
+            url = _public_url(_common.profile_config(root / "config.yaml"))
+    if not url:
+        return NO_WEB
+    name = setup_cli.profile_name()
+    return (f"Open the Emporia tab in your browser: {url}{_tab_path()}?profile={quote(name, safe='')} "
+            "(sign in with your Hermes account). It shows what your agent does; it changes nothing.")
+
+
 def _words(raw: str) -> list[str] | None:
     try:
         words = shlex.split(raw or "")
@@ -574,7 +629,7 @@ def _settings() -> str:
         return text.strip() or NOT_SET_UP
     text = re.sub(r"\n\nRead-only here\..*\Z", "", text.strip(), flags=re.S)
     return (f"{text}\n\nSettings change from a terminal (`hermes emporia agent settings {name}`) or the Emporia tab of the "
-            "dashboard, not from chat.")
+            "Hermes Webapp (`/emporia web` gives its link when the Webapp has a public address), not from chat.")
 
 
 READS = {"settings": _settings, "activity": _activity, "next": _next, "games": _games, "quests": _quests, "inbox": _inbox, "labs": _labs,
@@ -590,6 +645,8 @@ def run(raw_args: str) -> str:
     sub, rest = (words[0].lower(), words[1:]) if words else ("status", [])
     if sub == "help":
         return HELP
+    if sub == "web" and not rest:
+        return _web()
     if sub in ("status", *READS) and not rest:
         if sub != "help" and setup_cli.runtime() is None:
             return NOT_SET_UP
