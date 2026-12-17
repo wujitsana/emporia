@@ -716,11 +716,14 @@
 .TesseractPanel_howSummary_135rs:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
 @media (min-width: 900px) { .TesseractPanel_framed_135rs .TesseractPanel_graph_135rs svg { max-height: max(18rem, calc(100dvh - 38rem)); } }
 /* The few global rules the Arena's boards take from dashboard.css, and this page's own step-through. */
-/* The page is dark (replay_files/page.css): the theme tokens the boards read, set on the boards' own box, never on the page. */
+/* The theme tokens the boards read, taken from the page's own colors (replay_page.brand_style sets --bg --panel --line --ink --dim --ok --open
+   by the reader's system setting, dark or light green), so the boards follow the page in both modes. The fallbacks are the dark look, for a
+   page that sets none. Set on the boards' own box, never on the page. */
 .pb {
-  --theme-background: #0c0f0c; --theme-text: #e6efe6; --theme-text-subdued: #9aa89a; --theme-border: #2a352a;
-  --theme-border-subdued: #2a352a; --theme-focused-foreground: #2ae13f; --theme-warning: #f5c518;
-  --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --e-rule: #2a352a;
+  --theme-background: var(--bg, #0c0f0c); --theme-text: var(--ink, #e6efe6); --theme-text-subdued: var(--dim, #9aa89a);
+  --theme-border: var(--line, #2a352a); --theme-border-subdued: var(--line, #2a352a); --theme-focused-foreground: var(--ok, #2ae13f);
+  --theme-warning: var(--open, #f5c518);
+  --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --e-rule: var(--line, #2a352a);
   color: var(--theme-text); font-family: var(--font-family-mono);
 }
 .pb *, .pb *::before, .pb *::after { box-sizing: border-box; }
