@@ -42,6 +42,7 @@ ALLOWED = {
     "hermes_plugin/emporia/desktop_guard.py": "reads the cua store roots, read-only (twin of desktop_control)",
     "hermes_plugin/emporia/guard_facts.py": "data: the guard's table of folder names; no path is resolved",
     "hermes_plugin/emporia/guard_judge.py": "reads a call's text (it spells `~`, the home, the way the call would); resolves no profile",
+    "hermes_plugin/emporia/guard_settings.py": "judges whether a HERMES_HOME= value a call sets is a throwaway test home: the profile marks are data, the active home is `_common.home()` (the variable only when there is none, to compare); resolves no profile",
     "hermes_plugin/emporia/guard_paths.py": "data: the guard's table of folder and file names a path word is compared with; no path is resolved",
     "hermes_plugin/emporia/hermes_policy.py": _R7,
     "hermes_plugin/emporia/job_call.py": _R7,

@@ -14,7 +14,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from emporia import game_export, identity, rand, wire
+from emporia import game_export, identity, rand, replay_page, wire
+from emporia.game_kit import liars_read
+from emporia.mcp_tools import sessions as mcp_sessions
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionAction, SessionState
 from emporia.modules import liars_dice as LD
@@ -314,3 +316,35 @@ def test_the_export_shows_who_entered_the_game_and_a_forged_join_fails():
     rep = game_export.verify_line(older, relay_key=older["referee"]["relay_public_key"])
     assert rep["verdict"] == "unverified" and _status(rep, "join_signature") == ["unchecked"]   # nothing fails; joins unsigned
     assert rep["joins_coverage"] == "not_assessed" and good_export()["creation"]["joins"]   # stripped: not assessed, not "complete"
+
+
+# ---- the Liar's dice decision read, on a finished game (test_liars_read.py holds the read itself) -----------------------
+
+def test_a_finished_games_agent_result_carries_the_lines(client):
+    sid, agents = _finished(client)
+    d = client.get(f"/sessions/{sid}").json()
+    mcp_sessions._with_decision_read(d)
+    want = liars_read.read(d["state"]["data"], d["outcome"])
+    assert want and d["decision_read"]["lines"] == want["lines"] and want["lines"]
+    assert set(d["decision_read"]["players"]) == set(agents)
+    caller = next(a for a in agents if want["players"][a]["call"])
+    assert d["decision_read"]["players"][caller]["call"]["odds"] == want["players"][caller]["call"]["odds"]
+    running = {"status": "active", "module_type": DICE, "outcome": d["outcome"], "state": d["state"]}
+    mcp_sessions._with_decision_read(running)
+    assert "decision_read" not in running
+
+
+def test_the_replay_page_shows_the_lines_for_a_finished_public_game(client):
+    sid, agents = _finished(client)
+    line = next(json.loads(x) for x in client.get("/games/export", params={"module": DICE, "limit": 200,
+                "since": f"1999-{sid}"}).text.splitlines() if json.loads(x)["session_id"] == sid)
+    want = liars_read.read(line["final_state"]["data"], line["result"])
+    assert want and want["lines"]
+    page = client.get(f"/replay/{sid}")
+    assert page.status_code == 200
+    assert "<h2>Decision read</h2>" in page.text
+    for text in want["lines"]:
+        assert f"<li>{text}</li>" in page.text
+    assert replay_page.render(line, relay_host=rs._own_host()).count("<li>") >= len(want["lines"])
+    assert "Decision read" not in replay_page.render({**line, "result": {**line["result"], "termination": "forfeit"}})
+    assert "<script>" not in "".join(want["lines"])

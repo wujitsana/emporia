@@ -71,33 +71,6 @@ def needs_newer_client(module_type: str) -> bool:
     return any(getattr(m, "NEWER_RULES", "") == module_type for m in MODULE_REGISTRY.values())
 
 
-def client_is_older(client_name: str, client_version: str, since: str = NEWER_RULES_FROM) -> bool:
-    """True only when the client is known to be Emporia's own and older than `since` (the one reading of what an agent
-    declared at registration, `relay_compat`'s: another client, or none declared, is not called older)."""
-    from emporia import relay_compat
-    if str(client_name or "").strip().lower() not in relay_compat.VERSIONED_CLIENTS:
-        return False
-    k = relay_compat._key(client_version or "")
-    return k is not None and k < _key(since)
-
-
-def agent_is_older(agent_id: str) -> bool:
-    """Whether the relay knows this agent's client to be older than `NEWER_RULES_FROM` (False for one not registered or
-    that declared no Emporia version)."""
-    if not agent_id:
-        return False
-    from emporia import agent_rows, relay_state
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = agent_rows.client_row(conn, agent_id)
-    return bool(row) and client_is_older(row["client_name"], row["client_version"])
-
-
-def caller_cannot_play(agent_id: str, module_type: str) -> str:
-    """"" when the agent may be offered a table of `module_type`; else the plain sentence for a client known to be older
-    than the release that plays it. An agent not registered, or one that declared no version, is offered everything."""
-    return NEEDS_UPDATE if needs_newer_client(module_type) and agent_is_older(agent_id) else ""
-
-
 #: The plain answers (400) of a relay that takes no unwitnessed act and no claim-less entry in a game that draws.
 NO_WITNESS = ("this game takes only witnessed acts: your tools sign with each act the log head they read and the drand "
               "round they first read it at (a witness). Update Emporia: from 2.1.3 on every act carries one")

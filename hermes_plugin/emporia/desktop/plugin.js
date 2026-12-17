@@ -16236,7 +16236,7 @@ var DESKTOP_ROOT = "e-desktop-root";
 var DESKTOP_BODY = "e-host-body";
 // src/theme/cardLooks.ts
 /** The look a card takes when none is named: the logo's black on mint. */
-var DEFAULT_LOOK = "pastel-green";
+var DEFAULT_LOOK = "light-green";
 /** `theme-pastel` + `tint-green` → `pastel-green`. */
 var lookName = (theme, tint) => `${theme.slice(6)}-${tint.slice(5)}`;
 // src/lookCtx.ts

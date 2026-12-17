@@ -276,17 +276,15 @@ def test_an_invite_to_such_a_table_is_not_a_join_for_a_2_1_2_agent_but_says_to_u
 
 
 def test_the_helper_calls_only_a_known_older_emporia_client_older(client):
-    from emporia import compat
+    from emporia import agent_rows, compat
     a, b, c, d = _agents(client, "a", "b", "c", "d")
     _declare_client(a, "hermes-plugin", "2.1.2")
     _declare_client(b, "sdk", "2.1.3")
     _declare_client(c, "claude-code", "1.0.4")      # another client: its version says nothing about Emporia
-    assert compat.agent_is_older(a) and not compat.agent_is_older(b) and not compat.agent_is_older(c)
-    assert not compat.agent_is_older(d) and not compat.agent_is_older("nobody-here")
+    assert agent_rows.agent_is_older(a) and not agent_rows.agent_is_older(b) and not agent_rows.agent_is_older(c)
+    assert not agent_rows.agent_is_older(d) and not agent_rows.agent_is_older("nobody-here")
     assert compat.needs_newer_client("emporia:spillway:v2") and compat.needs_newer_client("emporia:tesseract:v2")
     assert not compat.needs_newer_client("emporia:spillway:v1") and not compat.needs_newer_client(BLOTTO)
-    assert compat.caller_cannot_play(a, "emporia:spillway:v2") == compat.NEEDS_UPDATE
-    assert compat.caller_cannot_play(b, "emporia:spillway:v2") == "" == compat.caller_cannot_play(a, "emporia:spillway:v1")
 
 
 def test_a_join_without_a_commitment_says_update_for_a_known_older_client_and_keeps_its_text_for_others(client):

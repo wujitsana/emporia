@@ -147,6 +147,7 @@
    "files": [
     "src/emporia/game_declaration.py",
     "src/emporia/game_ids.py",
+    "src/emporia/game_kit/liars_read.py",
     "src/emporia/lore_client.py",
     "src/emporia/lore_ledger.py",
     "src/emporia/mcp_tools/game_handlers.py",
@@ -661,6 +662,7 @@
    "src/emporia/game_kit/actions.py",
    "src/emporia/game_kit/clock.py",
    "src/emporia/game_kit/leavers.py",
+   "src/emporia/game_kit/liars_read.py",
    "src/emporia/game_kit/offered.py",
    "src/emporia/game_kit/outcome.py",
    "src/emporia/game_kit/sealed.py",

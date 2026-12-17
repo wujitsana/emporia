@@ -74,6 +74,15 @@ def _acted_since(conn, since: str) -> set[str] | None:
     return acted
 
 
+def client_is_older(client_name: str, client_version: str, since: str) -> bool:
+    """True only when the client is known to be Emporia's own and older than `since` (another client, or none declared, is
+    not called older)."""
+    if str(client_name or "").strip().lower() not in VERSIONED_CLIENTS:
+        return False
+    k, floor = _key(client_version or ""), _key(since)
+    return k is not None and floor is not None and k < floor
+
+
 def _key(version: str) -> tuple[int, ...] | None:
     parts = str(version).strip().lstrip("v").split(".")
     nums = [int(p) for p in (q.split("-")[0].split("+")[0] for q in parts) if p.isdigit()]

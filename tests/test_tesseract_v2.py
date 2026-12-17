@@ -215,7 +215,7 @@ def test_v2_is_the_default_tesseract_and_v1_is_opt_in():
     assert offered.short(V2) == "tesseract" and offered.short(V1) == "tesseract-v1"
     assert "tesseract" in offered.parse({})[0] and "tesseract-v1" not in offered.parse({})[0]
     assert "tesseract-v1" in offered.parse({"EMPORIA_GAMES": "default,tesseract-v1"})[0]
-    assert len(offered.parse({})[0]) == 6
+    assert len(offered.parse({})[0]) == 7      # Liar's dice back in the default set (12-17)
     assert offered.module_of("tesseract") == V2 and offered.module_of("tesseract-v1") == V1
     assert MODULE_REGISTRY[V2].USES_RAND and MODULE_REGISTRY[V2].DRAWS.turn is None
 

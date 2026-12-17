@@ -61,4 +61,4 @@ def test_a_labs_room_follows_the_same_rule():
         conn.execute(f"INSERT INTO labs ({','.join(values)}) VALUES ({','.join('?' * len(values))})", list(values.values()))
         ref = {"kind": "gh_issue", "id": f"{repo}#7"}
         assert post_routes._object_problem(conn, MEMBER, ref, {}) is None
-        assert post_routes._object_problem(conn, STRANGER, ref, {})[0] == 403
+        assert post_routes._object_problem(conn, STRANGER, ref, {})[0] == 404     # a private room's lab answers as missing

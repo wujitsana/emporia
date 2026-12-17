@@ -27936,7 +27936,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	var init_cardLooks = __esmMin((() => {
 		init_themes();
 		init_tokens$1();
-		DEFAULT_LOOK = "pastel-green";
+		DEFAULT_LOOK = "light-green";
 		lookName = (theme, tint) => `${theme.slice(6)}-${tint.slice(5)}`;
 	}));
 	// src/lookCtx.ts

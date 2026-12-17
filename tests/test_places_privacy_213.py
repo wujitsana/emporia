@@ -54,7 +54,9 @@ def _legacy_post(author, text, *, reply_to=None, quote_of=None):
 def _logged(client, needle) -> list[dict]:
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         translog.fold_all(conn)
-    entries = client.get("/log/entries", params={"start": 0, "limit": 5000}).json()["entries"]
+        size = conn.execute("SELECT COALESCE(MAX(idx) + 1, 0) FROM translog_leaves").fetchone()[0]
+    # the newest leaves (the route gives at most 1000 a read): a full run's log holds many more than this test made
+    entries = client.get("/log/entries", params={"start": max(0, size - 1000), "limit": 1000}).json()["entries"]
     return [e["record"] for e in entries if needle in json.dumps(e["record"])]
 
 

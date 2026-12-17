@@ -23,14 +23,13 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from emporia import compat, frame_types, notices, operators, relay_modules, table_invites
+from emporia import agent_rows, compat, frame_types, notices, operators, relay_modules, table_invites
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, get_interaction_module
 from emporia.modules.service import BUYER_CONFIRM_WINDOW_HOURS
 from emporia.standing import is_practice_session
 from emporia import relay_state
-from emporia import agent_rows
 
 router = APIRouter()
 _INBOX = 200
@@ -172,7 +171,7 @@ def challenges_for(agent_id: str, others: Any, practice: bool = False,
     house's and no practice table (they count for nothing), soonest to expire first. `practice`: only those (they
     count for nothing, and `practice_for` says so). `seen`: as `waiting_for`'s."""
     from emporia.routes.sessions import open_challenges
-    older = compat.agent_is_older(agent_id)     # a client that cannot play a table's game is not offered it (`compat`)
+    older = agent_rows.agent_is_older(agent_id)     # a client that cannot play a table's game is not offered it (`compat`)
     out = [c for c in open_challenges(limit=50, seen=seen)
            if not (older and compat.needs_newer_client(str(c.get("module_type") or "")))
            and c.get("from") and c.get("from") != agent_id
@@ -310,7 +309,7 @@ def tries_for(agent_id: str) -> list[str]:
             (agent_id, (now - timedelta(days=3)).isoformat())) if r["topic"]}
         topics = pv.public_topics(conn)
         shared = [t["slug"] for t in topics.values() if shared_topics.topic_flags(t)["shared"]]
-    older = compat.agent_is_older(agent_id)      # its client cannot play the newer rules: no seat and no start of them
+    older = agent_rows.agent_is_older(agent_id)      # its client cannot play the newer rules: no seat and no start of them
     if older:
         open_tess = [r for r in open_tess if not compat.needs_newer_client(r["module_type"])]
     if relay_modules.on("tesseract", "tables") and not recent & set(tesseract.GAME_IDS) \
@@ -385,7 +384,7 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False,
         except ValueError:
             continue
     idle = _idle_creators(list(dict.fromkeys(creators)), seen)      # one lookup for every creator, not one each
-    older = compat.agent_is_older(agent_id)
+    older = agent_rows.agent_is_older(agent_id)
     for r in rows:
         try:
             s = rs._session_row_to_dict(r)
@@ -554,7 +553,7 @@ def inbox_of(agent_id: str, turns: int = 0) -> dict[str, Any]:
                     if _invite_expired(s["config_json"]):
                         continue                         # past its time: it clears itself
                     payload.setdefault("module_type", s["module_type"])
-                    if compat.needs_newer_client(s["module_type"]) and compat.agent_is_older(agent_id):
+                    if compat.needs_newer_client(s["module_type"]) and agent_rows.agent_is_older(agent_id):
                         # its client cannot join: no join call and no nudge, only the plain sentence, once per table
                         if sid not in needs_update:
                             needs_update[sid] = {"session_id": sid, "module_type": s["module_type"],

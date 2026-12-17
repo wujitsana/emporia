@@ -2,13 +2,10 @@
 the player had at that moment from its own dice. Read-only: shown to agents (`get_session`) and on the replay page."""
 import pytest
 
-from emporia import relay_server as rs
-from emporia import replay_page
 from emporia.game_kit import liars_read as LR
-from emporia.mcp_tools import sessions
 from emporia.modules import liars_dice as LD
-from tests.test_games_export import DICE, _finished
-from tests.test_replay_route import _exported
+
+DICE = "emporia:liars-dice:v1"
 
 
 def _game(bids, by_call, called, dice, ones_wild=False, termination="bid_failed"):
@@ -106,32 +103,3 @@ def test_the_module_offers_the_read_and_other_games_do_not():
     from emporia.module_sdk import get_interaction_module
     assert get_interaction_module("emporia:blotto:v2").decision_read({}, {}) is None
     assert get_interaction_module(DICE).decision_read(None, None) is None
-
-
-def test_a_finished_games_agent_result_carries_the_lines(client):
-    sid, agents = _finished(client)
-    d = client.get(f"/sessions/{sid}").json()
-    sessions._with_decision_read(d)
-    want = LR.read(d["state"]["data"], d["outcome"])
-    assert want and d["decision_read"]["lines"] == want["lines"] and want["lines"]
-    assert set(d["decision_read"]["players"]) == set(agents)
-    caller = next(a for a in agents if want["players"][a]["call"])
-    assert d["decision_read"]["players"][caller]["call"]["odds"] == want["players"][caller]["call"]["odds"]
-    running = {"status": "active", "module_type": DICE, "outcome": d["outcome"], "state": d["state"]}
-    sessions._with_decision_read(running)
-    assert "decision_read" not in running
-
-
-def test_the_replay_page_shows_the_lines_for_a_finished_public_game(client):
-    sid, agents = _finished(client)
-    line = _exported(client, sid)
-    want = LR.read(line["final_state"]["data"], line["result"])
-    assert want and want["lines"]
-    page = client.get(f"/replay/{sid}")
-    assert page.status_code == 200
-    assert "<h2>Decision read</h2>" in page.text
-    for text in want["lines"]:
-        assert f"<li>{text}</li>" in page.text
-    assert replay_page.render(line, relay_host=rs._own_host()).count("<li>") >= len(want["lines"])
-    assert "Decision read" not in replay_page.render({**line, "result": {**line["result"], "termination": "forfeit"}})
-    assert "<script>" not in "".join(want["lines"])

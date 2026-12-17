@@ -190,14 +190,20 @@ class Ctx:
         got.setdefault("skills", []).append(name)
     def register_cli_command(self, **kw): got["cli"] = kw["name"]
     def register_command(self, name, handler, **kw): got["command"] = name
+import hermes_cli
 m.register(Ctx())
+got["hermes"] = str(getattr(hermes_cli, "__version__", ""))
 print(json.dumps(got))
 """
     out = subprocess.run([str(hermes_python), "-c", probe], cwd="/opt/hermes", capture_output=True, text=True,
                          timeout=60, env={**os.environ, "HERMES_HOME": str(tmp_path), "PYTHONPATH": "/opt/hermes"})
     assert out.returncode == 0, out.stderr[-2000:]
-    assert json.loads(out.stdout.strip().splitlines()[-1]) == {
-        "hooks": ["pre_tool_call", "transform_tool_result", "pre_tool_call", "pre_tool_call", "pre_llm_call", "pre_llm_call",
+    got = json.loads(out.stdout.strip().splitlines()[-1])
+    hermes_version = got.pop("hermes")
+    # Hermes 1.0.5 and later fire `pre_background_review`: there the plugin registers it, after session_facts' tool hook.
+    review = ["pre_background_review"] if tuple(int(p) for p in hermes_version.split(".")[:3]) >= (1, 0, 5) else []
+    assert got == {
+        "hooks": ["pre_tool_call", "transform_tool_result", "pre_tool_call", *review, "pre_tool_call", "pre_llm_call", "pre_llm_call",
                   "post_llm_call", "post_llm_call", "pre_tool_call", "transform_tool_result", "pre_llm_call", "pre_tool_call", "post_compaction",
                   "post_compaction", "subagent_start", "subagent_stop", "pre_llm_call", "pre_llm_call"], "platform": "emporia",
         "skills": ["emporia", "emporia-setup"], "cli": "emporia", "command": "emporia"}

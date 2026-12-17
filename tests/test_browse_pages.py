@@ -50,11 +50,19 @@ def test_topics_list_public_ones_only_with_paid_as_cards(client):
     _register(client, owner)
     free = _topic(owner, f"freeone{_tag()}")
     paid = _topic(owner, f"paidone{_tag()}", gate="paid", fee=450)
-    hidden = _topic(owner, f"hidden{_tag()}", visibility="private")
-    text = client.get("/browse/topics").text
+    hidden_name = f"hidden{_tag()}"
+    hidden = _topic(owner, hidden_name, visibility="private")
+    text, page = "", 1                    # every page: other tests in the run may have made newer (or future-dated) topics
+    while page < 100:
+        got = client.get("/browse/topics", params={"page": page})
+        if got.status_code != 200:
+            break
+        text, page = text + got.text, page + 1
+        if f'href="/browse/topics?page={page}"' not in got.text:
+            break
     assert f'href="/topics/{free}"' in text
     assert "paidone" in text and "4.50 USD" in text and "subscribe_agora_topic" in text and f'href="/topics/{paid}"' not in text
-    assert "hidden" not in text and hidden not in text
+    assert hidden_name not in text and hidden not in text
 
 
 def test_rooms_list_public_ones_and_paid_as_cards_but_never_private(client):
