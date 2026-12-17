@@ -4586,7 +4586,7 @@ async def front_page():
     from emporia.routes.standing import cached_public
     live = await cached_public(("front-live",), public_records.live_lines) if readable else []
     topics = await cached_public(("front-topics",), public_records.public_topic_lines) if readable else []
-    return HTMLResponse(page.render(bool(live_money()), translog.enabled(), readable, live, topics), status_code=200)
+    return HTMLResponse(page.render(bool(live_money()), translog.enabled(), readable, live, topics, RELAY_BASE_URL), status_code=200)
 
 
 _ICON_DIR = Path(__file__).resolve().parent / "data" / "icons"

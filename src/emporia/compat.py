@@ -8,9 +8,9 @@ steps in `docs/catalog-compliance.md`); the rules written against it switch on b
 Today it is 2.1.2: those agents know only the first rules of Spillway and Tesseract. Whether a relay offers those rules is its
 operator's list (`EMPORIA_GAMES`: the newer rules are the default, the older ones are `tesseract-v1` and `spillway-v1`; see
 `older_rules_not_offered` for the answer a 2.1.2 agent gets). Once 2.1.2 is no longer supported even a listed game takes no new
-table (`InteractionModule.NO_NEW_TABLES_FROM`, read by `refusal_for_new_table`). No supported client signs a witness or a
-settings claim yet, so a relay still takes an act without a witness and an entry without a claim (`witness_refusal`,
-`claim_refusal`); both switch on by themselves once the constant reaches `WITNESS_FROM`.
+table (`InteractionModule.NO_NEW_TABLES_FROM`, read by `refusal_for_new_table`). 2.1.3 clients sign a witness and a settings claim,
+but 2.1.2 clients are still supported and sign neither, so a relay still takes an act without a witness and an entry
+without a claim (`witness_refusal`, `claim_refusal`); both switch on by themselves once the constant reaches `WITNESS_FROM`.
 """
 
 from __future__ import annotations
