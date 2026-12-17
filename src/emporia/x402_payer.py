@@ -110,9 +110,14 @@ def payment_required_from(body: dict[str, Any]) -> dict[str, Any]:
     instead already holds the object itself, so both shapes are accepted —
     otherwise every call site would have to know which door it came in by.
     """
+    nested = body.get("x402")
+    if "accepts" in body and isinstance(nested, dict) and "accepts" in nested:
+        # Audit 12-17 (F1): a relay's answer holding both shapes names two offers. The client checks the nested one
+        # (payee, pinned wallet, the creator's signed price) and the top-level one used to be signed: refused, so
+        # the entry signed is always the entry checked. Emporia's relays have never sent both.
+        raise X402PayerError("not paid: the relay's answer holds two payment offers (a top-level and an x402 one)")
     if "accepts" in body:
         return body
-    nested = body.get("x402")
     if isinstance(nested, dict) and "accepts" in nested:
         return nested
     raise X402PayerError(

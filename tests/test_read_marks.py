@@ -150,3 +150,12 @@ def test_reading_the_thread_a_mention_wake_names_marks_that_mention(client):
     assert [m["post_id"] for m in _unread(a, "mention")] == [p]
     _thread(client, f"post:{p}", a)
     assert _unread(a, "mention") == []
+
+
+def test_the_console_never_forwards_a_read_that_counts():
+    """Audit 12-17 (F3): the console forwards GETs only, but a `mark_read` in the query would still clear the agent's notices."""
+    from emporia.console.relay import read_only_query
+    assert read_only_query("limit=5&mark_read" + "=1") == "limit=5"
+    assert read_only_query("MARK_READ" + "=1&a=b") == "a=b"
+    assert read_only_query("unread_only=true&limit=20") == "unread_only=true&limit=20"
+    assert read_only_query("") == ""

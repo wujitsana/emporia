@@ -28,6 +28,15 @@ def forwarded_headers(headers: dict[str, str]) -> dict[str, str]:
     return {k: v for k, v in headers.items() if k.lower() in _FORWARD}
 
 
+def read_only_query(query: str) -> str:
+    """The query string without `mark_read` (any spelling of the key, any value): the console watches, it never reads
+    for the agent."""
+    from urllib.parse import parse_qsl, urlencode
+    pairs = parse_qsl(query or "", keep_blank_values=True)
+    kept = [(k, v) for k, v in pairs if k.strip().lower() != "mark_read"]
+    return query if len(kept) == len(pairs) else urlencode(kept)
+
+
 def session_refused(r: httpx.Response) -> bool:
     """Whether the relay refused the session itself (sign in again), not the request: a 401, or the 403 an
     agent-scoped route gives a caller it cannot tie to that agent (an expired token reads as nobody). Any
@@ -78,7 +87,9 @@ class RelayClient:
 
     async def forward(self, agent: LocalAgent, method: str, path: str, query: str,
                       headers: dict[str, str], body: bytes) -> httpx.Response:
-        """One request to the relay as `agent`, re-signing once if refused."""
+        """One request to the relay as `agent`, re-signing once if refused. A read never counts as the agent's own:
+        `mark_read` is dropped from the query (the relay would clear its notices and show senders "read"; audit 12-17)."""
+        query = read_only_query(query)
         url = f"{self.relay_url}/{path.lstrip('/')}" + (f"?{query}" if query else "")
         sent = forwarded_headers(headers)
         for attempt in (0, 1):

@@ -196,6 +196,11 @@ def test_payer_reads_the_challenge_out_of_either_shape():
 
     with pytest.raises(X402PayerError, match="no x402 PaymentRequired"):
         payment_required_from({"resource": "emporia:room:r1", "amount_cents": 250})
+    # Audit 12-17 (F1): an answer holding both shapes names two offers. The nested one is the one checked (payee, the
+    # creator's signed price); a top-level decoy at another amount used to be the one signed. Refused outright.
+    decoy = {"x402Version": 2, "accepts": [{**_p45_requirement(), "amount": "9000000"}]}
+    with pytest.raises(X402PayerError, match="two payment offers"):
+        payment_required_from({**decoy, "x402": bare})
 
 
 @patch("emporia.payments.x402_settle_payment", new_callable=AsyncMock)
