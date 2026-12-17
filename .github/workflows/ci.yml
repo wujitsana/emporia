@@ -40,6 +40,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # 3.14: the Python Hermes 1.0 runs the plugin in (the guard and the hooks run inside Hermes); 3.12: an older Python a
+    # runtime may be installed with (requires-python >= 3.11).
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    name: test (Python ${{ matrix.python }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -51,7 +58,7 @@ jobs:
       - name: Set up uv (with its cache, keyed on uv.lock)
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
           enable-cache: true
           cache-dependency-glob: uv.lock
 
