@@ -545,11 +545,12 @@ _NOT_A_CHAT = frozenset({"", "local", "cli", "tui", "desktop", "webapp", "web", 
 
 
 def _origin(platform: str, source) -> str:
-    """The chat `/emporia notices on` was typed in, as a delivery target (`platform:chat_id`), when it is a direct
-    chat with the person on a messaging platform; "" otherwise (a group would show the person's reports to everyone
-    in it; a Desktop, Webapp or phone chat is no messaging chat: the report goes by push or the home channel)."""
+    """Where `/emporia notices on` was typed, as a delivery target (like Hermes's `origin`): a direct chat on a messaging
+    platform as `platform:chat_id`; a Hermes chat (Desktop, the Webapp, the mobile app, the terminal chat: Hermes's local
+    callers pass no `source`) as `bot-chat`, the profile's Bot Chat they share (a script job cannot name one local
+    session). "" otherwise: a group or a thread would show the person's reports to everyone in it."""
     if source is None:
-        return ""
+        return "bot-chat" if (platform or "").lower() in turn_kinds.LOCAL_PLATFORMS else ""
     name = str(getattr(getattr(source, "platform", None), "value", "") or platform or "").lower()
     chat = str(getattr(source, "chat_id", "") or "")
     n = setup_cli._notices()

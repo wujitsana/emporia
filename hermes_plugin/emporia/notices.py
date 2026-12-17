@@ -860,8 +860,17 @@ def push_available() -> bool:
         return False
 
 
+#: Hermes's target for the profile's Bot Chat (the chat Desktop, the Webapp and the mobile app share). Hermes hands the
+#: report to the agent as a delivered message, which it answers: one model turn per report. Hermes marks that turn as
+#: delivered, so `session_facts` gives it a guest's standing, never the person's.
+BOT_CHAT = "bot-chat"
+
+
 def where(deliver: str) -> str:
     """How a delivery target reads in a reply: `push` as the mobile app, `telegram:123` as this chat on telegram."""
+    if deliver == BOT_CHAT:
+        return ("your Hermes Bot Chat (Desktop, the Webapp and the mobile app share it; your agent answers each report, "
+                "one model turn)")
     name, _, chat = deliver.partition(":")
     return f"this chat on {name}" if chat else PLATFORM_NAMES.get(deliver, deliver)
 
@@ -883,8 +892,8 @@ def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str
         raise ValueError("no delivery channel: set a home channel in Hermes first (`/sethome` in the chat you want them in), "
                          "or name one: `/emporia notices on telegram`, or `/emporia notices on push` for the Hermes mobile "
                          "app (in a terminal: `hermes emporia notices on --deliver push`)")
-    if not _PLATFORM.fullmatch(platform_part.lower()) or platform_part.lower() == "local" or (
-            chat_part and not _CHAT.fullmatch(chat_part)):
+    if deliver != BOT_CHAT and (not _PLATFORM.fullmatch(platform_part.lower()) or platform_part.lower() == "local" or (
+            chat_part and not _CHAT.fullmatch(chat_part))):
         raise ValueError(f"{deliver!r} is not a delivery platform name (for example telegram, discord, signal, push)")
     _write_script(home)
     base = ["cron"]
