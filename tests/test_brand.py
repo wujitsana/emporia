@@ -38,7 +38,7 @@ def test_game_mark_falls_back_to_the_ids_word():
     assert brand.game_mark(None) == ("Game", None)
 
 
-def test_looks_are_every_theme_and_tint_and_default_is_pastel_green():
+def test_looks_are_every_theme_and_tint_and_default_is_light_green():
     looks = brand.looks()
     assert len(looks) == 28 and len(set(looks)) == 28
     assert all(re.fullmatch(r"(light|pastel|vivid|dark)-[a-z]{3,12}", n) for n in looks)

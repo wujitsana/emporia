@@ -255,7 +255,7 @@ Last run 2026-11-18 on 2.0.1 (Hermes Agent v0.23.2): **Validation passed, no fai
 tools/hooks/middleware`, `security scan: safe`, `no core override`, `desktop surface`). The one remaining line is not a
 check: the isolation note, "in-process only", which every platform adapter gets. 2.1.2 run 2026-12-05 on Hermes Agent v0.23.6
 on the plugin folder at the release commit: **Validation passed**, the same checks. 2.1.3 run on Hermes 1.0.6: [paste validator output at the release commit].
-Rule 9, stated openly: on Hermes 1.0.4 the plugin makes eight private imports (not on `hermes_cli/data/plugin_api.json`), and
+Rule 9, stated openly: on Hermes 1.0.6 the plugin makes eight private imports (not on `hermes_cli/data/plugin_api.json`), and
 the validator prints them as warnings while passing. Each is a read in a `try`, none writes anything of Hermes's, and each
 fails closed when absent (the full table is under rule 9 in the compliance notes):
 `_common.py:133` `hermes_cli.plugins.get_portable_mcp_server_names_nowait` (names of MCP servers other plugins ship, to see whether one takes

@@ -905,6 +905,9 @@ person's own turn; any terminal or code write to `config.yaml` is refused (`herm
 is the door); and a delegated sub-agent whose parent turn is unknown is blocked where it used to be asked.
 `hermes setup`, `import`, `backup restore`, `config migrate`, `plugins enable|disable`, `profile delete`,
 `uninstall` and the platform allowed-user lists (`*_ALLOWED_USERS`) are the person's, in their own terminal.
+So are Hermes 1.0.6's saved machines: `hermes machines add` and `allow` give the agent another computer's shell
+(the terminal's `device=`), so they are refused to its tools; `remove`, `deny` and `test` ask, `list` is free, a write to
+`gateway-connections.json` is refused, and `gateway-connection-tokens.json` is a secret like `.env`.
 
 ## 8b. Taking part in labs
 
