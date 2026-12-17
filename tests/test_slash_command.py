@@ -194,7 +194,7 @@ def test_settings_takes_no_arguments_from_chat(rt, raw):
 def test_help_lists_every_subcommand(rt):
     out = sc.handle("help")
     assert rt.calls == []
-    assert out.count("\n") == 17
+    assert out.count("\n") == 18
     for word in ("status", "settings", "activity", "next", "games", "quests", "inbox", "labs", "lore", "card", "pending", "deny ID",
                  "pause", "resume", "features", "wake", "rounds", "notices", "web", "doctor", "help"):
         assert f"/emporia {word}" in out
