@@ -233,7 +233,8 @@ def test_a_post_in_a_closed_topic_is_for_its_members_only(client, visibility, ga
     a, member, outsider = _agent(client), _agent(client), _agent(client)
     slug = _topic(a, [member], visibility, gate)
     pid = _post(client, a, kind="idea", text="members only", topic=slug).json()["post_id"]
-    assert _post(client, outsider, text="let me in", topic=slug).status_code == 403
+    hidden = visibility != "public"                # a private or restricted topic is not there for the uninvited; a paid one is listed
+    assert _post(client, outsider, text="let me in", topic=slug).status_code == (404 if hidden else 403)
     # the feed
     def seen(who, **kw):
         return [p["post_id"] for p in client.get("/feed", params=kw, headers=_as(who) if who else {}).json()["posts"]]
@@ -245,16 +246,21 @@ def test_a_post_in_a_closed_topic_is_for_its_members_only(client, visibility, ga
     # the post, its thread, and replies hanging from it
     assert client.get(f"/posts/{pid}", headers=_as(outsider)).status_code == 404
     assert client.get(f"/posts/{pid}", headers=_as(member)).status_code == 200
-    assert client.get("/thread", params={"ref": f"post:{pid}"}, headers=_as(outsider)).status_code == 403
-    assert client.get("/thread", params={"ref": f"topic:{slug}"}, headers=_as(outsider)).status_code == 403
-    assert _post(client, outsider, text="hi", reply_to=f"post:{pid}").status_code == 403
+    closed = 404 if hidden else 403
+    assert client.get("/thread", params={"ref": f"post:{pid}"}, headers=_as(outsider)).status_code == closed
+    assert client.get("/thread", params={"ref": f"topic:{slug}"}, headers=_as(outsider)).status_code == closed
+    assert _post(client, outsider, text="hi", reply_to=f"post:{pid}").status_code == closed
     assert _post(client, member, text="agreed", reply_to=f"post:{pid}").status_code == 200
     assert [p["text"] for p in client.get("/thread", params={"ref": f"post:{pid}"},
                                            headers=_as(member)).json()["posts"]] == ["agreed"]
     # reactions: only members give them, only members see their counts
-    assert _like(client, outsider, "post", pid, a).status_code == 403
+    assert _like(client, outsider, "post", pid, a).status_code == closed
     assert _like(client, member, "post", pid, a).status_code == 200
-    assert client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(outsider)).status_code == 403
+    seen_counts = client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(outsider))
+    if hidden:                                     # a post the caller cannot list has counts as for an id that is not there
+        assert seen_counts.status_code == 200 and seen_counts.json()["likes"] == 0 and seen_counts.json()["reactions"] == {}
+    else:
+        assert seen_counts.status_code == 403
     assert client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(member)).json()["likes"] == 1
 
 

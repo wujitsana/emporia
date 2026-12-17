@@ -1,5 +1,6 @@
 """A relay's answer to a tool is data: spread beside the tool's own `success`, it may not set the
 tool's own words (`success`, `error`, `next_step`, `hint`), and the rest of it stays where it was."""
+import json
 from types import SimpleNamespace
 
 from emporia import world_client
@@ -56,7 +57,7 @@ def _resp(status, body):
     class R:
         status_code = status
         headers = {"content-type": "application/json"}
-        text = ""
+        text = json.dumps(body)
 
         def json(self):
             return dict(body)

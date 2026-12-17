@@ -1,7 +1,6 @@
 {
  "_note": "Offenders on the day recorded. A fix removes entries (python tests/test_single_source.py --update); nothing is ever added.",
  "copy_comments": {
-  "hermes_plugin/emporia/key_guard.py|# Operator section: the relay operator's controls \u2014 the house agent's runner, a copy of the": 1,
   "scripts/e2e.py|* a copy of `hermes_plugin/emporia` at HEAD whose `emporia_source.json` pins the https repo, HEAD's": 1,
   "src/emporia/cli/doctor_hardening.py|\"\"\"Hermes forks a copy of the whole conversation after a few turns to save memories and skills. On an agent": 1,
   "src/emporia/mcp_tools/federation.py|logger.info(\"could not keep a copy of this agent's record\", exc_info=True)": 1,

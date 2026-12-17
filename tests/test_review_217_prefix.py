@@ -95,7 +95,7 @@ def test_relay_turn_exempts_only_the_real_server(tmp_path, monkeypatch):
 
 def test_the_key_guard_treats_a_lookalike_tool_as_a_path_tool(tmp_path, monkeypatch):
     """With a colliding server configured the real tool name is no longer exempt from the folder rule."""
-    monkeypatch.setattr(guard, "is_own_tool", SHIPPED)
+    monkeypatch.setattr(guard._judge.common, "is_own_tool", SHIPPED)      # the one own-tool check the judge asks (guard_judge.own_tool)
     home = home_with(tmp_path, monkeypatch, "mcp_servers:\n  emporia: {}\n  'emporia-': {}\n")
     data = home / "plugin-data" / "emporia"
     data.mkdir(parents=True)

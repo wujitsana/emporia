@@ -71,7 +71,8 @@ SCRIPT_FOLDER = "scripts"
 SCRIPT_NAMES = ("emporia_rounds_gate.py", "emporia_notices.py")
 SCRIPT_BASE_HINTS = ("emporia",)
 STARTUP_NAMES = tuple("." + n for n in ("bash" + "rc", "bash_" + "profile", "bash_" + "login", "bash_" + "aliases", "bash_" + "logout",
-                                        "pro" + "file", "zsh" + "rc", "z" + "profile", "zsh" + "env", "zlog" + "in", "zlog" + "out"))
+                                        "pro" + "file", "zsh" + "rc", "z" + "profile", "zsh" + "env", "zlog" + "in", "zlog" + "out",
+                                        "k" + "shrc", "mk" + "shrc", "sh" + "rc", "bash_" + "functions", "input" + "rc"))   # (inputrc: a key typed into a shell)
 STARTUP_TAILS = ((".config", "fish", "config.fish"), ("etc", "pro" + "file"), ("etc", "bash." + "bash" + "rc"), ("etc", "zshenv"),
                  ("etc", "z" + "profile"), ("etc", "zsh" + "rc"), ("etc", "environment"), ("etc", "pro" + "file.d"))
 
@@ -321,11 +322,16 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
         hits += _by_components(components(folded, base if not folded.startswith("/") else ""), homes)
     elif WILD in text:
         thin = text.startswith(WILD) and sum(1 for c in folded.split("/") if c and not _all_wild(c)) < 2
-        for place, absolute, folder in homes.places():
+        one_name = "/" not in folded and bool(base)             # `*` or `$X` alone, in a known folder: a name in that folder
+        first = folded if folded.startswith("/") or (folded.startswith("*") and not one_name) else (base + "/" + folded if base else "*/" + folded)
+        # a relative word in a known folder is read there too, where nothing about it is thin (cd <home>/plugin-data; rm -rf *,
+        # cd <home>; rm -rf */emporia: red by probe 12-17); a leading unknown may still be an absolute path, read as before
+        probes = [(first, thin and not first.startswith(base + "/") if base else thin)]
+        if base and not folded.startswith("/") and not first.startswith(base + "/"):
+            probes.append((base + "/" + folded, False))
+        for (place, absolute, folder), (probe, thin_probe) in ((pl, pr) for pl in homes.places() for pr in probes):
             path = "/" + "/".join(absolute)
-            one_name = "/" not in folded and bool(base)         # `*` or `$X` alone, in a known folder: a name in that folder
-            probe = folded if folded.startswith("/") or (folded.startswith("*") and not one_name) else (base + "/" + folded if base else "*/" + folded)
-            if thin and place in ("data", "plugin", "scripts"):
+            if thin_probe and place in ("data", "plugin", "scripts"):
                 continue                                     # $X/emporia: one known word and a leading unknown names no place
             if fnmatch.fnmatchcase(path, probe) or (folder and fnmatch.fnmatchcase(path + "/x", probe + "/*" if not probe.endswith("*") else probe)):
                 hits.append(Hit(place, "glob"))

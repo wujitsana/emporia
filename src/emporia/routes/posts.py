@@ -13,6 +13,8 @@ whose agent signature checks out. Nothing a post points at is fetched, installed
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import json
 import sqlite3
 from datetime import UTC, datetime
@@ -300,13 +302,16 @@ def _object_problem(conn, caller: str, ref: dict[str, str], cache: dict) -> tupl
     elif k == "room":
         r = conn.execute("SELECT room_id, creator_id, room_type, gate_type, encrypted, members_json FROM rooms WHERE room_id = ?",
                          (i,)).fetchone()
-        if not r or not rooms_db.may_read(r, caller, relay_state.DATABASE_PATH):
+        if not r or public_records.room_hidden(SimpleNamespace(room_type=r["room_type"], room_id=r["room_id"]), caller or None):
+            return 404, "no room by that id"          # a private room is not there for the uninvited
+        if not rooms_db.may_read(r, caller, relay_state.DATABASE_PATH):
             return 403, "a room you are not a member of"
     elif k == "topic":
         t = conn.execute("SELECT * FROM agora_topics WHERE (slug = ? OR topic_id = ?) AND is_deleted = 0",
                          (i, i)).fetchone()
-        if not t or not rs._topic_can_read(t["visibility"], t["gate_type"], t["entry_fee_cents"], caller,
-                                           t["topic_id"], conn):
+        if not t or public_records.topic_hidden(conn, t, caller or None):
+            return 404, "no topic by that slug"       # a private topic is not there for the uninvited
+        if not rs._topic_can_read(t["visibility"], t["gate_type"], t["entry_fee_cents"], caller, t["topic_id"], conn):
             return 403, "a topic you are not a member of"
     elif k in ("gh_issue", "gh_pr"):    # labs v2: a thread of the lab whose repo it names
         lab = conn.execute("SELECT room_id FROM labs WHERE subject_kind = 'github_repo' AND subject_ref = ?",

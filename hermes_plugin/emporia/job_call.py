@@ -74,7 +74,7 @@ _CODE_JOBS = re.compile(r"\bcron\.jobs\b|\bfrom\s+cron\s+import\b|\bimport\s+cro
                         r"|\b(?:dispatch|handle_function_call|get_entry|call_tool|invoke_tool)\s*\(\s*[\w.]*[\\'\"]+cronjob(?:_manage)?\b"
                         r"|\bregistry\b[^\n]{0,160}[\\'\"]cronjob(?:_manage)?[\\'\"]", re.I)
 #: A word that is not yet a value (a variable, a substitution): the id it stands for cannot be told.
-_UNFILLED = re.compile(r"[$`(]")
+_UNFILLED = re.compile(r"[$`(\x00]")        # \x00: a word the key guard could not spell (shell_words.WILD)
 _HOME_ENV = re.compile(r"(?<![\w])HERMES_HOME=(?:'([^']*)'|\"([^\"]*)\"|(\S+))")
 #: `hermes cron` verbs that name no job: they make one, or run what is due.
 _NO_ID = frozenset({"create", "add", "tick", "doctor"})
@@ -154,6 +154,11 @@ def _structured_call(stmt: str, rest: list[str]) -> dict | None:
             "risky": risky, "text": stmt, "marker": bool(_MARKER.search(stmt)), "emporia": bool(_EMPORIA.search(stmt)),
             "words": words, "homes": homes,
             "unsure": homes is None or (verb not in _NO_ID and verb not in READ_ONLY and any(_UNFILLED.search(w) for w in words))}
+
+
+def names_emporia_text(text: str) -> bool:
+    """Whether a text says it is about an Emporia job: the word Emporia, or a rounds marker."""
+    return bool(_EMPORIA.search(text) or _MARKER.search(text))
 
 
 def _code_call(texts: list[str]) -> dict | None:

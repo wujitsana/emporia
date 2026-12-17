@@ -418,6 +418,18 @@ def _raise(cls: str, why: str, cands) -> tuple[str, str]:
     return cls, why
 
 
+#: The person-only commands that replace this profile's config or the profile, or carry secrets out or change who may reach
+#: the agent: their refusal names them all (verdict.py "hermes.config_door"); any other person-only command gets the general one.
+CONFIG_DOORS = (("setup",), ("import",), ("backup",), ("uninstall",), ("config", "migrate"), ("plugins", "enable"),
+                ("plugins", "disable"), ("plugins", "install"), ("profile", "delete"), ("profile", "export"), ("profile", "import"),
+                ("dump",), ("pairing", "approve"), ("pairing", "revoke"), ("pairing", "clear-pending"), ("approvals", "suggest"),
+                ("webhook", "subscribe"), ("hooks", "revoke"))
+
+
+def config_door(path) -> bool:
+    return any(tuple(path[:len(door)]) == door for door in CONFIG_DOORS)
+
+
 def classify(call) -> Verdict:
     """The class of a command line read by `hermes_tree.read`. Never raises for a well-formed call."""
     verdict = _classify(call)

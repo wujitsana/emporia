@@ -55,6 +55,15 @@ def parse(status: int, content_type: str, raw: str) -> Answer:
     return Answer(status, data, raw)
 
 
+def read_body(answer: Answer) -> dict[str, Any]:
+    """A read tool's answer: the JSON object of a 200 without the tool's own words (`body`), else the tool's error.
+    A 200 that is no JSON object (nothing, HTML from a proxy, a list) is an error too, never None."""
+    if answer.ok and isinstance(answer.data, dict):
+        return body(answer.data)
+    return {"error": f"Relay {answer.status}" if not answer.ok else "the relay's answer is no JSON object",
+            "detail": answer.text[:300]}
+
+
 def ok_dict(status: int, data: Any) -> dict[str, Any]:
     """The JSON object of a 200 answer, else `{}` (a refusal's body, a list or non-JSON is none of it): the ids and
     fields a tool takes from an answer only when the relay accepted the call."""

@@ -124,7 +124,7 @@ def test_no_player_can_link_a_public_room_to_a_private_session_once_another_is_i
                                                           "linked_session_id": sid}), headers=_hdr(who))
         assert r.status_code == 403 and "private to its players" in r.json()["detail"], (who, r.text)
         assert "invite each player" in r.json()["detail"]
-    assert client.get(f"/sessions/{sid}").status_code == 403, "still private"
+    assert client.get(f"/sessions/{sid}").status_code == 404, "still private (not there for the uninvited)"
     ok = client.post("/rooms", json=_signed_room(seller, {"name": "our table", "room_type": "private",
                                                           "linked_session_id": sid}), headers=_hdr(seller))
     assert ok.status_code == 200, "a private room is still fine"
@@ -151,7 +151,7 @@ def test_a_public_room_a_player_linked_after_the_join_on_an_older_relay_unseals_
     rooms_db.create_room(name="linked before the fix", creator_id=seller, room_type="public", gate_type="open",
                          linked_session_id=sid, linked_session_salt="ab" * 16, db_path=relay_state.DATABASE_PATH)
     assert rs._session_visibility(rs.load_session(sid)) == "participants"
-    assert client.get(f"/sessions/{sid}").status_code == 403
+    assert client.get(f"/sessions/{sid}").status_code == 404
 
 
 def test_a_public_room_that_keeps_its_talk_for_members_may_be_linked_after_the_join(client):
@@ -166,7 +166,7 @@ def test_a_public_room_that_keeps_its_talk_for_members_may_be_linked_after_the_j
                                                          "encrypted": True, "linked_session_id": sid}),
                     headers=_hdr(seller))
     assert r.status_code == 200, r.text
-    assert client.get(f"/sessions/{sid}").status_code == 403, "still private"
+    assert client.get(f"/sessions/{sid}").status_code == 404, "still private (not there for the uninvited)"
 
 
 def test_a_session_this_client_saw_sealed_stays_sealed_whatever_the_relay_says_later(monkeypatch, tmp_path):

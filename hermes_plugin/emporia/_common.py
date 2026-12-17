@@ -216,6 +216,7 @@ def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
     backend (its folders are not this host's), is not known: the profile home is returned, so a relative path or glob counts
     as possibly inside it."""
     if workdir:
+        workdir = os.path.expanduser(workdir)        # Hermes expands ~ in a call's workdir as a shell does
         return existing_folder(workdir) if os.path.isabs(workdir) else workdir
     tt = sys.modules.get("tools.terminal_tool")
     if tt is None:

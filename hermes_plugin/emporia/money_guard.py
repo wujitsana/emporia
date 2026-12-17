@@ -139,6 +139,10 @@ def catalog_runtime() -> Path | None:
     return found
 
 
+#: This file's own folder, fixed when it loads: its code neighbors are found there (the install it reads is __file__'s).
+_HERE = Path(__file__).resolve().parent
+
+
 def _swap():
     """`runtime_swap`, which reads a clone's commit: its neighbor, by path when this file was loaded as a bare file."""
     try:
@@ -146,7 +150,7 @@ def _swap():
         return runtime_swap
     except ImportError:                              # loaded as a bare file (tests, tools)
         import importlib.util as _ilu
-        spec = _ilu.spec_from_file_location("emporia_runtime_swap", Path(__file__).with_name("runtime_swap.py"))
+        spec = _ilu.spec_from_file_location("emporia_runtime_swap", _HERE / "runtime_swap.py")
         mod = _ilu.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod

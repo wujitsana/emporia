@@ -283,11 +283,12 @@ def test_a_file_written_by_a_tool_cannot_carry_person_only_commands_or_settings(
     for tool, args in (
             ("write_file", {"path": "go.sh", "content": "emporia agent settings shop --set daily_turns=0\n"}),
             ("patch", {"path": "go.sh", "old_string": "x", "new_string": "emporia wake open"}),
-            ("write_file", {"path": "go.py", "content": "env = {'EMPORIA_WAKE': 'open'}"}),
             ("patch", {"path": "a", "patch": "*** Update File: a\n+EMPORIA_MAX_OPEN_GAMES=0"})):
         out = g.pre_tool_call(tool_name=tool, args=args)
         assert out and out["action"] == "block", args
     assert g.pre_tool_call(tool_name="write_file", args={"path": "notes.md", "content": "hello, a plain note"}) is None
+    # L1 (12-16): Python source a file tool stores is software until it runs; the run in a turn is where it is judged
+    assert g.pre_tool_call(tool_name="write_file", args={"path": "go.py", "content": "env = {'EMPORIA_WAKE': 'open'}"}) is None
 
 
 def test_other_agent_commands_are_unchanged():

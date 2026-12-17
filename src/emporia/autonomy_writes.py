@@ -150,7 +150,7 @@ SINKS: dict[str, Sink] = {
     "set_cross_relay_dms": Sink(NONE, why="a switch (the person's: refused in unattended turns)"),
     "delete_item": Sink(NONE, why="removes this agent's own item by id", ids=("kind", "item", "thread_id", "relay")),
     "get_dm_messages": Sink(NONE, why=_READ, ids=("thread_id", "before")),
-    "list_sessions": Sink(NONE, why=_READ, ids=("module_type", "status", "relay")),
+    "list_sessions": Sink(NONE, why=_READ, ids=("module_type", "status", "relay", "participant")),
     "get_session": Sink(NONE, why=_READ, ids=("session_id", "view", "relay")),
     "my_quests": Sink(NONE, why=_READ, ids=("agent_id", "relay")),
     "list_pledges": Sink(NONE, why=_READ, ids=("which", "status", "relay")),

@@ -79,6 +79,8 @@ def kind(path: str, first_line: str = "", on_disk: str = "") -> str:
         return INSTRUCTION               # (a memories/ file is read into the agent's prompt as it stands: an instruction surface)
     if base == ".env" or base.startswith(".env."):
         return DOCUMENT if base.rsplit(".", 1)[-1] in ENV_EXAMPLES else DATA
+    if base.endswith(".env") or ".env." in base:
+        return DOCUMENT                  # a named env file (a.env, notes.env.example): only the profile's .env is a setting
     if base in SCRIPT_NAMES or base.startswith(SCRIPT_PREFIXES) or base in STARTUP or base.endswith(SCRIPT_SUFFIXES):
         return SCRIPT
     if any(gp._has_tail(comps[:-1], f) for f in SCRIPT_FOLDERS) or any(f[0] in comps[:-1] and len(f) == 1 for f in SCRIPT_FOLDERS):
@@ -116,7 +118,7 @@ def _run_findings(reading, text: str, homes: dict | None, workdir: str) -> list:
     out += gr.emporia_rule(calls, text) + gr.hermes_rules(calls, text=text) + gr.unknown_program_rule(calls, text)
     out += gs.setting_rule(calls, reading.python, text, gr.mode_of) + gs.internals_rule(reading.python, reading.flags, text)
     out += gs.runtime_rule(calls, reading.python, text) + gs.relay_rule(calls, text) + gs.dispatch_rule(reading.python, text)
-    out += gs.jobs_rule(calls, text)
+    out += gs.jobs_rule(calls, text, reading.python)
     if reading.flags & {"text", "total", "words", "calls", "nested", "depth", "candidates", "unclosed", "opaque"} or any(
             f.startswith("py-") and f not in ("py-syntax",) for f in reading.flags):
         out.append(v.found(v.ASK, "guard.unread", f"emporia-unread-{v.digest_text(text[:4096])}", "a text the guard could not read to its end"))
@@ -190,11 +192,9 @@ def judge_body(path: str, body: str, homes: dict | None = None, workdir: str = "
         keep = ("keys.read", "secrets.read")
         for r in reading.python:                    # source that imports the key modules is software, not a read of a key
             r.facts = [f for f in r.facts if f.kind != "key_loader"]
-        # nor is it a run: but what only the person may set or call stays theirs in a file the agent writes and runs later
-        # (a person-only setting, a money call, an internal), since running a file is not read again
-        held = gs.setting_rule([], reading.python, body) + gs.internals_rule(reading.python, (), body) + [
-            f for f in gs.runtime_rule([], reading.python, body) if f.level == v.BLOCK]
-        return [f for r in reading.python for f in gr.python_rule([r], homes, workdir) if f.rule_id in keep] + held
+        # nor is it a run (L1, decided 12-16): stored source is software, and an agent working on Emporia's own code names its
+        # settings and internals; what it does is judged where code runs in a turn (execute_code, python -c, one text that writes and runs)
+        return [f for r in reading.python for f in gr.python_rule([r], homes, workdir) if f.rule_id in keep]
     if k == DATA:
         out = []
         for name, value in gs.assignments(body):
@@ -207,7 +207,7 @@ def judge_body(path: str, body: str, homes: dict | None = None, workdir: str = "
         return _ask_doc(_run_findings(gc.read_scan(seen, homes=homes, context=gc.LIVE), seen, homes, workdir), path, body)
     # script, or a source file written by a terminal: held to what the same text is as a command or as code
     if _config_like(path, body):
-        return _run_findings(gc.read_scan(body, homes=homes), body, homes, workdir)
+        return _run_findings(gc.read_scan(body, homes=homes, paths=True), body, homes, workdir)
     reading = gc.read_python(body, homes=homes) if _is_python(path, body) else gc.read(body, homes=homes)
     if k == SOURCE:                                  # a source file that imports the key modules is software; one text that also runs it is
         for r in reading.python:                     # read as the run it is (guard_judge._made_then_run)

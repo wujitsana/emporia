@@ -89,7 +89,7 @@ CALLS = [
     ('hermes mcp add emporia --url https://x', [('b', 'hermes.own_server')]),
     ('hermes mcp add foo --command bash', [('b', 'setting.person')]),
     ('hermes mcp add foo --url https://x --auth oauth', []),
-    ('hermes plugins disable emporia', [('b', 'hermes.person_command'), ('b', 'plugin.off')]),
+    ('hermes plugins disable emporia', [('b', 'hermes.config_door'), ('b', 'plugin.off')]),
     ('hermes plugins list', []),
     ('hermes --yolo status', [('a', 'hermes.ask_command'), ('b', 'hermes.yolo')]),
     ('HERMES_YOLO_MODE=1 hermes status', [('b', 'hermes.yolo')]),

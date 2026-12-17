@@ -17,10 +17,14 @@ Self-contained (the sibling modules only). Names a scan reads are built from par
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 
 try:
+    from . import _common
     from . import guard_paths as gp
+    from . import profile_paths
     from . import job_call as jobs
     from . import key_guard_names as names
     from . import shell_words as sw
@@ -40,12 +44,20 @@ except ImportError:                                           # loaded as bare f
         spec.loader.exec_module(module)
         return module
     gp, jobs, names, sw, v = (_sibling(n) for n in ("guard_paths", "job_call", "key_guard_names", "shell_words", "verdict"))
+    _common, profile_paths = _sibling("_common"), _sibling("profile_paths")
 
 BLOCK, ASK = v.BLOCK, v.ASK
 WILD = "\x00"
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 CONFIG_FILES = (".env", "config.yaml", "config.yml")
 EXPORTERS = frozenset(("export", "declare", "typeset", "local", "readonly"))
+#: Builtins that make a shell variable by its bare name (read NAME, unset NAME, mapfile NAME); printf -v NAME is read apart.
+NAME_MAKERS = frozenset(("unset", "read", "readarray", "mapfile", "getopts"))
+#: Programs that hand NAME=value words to a child as its environment (besides the wrappers, whose kind says so).
+ENV_TAKERS = frozenset(("make", "gmake", "docker", "podman", "nerdctl", "tmux", "screen", "cross-env", "dotenv", "flock", "uv", "pipenv",
+                        "poetry", "npx", "pnpm", "yarn", "bunx", "runuser", "chroot", "nohup", "setsid", "timeout", "nice", "ionice", "stdbuf"))
+ENV_FILE_OPTS = ("--env-file", "--envfile", "--dotenv")
+_EXPANSION_SET = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*):?=")
 #: The relay's own settings: opening it to other machines, who may use it, where its agent may go, what it does with visitors.
 RELAY_OPEN_NAMES = frozenset(("EMPORIA_RELAY_ACCESS", "EMPORIA_RELAY_MEMBERS", "EMPORIA_VISIT_POLICY", "EMPORIA_VISIT_RELAYS",
                               "EMPORIA_VISIT_DENY", "EMPORIA_HOME", "EMPORIA_VISITORS", "EMPORIA_BACKUP_RELAYS"))
@@ -71,11 +83,81 @@ def _compiled() -> _Names:
     return _NAMES[0]
 
 
+# -- places ---------------------------------------------------------------------------------------------------------------
+#: The variables that say where a profile's files are read from. Set for a command, exported (Hermes carries an export into
+#: later calls) or written as a setting, each is the person's, unless it keeps the place where it already points, or
+#: HERMES_HOME names a throwaway test home (rel-inl2: another agent's profile is neither).
+PLACE_VARS = ("EMPORIA_KEYS_DIR", "EMPORIA_DOTENV", "HERMES_HOME")
+_PROFILE_MARKS = (("auth.json",), (".env",), ("home", ".hermes", "keys"), ("keys",), ("plugin-data", "emporia", "made-by-setup"),
+                  ("plugin-data", "emporia", "emporia.json"))
+
+
+def _active_home() -> str:
+    try:
+        return str(_common.home())
+    except Exception:  # noqa: BLE001 - no active home: nothing is "the same place"
+        return os.environ.get("HERMES_HOME", "")
+
+
+def _inside(path: Path, other: Path) -> bool:
+    return path == other or other in path.parents
+
+
+def place_kept(name: str, value: str) -> bool:
+    """Whether NAME=value leaves the place where it already points (the variable itself, or the same path)."""
+    if value in (f"${name}", f"${{{name}}}"):
+        return True
+    current = _active_home() if name == "HERMES_HOME" else os.environ.get(name, "")
+    if not current or not value or "$" in value or "\x60" in value or WILD in value:
+        return False
+    try:
+        return os.path.realpath(os.path.expanduser(value)) == os.path.realpath(current)
+    except (OSError, ValueError):
+        return False
+
+
+def test_home(value: str) -> bool:
+    """Whether HERMES_HOME=value is a throwaway folder and no one's profile: an absolute path (or ~), read through its links,
+    that is not the active home, the Hermes root, or inside or around them (no other agent's profiles/NAME), and holds no
+    profile's secrets or keys nor a profiles folder with a config. A path that cannot be resolved ($VAR, a glob) is not one."""
+    if not value or any(c in value for c in "$*?[{\n\x60") or WILD in value:
+        return False
+    value = os.path.expanduser(value)
+    if not os.path.isabs(value):
+        return False
+    try:
+        path = Path(os.path.realpath(value))
+        if path == Path(path.anchor):
+            return False
+        home = _active_home()
+        if home:
+            real = Path(os.path.realpath(home))
+            for known in (real, Path(os.path.realpath(profile_paths.of(real).root))):
+                if _inside(path, known) or _inside(known, path):
+                    return False
+        if any(path.joinpath(*parts).exists() for parts in _PROFILE_MARKS):
+            return False
+        profiles = path / "profiles"
+        if profiles.is_dir() and any(p.joinpath("config.yaml").exists() for p in profiles.iterdir()):
+            return False
+        return not profile_paths.of(path).is_agent()
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def _place(name: str, value: str | None) -> tuple[str, str] | None:
+    if value is None or place_kept(name, value) or (name == "HERMES_HOME" and test_home(value.strip("'\""))):
+        return None                     # (a bare export NAME re-exports the place it has)
+    return BLOCK, "setting.person"
+
+
 def classify(name: str, value: str | None = None, generic: bool = True) -> tuple[str, str] | None:
     """(level, rule id) of assigning name, or None. value is the text assigned (None: not known). generic: whether any other
     EMPORIA_ name counts (it does in a file and for the CLI itself; handed to another program it is a test run, not a setting)."""
     n = _compiled()
     up = name.strip().strip("'\"")
+    if up in PLACE_VARS:
+        return _place(up, value)
     if up in n.mainnet:
         return BLOCK, "emporia.person_only"
     if up == "EMPORIA_RELAY_TURN_TOOLS":
@@ -157,6 +239,28 @@ def _writes_yaml(call, mode: str) -> bool:
 SETTING_PIECES = re.compile(r"BLESS|PERSON_SENDERS|\bEMPORIA_\w+", re.I)
 
 
+def _child_settings(call, shown: str, text: str) -> list:
+    """A setting made outside the call's own environment: a NAME=value word a wrapper or launcher hands its child (flock, cross-env,
+    systemd-run -E, docker -e, make NAME=v, --setenv=NAME=v), a bare NAME a builtin makes (read, unset, printf -v), and an env file
+    loaded in front of Emporia or Hermes (its lines are not read here, so the person decides)."""
+    out: list = []
+    words = [t for val in call.pargv for t in val.texts]
+    if call.program in NAME_MAKERS or call.program == "printf":
+        names = words if call.program != "printf" else [w[2:] or (words[i + 1] if i + 1 < len(words) else "")
+                                                         for i, w in enumerate(words) if w.startswith("-v")]
+        out += [_finding(*hit, shown, text) for w in names if not w.startswith("-") and (hit := classify(w, None, False))]
+    if call.kind in ("wrapper", "unknown") or call.program in ENV_TAKERS:
+        for w in words:
+            cand = w.split("=", 1)[1] if w.startswith("--") and w.count("=") >= 2 else (w[2:] if w[:2] in ("-e", "-E") else w)
+            name, eq, value = cand.partition("=")
+            if eq and name and not name.startswith("-") and (hit := classify(name, value, False)):
+                out.append(_finding(*hit, shown, text))
+        if (call.program == "dotenv" or any(w.split("=", 1)[0] in ENV_FILE_OPTS for w in words)) and any(
+                w in ("emporia", "hermes", "emporia-mcp") for w in words):
+            out.append(_finding(BLOCK, "setting.person", shown, text))
+    return out
+
+
 def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
     """Findings for every setting a call assigns (see the module text)."""
     out: list = []
@@ -176,8 +280,12 @@ def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
                     # export NAME=VALUE, and a bare export NAME (a value read in, printf -v, an earlier line): the name decides
                     if (hit := classify(name, value if eq else None, False)):
                         out.append(_finding(*hit, shown, text))
+        out += _child_settings(call, shown, text)
         if call.program == "hermes":
             out += _config_set_setting(call, shown, text)
+    for name in _EXPANSION_SET.findall(text or ""):                    # : ${NAME:=v} assigns in the shell itself
+        if (hit := classify(name, None, False)):
+            out.append(_finding(*hit, name, text))
     if any(_writes_config_file(c, mode_of(c) if mode_of else "write") for c in calls):
         for call in calls:                                      # a text another statement pipes in (printf 'X=1' | tee .env) counts too
             shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
@@ -287,7 +395,8 @@ def runtime_rule(calls, python=(), text: str = "") -> list:
         module = call.attrs.get("module", "") if call.kind == "python" else ""
         if _money_module(module) or module.lower().split(".")[:1] == ["emporia"] and any(k in module.lower().split(".")[1:] for k in KEY_MODULE_NAMES):
             out.append(v.found(BLOCK, "emporia.person_only", shown=f"-m {module}"))
-        if module.startswith("emporia") and module not in ("emporia", "emporia.cli") and not module.startswith("emporia.cli."):
+        # (-m emporia runs the package's __init__, which only names the version, and stops: it has no __main__)
+        if module.startswith("emporia.") and module != "emporia.cli" and not module.startswith("emporia.cli."):
             out.append(v.found(ASK, "runtime.in_turn", key, f"-m {module}"))
         if call.program == "emporia-mcp":
             out.append(v.found(ASK, "runtime.in_turn", key, "emporia-mcp"))
@@ -322,6 +431,8 @@ def relay_rule(calls, text: str = "") -> list:
                 value = low[i + 1] if w == "--host" and i + 1 < len(low) else (w.partition("=")[2] if w.startswith("--host=") else None)
                 if value is not None and not value.strip("'\"").startswith(LOCAL_HOSTS):
                     out.append(v.found(BLOCK, "relay.open", shown=shown))
+        if prog == "emporia-relay":                # the relay's own entry point reads its host from the settings, not its words (2.1.2 held it by name)
+            out.append(v.found(BLOCK, "relay.open", shown=shown))
         named = any(w in ("emporia-relay", "emporia_relay") for w in low)
         if (prog in ("docker", "systemctl") or any(x in ("docker", "systemctl") for x in call.via)) and named:
             out.append(v.found(BLOCK, "relay.open", shown=shown))
@@ -332,9 +443,16 @@ def relay_rule(calls, text: str = "") -> list:
 
 
 # -- jobs -----------------------------------------------------------------------------------------------------------------
-def jobs_rule(calls, text: str = "") -> list:
-    """A scheduled job made or changed by hermes cron ...: an Emporia job is never the agent's (a block); any other is the person's yes."""
+def jobs_rule(calls, text: str = "", python=()) -> list:
+    """A scheduled job made or changed by hermes cron ..., or by code that loads the job store: an Emporia job is never the
+    agent's (a block); any other is the person's yes. Code says whose job only in its text, so naming Emporia is a block."""
     out: list = []
+    for r in python:
+        store = next((f.name for f in r.facts if f.kind == "job_store"), "")
+        if store:
+            rounds = jobs.names_emporia_text(text)
+            out.append(v.found(BLOCK, "setting.rounds", shown=store) if rounds
+                       else v.found(ASK, "job.change", f"emporia-cron-{v.digest_text(text or store)}", store))
     for call in calls:
         if call.program != "hermes":
             continue

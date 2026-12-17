@@ -136,13 +136,17 @@ def test_without_playbook_bounds_a_session_shown_to_its_players_only_can_still_b
     posted = []
 
     class R:
+        headers = {"content-type": "application/json"}
+
         def __init__(self, code, body):
-            self.status_code, self._b, self.text = code, body, ""
+            self.status_code, self._b, self.text = code, body, __import__("json").dumps(body)
 
         def json(self):
             return self._b
 
     def relay(method, url, **k):
+        if url.endswith("/encryption-key"):            # a table it cannot read may be private: its key goes up first
+            return R(200, {"encryption_public_key": "ab" * 32})
         if method == "post":
             posted.append(url)
             return R(200, {"session_id": "s1", "participants": ["buyer", "pb_me"]})

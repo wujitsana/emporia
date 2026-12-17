@@ -265,7 +265,7 @@ def test_peek_is_read_only_and_in_the_runtime():
     for writer in ("send_", "accept_", "play_", "approve", "deny", "pause", "set_", "post_", "pay"):
         assert writer not in block, writer
     from emporia import cli
-    assert set(cli.PEEK) == {"next", "inbox", "games", "quests", "card", "waiting", "lore"}   # waiting: the doctor's reply-wait check, read-only
+    assert set(cli.PEEK) == {"next", "inbox", "games", "quests", "card", "waiting", "lore", "recap"}   # waiting: the doctor's reply-wait check; recap: the last games, read-only
     assert "m.get_session('lore')" in block and "join" not in cli.PEEK["lore"], "a look at the Lore never joins it"
     assert "peek" in setup_cli.PASSTHROUGH
 

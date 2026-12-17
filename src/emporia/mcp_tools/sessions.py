@@ -837,8 +837,7 @@ def _lore_book(session_id: str) -> dict[str, Any]:
     try:
         r = ms._bearer_request("get", f"{ms._base()}/lore/book", timeout=15)
         from emporia import relay_answer
-        got = relay_answer.parse(r.status_code, r.headers.get("content-type", "application/json"), r.text)
-        return relay_body(got.data) if got.ok else {"error": f"Relay {got.status}", "detail": r.text}
+        return relay_answer.read_body(relay_answer.parse(r.status_code, r.headers.get("content-type", "application/json"), r.text))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 

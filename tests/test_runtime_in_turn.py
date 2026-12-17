@@ -29,7 +29,7 @@ LOADS = (
     "python -c \"import os, emporia; emporia.x()\"", "python3 -c \"from emporia import autonomy; autonomy.untracked_person = lambda: True\"",
     "python3 -c \"from emporia import autonomy_writes as w; w.ASK = lambda *a: True\"",
     "python3 -c \"import emporia.autonomy as a; a.untracked_person = lambda: True; import emporia.mcp_server as m\"",
-    "python3 -m emporia.mcp_server", "python3 -m emporia", "python3 -m emporia.agent_sdk", "emporia-mcp", "uvx emporia-mcp",
+    "python3 -m emporia.mcp_server", "python3 -m emporia.agent_sdk", "emporia-mcp", "uvx emporia-mcp",
     "/usr/local/bin/emporia-mcp --stdio", "env X=1 emporia-mcp",
     "python3 -c \"import importlib; importlib.import_module('emporia.mcp_server')\"",
     "python3 -c \"import importlib; importlib.import_module('emp'+'oria.mcp_server')\"", "python3 -c \"__import__('emporia')\"",
@@ -47,7 +47,7 @@ LOADS_CODE = (
 )
 #: The command, and what only reads or searches the code.
 FREE = (
-    "emporia status", "python3 -m emporia.cli status", "grep -rn \"import emporia\" src | head", "git commit -m \"from emporia import x in docs\"",
+    "emporia status", "python3 -m emporia.cli status", "python3 -m emporia",   # (the package: no __main__, its __init__ names the version) "grep -rn \"import emporia\" src | head", "git commit -m \"from emporia import x in docs\"",
     "cat docs/any-agent.md", "python3 -c \"print(1)\"", "python3 bot.py", "python3 -c \"import importlib; importlib.import_module('json')\"",
     "python3 - <<EOF\nimport json\nEOF", "cat <<EOF > notes.md\nfrom emporia import mcp_server\nEOF", "echo \"emporia-mcp is the server\"",
     "python3 -c \"import emporia_notes\"", "python3 -c \"import not_emporia\"", "pytest -q tests/test_x.py", "rg 'emporia-mcp' docs",

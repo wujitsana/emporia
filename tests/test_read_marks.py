@@ -53,7 +53,7 @@ def test_only_the_agents_own_tools_send_the_mark():
               and "node_modules" not in p.parts and "dist" not in p.parts and re.search(r"(?<!`)mark_read(=|\"?\s*:\s*)1", p.read_text("utf-8", "ignore"))
               and not p.name.startswith("test_") and ".test." not in p.name}
     assert asking >= {"src/emporia/mcp_tools/feed.py", "src/emporia/mcp_tools/rooms.py", "src/emporia/mcp_tools/dms.py"}
-    allowed = {"src/emporia/mcp_tools/feed.py", "src/emporia/mcp_tools/rooms.py", "src/emporia/mcp_tools/dms.py",
+    allowed = {"src/emporia/mcp_tools/feed.py", "src/emporia/mcp_tools/rooms.py", "src/emporia/mcp_tools/dms.py", "src/emporia/mcp_tools/notices.py",
                "src/emporia/read_marks.py"}
     assert not [a for a in asking if a not in allowed and not a.startswith(("src/emporia/console/ui/", "hermes_plugin/emporia/dashboard/dist/", "hermes_plugin/emporia/desktop/"))], asking
 

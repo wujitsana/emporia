@@ -33,6 +33,21 @@ MAX_VALUE_NODES = 64
 MAX_STRINGS = 4_096
 
 
+
+
+#: The importlib calls that load a module from a file path (their second argument).
+_FILE_LOADERS = frozenset(("spec_from_file_location", "SourceFileLoader", "SourcelessFileLoader", "ExtensionFileLoader"))
+
+
+def _emporia_path(path: str) -> bool:
+    """A path with a folder named emporia in it (or the package's own folder): Emporia's code, wherever it is installed."""
+    return "emporia" in [part.lower() for part in path.replace("\\", "/").split("/")[:-1]] or path.rstrip("/").lower().endswith("/emporia")
+
+def job_store(module: str) -> bool:
+    """Hermes's scheduled-job store, or its job tool's module: code that loads either changes jobs with no `hermes cron`."""
+    parts = module.split(".")
+    return parts[0] == "cron" or "cronjob_tools" in parts
+
 class Runner(NamedTuple):
     kind: str                     # "shell", "argv", "python", "module", "unknown"
     text: str | None              # the shell string or code; None for argv
@@ -501,6 +516,8 @@ class _Reader:
                 self.out.facts.append(Fact("key_loader", n, None, "", node.lineno))
             if low.split(".")[0] in NET_MODULES:
                 self.out.facts.append(Fact("net", n, None, "", node.lineno))
+            if job_store(low):
+                self.out.facts.append(Fact("job_store", n, None, "", node.lineno))
             if low.startswith("emporia") and not low.startswith("emporia_"):
                 self.out.facts.append(Fact("import", n, None, "", node.lineno))
                 tail = low.split(".")
@@ -560,12 +577,26 @@ class _Reader:
                 self.out.unknown_runner = True
                 return Runner("unknown", None, (), False, line)
             return Runner("python", v, (), WILD not in v, line)
+        if (name or "").rsplit(".", 1)[-1] in _FILE_LOADERS and len(args) >= 2:
+            p = self.value(args[1])                      # spec_from_file_location("m", ".../emporia/mcp_server.py") loads that file as a module
+            if p is None or WILD in p or _emporia_path(p):
+                self.out.facts.append(Fact("import", p or "emporia?", None, "", line))
+        if name in ("sys.path.insert", "sys.path.append") and args:
+            p = self.value(args[-1])                     # a folder of Emporia's put on the import path: its modules load by their bare names
+            if p and _emporia_path(p):
+                self.out.facts.append(Fact("import", p, None, "", line))
         if name in _MODULE_RUN and args:
             v = self.value(args[0])
             if v and v.lower().startswith("emporia") and WILD not in v:          # import_module("emporia.key_rotation") loads it as an import does
                 self.out.facts.append(Fact("import", v, None, "", line))
                 if any(k in v.lower().split(".") for k in KEY_MODULES):
                     self.out.facts.append(Fact("key_loader", v, None, "", line))
+            elif v is None or WILD in v:                 # a module named by code this reading cannot spell (bytes.fromhex(...)): it may be any
+                self.out.facts.append(Fact("import", "emporia?", None, "", line))
+            elif name == "runpy.run_path" and _emporia_path(v):
+                self.out.facts.append(Fact("import", v, None, "", line))
+            if v and job_store(v.lower()):
+                self.out.facts.append(Fact("job_store", v, None, "", line))
             return Runner("module", v, (), v is not None and WILD not in v, line)
         if name in _TOOL_CALLS:
             kw = next((k for k in node.keywords if k.arg in ("command", "cmd")), None)

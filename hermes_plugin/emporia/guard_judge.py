@@ -448,7 +448,7 @@ def _is_python(text: str) -> bool:
 # -- data programs' words ------------------------------------------------------------------------------------------------------
 #: What a spelled person-only line in a data program's words is: the rows of both CLIs (a block-level Hermes row, any Emporia row).
 _ROW_IDS = frozenset(("emporia.person_only", "emporia.sensitive", "emporia.relay_control"))
-_HERMES_BLOCKS = frozenset(("hermes.person_command", "hermes.own_server", "setting.person", "plugin.off", "hermes.config_editor", "relay.open"))
+_HERMES_BLOCKS = frozenset(("hermes.person_command", "hermes.config_door", "hermes.own_server", "setting.person", "plugin.off", "hermes.config_editor", "relay.open"))
 
 
 _JOB_VERBS = frozenset(("create", "add", "edit", "update", "remove", "rm", "delete", "pause", "resume", "run", "trigger", "tick", "enable",

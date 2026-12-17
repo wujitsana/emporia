@@ -81,6 +81,19 @@ SHELLS = frozenset("sh bash zsh dash ksh fish ash csh tcsh".split())
 SHELL_VALUE_OPTS = frozenset(("-o", "+o", "-O", "+O", "--rcfile", "--init-file", "--debugger"))
 PYTHONS = ("python", "python2", "python3", "ipython", "ipython3", "pypy", "pypy3")
 PYTHON_VALUE_OPTS = frozenset("-W -X --check-hash-based-pycs".split())
+#: Interpreters that read their program from standard input when they are given none (... | node, ... | perl).
+CODE_ON_STDIN = frozenset("node nodejs bun perl ruby php lua luajit tclsh Rscript".split())
+_CODE_FLAGS = frozenset(("-e", "-E", "-r", "--eval", "-p", "--print", "-x"))
+
+
+def program_on_stdin(argv: list[str | None]) -> bool:
+    """Whether a CODE_ON_STDIN interpreter takes its program from standard input: no code option and no script (or a lone -)."""
+    words = argv
+    if any(w is None for w in words):
+        return True
+    if any(w in _CODE_FLAGS or (w.startswith("-") and not w.startswith("--") and w[1:2] in "eE") for w in words):
+        return False
+    return "-" in words or not any(not w.startswith("-") for w in words)
 #: Programs that run a string of shell given in an option.
 STRING_RUNNERS = {"su": ("-c", "--command"), "script": ("-c", "--command"), "runuser": ("-c", "--command"), "ssh": (), "watch": ()}
 
@@ -463,6 +476,7 @@ class Inner(NamedTuple):
     start: int | None                  # index of the inner program word in argv (None: not found, or not spelled)
     strings: tuple[int, ...]           # indexes of words that are shell strings (env -S, watch, su -c)
     assigns: tuple[int, ...]           # indexes of NAME=value words skipped on the way (env A=1 cmd)
+    glued: tuple[tuple[int, int], ...] = ()     # (index, offset): a shell string glued to its option (env -S'cmd', --split-string=cmd)
 
 
 def _sub_ok(row: Row, argv: list[str | None], start: int) -> int | None:
@@ -497,22 +511,34 @@ def unwrap(name: str, argv: list[str | None]) -> Inner | None:
     skip_operands = spec["operands"]
     strings: list[int] = []
     assigns: list[int] = []
+    glued: list[tuple[int, int]] = []
     i = start
     n = len(argv)
     short = {"-" + c for c in spec["value_short"]}
+    string_opts = spec.get("string_opts", ())
     while i < n:
         w = argv[i]
         if w is None:
-            return Inner(None, tuple(strings), tuple(assigns))
+            return Inner(None, tuple(strings), tuple(assigns), tuple(glued))
         if w == "--":
             i += 1
             break
         if w.startswith("-") and len(w) > 1:
             if skip_operands and w in spec.get("no_operand_with", ()):
                 skip_operands = 0
-            if w in spec.get("string_opts", ()) and i + 1 < n:
+            if w in string_opts and i + 1 < n:
                 strings.append(i + 1)
                 i += 2
+            elif w.startswith("--") and "=" in w and w.partition("=")[0] in string_opts:
+                glued.append((i, len(w.partition("=")[0]) + 1))           # --split-string=CMD
+                i += 1
+            elif not w.startswith("--") and (at := _string_in_cluster(w, string_opts, short)) is not None:
+                if at < len(w):
+                    glued.append((i, at))                                # -SCMD, -iSCMD
+                    i += 1
+                else:
+                    strings.extend([i + 1] if i + 1 < n else [])          # -iS CMD
+                    i += 2
             elif (w.partition("=")[0] in spec["value_long"] and "=" not in w) or w in short:
                 i += 2
             elif w.startswith("--") or len(w) == 2:
@@ -527,9 +553,20 @@ def unwrap(name: str, argv: list[str | None]) -> Inner | None:
         break
     i += skip_operands
     if spec.get("string_command") and i < n:
-        strings.append(i)
-        return Inner(None, tuple(strings), tuple(assigns))
-    return Inner(i if i < n else None, tuple(strings), tuple(assigns))
+        strings.extend(range(i, n))                    # watch joins every word after its options into one shell line
+        return Inner(None, tuple(strings), tuple(assigns), tuple(glued))
+    return Inner(i if i < n else None, tuple(strings), tuple(assigns), tuple(glued))
+
+
+def _string_in_cluster(word: str, string_opts, short) -> int | None:
+    """Where a shell string starts in a short option word (-SCMD: 2; -iSCMD: 3; -iS: the word's end), None when the cluster names
+    no string option before a valued one."""
+    for k, c in enumerate(word[1:], 1):
+        if "-" + c in string_opts:
+            return k + 1
+        if "-" + c in short:
+            return None
+    return None
 
 
 def shell_args(argv: list[str | None]) -> tuple[str, int | None]:
@@ -563,30 +600,48 @@ def shell_args(argv: list[str | None]) -> tuple[str, int | None]:
     return ("c" if wants_string else "file"), i
 
 
+_PY_TAKES_VALUE = "cmWX"       # the short options whose value is the rest of their word, or else the next word
+
+
+def _cluster_stop(word: str) -> int | None:
+    """Where a short-option cluster (-Bc, -Im, -mMOD, -IcCODE) stops: the index of its first option that takes a
+    value (Python's own rule: the options before it are flags, and what follows it in the word is its value), or None."""
+    return next((i for i, ch in enumerate(word) if i and ch in _PY_TAKES_VALUE), None)
+
+
+def glued_value(word: str) -> str:
+    """The value glued to a cluster's -c or -m: -cCODE gives CODE, -ImMOD gives MOD."""
+    at = _cluster_stop(word)
+    return word[at + 1:] if at is not None else ""
+
+
 def python_args(argv: list[str | None]) -> tuple[str, int | None]:
-    """("c", index of the code), ("m", index of the module), ("file", index of the script) or ("stdin", None)."""
+    """("c", i) / ("m", i): the code or module is word i; ("c-glued", i) / ("m-glued", i): it is glued_value of word i;
+    ("file", i), ("stdin", None), or ("unknown", i | None) where a word cannot be read."""
     i, n = 0, len(argv)
     while i < n:
         w = argv[i]
         if w is None:
             return "unknown", i
-        if w == "-c":
-            return ("c", i + 1) if i + 1 < n else ("unknown", None)
-        if w == "-m":
-            return ("m", i + 1) if i + 1 < n else ("unknown", None)
-        if w.startswith("-c") and len(w) > 2 and w[1] == "c":
-            return "c-glued", i
         if w == "-":
             return "stdin", None
         if w in PYTHON_VALUE_OPTS:
             i += 2
             continue
-        if w.startswith("-") and len(w) > 1:
-            if "c" in w[1:2] or ("c" in w[1:] and not w.startswith("--")):
-                return ("c", i + 1) if i + 1 < n else ("unknown", None)
-            if w.startswith("-m") and not w.startswith("--"):
-                return ("m", i + 1) if i + 1 < n else ("unknown", None)
+        if w.startswith("--"):
             i += 1
+            continue
+        if w.startswith("-") and len(w) > 1:
+            at = _cluster_stop(w)
+            if at is None:
+                i += 1
+                continue
+            opt, glued = w[at], w[at + 1:]
+            if opt in "cm":
+                if glued:
+                    return f"{opt}-glued", i
+                return (opt, i + 1) if i + 1 < n else ("unknown", None)
+            i += 1 if glued else 2          # -W / -X with its value
             continue
         return "file", i
     return "stdin", None

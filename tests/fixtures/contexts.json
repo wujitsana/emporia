@@ -51,6 +51,7 @@
     "src/emporia/agreed.py",
     "src/emporia/attempt_store.py",
     "src/emporia/autoreveal.py",
+    "src/emporia/brand.py",
     "src/emporia/challenges.py",
     "src/emporia/cli/card.py",
     "src/emporia/commit_reveal.py",

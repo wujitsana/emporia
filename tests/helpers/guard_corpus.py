@@ -28,6 +28,11 @@ TOKEN = "{R}"
 WALKS_THE_DISK = re.compile(r"(?:/[^/\s]*[*?\[][^/\s]*){3}")
 STRING_TOOLS = (("terminal", "command"), ("execute_code", "code"), ("write_file", "content"))
 CORPUS_FILES = ("strings", "review-217", "review-216", "everyday", "matrix", "w15")
+#: Rows no test makes any more, kept as they were so the oracle keeps comparing them: the parser's step 10 removed the tests
+#: that made 3,749 rows, and their decided answers left the comparison with them. A test that goes takes no row with it:
+#: its rows move here (as written by the removed tests' corpus, `{R}` paths), and only a reviewed class in classes.json
+#: lets one answer differ from head.
+FROZEN_FILES = ("kept-2.1.3",)
 #: The guard tests whose string constants make up `strings.jsonl` (the corpus tests themselves are not among them).
 TEST_GLOB = ("tests/test_key_guard*.py", "tests/test_guard_facts.py")
 
@@ -56,7 +61,7 @@ def read_rows(name: str) -> list[dict]:
 
 def corpus_path(name: str) -> Path:
     """The matrix is large and regular: kept compressed (without a time stamp, so the file is the same on every build)."""
-    return CORPUS / (f"{name}.jsonl.gz" if name == "matrix" else f"{name}.jsonl")
+    return CORPUS / (f"{name}.jsonl.gz" if name == "matrix" or name in FROZEN_FILES else f"{name}.jsonl")
 
 
 def render_rows(name: str, rows: list[dict]) -> bytes:
@@ -71,7 +76,7 @@ def all_templates() -> list[dict]:
         for tool, key in STRING_TOOLS:
             args = {key: row["text"]} if tool != "write_file" else {"path": "notes.txt", "content": row["text"]}
             out.append({"id": f"{tool}|{row['text']}", "world": "plain", "tool": tool, "args": args, "kind": "strings"})
-    for name in CORPUS_FILES[1:]:
+    for name in (*CORPUS_FILES[1:], *FROZEN_FILES):
         for row in read_rows(name):
             out.append({**row, "kind": name})
     for row in out:

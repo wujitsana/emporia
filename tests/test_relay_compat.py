@@ -196,7 +196,7 @@ def test_an_agent_that_registered_in_the_last_30_days_counts_without_having_acte
 
 
 def test_where_activity_cannot_be_read_every_agent_is_counted(tmp_path):
-    path = _dated_db(tmp_path, [("stale", "2.0.9", 90)], {"sessions": [("stale", 60)]})
+    path = _dated_db(tmp_path, [("stale", "2.0.9", 90)], {"sessions": [("stale", 3)]})   # inside the window: SQLite filters older rows before reading them
     conn = sqlite3.connect(path)
     conn.execute("UPDATE sessions SET participants_json = 'not json'")
     conn.commit()

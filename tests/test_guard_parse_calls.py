@@ -50,7 +50,7 @@ CALLS = [
     ('echo hi >> ~/.bashrc', 'echo[data] hi'),
     ("trap 'emporia rounds on' EXIT", 'trap[plain] emporia rounds on EXIT; emporia[plain] rounds on <runner>'),
     ("env -S 'emporia rounds on'", 'emporia[plain] rounds on <runner>; env[wrapper] -S emporia rounds on'),
-    ('watch -n 5 emporia status', 'emporia[plain] <runner>; watch[wrapper] -n 5 emporia status'),
+    ('watch -n 5 emporia status', 'emporia[plain] status <runner>; watch[wrapper] -n 5 emporia status'),
     ('timeout 5 $E rounds on', 'timeout[wrapper] 5 ~* rounds on; ?*[unknown] rounds on'),
     # the outer shell fills $A and $B in: inside the runner string they are unknown words (reach), never literal text
     ('bash -c "emporia $A $B"', 'bash[unknown] -c ~emporia * *; emporia[plain] ~* ~* <embedded>'),

@@ -210,7 +210,7 @@ def _guard():
     "emporia wake open", "emporia wake closed --agent shop", "hermes -p shop emporia wake direct",
     "emporia rounds on --every 2h", "emporia rounds off", "hermes emporia rounds pause", "emporia rounds resume",
     "hermes -p shop cron remove abc123def456 # Emporia rounds",
-    "hermes cron edit 123 --schedule 'every 1h' --prompt x  # emporia",
+    "hermes cron edit 123 --schedule 'every 1h' --prompt 'emporia rounds tick'",   # (a shell comment is no part of the call)
 ])
 def test_an_agent_cannot_change_wake_or_rounds(command):
     out = _guard().pre_tool_call(tool_name="terminal", args={"command": command})

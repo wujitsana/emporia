@@ -43,6 +43,19 @@ def _with_104(root: dict) -> dict:
     return new
 
 
+def _before_104(root: dict) -> dict:
+    """The recorded tree without what 1.0.4 added (the record is from a later Hermes, which has them)."""
+    old = copy.deepcopy(root)
+    top = old["s"]
+    top.pop("connector-transfer", None)
+    top["gateway"]["s"]["run"]["o"].pop("--listen", None)
+    for name in ("--migrate-from-source", "--keep-checkout", "--force-stop", "--json", "--inspect-source-migration",
+                 "--running-app-path", "--bundle-version", "--bundle-commit", "--bundle-commit-date", "--no-reregister-service"):
+        top["uninstall"]["o"].pop(name, None)
+    top["worktree"].get("s", {}).get("prune", {}).get("o", {}).pop("--emergency", None)
+    return old
+
+
 def _classify(tree, policy, root, line):
     return policy.classify(tree.read(line.split(), root))
 
@@ -74,7 +87,7 @@ def _script():
 
 def test_the_diff_names_the_commands_and_options_a_hermes_adds_or_drops(tree):
     script = _script()
-    old = tree.recorded()
+    old = _before_104(tree.recorded())
     new = _with_104(old)
     diff = script.diff_trees(old, new)
     assert diff["commands_added"] == [("connector-transfer",)]

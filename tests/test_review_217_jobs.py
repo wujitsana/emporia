@@ -64,7 +64,7 @@ def test_an_emporia_job_in_any_form_is_the_rounds_refusal(world, command):
 
 def test_home_env_forms_of_the_other_profile(world):
     _, other = world
-    assert term(f"HERMES_HOME={other} hermes cron remove cccc3333") == "rounds"
+    assert term(f"HERMES_HOME={other} hermes cron remove cccc3333") in ("rounds", "block")      # also the place rule's refusal (below)
     # rel-inl2 item 1: HERMES_HOME given inline is the person's unless it keeps the place or names a throwaway test home,
     # and another agent's profile is neither: a block for any command (the plain job there is no longer only asked)
     assert term(f"HERMES_HOME={other} hermes cron remove oooo5555") == "block"
@@ -134,16 +134,16 @@ def test_interpreter_is_a_risky_argument():
 def test_a_file_tool_aimed_at_the_jobs_file_is_refused(world, tool, key):
     home, _ = world
     out = guard._decide(tool, {key: str(home / "cron" / "jobs.json"), "content": "{}"})
-    assert kind(out) == "rounds", (tool, out)       # int-218: the place rule's one message (ROUNDS_SETTING) answers every write to the jobs file
+    assert kind(out) == "file", (tool, out)         # the place rule's own message for the jobs file (JOBS_FILE) answers every write to it
 
 
 def test_a_patch_header_and_a_link_to_the_jobs_file_are_refused(world, tmp_path):
     home, _ = world
     header = "*** Begin Patch\n*** Update File: " + str(home / "cron" / "jobs.json") + "\n"
-    assert kind(guard._decide("patch", {"patch": header})) == "rounds"        # the place rule's message, as above
+    assert kind(guard._decide("patch", {"patch": header})) == "file"          # the place rule's message, as above
     link = tmp_path / "j.json"
     os.symlink(home / "cron" / "jobs.json", link)
-    assert kind(guard._decide("write_file", {"path": str(link), "content": "{}"})) == "rounds"
+    assert kind(guard._decide("write_file", {"path": str(link), "content": "{}"})) == "file"
 
 
 def test_reading_the_jobs_file_and_writing_beside_it_is_not_refused(world):

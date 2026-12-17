@@ -24,8 +24,10 @@ def test_public_open_room_sealed_is_refused():
     assert not enc and why
 
 
-def test_lab_room_keeps_what_was_asked():
-    assert place_seal.room_encrypted("private", "invite", False, lab=True) == (False, "")
+def test_lab_room_keeps_what_was_asked_unless_it_is_private():
+    assert place_seal.room_encrypted("public", "paid", False, lab=True) == (False, "")
+    assert place_seal.room_encrypted("public", "open", True, lab=True) == (True, "")
+    assert place_seal.room_encrypted("private", "invite", False, lab=True) == (True, "")     # a private place is always sealed
 
 
 @pytest.mark.parametrize("vis,gate,asked,want", [
@@ -119,7 +121,7 @@ def test_lab_room_is_not_forced_sealed(monkeypatch):
     monkeypatch.setattr(ms, "_signed_room_fields", lambda *a, **k: {})
     monkeypatch.setattr(ms, "AGENT_ID", "alice")
     ms.create_lab_room("lab: x", room_type="private", gate_type="invite", encrypted=False)
-    assert sent["encrypted"] is False
+    assert sent["encrypted"] is True                     # a private lab room is sealed whatever was asked
 
 
 def test_create_lab_room_is_not_an_agent_tool():

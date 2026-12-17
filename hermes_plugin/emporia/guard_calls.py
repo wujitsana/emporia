@@ -86,10 +86,11 @@ _FIND_REGEX_TESTS = frozenset(("-regex", "-iregex"))
 _FIND_MAX_FOUND = 16
 
 
-def _found_files(head) -> sw.Value:
+def _found_files(head, folder: str = "") -> sw.Value:
     """The files a find hands its -exec command as {}: one pattern per start point and test, with an unknown piece (that
     crosses a slash, as find's * does) where find matches anything. 'find / -path '*/keys/*' -exec cat {} +' reads files
-    named like /x/keys/y, so the command after -exec is judged on that, not on a word nothing is known of."""
+    named like /x/keys/y, so the command after -exec is judged on that, not on a word nothing is known of. folder: the known
+    working folder, where a relative start point is (cd <home>; find . -exec cat {} +)."""
     texts = [v.texts[0] if v.known and v.texts else None for v in head]
     starts: list[str] = []
     for text in texts[1:]:
@@ -97,6 +98,8 @@ def _found_files(head) -> sw.Value:
             break
         starts.append(text.rstrip("/") if text else sw.WILD)
     starts = starts or ["."]
+    if folder:
+        starts = [_in_folder(folder, s) for s in starts]
     star = lambda s: s.replace("*", sw.WILD)
     pats: list[str] = []
     for i, text in enumerate(texts[:-1]):
@@ -110,6 +113,37 @@ def _found_files(head) -> sw.Value:
                 pats.append(given.replace(".*", sw.WILD).replace(".+", sw.WILD))
     if not pats:
         pats = [s + "/" + sw.WILD for s in starts]
+    return sw.unspelled(*list(dict.fromkeys(pats))[:_FIND_MAX_FOUND])
+
+
+def _in_folder(folder: str, start: str) -> str:
+    """A find start point read in a known folder: . is the folder, ./x and x are under it; an absolute, ~ or unknown start is kept."""
+    if not start or start.startswith(("/", "~")) or start.startswith(sw.WILD):
+        return start
+    while start.startswith("./"):
+        start = start[2:]
+    return folder.rstrip("/") if start in ("", ".") else folder.rstrip("/") + "/" + start
+
+
+def _known_folder(cwd: tuple) -> str | None:
+    """The absolute folder a cd chain ends in; "" when there is none or it is relative to a folder not known; None when a step is
+    not known (cd $X, cd -: it may be the Hermes home, as guard_paths reads it)."""
+    folder = ""
+    for c in cwd:
+        text = c if isinstance(c, str) else (c.texts[0] if getattr(c, "known", False) and getattr(c, "texts", None) else "")
+        if not text:
+            return None
+        folder = text if text.startswith("/") else (folder.rstrip("/") + "/" + text if folder else "")
+    return folder
+
+
+def _found_in(head, cwd: tuple, homes: dict | None) -> sw.Value:
+    """_found_files for each folder the cd chain may end in."""
+    folder = _known_folder(cwd)
+    if folder is not None:
+        return _found_files(head, folder)
+    hermes = (homes or {}).get("HERMES_HOME") or ""
+    pats = _found_files(head).patterns + (_found_files(head, hermes).patterns if hermes.startswith("/") else ())
     return sw.unspelled(*list(dict.fromkeys(pats))[:_FIND_MAX_FOUND])
 
 
@@ -433,21 +467,32 @@ class Resolver:
     def _walk_pipe(self, pipe: sa.Pipe, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
         single = len(pipe.cmds) == 1
         feed = stdin_text
+        from_files = False              # cat F | sh runs the files as sh F does: a file on disk was judged when it was written
         for i, cmd in enumerate(pipe.cmds):
             inner_top = top and single
             if isinstance(cmd, sa.Simple):
-                before = pipe.cmds[i - 1] if i > 0 else None       # what a decoder or a download prints is not known (cat F | sh is sh F)
-                self._opaque_feed = feed is None and isinstance(before, sa.Simple) and _opaque_source(_text_of(before))
+                # a feed whose text is not known (python -c 'print(...)', git log --format=..., a download, a group's output):
+                # a shell or an interpreter that runs it as its program runs a text nobody can see
+                self._opaque_feed = feed is None and i > 0 and not from_files
                 try:
                     self._simple(cmd, scope, depth, origin, data, inner_top, feed)
                 finally:
                     self._opaque_feed = False
                 feed = self._output_text(cmd, scope)
+                from_files = feed is None and self._cat_of_files(cmd, scope)
             else:
                 scope.feed = feed
                 self._compound(cmd, scope, depth, origin, data, inner_top)
                 scope.feed = None
                 feed = None
+                from_files = False
+
+    def _cat_of_files(self, cmd: sa.Simple, scope: Scope) -> bool:
+        """cat with named files only (no option, no stdin, no device or process file, no redirect): its output is those files."""
+        words = [sw.resolve(w, scope.consts) for w in cmd.words]
+        if len(words) < 2 or getattr(cmd, "redirs", None) or not all(w.spelled for w in words) or fold(words[0].text) != "cat":
+            return False
+        return all(w.text and not w.text.startswith(("-", "/dev/", "/proc/")) for w in words[1:])
 
     def _compound(self, group: sa.Group, scope: Scope, depth: int, origin: str, data: bool, top: bool) -> None:
         for red in group.redirs:
@@ -876,6 +921,13 @@ class Resolver:
         if name == "eval":
             self._eval(name, base, scope, depth, data, via)
             return
+        if name in gp.CODE_ON_STDIN and gp.program_on_stdin(texts):
+            self._emit(make("plain"))
+            if stdin_text is not None and sw.WILD not in stdin_text:
+                self._path_tokens(stdin_text, scope, depth)      # code this guard does not parse: the paths it names are judged
+            elif stdin_text is not None or self._opaque_feed:
+                self.reading.flags.add("opaque")                 # a program on its input that nobody can see, asked
+            return
         if name in ("source", "."):
             call = make("plain")
             call.attrs["source"] = True
@@ -978,13 +1030,16 @@ class Resolver:
         if inner is None:
             return False
         spec = gp.WRAPPERS[name].spec
-        for i in inner.strings:
-            value = argv[i]
-            if value.known:
-                for t in value.texts:
-                    self.read(t, scope.copy(), depth + 1, "runner", False)
-            else:
-                self._embedded_value(value, scope, depth, "runner", data)
+        if spec.get("string_command") and inner.strings:
+            self._joined_line([argv[i] for i in inner.strings], scope, depth, data)
+        else:
+            for i, off in [(i, 0) for i in inner.strings] + list(inner.glued):
+                value = argv[i]
+                if value.known:
+                    for t in value.texts:
+                        self.read(t[off:], scope.copy(), depth + 1, "runner", False)
+                else:
+                    self._embedded_value(value, scope, depth, "runner", data)
         env = dict(base.env)
         for i in inner.assigns:
             k, _, v = (texts[i] or "").partition("=")
@@ -1108,8 +1163,8 @@ class Resolver:
                 continue
             word = inner[0]
             lead = (sw.spelled("find"),)               # _found_files reads its first word as the program's
-            found = _found_files(lead + head)
-            pfound = _found_files(lead + phead)               # the same files with the known homes (find ~ starts in the home)
+            found = _found_in(lead + head, base.cwd, self.homes)
+            pfound = _found_in(lead + phead, base.cwd, self.homes)     # the same files with the known homes (find ~ starts in the home)
             sub = Call("", "", _with_files(inner[1:], found), _with_files(pinner[1:], pfound), base.env, base.redirs,
                        base.context, base.origin, base.depth, base.shown, base.cwd, via + ("find",))
             if not word.known:
@@ -1159,17 +1214,28 @@ class Resolver:
                 self._embedded_text(stdin_text, scope, depth, "stdin", data)
             self.read(stdin_text, scope.copy(), depth + 1, "stdin", False)
 
+    def _joined_line(self, words, scope: Scope, depth: int, data: bool) -> bool:
+        """Read words a program joins with blanks and hands to a shell (eval, watch) as that line; False when a word is not known
+        (each unknown word is then read for what it may run)."""
+        if not all(v.known for v in words):
+            for v in words:
+                if not v.known:
+                    self._embedded_value(v, scope, depth, "runner", data)
+            return False
+        product = [""]
+        for v in words:
+            product = [(p + " " + t).strip() for p in product for t in v.texts][:MAX_VARIANTS]
+        for t in product[:MAX_CANDIDATES]:
+            self.read(t, scope.copy(), depth + 1, "runner", False)
+        return True
+
     def _eval(self, name: str, base: Call, scope: Scope, depth: int, data: bool, via: tuple) -> None:
         call = self._call(name, "shell", base.argv, base.pargv, base, via)
         self._emit(call)
         if not base.argv:
             return
         if all(v.known for v in base.argv):
-            product = [""]
-            for v in base.argv:
-                product = [(p + " " + t).strip() for p in product for t in v.texts][:MAX_VARIANTS]
-            for t in product[:MAX_CANDIDATES]:
-                self.read(t, scope.copy(), depth + 1, "runner", False)
+            self._joined_line(base.argv, scope, depth, data)
         else:
             call.kind = "unknown"
             if _opaque_source(base.shown):
@@ -1292,6 +1358,11 @@ class Resolver:
         for i, t in enumerate(subs):
             if t in ("--upload-pack", "--receive-pack", "-u") and i + 1 < len(subs) and subs[i + 1] is not None and sub in ("clone", "fetch", "pull", "push", "ls-remote"):
                 strings.append(subs[i + 1])
+            if sub == "grep" and t is not None:          # git grep -O CMD / --open-files-in-pager=CMD runs CMD on the files it finds
+                if t.startswith("--open-files-in-pager="):
+                    strings.append(t.partition("=")[2])
+                elif t.startswith("-O") and not t.startswith("--"):
+                    strings.append(t[2:])
         if self._pager_shell(base, scope) and sub not in ("commit", "tag", "notes", "stash", "merge", "config"):
             strings.append(" ".join(t.replace("=", " ") for t in texts if t is not None))       # the pager is a shell: the output of git is the script it reads
         for s in strings:
@@ -1321,14 +1392,15 @@ class Resolver:
             self._path_tokens(stdin_text, scope, depth)         # a path fed to code on its input (code that reads stdin and removes what it reads)
         if mode == "c":
             value = argv[idx]
+            if not value.known and idx < len(base.pargv) and base.pargv[idx].known:
+                value = base.pargv[idx]                  # python3 -c "open('$HOME/.bashrc','a')": the code as the shell hands it, homes known
             if not value.known and _opaque_source(base.shown):
                 self.reading.flags.add("opaque")         # python -c of a substituted decoder: a text nobody can see, asked
             self._python_code(value, call, scope, depth, data)
         elif mode == "c-glued":
-            word = structure(argv)[idx] or ""
-            self._python_code(sw.spelled(word[2:]), call, scope, depth, data)
-        elif mode == "m":
-            value = argv[idx]
+            self._python_code(sw.spelled(gp.glued_value(structure(argv)[idx] or "")), call, scope, depth, data)
+        elif mode in ("m", "m-glued"):
+            value = argv[idx] if mode == "m" else sw.spelled(gp.glued_value(structure(argv)[idx] or ""))
             texts = value.texts if value.known else ()
             call.attrs["module"] = texts[0] if texts else ""
             for module in texts:
@@ -1351,6 +1423,8 @@ class Resolver:
                                 base.shown, base.cwd, via + (name,)))
         elif mode == "stdin" and stdin_text is not None:
             self._python_code(sw.spelled(stdin_text) if sw.WILD not in stdin_text else sw.unspelled(stdin_text), call, scope, depth, data)
+        elif mode == "stdin" and self._opaque_feed:
+            self.reading.flags.add("opaque")             # code piped in that nobody can see (python3 -c 'print(...)' | python3), asked
         elif mode == "unknown":
             call.kind = "unknown"
             if _opaque_source(base.shown):
@@ -1444,6 +1518,10 @@ class Resolver:
                         self._emit(suffix)
                     else:
                         self._embedded_text(t, scope, depth, "embedded", data, call)
+                        decoded = sw.escapes(t)[0] if "\\" in t else t
+                        if decoded != t:         # screen -X stuff 'cmd\n', expect: a program that types its text turns escapes into keys
+                            self._embedded_text(decoded, scope, depth, "embedded", data, call)
+                            self._path_tokens(decoded, scope, depth)
             else:
                 self._embedded_value(v, scope, depth, "embedded", data, call)
         if stdin_text is not None and sw.WILD not in stdin_text:
@@ -1539,7 +1617,7 @@ class Resolver:
             if any(v.spelled and v.text in ("-exec", "-execdir", "-ok", "-okdir") for v in whole):
                 return None
             whole = (head,) + tuple(sw.resolve(w, scope.consts, self.homes, True) for w in cmd.words[1:])      # with the known homes
-            found = _found_files(whole)
+            found = _found_in(whole, tuple(scope.cwd), self.homes)
             return "\n".join(found.patterns + tuple(s.text for s in _found_samples(found))) + "\n"
         if name == "ls":                     # a listing of files prints their names (of a folder, names under it)
             shown = []
@@ -1713,15 +1791,19 @@ def read_python(code: str, *, context: str = RUN, homes: dict | None = None, bud
     return resolver.reading
 
 
-def read_scan(text: str, *, context: str = RUN, homes: dict | None = None, budget: sa.Budget | None = None) -> Reading:
+def read_scan(text: str, *, context: str = RUN, homes: dict | None = None, budget: sa.Budget | None = None,
+              paths: bool = False) -> Reading:
     """The calls found by the embedded scan alone, over a text that is no shell script (a config that holds command lines, an instruction
-    file): each protected program name in it is a candidate, read as the statement it starts."""
+    file): each protected program name in it is a candidate, read as the statement it starts. paths: the text's path-like tokens are
+    one call's words too (a unit's ExecStart=cat PATH runs a program the scan does not name)."""
     resolver = Resolver(homes, context, budget)
     try:
         if len(text) > sa.MAX_TEXT:
             resolver.reading.flags.add("text")
         elif resolver.budget.charge(len(text)):
             resolver._embedded_text(text, Scope(), 0, "embedded", False)
+            if paths:
+                resolver._path_tokens(text, Scope(), 0)
         else:
             resolver.reading.flags.add("total")
     except RecursionError:

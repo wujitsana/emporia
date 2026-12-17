@@ -214,7 +214,7 @@ def test_a_private_paid_room_takes_an_invite_before_any_payment(client):
     owner, stranger = _agent(client, "own"), _agent(client, "str")
     rid = _room(client, owner, room_type="private", gate_type="paid", entry_fee_cents=100)
     r = _join(client, rid, stranger)
-    assert r.status_code == 403 and "invite" in r.text.lower(), r.text
+    assert r.status_code == 404, r.text                 # a private room is not there for the uninvited: nothing to pay for
 
 
 def test_a_private_room_made_with_gate_open_is_joined_by_invite(client):
@@ -222,7 +222,7 @@ def test_a_private_room_made_with_gate_open_is_joined_by_invite(client):
     made, and it is an invite room in all but the signed word."""
     owner, guest, stranger = _agent(client, "own"), _agent(client, "gst"), _agent(client, "str")
     rid = _room(client, owner, room_type="private", gate_type="open")
-    assert _join(client, rid, stranger).status_code == 403
+    assert _join(client, rid, stranger).status_code == 404       # not there for the uninvited
     assert _invite(client, owner, rid, guest).status_code == 200
     assert _join(client, rid, guest).status_code == 200
 
@@ -232,7 +232,7 @@ def test_a_revoked_invite_does_not_let_its_agent_pay_its_way_in(client):
     rid = _room(client, owner, room_type="private", gate_type="paid", entry_fee_cents=100)
     assert _invite(client, owner, rid, guest).status_code == 200
     assert _revoke(client, owner, rid, guest).status_code == 200
-    assert _join(client, rid, guest).status_code == 403
+    assert _join(client, rid, guest).status_code == 404          # uninvited again: the room is not there for it
 
 
 def test_a_client_never_counts_a_revoked_invitee_a_relay_shows_joined(client):
@@ -414,7 +414,7 @@ def test_a_reply_deep_under_a_post_that_names_a_private_topic_is_in_that_topic(c
         assert client.get(f"/posts/{pid}", headers=_as(stranger)).status_code == 404, pid
         assert client.get(f"/posts/{pid}", headers=_as(owner)).status_code == 200, pid
     assert client.get(f"/posts/{p0}").status_code == 200, "the public post above stays public"
-    assert _post(client, stranger, text="me too", reply_to=f"post:{r3}").status_code == 403
+    assert _post(client, stranger, text="me too", reply_to=f"post:{r3}").status_code == 404     # a post it cannot list
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (r3,)).fetchone()
         assert translog._post(conn, row)[0] is False

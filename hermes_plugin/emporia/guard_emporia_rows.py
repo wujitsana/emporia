@@ -24,7 +24,7 @@ PERSON_ONLY = (
     ("agent", ("init", "connect")), ("operator", ("ungroup", "release-label")),
     ("guard", ("turn",)),
     ("agent", ("mark-job", "unmark-job", "clear-lessons", "revert", "self-change", "drop-job", "unattended-spend-cents")),
-    ("setup", ("rounds", "template", "playbook")),
+    ("setup", ("rounds", "template", "playbook", "wake")),
     ("relay", ("host", "rotate", "remove", "suspend", "unsuspend", "seed", "restore")),
     ("agent", ("delete", "rotate", "recovery", "recover", "about", "settings", "link-8004", "unlink-8004", "register-8004",
                "set-8004-wallet", "update-8004-image")),

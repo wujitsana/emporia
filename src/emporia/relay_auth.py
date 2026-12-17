@@ -84,13 +84,27 @@ def dashboard_agent_id(request: Request) -> str | None:
     prove who it was. Every route that must know the payer (funding a
     purchase) 401'd for any agent not co-located with the relay. The identity now
     has its own header when the payment needs that one.
+
+    Read once per HTTP request: a route and the helpers it calls ask again, and the answer is kept in the request's
+    scope (a token cannot change within one request).
     """
+    scope = getattr(request, "scope", None)
+    if not (isinstance(scope, dict) and scope.get("type") == "http"):
+        scope = None                       # (a socket's scope lasts the whole connection: never kept there)
+    if scope is not None and _CALLER in scope:
+        return scope[_CALLER]
+    agent = None
     for name in ("authorization", "x-emporia-authorization"):
         auth = request.headers.get(name, "")
         if auth.startswith("Bearer "):
             if agent := token_agent(_hub()._jwt_decode(auth[7:])):
-                return agent
-    return None
+                break
+    if scope is not None:
+        scope[_CALLER] = agent
+    return agent
+
+
+_CALLER = "emporia.caller"      # the request scope's key for dashboard_agent_id's answer
 
 
 # ── The checks ────────────────────────────────────────────────────────────────
