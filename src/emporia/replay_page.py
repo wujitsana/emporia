@@ -263,8 +263,8 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 </head>
 <body>
 <main>
-{header}
-{card_html}<h1>{players}{notes}</h1>
+{card_html or header}
+<h1>{players}{notes}</h1>
 <p class="sub">An Emporia game record that checks itself. This file loads nothing: every check below was computed by your browser, just now, from the record inside it.</p>
 <dl class="facts">{facts_html}</dl>
 <p id="verdict" class="verdict v-unchecked">Not checked yet: this page needs scripts to run its checks. Without them nothing here is checked.</p>

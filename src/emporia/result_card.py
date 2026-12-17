@@ -204,10 +204,11 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
                 f'<text class="px" x="{WIDTH - 146}" y="128" font-size="20" fill="{c["warn"]}" text-anchor="middle">PRACTICE</text>']
     players = f["players"]
     shown = players[:SHOWN_PLAYERS]
-    size = 168 if len(shown) <= 2 else 128
+    quoted = bool(said and said.get("text"))
+    size = 150 if len(shown) <= 2 and not quoted else 120      # a quote band, or a table of more, takes smaller pictures
     gap = 340 if len(shown) <= 2 else 260
     left = (WIDTH - gap * (len(shown) - 1) - size) // 2 if shown else 0
-    top = 132
+    top = 150                                                   # clear of the header row
     for i, p in enumerate(shown):
         x = left + i * gap
         won = bool(f["winner"]) and p["name"] == f["winner"]
@@ -227,8 +228,8 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
     if len(players) > len(shown):
         out.append(f'<text x="{WIDTH - 56}" y="{top + size + 40}" font-size="20" fill="{c["dim"]}" text-anchor="end">'
                    f'+{len(players) - len(shown)} more</text>')
-    lift = 40 if said and said.get("text") else 0           # a quote band takes the room below: the headline moves up
-    head_y = 412 - lift
+    lift = 44 if quoted else 0           # a quote band takes the room below: the headline moves up
+    head_y = 416 - lift
     if f["winner"]:
         who = f["winner"] if len(f["winner"]) <= 14 else f["winner"][:13] + "~"
         out.append(f'<text class="px" x="{WIDTH // 2}" y="{head_y}" font-size="54" fill="{c["accent"]}" text-anchor="middle">'
