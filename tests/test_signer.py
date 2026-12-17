@@ -219,6 +219,34 @@ def test_real_money_needs_the_signer_to_run_as_another_user(profiles, tmp_path, 
     assert signer.policy("richer")["env"].get("EMPORIA_X402_MAINNET") != "1"
 
 
+def test_the_mainnet_unlock_holds_every_payment_unless_a_threshold_was_chosen(profiles, tmp_path, monkeypatch, capsys):
+    """Audit 12-17 (F2): the signer asks only when its policy names a threshold, so the unlock sets 0 when none was set."""
+    from emporia import cli
+    from emporia.cli import signer_add
+    root, _ = profiles
+    with patch.dict(os.environ):
+        assert cli.main(["setup", "agent", "richer", "--relay-url", "http://127.0.0.1:9", "--keys", "files", "--wallet"]) == 0
+    monkeypatch.setattr(cli, "profiles_root", lambda: root)
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)
+    monkeypatch.setattr(signer_add, "_persons_terminal", lambda: True)
+    monkeypatch.setenv("EMPORIA_SIGNER_DIR", str(tmp_path / "apart"))
+    assert cli.main(["signer", "add", "richer", "--url", "unix:///run/s.sock"]) == 0
+    monkeypatch.setattr(signer_add, "_mainnet_not_apart", lambda name: False)
+    seeded = {k: v for k, v in signer.policy("richer")["env"].items() if k != "EMPORIA_PAYMENT_APPROVAL_CENTS"}
+    signer.save_policy("richer", seeded)                        # no threshold chosen
+    answers = iter(["eip155:8453", "richer"])
+    monkeypatch.setattr(signer_add, "prompt", lambda *a, **k: next(answers))
+    assert cli.main(["signer", "policy", "richer", "mainnet"]) == 0
+    env = signer.policy("richer")["env"]
+    assert env["EMPORIA_X402_MAINNET"] == "1" and env["EMPORIA_PAYMENT_APPROVAL_CENTS"] == "0"
+    assert "Every payment waits for `emporia signer approve richer`" in capsys.readouterr().out
+    # a threshold the person chose before is theirs
+    signer.save_policy("richer", {**env, "EMPORIA_X402_MAINNET": "0", "EMPORIA_PAYMENT_APPROVAL_CENTS": "500"})
+    answers = iter(["eip155:8453", "richer"])
+    assert cli.main(["signer", "policy", "richer", "mainnet"]) == 0
+    assert signer.policy("richer")["env"]["EMPORIA_PAYMENT_APPROVAL_CENTS"] == "500"
+
+
 def test_an_agent_setting_up_a_wallet_is_not_offered_the_signer(profiles, monkeypatch, capsys):
     from emporia import cli
     monkeypatch.setattr(cli, "_persons_terminal", lambda: False)

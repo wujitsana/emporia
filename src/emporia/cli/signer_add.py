@@ -204,8 +204,14 @@ def _signer_policy(args: argparse.Namespace) -> int:
             return 1
         env["EMPORIA_X402_MAINNET"] = "1"
         env["EMPORIA_X402_PAY_NETWORKS"] = ",".join(final)
+        # Every mainnet payment waits for the person unless they chose a threshold before (audit 12-17, F2): the signer
+        # holds a payment for `emporia signer approve` only when its policy names one, and an unset one asked nothing.
+        asks = str(env.get("EMPORIA_PAYMENT_APPROVAL_CENTS", "")).strip() == ""
+        if asks:
+            env["EMPORIA_PAYMENT_APPROVAL_CENTS"] = "0"
         signer.save_policy(name, env)
-        print(f"{name}: mainnet unlocked in the signer — {env['EMPORIA_X402_PAY_NETWORKS']}.")
+        print(f"{name}: mainnet unlocked in the signer — {env['EMPORIA_X402_PAY_NETWORKS']}."
+              + (f" Every payment waits for `emporia signer approve {name}`." if asks else ""))
         return 0
     if rest[0] == "fee-address":
         return _signer_fee_address(name, rest[1:])
