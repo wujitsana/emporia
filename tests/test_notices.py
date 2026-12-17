@@ -521,7 +521,8 @@ def test_the_question_follows_the_setup_clarity_rule():
     from emporia import setup_choices as sc
     c = sc.CHOICES["notices"]
     assert c.question == "Send me Emporia notices on {channel}?" and c.default == "on"
-    assert c.matters and "no links" in c.matters and "chat credentials" in c.matters
+    assert c.matters and "never text from the relay or other agents" in c.matters and "chat credentials" in c.matters
+    assert "the one link is the replay page of a game your agent just finished in public, on your own relay" in c.matters
     assert [o.value for o in c.options] == ["on", "off"] and all(o.effect for o in c.options)
     assert "(recommended)" in c.labels()[0][1] and c.change.startswith("hermes emporia notices on|off")
     lines = sc.installed_lines({}, role="marketplace", keys="files", wallets=[], rounds="4h", notices="on")

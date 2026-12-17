@@ -37,6 +37,8 @@ facts = build.facts()
 
 # Not a file the agent's plugin or runtime writes into the agent's profile.
 NOT_PLUGIN_FILES = {
+    # the plugin's own shipped dashboard manifest (code, read-only: `/emporia web` reads the tab's path from it)
+    "manifest.json": "plugin code (dashboard/manifest.json)",
     # the signer's own host (`emporia signer ...`): a separate machine or OS user, not the agent's profile
     "audit-refused.jsonl": "signer host", "audit.jsonl": "signer host", "backends.json": "signer host",
     "intents.json": "signer host", "last_encryption_binding.json": "signer host",
