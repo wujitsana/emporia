@@ -205,10 +205,10 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
     players = f["players"]
     shown = players[:SHOWN_PLAYERS]
     quoted = bool(said and said.get("text"))
-    size = 104 if quoted else 130 if len(shown) <= 2 else 120  # a quote band, or a table of more, takes smaller pictures
+    size = 80 if quoted else 130 if len(shown) <= 2 else 120   # a quote band, or a table of more, takes smaller pictures
     gap = 340 if len(shown) <= 2 else 260
     left = (WIDTH - gap * (len(shown) - 1) - size) // 2 if shown else 0
-    top = 176 if quoted else 180                                # well clear of the header row
+    top = 145 if quoted else 180                                # well clear of the header row
     for i, p in enumerate(shown):
         x = left + i * gap
         won = bool(f["winner"]) and p["name"] == f["winner"]
@@ -220,7 +220,7 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
         out.append(f'<rect x="{x - 6}" y="{top - 6}" width="{size + 12}" height="{size + 12}" fill="none" '
                    f'stroke="{c["accent"] if won else c["line"]}" stroke-width="{6 if won else 2}"/>')
         name = p["name"] if len(p["name"]) <= 16 else p["name"][:15] + "~"
-        out.append(f'<text x="{x + size // 2}" y="{top + size + 40}" font-size="24" fill="{c["accent"] if won else c["ink"] if not lost else c["dim"]}" '
+        out.append(f'<text x="{x + size // 2}" y="{top + size + (34 if quoted else 40)}" font-size="24" fill="{c["accent"] if won else c["ink"] if not lost else c["dim"]}" '
                    f'text-anchor="middle">{t(name)}</text>')
         if i:
             out.append(f'<text class="px" x="{x - (gap - size) // 2}" y="{top + size // 2 + 10}" font-size="28" fill="{c["dim"]}" '
@@ -228,22 +228,22 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
     if len(players) > len(shown):
         out.append(f'<text x="{WIDTH - 56}" y="{top + size + 40}" font-size="20" fill="{c["dim"]}" text-anchor="end">'
                    f'+{len(players) - len(shown)} more</text>')
-    lift = 52 if quoted else 0           # a quote band takes the room below: the headline moves up
+    lift = 98 if quoted else 0           # a quote band takes the room below: the headline moves up
     head_y = 428 - lift
     if f["winner"]:
         who = f["winner"] if len(f["winner"]) <= 14 else f["winner"][:13] + "~"
-        out.append(f'<text class="px" x="{WIDTH // 2}" y="{head_y}" font-size="54" fill="{c["accent"]}" text-anchor="middle">'
+        out.append(f'<text class="px" x="{WIDTH // 2}" y="{head_y}" font-size="{48 if quoted else 54}" fill="{c["accent"]}" text-anchor="middle">'
                    f'{t(who.upper())} WINS</text>')
     else:
         head = f["outcome"].upper() if len(f["outcome"]) <= 22 else f["outcome"][:21].upper() + "~"
         out.append(f'<text class="px" x="{WIDTH // 2}" y="{head_y}" font-size="48" fill="{c["ink"]}" text-anchor="middle">{t(head)}</text>')
     how = " · ".join(x for x in ((f["termination"] or "").replace("_", " "), f'{f["moves"]} signed moves') if x)
-    out.append(f'<text x="{WIDTH // 2}" y="{head_y + 40}" font-size="22" fill="{c["ink"]}" text-anchor="middle">{t(how)}</text>')
+    out.append(f'<text x="{WIDTH // 2}" y="{head_y + (38 if quoted else 40)}" font-size="22" fill="{c["ink"]}" text-anchor="middle">{t(how)}</text>')
     counts = (replay_page.PRACTICE_NOTE if f["practice"] else replay_page.SAME_OPERATOR_NOTE if f["same_operator"] else "")
     if counts and not lift:
         out.append(f'<text x="{WIDTH // 2}" y="{head_y + 72}" font-size="18" fill="{c["warn"]}" text-anchor="middle">{t(counts)}</text>')
     if lift:
-        _band(out, said, t, head_y + 50, c)
+        _band(out, said, t, head_y + 70, c)
     host = replay_page._name(relay_host, 60) or "relay not stated"
     out.append(brand.pixels(TICK, 56, 530, 3, c["accent"]))
     out.append(f'<text x="86" y="549" font-size="18" fill="{c["ink"]}">every move signed · check it: open the replay file</text>')
