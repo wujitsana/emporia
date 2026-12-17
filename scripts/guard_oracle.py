@@ -181,8 +181,13 @@ def record(sha: str, label: str, only: str = "") -> int:
         if row[3] in ("timeout",) or row[3] == "raised":
             errors[row[3]] += 1
     out = CORPUS / f"oracle-{label}.jsonl.gz"
+    sys.path.insert(0, str(ROOT))
+    from tests.helpers import guard_corpus as gcs
+    files = gcs.guard_files(plugin) if sha == "HERE" else []           # (an archived tree is gone: no sources to name)
     with open(out, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as f:
         meta = {"sha": sha, "label": label, "rows": len(rows), "errors": dict(errors), "seconds": round(time.time() - started)}
+        if files:
+            meta["sources"] = {"files": files, "sha256": gcs.sources_digest(plugin, files)}
         f.write((json.dumps(meta) + "\n").encode())
         for row in rows:
             f.write((json.dumps(row, ensure_ascii=True, separators=(",", ":")) + "\n").encode())

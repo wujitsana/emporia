@@ -22,6 +22,28 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "tests" / "corpus" / "guard"
+#: The data files the guard reads besides its Python modules, hashed with them into an oracle's `sources`.
+GUARD_DATA = ("hermes_tree.json",)
+
+
+def sources_digest(plugin: Path, files: list[str]) -> str:
+    """The sha256 of the guard's sources an oracle was recorded from: each file's path (relative to the plugin folder) and
+    bytes, in name order. A file that is gone counts as empty, so a removed module changes the digest too."""
+    h = hashlib.sha256()
+    for rel in sorted(files):
+        p = plugin / rel
+        h.update(rel.encode() + b"\0" + (p.read_bytes() if p.is_file() else b"") + b"\0")
+    return h.hexdigest()
+
+
+def guard_files(plugin: Path) -> list[str]:
+    """The plugin's files a loaded guard runs from: every module imported from the plugin folder, and its data files."""
+    import sys
+    root = str(plugin.resolve())
+    mods = {Path(m.__file__).resolve() for m in list(sys.modules.values())
+            if getattr(m, "__file__", None) and str(Path(m.__file__).resolve()).startswith(root + os.sep)}
+    names = {str(p.relative_to(plugin.resolve())) for p in mods}
+    return sorted(names | {d for d in GUARD_DATA if (plugin / d).is_file()})
 TOKEN = "{R}"
 #: A word with three glob parts in a row (`/*/*/*/x`): the guard at int-216 walks the disk for it (seconds to minutes and
 #: the memory of every path it lists), so a baseline of an older guard leaves these rows out.

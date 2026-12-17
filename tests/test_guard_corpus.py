@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import json
 import importlib.util
 import os
 import tempfile
@@ -124,6 +125,21 @@ def test_every_call_of_the_spelling_matrix_is_refused(worlds, monkeypatch):
 
 
 # -- the differential, read from the recorded oracles -------------------------------------------------------------------
+def test_the_new_oracle_was_recorded_from_this_trees_guard():
+    """Audit 12-17: the oracle a release compares is recorded from the guard it ships. A change to any guard source after the
+    recording fails here: run `scripts/guard_oracle.py record HERE new` (see its module text) and commit the file."""
+    import gzip
+    from tests.helpers import guard_corpus as gcs
+    with gzip.open(gcs.CORPUS / "oracle-new.jsonl.gz", "rt", encoding="utf-8") as f:
+        meta = json.loads(f.readline())
+    src = meta.get("sources")
+    assert src and src["files"], "oracle-new carries no hash of the guard's sources: record it again"
+    plugin = gcs.ROOT / "hermes_plugin" / "emporia"
+    assert "key_guard.py" in src["files"] and "guard_paths.py" in src["files"]
+    assert gcs.sources_digest(plugin, src["files"]) == src["sha256"], (
+        "the guard changed after oracle-new was recorded: run scripts/guard_oracle.py record HERE new")
+
+
 def test_the_oracle_of_this_tree_passes_the_differential_gates(tmp_path, capsys):
     oracle = _script("guard_oracle")
     assert oracle.diff("new", tmp_path) == 0, capsys.readouterr().out
