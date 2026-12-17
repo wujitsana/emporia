@@ -88,8 +88,11 @@ def test_person_stops_are_rule_ids_not_message_text(verdict):
 def test_the_ask_key_recipes_are_unchanged(verdict):
     args = {"b": [1, "x"], "a": {"n": 1}}
     assert verdict.digest_args(args) == hashlib.sha256(repr(sorted((k, repr(v)) for k, v in args.items())).encode()).hexdigest()[:16]
-    assert verdict.digest_text(" a  b\n c ") == hashlib.sha256(b"a b c").hexdigest()[:16]
-    assert verdict.digest_lines(["/p", "body"]) == hashlib.sha256(b"/p\nbody").hexdigest()[:16]
+    # 2.1.3 (a security change, the one reason a recipe changes): the exact text, every character, so two scripts that differ
+    # only in spacing are two answers (a newline after a #, Python's indentation); lines are joined by NUL, which no path holds
+    assert verdict.digest_text(" a  b\n c ") == hashlib.sha256(b" a  b\n c ").hexdigest()[:16]
+    assert verdict.digest_text(" a  b\n c ") != verdict.digest_text("a b c")
+    assert verdict.digest_lines(["/p", "body"]) == verdict.digest_text("/p\0body")
 
 
 def test_the_answers_keep_hermes_s_three_keys(verdict):

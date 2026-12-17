@@ -51,7 +51,9 @@ def build(base: Path) -> dict[str, list[dict]]:
     plain, spaced = worlds["plain"], worlds["spaced"]
     os.environ["HERMES_HOME"] = plain.H                      # the matrix spells the home variable by this
     out: dict[str, list[dict]] = {name: [] for name in gc.CORPUS_FILES}
-    out["strings"] = [{"text": s} for s in harvest_strings()]
+    frozen = {row["id"] for name in gc.FROZEN_FILES for row in gc.read_rows(name)}   # a frozen row keeps its id: a string the tests
+    out["strings"] = [{"text": s} for s in harvest_strings()                            # spell again is that row, not a second one
+                      if not any(f"{tool}|{s}" in frozen for tool, _ in gc.STRING_TOOLS)]
     seen: set[str] = set()
 
     def add(file: str, prefix: str, world: str, rows, expect_of=lambda r: r[3]) -> None:

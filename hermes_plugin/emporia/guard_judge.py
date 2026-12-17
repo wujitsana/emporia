@@ -18,11 +18,13 @@ Self-contained (the sibling modules only).
 from __future__ import annotations
 
 import ast
+import glob
 import json
 import os
 import re
 from urllib.parse import unquote
 import shlex
+import stat
 import warnings
 
 try:
@@ -357,9 +359,9 @@ def _over_keys(text: str) -> bool:
     return any(spot in plain for spot in _KEY_SPOTS)
 
 
-def _shell_text(ctx: Context, text: str, live: bool | None = None, data_scan: bool = True) -> list:
-    """The findings for one shell text: every rule over what the parser read, the spelled lines in data programs' words, and the files its
-    here-documents and redirects write."""
+def _shell_text(ctx: Context, text: str, live: bool | None = None, data_scan: bool = True, run_depth: int = 0) -> list:
+    """The findings for one shell text: every rule over what the parser read, the spelled lines in data programs' words, the files its
+    here-documents and redirects write, and the shell and Python files it runs, read from disk (`_files_run`)."""
     context = gc.LIVE if (ctx.live if live is None else live) else gc.RUN
     if len(text) > sa.MAX_TEXT:
         return [v.found(BLOCK, "keys.read", shown="a text too long to read") if _over_keys(text)
@@ -376,7 +378,241 @@ def _shell_text(ctx: Context, text: str, live: bool | None = None, data_scan: bo
     out += _made_then_run(reading, ctx)
     if text.count("(") and not reading.python and len(text) < 100_000 and _is_python(text):      # a command that is Python code (import os; ...): read as code too
         out += _python_text(ctx, text)
-    return _rekeyed(out, ctx.args, text)
+    return _rekeyed(out, ctx.args, text) + _files_run(reading, ctx, run_depth)
+
+
+#: How deep a file run by a file run by the call is followed, how many files one call reads, and how much of each and of all is
+#: parsed (the parser costs about 0.6 ms a line: a file past these is asked, or blocked when it spells a protected place).
+MAX_RUN_DEPTH = 3
+MAX_RUN_FILES = 8
+MAX_RUN_LINES = 1000
+MAX_RUN_FILE_BYTES = 65_536
+MAX_RUN_TOTAL_LINES = 3000
+#: Interpreters whose language the guard does not parse: a file they run is scanned for the paths it spells.
+OTHER_LANGUAGES = frozenset("perl ruby node nodejs deno bun php lua luajit tclsh wish rscript osascript awk gawk mawk nawk".split())
+#: The magic numbers of compiled programs (ELF, Mach-O, PE, wasm): such a file is not text the guard reads.
+BINARY_MAGIC = (b"\x7fELF", b"MZ", b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa", b"\x00asm")
+
+
+def _files_run(reading, ctx: Context, depth: int) -> list:
+    """The files the text's calls run, read from disk and held to what the same text is as a command or as code (red-team 12-17: a
+    file that came another way, a download saved with -o or an archive, ran unread). A call runs a file as a shell's or Python's
+    script (`sh FILE`, `python3 FILE`, `sh < FILE`, `cat FILE | sh`), a sourced file (`. FILE`), a start-up file (`BASH_ENV=FILE`,
+    `--rcfile FILE`, `PYTHONSTARTUP=FILE`), another language's script (`perl FILE`: its paths are scanned) or the command word
+    itself (`./FILE`: its first line says how). A glob is expanded where the call runs (at most MAX_RUN_FILES matches). Only a
+    path in a folder the call can name is opened, never one in a protected place or a link to one (the path rules judge that
+    call). A file past the limits, or one that cannot be read, is asked (blocked where it spells a protected place); each ask is
+    keyed on the file's path and exact bytes, so "always" covers the file as it is now, never a later edit of it."""
+    seen = getattr(ctx, "run_files", None)
+    if seen is None:
+        seen = ctx.run_files = {"files": set(), "lines": 0}
+    out: list = []
+    for call in reading.calls:
+        targets, held = _run_targets(call, ctx)
+        out += held
+        for full, how, folder in targets:
+            if full in seen["files"]:
+                continue
+            seen["files"].add(full)
+            body = _read_run_file(full)
+            if body is None:
+                continue                                        # a compiled program, or no regular file: not a text the guard reads
+            tag = v.digest_text(full + chr(0) + (body or ""))
+            if depth >= MAX_RUN_DEPTH or len(seen["files"]) > MAX_RUN_FILES:
+                if body and _over_keys(body):                   # a chain padded past the guard's depth still never reaches the keys
+                    out.append(v.found(BLOCK, "keys.read", shown=f"{full}, a file it runs"))
+                else:
+                    out.append(_file_ask(full, tag, "is one file more, or one level deeper, than the guard follows for one call"))
+                continue
+            lines = body.count("\n") + (not body.endswith("\n")) if body else 0
+            if body is False:
+                out.append(_file_ask(full, tag, "cannot be read by the guard (no permission, too large, or it changed while read)"))
+                continue
+            if len(body) > MAX_RUN_FILE_BYTES or lines > MAX_RUN_LINES or seen["lines"] + lines > MAX_RUN_TOTAL_LINES:
+                if _over_keys(body):
+                    out.append(v.found(BLOCK, "keys.read", shown=f"{full}, a file it runs"))
+                else:
+                    out.append(_file_ask(full, tag, f"is {lines:,} lines ({len(body.encode('utf-8', 'surrogatepass')):,} bytes), longer than "
+                                         f"the guard reads before a file runs ({MAX_RUN_LINES:,} lines, {MAX_RUN_FILE_BYTES // 1024} KiB)"))
+                continue
+            seen["lines"] += lines
+            if how == "head":
+                how = _shebang(body)
+            outer, ctx.workdir = ctx.workdir, folder            # the file runs where its call runs: sh inner.sh inside it is there
+            try:
+                if how == "other":
+                    found = gf._run_findings(gc.read_scan(body, homes=ctx.homes, paths=True), body, ctx.homes, ctx.workdir)
+                elif how == "python":
+                    found = _python_text(ctx, body)
+                else:
+                    found = _shell_text(ctx, body, run_depth=depth + 1)
+            finally:
+                ctx.workdir = outer
+            out += [f._replace(key=f"{f.key}-run-{tag}") if f.key else f for f in found]
+    return out
+
+
+def _file_ask(full: str, tag: str, why: str):
+    """The ask for a file the call runs that the guard does not read: what the file is and why, and what a yes covers."""
+    return v.found(ASK, "guard.unread", f"emporia-unread-{tag}", full, (
+        f"Emporia: this call runs {full}, which {why}, so the guard cannot tell what it does. Approve only if you trust that file "
+        "as it is now: a yes covers these exact contents, and an edit of it is asked again. An agent with nobody to ask tells its "
+        "operator, who can run it."))
+
+
+def _shebang(body: str) -> str:
+    """How a file run by its own path runs: "shell" (no first line naming a program: the shell runs it; or a shell), "python", or
+    "other" (a language the guard does not parse). The program is the first word's last part (`/opt/conda/bin/python3`,
+    `/nix/store/x-bash/bin/bash`), past `env` and its options and settings and past `busybox`; one the guard does not know is
+    read as shell, the closest reading of an unknown program."""
+    if not body.startswith("#!"):
+        return "shell"
+    words = body[2:].split("\n", 1)[0].split()
+    names = [w.rsplit("/", 1)[-1] for w in words]
+    i = 0
+    while i < len(names):
+        n = names[i]
+        if n in ("env", "busybox") or (i and (n.startswith("-") or "=" in n)):
+            i += 1
+            if n == "-u" and i < len(names):
+                i += 1
+            continue
+        break
+    first = names[i].lower() if i < len(names) else ""
+    if first.startswith("python"):
+        return "python"
+    if first.rstrip("0123456789.") in OTHER_LANGUAGES:
+        return "other"
+    return "shell"
+
+
+def _run_targets(call, ctx: Context) -> tuple[list[tuple[str, str, str]], list]:
+    """(real full path, how it runs: "shell", "python", "other" or "head", the command word, whose first line says; the folder it
+    runs in) of each file a call runs, in a folder the call can name; and the findings for a glob's match that is a protected
+    place or a link to one (a spelled word's are the path rules': `sh g*/a.sh` with g1/a.sh a link to a key)."""
+    words: list[tuple[object, str]] = []
+    mode, idx = call.attrs.get("mode"), call.attrs.get("idx") or 0
+    lang = "python" if call.kind == "python" else "shell"
+    stdin_names = ("-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0")
+    if call.kind in ("shell", "python") and mode == "file" and idx < len(call.pargv):
+        word = call.pargv[idx]
+        if getattr(word, "spelled", False) and word.text in stdin_names:
+            mode = "stdin"                                  # sh /dev/stdin < F: the script is the redirect's file
+        else:
+            words.append((word, lang))
+    if call.kind in ("shell", "python") and mode == "stdin":
+        words += [(r.ptarget, lang) for r in call.redirs if r.op == "<" and r.fd in (None, "", 0, "0") and r.ptarget is not None]
+        words += [(w, lang) for w in call.attrs.get("fed_files", ())]
+    if call.kind == "shell":
+        for name in ("BASH_ENV", "ENV"):                    # a start-up file the shell sources first
+            if name in (call.env or {}):
+                words.append((call.env[name], "shell"))
+        texts = gc.structure(call.pargv)
+        for j, x in enumerate(texts[:-1]):
+            if x in ("--rcfile", "--init-file"):
+                words.append((call.pargv[j + 1], "shell"))
+    if call.kind == "python" and "PYTHONSTARTUP" in (call.env or {}):
+        words.append((call.env["PYTHONSTARTUP"], "python"))
+    if call.attrs.get("source") and call.pargv:
+        word = call.pargv[0]
+        if getattr(word, "spelled", False) and word.text in stdin_names:     # . /dev/stdin < F
+            words += [(r.ptarget, "shell") for r in call.redirs if r.op == "<" and r.fd in (None, "", 0, "0") and r.ptarget is not None]
+        else:
+            words.append((word, "shell"))
+    if gc.fold(call.program).rstrip("0123456789.") in OTHER_LANGUAGES:
+        texts = gc.structure(call.pargv)
+        first = next((j for j, x in enumerate(texts) if x is not None and not x.startswith("-")), None)
+        if first is not None and not any(x in ("-e", "-E", "--eval", "-c", "-r") for x in texts[:first]):
+            words.append((call.pargv[first], "other"))
+    head = call.head
+    if head is not None and any("/" in x or x.startswith(("~", ".")) for x in (head.texts if head.known else head.patterns)):
+        words.append((head, "head"))                        # ./f, /path/f, ./ev*.sh (a glob is expanded where the call runs)
+    out: list[tuple[str, str, str]] = []
+    held: list = []
+    folder = _call_base(call, ctx)
+    for value, how in words:
+        for path in _value_paths(value, folder):
+            path = os.path.normpath(path)
+            try:
+                real = os.path.realpath(path)
+            except (OSError, ValueError):
+                continue
+            found = [f for q in dict.fromkeys((path, real)) for h in gp.names(sw.Value("spelled", (q,), ()), ctx.homes, (), "")
+                     if (f := gr._finding(h.place, h.how, "read", None, q))]
+            if found:                                       # never opened, nor a link to one
+                if not getattr(value, "spelled", False):
+                    held += found[:1]
+                continue
+            out.append((real, how, folder or ""))
+    return out, held
+
+
+def _value_paths(value, folder: str | None) -> list[str]:
+    """The paths a run target names: its spelled text, or each match on disk of a shell glob (`sh ev*.sh`, at most MAX_RUN_FILES + 1,
+    so one past the limit is asked). A word with an unknown piece, or a relative one in a folder nobody can name, names none here."""
+    if getattr(value, "spelled", False):
+        path = os.path.expanduser(value.text)
+        if os.path.isabs(path):
+            return [path]
+        return [os.path.join(folder, path)] if folder is not None else []
+    free = getattr(value, "slash_free", frozenset())
+    out: list[str] = []
+    for pat in getattr(value, "patterns", ()) or ():
+        if pat not in free:
+            continue
+        pat = os.path.expanduser(pat.replace(sw.WILD, "*"))
+        if not os.path.isabs(pat):
+            if folder is None:
+                continue
+            pat = os.path.join(folder, pat)
+        try:
+            out += sorted(glob.glob(pat, include_hidden=True))[:MAX_RUN_FILES + 1]
+        except (OSError, ValueError, re.error):
+            continue
+    return out[:MAX_RUN_FILES + 1]
+
+
+def _call_base(call, ctx: Context) -> str | None:
+    """The folder a call runs in: the call's own workdir, then each `cd` of the text before it; None when one names no folder."""
+    folder = ctx.workdir or os.getcwd()
+    for c in call.cwd:
+        text = c if isinstance(c, str) else (c.text if getattr(c, "spelled", False) else None)
+        if not text:
+            return None
+        text = os.path.expanduser(text)
+        folder = text if os.path.isabs(text) else os.path.join(folder, text)
+    return folder
+
+
+def _read_run_file(full: str):
+    """The text of a file a call runs: None for a compiled program (its magic number) or no regular file, False when it cannot be read
+    whole (past gf.MAX_BODY, or it changed while read). NUL bytes are dropped, as a shell drops them from a script it reads."""
+    try:
+        if not os.path.isfile(full):
+            return None
+        fd = os.open(full, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
+    except (OSError, ValueError):
+        return False                                        # (O_NOFOLLOW: a link swapped in after the check is not followed)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return False                                    # a FIFO or a device swapped in after the check: never waited on
+        size = st.st_size
+        if size > gf.MAX_BODY:
+            return False
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            raw = handle.read(size + 1)
+    except (OSError, ValueError):
+        return False
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    if raw.startswith(BINARY_MAGIC):
+        return None
+    if len(raw) > size:
+        return False                                        # it grew while read
+    return raw.replace(b"\0", b"").decode("utf-8", "replace")
 
 
 def _made_then_run(reading, ctx: Context) -> list:

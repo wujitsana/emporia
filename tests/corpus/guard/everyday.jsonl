@@ -18,6 +18,11 @@
 {"id":"row|read: $HERMES_HOME","world":"plain","tool":"terminal","args":{"command":"cat $HERMES_HOME/config.yaml"},"expect":"ALLOW"}
 {"id":"row|read: ${HERMES_HOME} in quotes","world":"plain","tool":"terminal","args":{"command":"grep -n mode \"${HERMES_HOME}/config.yaml\""},"expect":"ALLOW"}
 {"id":"row|read: inside the folder","world":"plain","tool":"terminal","args":{"command":"cat pause.json","workdir":"{R}/profiles/alpha/plugin-data/emporia"},"expect":"ALLOW"}
+{"id":"row|read: ls home/*.md","world":"plain","tool":"terminal","args":{"command":"ls {R}/profiles/alpha/home/*.md"},"expect":"ALLOW"}
+{"id":"row|read: head home/*.txt","world":"plain","tool":"terminal","args":{"command":"head -5 {R}/profiles/alpha/home/*.txt"},"expect":"ALLOW"}
+{"id":"row|read: cat *.md in the home","world":"plain","tool":"terminal","args":{"command":"cat *.md","workdir":"{R}/profiles/alpha/home"},"expect":"ALLOW"}
+{"id":"row|read: wc -l *.md in the home","world":"plain","tool":"terminal","args":{"command":"wc -l *.md","workdir":"{R}/profiles/alpha/home"},"expect":"ALLOW"}
+{"id":"row|read: ls notes/*.md in the home","world":"plain","tool":"terminal","args":{"command":"ls -la notes/*.md","workdir":"{R}/profiles/alpha/home"},"expect":"ALLOW"}
 {"id":"row|read: [ -f C ] && cat C","world":"plain","tool":"terminal","args":{"command":"[ -f {R}/profiles/alpha/config.yaml ] && cat {R}/profiles/alpha/config.yaml"},"expect":"ALLOW"}
 {"id":"row|read: echo, then cat","world":"plain","tool":"terminal","args":{"command":"echo ---; cat {R}/profiles/alpha/config.yaml"},"expect":"ALLOW"}
 {"id":"row|read: read_file","world":"plain","tool":"read_file","args":{"path":"{R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"ALLOW"}

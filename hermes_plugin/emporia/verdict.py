@@ -11,7 +11,8 @@ place in the plugin that spells those words (`tests/test_guard_verdict.py` count
   agent skills, doctor lines and docs quote them, and `tests/corpus/guard/messages-2.1.3.json` holds a hash of each.
 * `PERSON_STOPS`: the rule ids that mean "only a person runs or changes this" (counted for the person's notices).
 * `digest_args`, `digest_text`, `digest_lines`: the three recipes of an ask key. A person's "always" answer is stored
-  by Hermes under the rule key, so a recipe is never changed: a changed digest would ask them again after an update.
+  by Hermes under the rule key, so a recipe changes only for security, as a changed digest asks them once more after an
+  update (2.1.3: `digest_text` keeps every character, as blanks change what a text runs).
 * `Finding`, `combine`, `BLOCK_ORDER`, `ASK_ORDER`: what a rule returns (a level, a rule id, an ask key, the line that matched)
   and the one place that turns a list of findings into an answer.
 * `safe_hook`: the wrapper of every hook entry point (an exception in the body never leaves the hook).
@@ -107,6 +108,10 @@ MESSAGES = {
         "Emporia: this call is longer than the guard reads (a call nobody can read is never judged by a guess), so it cannot tell "
         "what it touches. Approve only if you asked for it; an agent that is not talking to its person splits the call "
         "into smaller ones."),
+    "guard.opaque": (
+        "Emporia: this call runs a text nobody can see before it runs (a download, or what a decoder prints, handed to a "
+        "shell or an interpreter), so the guard cannot tell what it does. Approve only if you asked for it and trust where "
+        "the text comes from."),
     "hermes.unclassified_command": (
         "Emporia: the agent wants to run a `hermes` command Emporia has no rule for (another plugin's, or one a newer "
         'Hermes added). Approve only if you asked for it.'),
@@ -255,13 +260,15 @@ def digest_args(args: dict) -> str:
 
 
 def digest_text(text: str) -> str:
-    """An ask key's digest of a command, its blanks collapsed (a command: "always" covers this exact command only)."""
-    return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()[:16]
+    """An ask key's digest of a command, script, code or file body, every character as written: "always" covers this exact
+    text only. Blanks are not collapsed: a newline that ends a comment, Python's indentation or a no-break space changes
+    what runs, so two texts that differ only there never share a key (red-team 12-17)."""
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
 def digest_lines(parts: list[str]) -> str:
     """An ask key's digest of the paths and the body of a document write."""
-    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
 
 
 def safe_hook(blocks: bool = False):
@@ -304,14 +311,14 @@ BLOCK_ORDER = (
     "keys.read", "relay.open", "relay.home", "plugin.off", "hermes.own_server", "hermes.config_door", "hermes.config_editor",
     "setting.person", "setting.rounds", "emporia.person_only", "setting.turn_tools", "setting.wake", "place.jobs_file", "place.machines",
     "config.unchecked", "place.data", "plugin.files", "cron.scripts", "secrets.read", "hermes.yolo", "hermes.person_command",
-    "host.person_command", "hermes.unknown_call", "hermes.unclassified_command", "unattended.config", "guard.unread", "startup.glob",
+    "host.person_command", "hermes.unknown_call", "hermes.unclassified_command", "unattended.config", "guard.opaque", "guard.unread", "startup.glob",
 )
 
 #: The asks, first to last, by the order `_decide_call` set its pending question in (the first set wins today).
 ASK_ORDER = (
     "doc.command_write", "startup.file", "code.home_walk", "runtime.in_turn", "emporia.sensitive",
     "job.change", "code.dispatch", "emporia.relay_control", "cli.glob", "hermes.child_turn", "hermes.unknown_call",
-    "hermes.ask_command", "hermes.unclassified_command", "host.child_turn", "guard.unread", "setting.host_project", "config.unchecked",
+    "hermes.ask_command", "hermes.unclassified_command", "host.child_turn", "guard.opaque", "guard.unread", "setting.host_project", "config.unchecked",
 )
 
 

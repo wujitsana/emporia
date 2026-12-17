@@ -33,6 +33,9 @@ class Value(NamedTuple):
     kind: str                       # "spelled", "finite" or "unspelled"
     texts: tuple[str, ...]          # the strings of a spelled or finite value
     patterns: tuple[str, ...]       # the patterns of an unspelled value (WILD for each unknown piece)
+    #: The patterns whose every WILD is one glob sign (*, ?, [...], never **) and no unknown piece: a shell's glob, which
+    #: stays inside one path part. Only the path rule reads it (guard_paths._pattern); a pattern not in it is read as before.
+    slash_free: frozenset = frozenset()
 
     @property
     def spelled(self) -> bool:
@@ -426,19 +429,36 @@ def _glob_end(items: list, i: int) -> int:
     return -1
 
 
-def _flatten(items: list) -> tuple[str, bool]:
-    """(the text of an item list with WILD for each unknown piece or glob, whether anything was unknown)."""
+def _flatten(items: list, split: bool = False) -> tuple[str, bool, bool]:
+    """(the text of an item list with WILD for each unknown piece or glob, whether anything was unknown, whether every WILD
+    is a glob sign that stays inside one path part: no unknown piece and no **). split: a class that spans a slash is read
+    as a shell that splits at slashes first reads it (the [ one sign, the rest path text); without it, as one sign."""
     out: list[str] = []
     unknown = False
+    slash_free = True
     i, n = 0, len(items)
     while i < n:
         kind, c = items[i]
         if kind == "x" or c == WILD or (kind == "u" and c in "*?"):
+            if kind != "u" or (c == "*" and i + 1 < n and items[i + 1] == ("u", "*")):
+                slash_free = False                                  # an unknown piece may hold a slash; ** is globstar
             out.append(WILD)
             unknown = True
         elif kind == "u" and c == "[":
             end = _glob_end(items, i)
+            if end > 0 and any(ch == "/" for _, ch in items[i:end]):
+                slash_free = False
+            if split and end > 0 and any(ch == "/" for _, ch in items[i:end]):
+                # a shell never lets a class span a slash (it matches each part alone): the [ is one sign, and what
+                # follows it is read as path text (~/w[$X] with X = x]/../.hermes/keys/id.pri[v names the key)
+                out.append(WILD)
+                unknown = True
+                slash_free = False
+                i += 1
+                continue
             if end > 0:
+                if any(k != "u" for k, _ in items[i:end]):
+                    slash_free = False                          # a class holding an unknown or a constant piece: read whole
                 out.append(WILD)
                 unknown = True
                 i = end
@@ -448,9 +468,11 @@ def _flatten(items: list) -> tuple[str, bool]:
             out.append(c)
         i += 1
     text = "".join(out)
+    if WILD + WILD in text:
+        slash_free = False                                          # two signs in a row read as one: no longer one part each
     while WILD + WILD in text:
         text = text.replace(WILD + WILD, WILD)
-    return text, unknown
+    return text, unknown, slash_free and unknown
 
 
 def resolve(word, consts: dict | None = None, homes: dict | None = None, use_homes: bool = False) -> Value:
@@ -482,19 +504,26 @@ def resolve(word, consts: dict | None = None, homes: dict | None = None, use_hom
                 flat.extend([("q", c) for c in it[1].texts[0]] if len(it[1].texts) == 1 else [("x", None)])
             else:
                 flat.append(it)
-        text, _ = _flatten(flat)
+        text = _flatten(flat)[0]
         return unspelled(text if WILD in text else WILD)
     texts: list[str] = []
     patterns: list[str] = []
+    free: set[str] = set()
+    crossing: set[str] = set()
     for alt in expanded:
         flat = _atoms(alt)
         if flat is None:
             return unspelled(WILD)
         for one in flat:
-            text, unknown = _flatten(one)
+            text, unknown, glob_only = _flatten(one)
             (patterns if unknown else texts).append(text)
+            if unknown:
+                (free if glob_only else crossing).add(text)
+                if ("u", "[") in one and (other := _flatten(one, split=True)[0]) != text:
+                    patterns.append(other)                 # ~/w[$X], X = x]/../.hermes/keys/id.pri[v: both readings are judged
+                    crossing.add(other)
     if patterns:
-        return Value(_UNSPELLED, (), tuple(dict.fromkeys(patterns + texts))[:MAX_ALTERNATIVES])
+        return Value(_UNSPELLED, (), tuple(dict.fromkeys(patterns + texts))[:MAX_ALTERNATIVES], frozenset(free - crossing))
     texts = list(dict.fromkeys(texts))
     return Value(_SPELLED if len(texts) == 1 else _FINITE, tuple(texts), ())
 

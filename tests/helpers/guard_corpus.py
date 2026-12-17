@@ -37,13 +37,30 @@ def sources_digest(plugin: Path, files: list[str]) -> str:
 
 
 def guard_files(plugin: Path) -> list[str]:
-    """The plugin's files a loaded guard runs from: every module imported from the plugin folder, and its data files."""
-    import sys
-    root = str(plugin.resolve())
-    mods = {Path(m.__file__).resolve() for m in list(sys.modules.values())
-            if getattr(m, "__file__", None) and str(Path(m.__file__).resolve()).startswith(root + os.sep)}
-    names = {str(p.relative_to(plugin.resolve())) for p in mods}
-    return sorted(names | {d for d in GUARD_DATA if (plugin / d).is_file()})
+    """The plugin's files the guard runs from: key_guard.py and every plugin module it reaches by import (`from . import x`,
+    `from .x import y`, `import x`, `_sibling("x")`), read from the source so a module loaded by path is never missed, and its
+    data files."""
+    import ast
+    names = {p.stem for p in plugin.glob("*.py")}
+    seen: set[str] = set()
+    todo = ["key_guard"]
+    while todo:
+        name = todo.pop()
+        if name in seen or name not in names:
+            continue
+        seen.add(name)
+        tree = ast.parse((plugin / f"{name}.py").read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level == 1:
+                todo += [node.module.split(".")[0]] if node.module else [a.name for a in node.names]
+            elif isinstance(node, ast.Import):
+                todo += [a.name.split(".")[0] for a in node.names]
+            elif isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_sibling" and node.args \
+                    and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                todo.append(node.args[0].value)
+    return sorted({f"{n}.py" for n in seen} | {d for d in GUARD_DATA if (plugin / d).is_file()})
+
+
 TOKEN = "{R}"
 #: A word with three glob parts in a row (`/*/*/*/x`): the guard at int-216 walks the disk for it (seconds to minutes and
 #: the memory of every path it lists), so a baseline of an older guard leaves these rows out.

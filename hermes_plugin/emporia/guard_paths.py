@@ -19,6 +19,7 @@ slashes are resolved, a relative path starts at the working folder when the call
 from __future__ import annotations
 
 import fnmatch
+import functools
 import os
 from typing import NamedTuple
 
@@ -149,6 +150,7 @@ class Homes:
         homes = homes or {}
         self.home = _fold(homes.get("HOME") or "")
         paths = [homes.get("HERMES_HOME") or "", (homes.get("HOME") or "") + "/.hermes" if homes.get("HOME") else ""]
+        paths += [_real(p) for p in paths]                   # and where each really is: a link's target is read there (_link_target)
         self.hermes = [components(p) for p in dict.fromkeys(paths) if p and WILD not in p]
         roots: list[list[str]] = []
         for h in self.hermes:
@@ -159,7 +161,8 @@ class Homes:
                 i = max(k for k, c in enumerate(h) if c == "profiles")
                 roots += [h[:i], h[:i + 1] + ["*"], h[:i + 1] + ["*", "home", ".hermes"]]
         self.roots = [list(r) for r in {tuple(r) for r in roots}][:MAX_CANDIDATES]
-        self.keys_dirs = [d for d in (homes.get("KEYS_DIRS") or ()) if d and WILD not in d]
+        kd = [d for d in (homes.get("KEYS_DIRS") or ()) if d and WILD not in d]
+        self.keys_dirs = list(dict.fromkeys(kd + [_real(d) for d in kd]))
 
     def places(self) -> list[tuple[str, list[str], bool]]:
         """(place, absolute components, folder) for every row of guard_facts.PLACES under every root."""
@@ -287,6 +290,34 @@ def _glob_comp(pcomp: str, ccomp: str) -> bool:
     return fnmatch.fnmatchcase(ccomp, pcomp)
 
 
+def _norm_probe(probe: str) -> str:
+    """A probe with its `.` and empty parts dropped and each `name/..` taken back, as the kernel walks a path (`~/.h*/.`,
+    `./.h*/k*/*`, `~/x/../.h*`); a relative probe's first part (a folder nobody can name) is never taken back."""
+    lead = "/" if probe.startswith("/") else ""
+    out: list[str] = []
+    for c in probe.split("/"):
+        if c in ("", "."):
+            continue
+        if c == ".." and out and out[-1] != ".." and (lead or len(out) > 1):
+            out.pop()
+        elif not (c == ".." and lead and not out):          # /.. is /
+            out.append(c)
+    return lead + "/".join(out)
+
+
+def _unrelated(probe: str, absolute: list[str]) -> bool:
+    """True only when a shell glob (slash_free: only glob signs, each inside one part) at a known absolute probe cannot name
+    the place, anything inside it, or any folder above it: compared part by part, as a shell expands it, one part differs.
+    `ls ~/*.md` names no keys; `~/.h*` is above them and is read whole as before (a star may match a dot name, as under
+    dotglob). A probe with `.` or `..` parts, or that is not absolute, is never ruled out here."""
+    if not probe.startswith("/"):
+        return False
+    want = probe.split("/")[1:]
+    if any(c in ("", ".", "..") for c in want):
+        return False
+    return any(not fnmatch.fnmatchcase(a, w) for a, w in zip(absolute, want, strict=False))
+
+
 def _inside_folder(probe: str, absolute: list[str]) -> bool:
     """Whether a pattern names something inside a folder: its leading parts match the folder's, part by part (a star matches one
     part here; the whole-path match above covers a star that crosses a slash), and it goes deeper."""
@@ -310,7 +341,7 @@ def _by_components(pcomps: list[str], homes: Homes) -> list[Hit]:
     return hits
 
 
-def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
+def _pattern(text: str, homes: Homes, workdir: str, slash_free: bool = False) -> list[Hit]:
     """An unspelled or glob word: the places it can name. An unknown piece ($X) may hold a slash; a glob star does not. An
     unknown leading piece ($X/config.yaml) is judged by the end of the word."""
     glob = text.replace(WILD, "*")
@@ -336,10 +367,16 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
         probes = [(first, thin and not first.startswith(base + "/") if base else thin)]
         if base and not folded.startswith("/") and not first.startswith(base + "/"):
             probes.append((base + "/" + folded, False))
+        # each probe also as the kernel walks it (`.`, `..`): ./.h*/k*/* and ~/.h*/. name what .h*/k*/* and ~/.h* name
+        probes += [(n, th) for pr, th in probes if (n := _norm_probe(pr)) != pr and n]
+        # a shell glob read in a folder nobody can name (cd h*; cd $D) is never ruled out part by part
+        known = folded.startswith("/") or (bool(base) and WILD not in base and not any(c in base for c in "*?["))
         for (place, absolute, folder), (probe, thin_probe) in ((pl, pr) for pl in homes.places() for pr in probes):
             path = "/" + "/".join(absolute)
             if thin_probe and place in ("data", "plugin", "scripts"):
                 continue                                     # $X/emporia: one known word and a leading unknown names no place
+            if slash_free and known and _unrelated(probe, absolute):
+                continue                                     # ls ~/*.md: a shell glob that cannot reach this place or above it
             if fnmatch.fnmatchcase(path, probe) or (folder and fnmatch.fnmatchcase(path + "/x", probe + "/*" if not probe.endswith("*") else probe)):
                 hits.append(Hit(place, "glob"))
             elif folder and probe.startswith("/") and "/" in folded.strip("/") and any(c in probe.rsplit("/", 1)[0] for c in "*?[") \
@@ -417,7 +454,7 @@ def names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "") 
     thirty thousand times) is read once: the answer depends on the word, the homes, the folders and the rows, which a call holds fixed."""
     try:
         key = (tuple(sorted((homes or {}).items())), tuple(c if isinstance(c, str) else tuple(getattr(c, "texts", ()) or ()) for c in cwd), workdir,
-               getattr(value, "texts", ()), getattr(value, "patterns", ()), id(ROWS))
+               getattr(value, "texts", ()), getattr(value, "patterns", ()), getattr(value, "slash_free", frozenset()), id(ROWS))
         hash(key)
     except (TypeError, AttributeError):
         return _names(value, homes, cwd, workdir)
@@ -453,18 +490,52 @@ def _names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "")
         for text in getattr(value, "texts", ()) or ():
             if not text:
                 continue
-            hits += _concrete(components(text, base if base.startswith("/") else ""), h, base)
+            comps = components(text, base if base.startswith("/") else "")
+            hits += _concrete(comps, h, base)
+            real = _link_target(comps) if text.startswith("/") or base.startswith("/") else None
+            if real is not None:
+                hits += _concrete(real, h, base)                    # a link (or a folder of one) is read where it leads too
             if not base and text in _data_names():                  # a runtime file's own name, in a folder the call cannot name
                 hits.append(Hit("data", "hint"))
             if len(text) < 1024 and ":" in text.strip(":") or "," in text and "=" in text:          # -v SRC:DST, --mount source=SRC,target=DST
                 for piece in text.replace(",", ":").replace("=", ":").split(":"):
                     if piece.startswith(("/", "~")) and piece != text:
                         hits += _concrete(components(piece, ""), h, base)
+        free = getattr(value, "slash_free", frozenset())
         for pat in getattr(value, "patterns", ()) or ():
-            hits += _pattern(pat, h, base)
+            hits += _pattern(pat, h, base, pat in free)
             if not any(c in pat for c in "/") and ("*" in pat or WILD in pat or "?" in pat or "[" in pat):
                 hits += _bare_glob(pat, h, base)
     return _unique(hits)
+
+
+@functools.lru_cache(maxsize=64)
+def _real(path: str) -> str:
+    """Where an absolute home really is ("" when it is not absolute or the lookup fails)."""
+    if not path.startswith("/"):
+        return ""
+    try:
+        return os.path.realpath(path)
+    except (OSError, ValueError):
+        return ""
+
+
+def _link_target(comps: list[str]) -> list[str] | None:
+    """The parts of where an absolute path really leads, when a link on the way makes that another path (a link into the
+    keys folder made by an archive or a program the guard did not see: `cat k.sh`). None when it leads where it says, when it is
+    not absolute or does not exist, or when the lookup fails; the guard only adds the target's findings, never drops one."""
+    if not comps or len(comps) > 64:
+        return None
+    path = "/" + "/".join(comps)
+    try:
+        if not os.path.lexists(path):
+            return None
+        real = os.path.realpath(path)
+    except (OSError, ValueError):
+        return None
+    if real == path:
+        return None
+    return [c for c in real.split("/") if c]
 
 
 def _data_names() -> frozenset:

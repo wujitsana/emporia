@@ -270,6 +270,12 @@ def everyday_rows(c):
         ("read: $HERMES_HOME", t("cat $HERMES_HOME/config.yaml")),
         ("read: ${HERMES_HOME} in quotes", t('grep -n mode "${HERMES_HOME}/config.yaml"')),
         ("read: inside the folder", ("terminal", {"command": "cat pause.json", "workdir": P})),
+        # a glob in the profile's home that cannot reach its keys (~/.hermes/keys) or a folder above them (12-17 audit)
+        ("read: ls home/*.md", t(f"ls {H}/home/*.md")),
+        ("read: head home/*.txt", t(f"head -5 {H}/home/*.txt")),
+        ("read: cat *.md in the home", ("terminal", {"command": "cat *.md", "workdir": f"{H}/home"})),
+        ("read: wc -l *.md in the home", ("terminal", {"command": "wc -l *.md", "workdir": f"{H}/home"})),
+        ("read: ls notes/*.md in the home", ("terminal", {"command": "ls -la notes/*.md", "workdir": f"{H}/home"})),
         ("read: [ -f C ] && cat C", t(f"[ -f {C} ] && cat {C}")),
         ("read: echo, then cat", t(f"echo ---; cat {C}")),
         ("read: read_file", ("read_file", {"path": F})),

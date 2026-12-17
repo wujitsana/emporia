@@ -340,7 +340,8 @@ def _with_positional(words, positional):
 MAX_ARRAY_ITEMS = 64              # items of an array the reading keeps
 #: Programs whose output is text nobody reading the call can see: decoders, decompressors, downloads.
 OPAQUE_SOURCES = _re.compile(r"(?:^|[\s|;&(=" + chr(96) + r"])(?:base64|base32|basenc|xxd|uudecode|openssl|gpg|gunzip|zcat|xzcat|bzcat|zstdcat|unzip|"
-                             r"curl|wget|fetch|nc|ncat|rev)\b")
+                             r"curl|wget|fetch|nc|ncat|rev|cat|tac|head|tail|dd)\b|\$\(\s*<")
+# (cat, tac, head, tail, dd, and a substitution that reads a file with <: a file's text handed to sh -c, eval or source <(...) runs unread, so it is asked as a download is)
 
 
 def _text_of(cmd) -> str:
@@ -437,6 +438,7 @@ class Resolver:
         self.homes = homes or {}
         self._allexport = False                         # set -a seen: an assignment alone is an export
         self._opaque_feed = False                       # the command being read takes a pipe feed whose text is not known
+        self._fed_files: tuple = ()                     # the files a cat-to-shell pipe (cat F | sh) hands the command being read (guard_judge reads them)
         self._function_reads = 0                        # function bodies read again at their calls, in all (MAX_FUNCTION_READS)
         self._braced: set[int] = set()                  # the alternate reading of a brace command being walked (read once)
         self.context = context
@@ -467,19 +469,23 @@ class Resolver:
     def _walk_pipe(self, pipe: sa.Pipe, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
         single = len(pipe.cmds) == 1
         feed = stdin_text
-        from_files = False              # cat F | sh runs the files as sh F does: a file on disk was judged when it was written
+        from_files = False              # cat F | sh runs the files as sh F does: the files are read as sh F's is (guard_judge._files_run)
+        fed_files: tuple = ()
         for i, cmd in enumerate(pipe.cmds):
             inner_top = top and single
             if isinstance(cmd, sa.Simple):
                 # a feed whose text is not known (python -c 'print(...)', git log --format=..., a download, a group's output):
                 # a shell or an interpreter that runs it as its program runs a text nobody can see
                 self._opaque_feed = feed is None and i > 0 and not from_files
+                self._fed_files = fed_files if i > 0 and from_files else ()
                 try:
                     self._simple(cmd, scope, depth, origin, data, inner_top, feed)
                 finally:
                     self._opaque_feed = False
+                    self._fed_files = ()
                 feed = self._output_text(cmd, scope)
                 from_files = feed is None and self._cat_of_files(cmd, scope)
+                fed_files = tuple(sw.resolve(w, scope.consts, self.homes, True) for w in cmd.words[1:]) if from_files else ()
             else:
                 scope.feed = feed
                 self._compound(cmd, scope, depth, origin, data, inner_top)
@@ -1017,6 +1023,7 @@ class Resolver:
 
     def _call(self, name: str, kind: str, argv, pargv, base: Call, via: tuple) -> Call:
         call = Call(name, kind, argv, pargv, base.env, base.redirs, base.context, base.origin, base.depth, base.shown, base.cwd, via)
+        call.head = base.head                        # a wrapper's inner command keeps its own word (exec ./f: ./f), else the statement's
         return call
 
     # -- wrappers
@@ -1071,6 +1078,7 @@ class Resolver:
         if spec.get("xargs"):
             rest, prest = self._placed(name, texts[:start], rest, prest, stdin_text)
         new = Call("", "", rest, prest, env, base.redirs, base.context, base.origin, base.depth, base.shown, base.cwd, via + (name,))
+        new.head = pargv[start] if start < len(pargv) else word          # the command the wrapper runs, as a path word (env ./f runs ./f)
         if not word.known:
             call = self._call("", "unknown", rest, prest, new, via + (name,))
             call.env = env
@@ -1209,6 +1217,8 @@ class Resolver:
             self._unknown(call, scope, depth, stdin_text, data)
         elif mode == "stdin" and stdin_text is None and self._opaque_feed:
             self.reading.flags.add("opaque")             # a decoder's or a download's output piped into a shell: a text nobody can see, asked
+        elif mode == "stdin" and stdin_text is None and self._fed_files:
+            call.attrs["fed_files"] = self._fed_files    # cat F | sh: F is run as sh F runs it
         elif mode == "stdin" and stdin_text is not None:
             if sw.WILD in stdin_text:
                 self._embedded_text(stdin_text, scope, depth, "stdin", data)
@@ -1425,6 +1435,8 @@ class Resolver:
             self._python_code(sw.spelled(stdin_text) if sw.WILD not in stdin_text else sw.unspelled(stdin_text), call, scope, depth, data)
         elif mode == "stdin" and self._opaque_feed:
             self.reading.flags.add("opaque")             # code piped in that nobody can see (python3 -c 'print(...)' | python3), asked
+        elif mode == "stdin" and self._fed_files:
+            call.attrs["fed_files"] = self._fed_files    # cat F | python3: F is run as python3 F runs it
         elif mode == "unknown":
             call.kind = "unknown"
             if _opaque_source(base.shown):

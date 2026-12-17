@@ -119,9 +119,12 @@ def _run_findings(reading, text: str, homes: dict | None, workdir: str) -> list:
     out += gs.setting_rule(calls, reading.python, text, gr.mode_of) + gs.internals_rule(reading.python, reading.flags, text)
     out += gs.runtime_rule(calls, reading.python, text) + gs.relay_rule(calls, text) + gs.dispatch_rule(reading.python, text)
     out += gs.jobs_rule(calls, text, reading.python)
-    if reading.flags & {"text", "total", "words", "calls", "nested", "depth", "candidates", "unclosed", "opaque"} or any(
+    # Each ask is keyed on the whole text, every character as written: an "always" answer covers this exact text, never another that starts the same way.
+    if "opaque" in reading.flags:
+        out.append(v.found(v.ASK, "guard.opaque", f"emporia-opaque-{v.digest_text(text)}", "a text nobody can see before it runs"))
+    if reading.flags & {"text", "total", "words", "calls", "nested", "depth", "candidates", "unclosed"} or any(
             f.startswith("py-") and f not in ("py-syntax",) for f in reading.flags):
-        out.append(v.found(v.ASK, "guard.unread", f"emporia-unread-{v.digest_text(text[:4096])}", "a text the guard could not read to its end"))
+        out.append(v.found(v.ASK, "guard.unread", f"emporia-unread-{v.digest_text(text)}", "a text the guard could not read to its end"))
     return out
 
 
@@ -182,7 +185,9 @@ def judge_body(path: str, body: str, homes: dict | None = None, workdir: str = "
         return []
     k = kind(path, first_line or body[:200], on_disk)
     if len(body) > MAX_BODY:
-        return [v.found(v.ASK if k in (DOCUMENT, SOURCE) else v.BLOCK, "guard.unread", f"emporia-unread-{v.digest_text(path)}", path)]
+        # keyed on the path and the whole body: an "always" answer covers this body at this path, never a later one
+        return [v.found(v.ASK if k in (DOCUMENT, SOURCE) else v.BLOCK, "guard.unread",
+                        f"emporia-unread-{v.digest_text(path + chr(0) + body)}", path)]
     if k == DOCUMENT:
         return []
     if k == SOURCE and not terminal:

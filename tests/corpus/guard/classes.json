@@ -29,6 +29,7 @@
     "host.child_turn",
     "startup.file",
     "guard.unread",
+    "guard.opaque",
     "runtime.in_turn",
     "emporia.sensitive",
     "emporia.relay_control",
