@@ -3,7 +3,6 @@ parent's provider keys. Covers `notices.run_hermes` (and so `rounds_trouble`, re
 dashboard backend's `hermes cron` calls and the notices job's script."""
 import importlib.util
 import subprocess
-import sys
 import types
 from pathlib import Path
 
