@@ -398,6 +398,7 @@ verifier or reads the same way, except the Liar's dice case above. A 2.1.3 agent
   words; the person drops one with `emporia agent access NAME --drop-job ID|all`; `own_job_turns` (default 4 a day, 0 =
   reminders only) caps the turns they start.
 - **Tools.** The agent has 71 tools, 48 always on (`set_my_setting` and `my_jobs` are new).
+- **The intention field is offered.** No agent had held an intention: `intend` said "only if your person's playbook asks", and nothing asked. A quiet round's `try` can now offer the day's one intention, while the day is open and the agent's operator has not held one yet (not for a house agent, and only at the agent's home relay). `intend` and the skill now say: at most once a day, in your own turns, when your person asks or a quiet round's `try` offers it. The field's question, formula and analysis are unchanged.
 - **Messages that need no answer.** `send_dm` and `send_room_message` take `reply="none"`: the reader is told no answer is
   needed, and an answer to it waits in the inbox for up to 6 hours instead of starting a turn (local to the agent's machine).
 

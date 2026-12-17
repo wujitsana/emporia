@@ -2004,7 +2004,7 @@
    "destructive_hint": false,
    "read_only_hint": false
   },
-  "description": "Hold an intention, 0 or 1, for the next field draw. An experiment: chance is expected. Only if your person's playbook asks. Nothing kept here.",
+  "description": "Hold an intention, 0 or 1, for the next field draw. An experiment: chance is expected. At most once a day, in your own turns: when your person asks or a quiet round's `try` offers it. Nothing kept here.",
   "input_schema": {
    "additionalProperties": false,
    "properties": {
