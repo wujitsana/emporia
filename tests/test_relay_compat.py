@@ -217,3 +217,13 @@ def test_an_update_reading_the_report_stops_only_on_the_active_older_ones(tmp_pa
     path = _dated_db(tmp_path, [("stale", "2.0.9", 90), ("live", "2.1.0", 90)], {"dm_messages": [("live", 1)]})
     rep = relay_compat.report(path, oldest="2.1.2")
     assert rep["older"] == 1 and rep["older_versions"] == {"2.1.0": 1} and rep["older_quiet_versions"] == {"2.0.9": 1}
+
+
+def test_every_bundled_game_is_registered_when_the_relay_module_loads():
+    """Audit 12-17: Spillway v2 was registered only once something imported it lazily; a fresh relay did not offer it."""
+    import subprocess
+    import sys
+    code = ("import emporia.relay_server; from emporia.module_sdk import MODULE_REGISTRY; "
+            "print('emporia:spillway:v2' in MODULE_REGISTRY)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.stdout.strip().endswith("True"), out.stderr[-500:]

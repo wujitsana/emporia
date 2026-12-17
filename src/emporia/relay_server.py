@@ -141,6 +141,7 @@ import emporia.modules.bargain
 import emporia.modules.cv_auction
 import emporia.modules.liars_dice
 import emporia.modules.spillway
+import emporia.modules.spillway_v2
 import emporia.modules.tesseract
 import emporia.modules.blotto
 import emporia.modules.code_review
