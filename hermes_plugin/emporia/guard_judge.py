@@ -493,10 +493,10 @@ def _run_targets(call, ctx: Context) -> tuple[list[tuple[str, str, str]], list]:
     words: list[tuple[object, str]] = []
     mode, idx = call.attrs.get("mode"), call.attrs.get("idx") or 0
     lang = "python" if call.kind == "python" else "shell"
-    stdin_names = ("-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0")
+    stdin = lambda w: getattr(w, "spelled", False) and (w.text in ("-", "/dev/stdin") or w.text.endswith("/fd/0"))   # as the reader does
     if call.kind in ("shell", "python") and mode == "file" and idx < len(call.pargv):
         word = call.pargv[idx]
-        if getattr(word, "spelled", False) and word.text in stdin_names:
+        if stdin(word):
             mode = "stdin"                                  # sh /dev/stdin < F: the script is the redirect's file
         else:
             words.append((word, lang))
@@ -515,7 +515,7 @@ def _run_targets(call, ctx: Context) -> tuple[list[tuple[str, str, str]], list]:
         words.append((call.env["PYTHONSTARTUP"], "python"))
     if call.attrs.get("source") and call.pargv:
         word = call.pargv[0]
-        if getattr(word, "spelled", False) and word.text in stdin_names:     # . /dev/stdin < F
+        if stdin(word):     # . /dev/stdin < F
             words += [(r.ptarget, "shell") for r in call.redirs if r.op == "<" and r.fd in (None, "", 0, "0") and r.ptarget is not None]
         else:
             words.append((word, "shell"))
