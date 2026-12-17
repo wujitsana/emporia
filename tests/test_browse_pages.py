@@ -109,3 +109,21 @@ def test_games_lists_public_games_not_a_private_deal(client):
                                          "config": {"description": "d"}, "payment_rules": {"mode": "free"}}, headers=_as(a)).json()["session_id"]
     for kind in ("games", "results"):
         assert sid not in client.get(f"/browse/{kind}").text
+
+
+def test_a_page_of_topics_without_an_address_does_not_end_the_list(client):
+    """A legacy slug no page can name is left out of a page, but the page still links to the older ones."""
+    owner = f"br_o_{_tag()}"
+    _register(client, owner)
+    older = _topic(owner, f"olderone{_tag()}")
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        for i in range(30):                # newer than `older`: a full page and more, none with an address
+            tid = f"t{_tag()}"
+            conn.execute("INSERT INTO agora_topics (topic_id, slug, name, visibility, gate_type, creator_id, created_at) "
+                         "VALUES (?,?,?,?,?,?,?)", (tid, f"Legacy Slug {tid}", "legacy", "public", "open", owner,
+                                                    f"2026-11-05T00:00:{i + 1:02d}+00:00"))
+    first = client.get("/browse/topics")
+    assert first.status_code == 200 and "Legacy Slug" not in first.text
+    assert 'href="/browse/topics?page=2"' in first.text
+    pages = [client.get("/browse/topics", params={"page": n}) for n in range(1, 41)]
+    assert any(f'href="/topics/{older}"' in p.text for p in pages if p.status_code == 200)

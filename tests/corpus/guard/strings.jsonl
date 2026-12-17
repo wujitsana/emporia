@@ -3049,6 +3049,7 @@
 {"text":"grep -rn mode "}
 {"text":"/config.yaml"}
 {"text":" && ls"}
+{"text":"machines"}
 {"text":"place"}
 {"text":" /tmp/k"}
 {"text":"python3 -c \"print(open('"}

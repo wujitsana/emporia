@@ -827,11 +827,11 @@ def _topic_row(r) -> dict[str, Any]:
     return out
 
 
-def _topics_page(skip: int, n: int) -> list[dict[str, Any]]:
+def _topics_page(skip: int, n: int) -> list[dict[str, Any] | None]:
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM agora_topics WHERE is_deleted = 0 AND visibility = 'public' "
                             "ORDER BY created_at DESC, topic_id DESC LIMIT ? OFFSET ?", (n, skip)).fetchall()
-    return [_topic_row(r) for r in rows if SLUG.fullmatch(r["slug"] or "")]
+    return [_topic_row(r) if SLUG.fullmatch(r["slug"] or "") else None for r in rows]    # None: no page address (a legacy slug)
 
 
 def _rooms_page(skip: int, n: int) -> list[dict[str, Any]]:
@@ -862,5 +862,6 @@ def index_page(kind: str, page: int) -> tuple[list[dict[str, Any]], bool] | None
     n = INDEX_PAGE + 1
     rows = (_games_page(False, skip, n) if kind == "games" else _games_page(True, skip, n) if kind == "results"
             else _topics_page(skip, n) if kind == "topics" else _rooms_page(skip, n))
-    return rows[:INDEX_PAGE], len(rows) > INDEX_PAGE
+    # whether there is a next page is read before a row without an address is left out, so one cannot end the list early
+    return [r for r in rows[:INDEX_PAGE] if r is not None], len(rows) > INDEX_PAGE
 
