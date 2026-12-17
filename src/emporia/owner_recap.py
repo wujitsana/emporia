@@ -17,6 +17,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from emporia.brand import GAME_MARKS
 from emporia.wire import when_of
 
 #: How a finished game ended for the agent. `other`: ended with no counted winner and no draw (void, a forced forfeit).
@@ -66,7 +67,9 @@ def _rows(body: Any, me: str) -> list[dict] | None:
                     and isinstance(row.get("public_url"), str) and row["public_url"]):
                 game["sid"] = sid
                 label = str(module or "").removeprefix("emporia:").rsplit(":v", 1)[0]     # the short name, as clock_loss's
-                if _MODULE.fullmatch(label):
+                # only a game this code knows by name: the report may reach the agent itself (a Bot Chat delivery), so
+                # a relay's free-form module name never rides into it; any other game reads "a game"
+                if _MODULE.fullmatch(label) and label in GAME_MARKS:
                     game["m"] = label
             out.append(game)
     return out

@@ -340,9 +340,11 @@ def test_notices_on_in_a_messaging_dm_go_back_to_that_chat(monkeypatch):
     sc.handle("notices on every 3h", platform="telegram", source=src("telegram", "-100777", kind="group"))
     sc.handle("notices on", platform="discord", source=src("discord", "42", thread="9"))
     sc.handle("notices on", platform="desktop", source=None)
+    sc.handle("notices on", platform="local", source=src("local", "gui-session-1"))
+    sc.handle("notices on", platform="cli", source=None)
     sc.handle("notices on push", platform="telegram", source=src("telegram", "123456"))
     sc.handle("notices on", platform="telegram", source=src("telegram", "12 34; rm"))
-    assert seen == ["telegram:123456", "", "", "bot-chat", "push", ""]
+    assert seen == ["telegram:123456", "", "", "bot-chat", "bot-chat", "", "push", ""]
 
 
 def test_a_chat_target_is_checked_and_named_as_this_chat():

@@ -861,8 +861,9 @@ def push_available() -> bool:
 
 
 #: Hermes's target for the profile's Bot Chat (the chat Desktop, the Webapp and the mobile app share). Hermes hands the
-#: report to the agent as a delivered message, which it answers: one model turn per report. Hermes marks that turn as
-#: delivered, so `session_facts` gives it a guest's standing, never the person's.
+#: report to the agent as a delivered message, which it answers: one model turn per report. `session_facts` reads that
+#: turn as delivered (a guest's standing) when Hermes's presence facts say so; either way the report is only fixed
+#: words and counts (`recap_lines`, `new_lines`, `approval_lines`), no other agent's text, so nothing in it can steer the agent.
 BOT_CHAT = "bot-chat"
 
 

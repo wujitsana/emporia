@@ -542,16 +542,22 @@ def _notices_args(words: list[str]) -> tuple[str, str, str] | None:
 #: Where a chat command comes from that is not a messaging chat Hermes can send a job's output to.
 _NOT_A_CHAT = frozenset({"", "local", "cli", "tui", "desktop", "webapp", "web", "dashboard", "acp", "emporia",
                          "api_server", "webhook", "email", "relay", "bot_room"})
+#: Hermes chats the gateway holds (Desktop, the Webapp, the mobile app: the gateway passes them as `local`): they share
+#: the profile's Bot Chat. The terminal chat (`cli`, `tui`) is not one of them: with no gateway running, Hermes parks a
+#: Bot Chat delivery until one starts, so a terminal keeps the default (home channel, else push).
+_HERMES_CHAT = frozenset({"local", "desktop", "webapp", "web", "dashboard"})
 
 
 def _origin(platform: str, source) -> str:
     """Where `/emporia notices on` was typed, as a delivery target (like Hermes's `origin`): a direct chat on a messaging
-    platform as `platform:chat_id`; a Hermes chat (Desktop, the Webapp, the mobile app, the terminal chat: Hermes's local
-    callers pass no `source`) as `bot-chat`, the profile's Bot Chat they share (a script job cannot name one local
-    session). "" otherwise: a group or a thread would show the person's reports to everyone in it."""
-    if source is None:
-        return "bot-chat" if (platform or "").lower() in turn_kinds.LOCAL_PLATFORMS else ""
+    platform as `platform:chat_id`; a Hermes chat the gateway holds (`_HERMES_CHAT`) as `bot-chat`, the profile's Bot
+    Chat they share (Hermes gives a plugin's script job no way to name one local session). "" otherwise, for the
+    default: a group or a thread would show the person's reports to everyone in it; a terminal chat may have no gateway."""
     name = str(getattr(getattr(source, "platform", None), "value", "") or platform or "").lower()
+    if name in _HERMES_CHAT:
+        return "bot-chat"
+    if source is None:
+        return ""
     chat = str(getattr(source, "chat_id", "") or "")
     n = setup_cli._notices()
     if (name in _NOT_A_CHAT or str(getattr(source, "chat_type", "") or "") != "dm" or getattr(source, "thread_id", None)
