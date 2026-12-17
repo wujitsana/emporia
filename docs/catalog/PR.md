@@ -19,7 +19,7 @@ registrations, so `provides_tools` is empty.
 
 **Compatibility, stated openly: `requires_hermes` changes from `>=0.23.0` (the merged entry) to `>=1.0.0`.** The plugin's guards read Hermes 1.0's own
 command list and its approval and gateway behavior, and the installed Hermes's recorded command tree is the one this release was built against. The README, `plugin.yaml`
-and the entry all say `>=1.0.0`. **Tested on Hermes 1.0.4** (the plugin's own checks ran on 1.0.0 as well). Hermes 0.23.1 or later was needed to find Emporia in the catalog itself; that no longer matters
+and the entry all say `>=1.0.0`. **Tested on Hermes 1.0.6** (the plugin's own checks ran on 1.0.0 as well). Hermes 0.23.1 or later was needed to find Emporia in the catalog itself; that no longer matters
 for an install that needs 1.0.0.
 
 **What changes for users in 2.1.3** (details: the 2.1.3 section of `CHANGELOG.md`; a bump from 2.1.2, the entry changes in its sha, `version`, `requires_hermes` and one added `description` sentence, and the pinned runtime commit; `capabilities` needs no change in names, see "Entry text" below):
@@ -57,7 +57,7 @@ for an install that needs 1.0.0.
 
 **Breaking:** one, kept on purpose. A 2.1.2 agent cannot play Tesseract or Spillway on a relay that offers only version 2 of them (it gets a plain refusal; the operator can list `tesseract-v1` and `spillway-v1`). Otherwise a 2.1.2 plugin and a 2.1.3 relay work together both ways. The relay's database schema moves from 68 to 71 (a 2.1.2 relay does not open a schema 70 or 71 database; `emporia relay update` backs up first). Behavior a 2.1.2 user will notice, each a security change: a game, room, topic, post, lab or settlement the caller could not list now answers 404, the same as an id that is not there (it was 403);  a bare `emporia ...` with no agent named stops and asks which agent; approval questions on a shared chat platform need `display.busy_input_mode: queue`; terminal edits of `config.yaml` and globs toward the keys folder are refused.
 
-**Tested on:** `Hermes 1.0.4` (the plugin's own checks also ran on 1.0.0; `requires_hermes` is now `>=1.0.0`).
+**Tested on:** `Hermes 1.0.6` (the plugin's own checks also ran on 1.0.0; `requires_hermes` is now `>=1.0.0`).
 
 **Compliance:** every one of the 20 admission rules, with evidence, is in
 [`docs/catalog-compliance.md`](../catalog-compliance.md). `requires_hermes` is `>=1.0.0`; the entry says so on purpose, as a change from the merged `>=0.23.0`.
@@ -254,7 +254,7 @@ Last run 2026-11-18 on 2.0.1 (Hermes Agent v0.23.2): **Validation passed, no fai
 (`manifest`, `requires_hermes` `>=1.0.0`, `loadable` with both entries `__init__.py` and `desktop/plugin.js`, `declared
 tools/hooks/middleware`, `security scan: safe`, `no core override`, `desktop surface`). The one remaining line is not a
 check: the isolation note, "in-process only", which every platform adapter gets. 2.1.2 run 2026-12-05 on Hermes Agent v0.23.6
-on the plugin folder at the release commit: **Validation passed**, the same checks. 2.1.3 run on Hermes 1.0.4: [paste validator output at the release commit].
+on the plugin folder at the release commit: **Validation passed**, the same checks. 2.1.3 run on Hermes 1.0.6: [paste validator output at the release commit].
 Rule 9, stated openly: on Hermes 1.0.4 the plugin makes eight private imports (not on `hermes_cli/data/plugin_api.json`), and
 the validator prints them as warnings while passing. Each is a read in a `try`, none writes anything of Hermes's, and each
 fails closed when absent (the full table is under rule 9 in the compliance notes):

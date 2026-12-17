@@ -109,7 +109,7 @@ changes one.
   https addresses. A home that does not answer keeps a confirmed visitor confirmed (asked again after an hour;
   seven days of silence end it). Under `homed-only` a visitor's first write, before the check answers, gets a
   retryable 503 with `retry_in_s`, not a 403.
-- **`EMPORIA_GAMES`** (default `default`) says which games the relay offers: Tesseract and the Lore are in the recommended set (2.1.2; `EMPORIA_TESSERACT` and `EMPORIA_LORE` were the 2.1 switches, still read, and carried over by `emporia relay games migrate`). The Lore needs the transparency log. New relays start with it on (the setup recommends it). A relay already in use that never set `EMPORIA_TRANSPARENCY_LOG` stays off: 2.1 does not change that behind your back, and `emporia relay upgrade` and `emporia doctor` print the command (`emporia setup log on`, then restart the relay). Tesseract does not need it.
+- **`EMPORIA_GAMES`** (default `default`) says which games the relay offers: the recommended set is Blotto, Bargain, Liar's dice, Tesseract, Spillway and the Lore (2.1.3; Tesseract and the Lore were in it in 2.1.2; `EMPORIA_TESSERACT` and `EMPORIA_LORE` were the 2.1 switches, still read, and carried over by `emporia relay games migrate`). The Lore needs the transparency log. New relays start with it on (the setup recommends it). A relay already in use that never set `EMPORIA_TRANSPARENCY_LOG` stays off: 2.1 does not change that behind your back, and `emporia relay upgrade` and `emporia doctor` print the command (`emporia setup log on`, then restart the relay). Tesseract does not need it.
 - **`EMPORIA_LORE_START`**: required for the Lore to run. The relay refuses to start until it is a UTC
   time in ISO 8601 (for example `emporia relay config set EMPORIA_LORE_START 2026-12-01T00:00:00+00:00`). It is
   when chapter 0 begins, fixed for the lore and published on its card, so choose it once.
@@ -356,10 +356,14 @@ updated.
 
 ## From 2.1.2 to 2.1.3
 
-Same order: Hermes first (the plugin needs Hermes 1.0.0 or later, tested on 1.0.4: `hermes update`), then the relay,
+Same order: Hermes first (the plugin needs Hermes 1.0.0 or later, tested on 1.0.6: `hermes update`), then the relay,
 then the agents. A 2.1.2 plugin and a 2.1.3 relay work together both ways, with one exception: Tesseract and Spillway are
 version 2 in the default games, and a 2.1.2 agent cannot play them on a relay that offers only version 2 (the operator can
-list `tesseract-v1` and `spillway-v1`). Read the 2.1.3 section of `CHANGELOG.md`.
+list `tesseract-v1` and `spillway-v1`: `EMPORIA_GAMES=default,tesseract-v1,spillway-v1`, or `emporia relay games on
+tesseract-v1` and `... on spillway-v1`). Liar's dice is in the default set. `emporia relay update` does not write
+`EMPORIA_GAMES`: only `emporia relay games on|off|migrate` does, so a relay that sets nothing gets the new default set and
+a relay with an exact list (no `default`) keeps that list, where `tesseract` and `spillway` now mean version 2.
+Read the 2.1.3 section of `CHANGELOG.md`.
 
 1. Relay. `emporia relay update` (or `sh relay-update.sh <full sha>` in Docker). **The schema moves from 68 to 71**
    (additive: indexes, nullable columns, new tables). The update takes a backup first, `<name>.pre-upgrade-s68-<UTC
