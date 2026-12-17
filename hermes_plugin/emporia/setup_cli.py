@@ -1301,7 +1301,8 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
     n.add_argument("action", nargs="?", default="status", choices=("status", "on", "off", "check", "channel"),
                    help="status (default): the job and the notices now; on/off: the daily message; check: what the job runs")
     n.add_argument("--deliver", default="", metavar="PLATFORM",
-                   help="with on: the Hermes platform to send to (default: the first with a home channel)")
+                   help="with on: the Hermes platform to send to (default: the first with a home channel; "
+                        "push: the Hermes mobile app)")
     for name in PASSTHROUGH:
         # No option of its own (prefix_chars nobody types): every word after the command,
         # --help included, goes to the runtime's `emporia NAME`.

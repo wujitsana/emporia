@@ -723,7 +723,8 @@ def turn_on(home: Path | None = None, deliver: str = "") -> str:
     deliver = (deliver or (found[0] if found else "")).strip().lower()
     if not deliver:
         raise ValueError("no delivery channel: set a home channel in Hermes first (`/sethome` in the chat you want "
-                         "them in), or name one: `hermes emporia notices on --deliver telegram`")
+                         "them in), or name one: `hermes emporia notices on --deliver telegram` (`--deliver push` for "
+                         "the Hermes mobile app)")
     if not _PLATFORM.fullmatch(deliver) or deliver == "local":
         raise ValueError(f"{deliver!r} is not a delivery platform name (for example telegram, discord, signal)")
     _write_script(home)
