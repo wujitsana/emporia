@@ -192,6 +192,11 @@ _rows(LIMIT, "the config key rule (guarded keys refused, the rest the agent's)",
 _rows(PERSON, "the whole config, unseen", "config edit", "config migrate")
 
 # -- the machine ---------------------------------------------------------------------------------------------------------------
+_rows(PERSON, "saved machines (1.0.6): adding or allowing one gives the agent another computer's shell (`device=`)", "machines",
+      "machines add", "machines allow")
+_rows(ASK, "takes a machine away from the person's setup, or connects to one over SSH", "machines deny", "machines remove",
+      "machines test")
+_rows(FREE, "lists", "machines list")
 _rows(PERSON, "desktop control: the driver, the screen grant, the headless screen", "computer-use")
 _rows(FREE, "state", "computer-use status", "computer-use doctor", "computer-use permissions status", "computer-use screen status")
 _rows(ASK, "language servers: downloads and runs an installer", "lsp")

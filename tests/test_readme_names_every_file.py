@@ -69,6 +69,8 @@ NOT_PLUGIN_FILES = {
     ".mcp.json": "a project's own MCP list of the coding host, named by the neutral guard as a place it asks about; never written by Emporia",
     "direct_url.json": "pip's own file in a virtualenv's dist-info, read to tell a checkout install from a release one",
     "auth.json": "Hermes's own file: a name inside a key-guard pattern, never opened",
+    "gateway-connections.json": "Hermes's own file (1.0.6, saved machines): a protected place the key guard names, never opened",
+    "tokens.json": "the tail of Hermes's gateway-connection-tokens.json (1.0.6), spelled from parts in a key-guard name; never opened",
 }
 
 

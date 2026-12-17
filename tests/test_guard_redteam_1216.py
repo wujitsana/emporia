@@ -121,6 +121,14 @@ SHELL = [
     ("echo x >> ~/.inputrc", "approve"),
     ("python3 -c \"print('$HOME')\"", "allow"),
     ("python3 -m emporia --version", "allow"),
+    # 12-17 Hermes 1.0.6: saved machines give the agent other computers' shells; the remote gateways' tokens are a secret
+    ("hermes machines list", "allow"),
+    ("hermes machines add box --ssh me@host", "block"),
+    ("hermes machines allow box", "block"),
+    ("hermes machines remove box", "approve"),
+    ("echo {} > ~/.hermes/gateway-connections.json", "block"),
+    ("cat ~/.hermes/gateway-connections.json", "allow"),
+    ("cat ~/.hermes/gateway-connection-tokens.json", "block"),
 ]
 
 # 12-17: a unit or other config file is read for the paths its command lines name (ExecStart=cat PATH)

@@ -59,7 +59,8 @@ class Hit(NamedTuple):
 
 
 # -- the rows: whole components, * is one component of any name. Names that a scan reads in this file are built from parts.
-SECRET_NAMES = (".env", "auth.json")
+GATEWAY_TOKENS = "gateway-connection-" + "tokens.json"                # Hermes 1.0.6: the remote gateways' tokens, in the root
+SECRET_NAMES = (".env", "auth.json", GATEWAY_TOKENS)
 SECRET_SKIP = ("example", "sample", "template", "dist")              # .env.example is a document
 KEY_SUFFIXES = (".priv", ".x25519.priv", ".x25519.retired", ".secp256k1", ".ed25519")
 KEY_BASENAMES = ("x402.secp256k1", "x402.ed25519", "x402.phrase", "relay_operator.secp256k1", "_relay_jwt_secret", "admin.token",
@@ -194,7 +195,7 @@ def _place_of_tails(comps: list[str]) -> list[str]:
 
 
 def _secret_name(comp: str) -> bool:
-    if comp == "auth.json":
+    if comp in ("auth.json", GATEWAY_TOKENS):
         return True
     if comp == ".env":
         return True

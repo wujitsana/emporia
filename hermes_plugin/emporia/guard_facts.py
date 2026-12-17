@@ -98,6 +98,10 @@ PLACES = (
      "tails": ("cron/jobs.json",), "hints": ("jobs.json",), "code": (("jobs.json",),),
      "why": "the profile's scheduled jobs: a job written here runs later outside every guard, and Emporia's own "
             "jobs could be rewritten or removed"},
+    {"place": "machines", "at": ("gateway-connections.json",), "folder": False, "read": True, "above": False,
+     "tails": ("gateway-connections.json",), "hints": ("gateway-connections",), "code": (("gateway-connections",),),
+     "why": "Hermes's saved machines (1.0.6): a machine with agent access there is another computer's shell for the agent "
+            "(`device=`)"},
     {"place": "data", "at": ("plugin-data/emporia",), "folder": True, "read": True, "above": True,
      "tails": ("plugin-data/emporia",), "hints": ("plugin-data",),
      "code": (("plugin-data", "emporia"), ("plugin", "data", "emporia")),
