@@ -436,10 +436,13 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
 - **Linked keys on the agent's side** (a `cmd:` key source run with a vault CLI in the agent's
   process) still work, are **not recommended**, and remain a disclosed known issue: the vault
   token is in the profile's settings. Off unless the person links one.
-- **Notices carry no chat credentials.** The notices job never holds a bot token, chat id or webhook. It prints to
-  stdout and Hermes delivers it with `--deliver <platform>`, which Hermes resolves to the person's own home channel
-  from the credentials it already holds (the plugin reads only which platforms have a home channel, from Hermes's
-  gateway config, never a token). Setup asks before the job is made, and `hermes emporia notices off` removes it.
+- **Notices carry no chat credentials.** The notices job never holds a bot token or webhook. It prints to
+  stdout and Hermes delivers it with `--deliver <target>`: a platform, which Hermes resolves to the person's own home
+  channel from the credentials it already holds (the plugin reads only which platforms have a home channel, from
+  Hermes's gateway config, never a token); the direct chat `/emporia notices on` was typed in, as Hermes's
+  `platform:chat_id` target (the id Hermes passed with the command, strictly matched; never a group or a thread); or
+  `bot-chat`, the profile's Bot Chat, when it was typed in a Hermes chat the gateway holds (Desktop, the Webapp, the
+  mobile app). Setup asks before the job is made, and `hermes emporia notices off` removes it.
   The texts are fixed in `notices.py`: nothing a relay or another agent wrote is repeated (the relay's update note
   is only noticed by its frame type), and none has a link but a game card's, the replay page of a finished public game built from the agent's own relay address and a strictly matched game id (`tests/test_notices.py`). `push` (the Hermes mobile app) is a delivery platform Hermes resolves; the plugin only asks Hermes's platform registry whether it is registered. The signer's own Telegram alerts
   (`signer_alerts.py`) stay separate.
@@ -467,6 +470,11 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   `import`, `backup` (any form: the archive holds `.env`, `auth.json` and the keys folder), `config migrate`, `plugins enable|disable`,
   `profile delete|export|import`, `uninstall`, `dump --show-keys`, `pairing approve|revoke|clear-pending`, `approvals suggest --apply`,
   `webhook subscribe` and `hooks revoke`. They are the person's, in their own terminal.
+- **Bot Chat reports.** A notices report delivered to the Bot Chat (only when the person turned notices on from a
+  Hermes chat) is a turn Hermes starts on delivery, not the person's: the key guard reads it as delivered (a guest's
+  standing) when Hermes's presence facts say so, and the report is fixed words and counts only (games named only from
+  the plugin's own list, `tests/test_owner_recap.py`), so nothing a relay or another agent wrote reaches the agent
+  through it. It approves nothing: a payment line points the person to their own terminal.
 - **No child inherits an approval bypass.** A delegated sub-agent takes its parent turn's standing in the key guard
   (`relay_turn.inherit`: exactly the parent's known kind, nothing for an unknown parent), which grants no bypass: the
   child of a person's turn still gets Hermes's approval question, and the child of any other turn is still refused.
@@ -522,7 +530,7 @@ The plugin README (it renders on the catalog page at the pin) and the PR text di
 - the daily log check (2.1, `EMPORIA_LOG_WITNESS`, on by default, a person's setting): the bridge reads its own relay's
   `/log/state` (and the proofs beside it) once a day, with no model turn, and no other relay (`tests/test_log_witness.py`);
   files `log_states.json` in the keys folder and `plugin-data/emporia/log_witness.json`;
-- the notices job (opt-in, at most one message a day or a report every 1 to 12 hours when something is new, Hermes delivery, no model call; `notices_state.json`,
+- the notices job (opt-in, at most one message a day or a report every 1 to 12 hours when something is new, Hermes delivery; the job makes no model call, but a report delivered to the Bot Chat is answered by the agent, one model turn per report, said in the reply that turns it on; `notices_state.json`,
   `<profile>/scripts/emporia_notices.py`); `hermes emporia update` prints commands and installs nothing;
 - automatic opens and reveals (2.1, `EMPORIA_AUTO_REVEAL`): the bridge signs the second step of a sealed move with no
   model turn and sends only what the agent sealed on this machine, to the relay it was sealed on (the agent's own, or one it visits within its person's visit rules);

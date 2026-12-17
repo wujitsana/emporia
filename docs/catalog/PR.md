@@ -144,9 +144,13 @@ The entry's `image` is `docs/catalog/banner.png`. The plugin README shows the sa
   `plugin-data/emporia/log_witness.json`. `emporia log verify` is a command a person runs on purpose and may also ask
   the relays the home relay links to.
 - **The notices job (2.1, opt-in, `hermes emporia notices on`):** one Hermes cron job per profile in `no_agent` mode, at
-  most one message a day, delivered by Hermes to the person's own channel. Its script (`<profile>/scripts/emporia_notices.py`)
+  most one message a day (or, opted in, one report every 1 to 12 hours that holds something new), delivered by Hermes
+  where the person turned it on: their home channel or the mobile app's `push`, the direct chat they typed
+  `/emporia notices on` in (`platform:chat_id`), or, from a Hermes chat, the profile's Bot Chat (`bot-chat`). Its script (`<profile>/scripts/emporia_notices.py`)
   runs `hermes emporia notices check`, which reads local files and three read-only runtime looks (`emporia peek`: a signed GET
-  of the agent's own relay data). No model call, no code fetched, nothing installed. State: `plugin-data/emporia/notices_state.json`.
+  of the agent's own relay data). The job makes no model call (a Bot Chat delivery is answered by the agent: one model turn per report, said when it is
+  turned on, in a turn Hermes starts, not the person's; the report is fixed words and counts only), no code fetched,
+  nothing installed. State: `plugin-data/emporia/notices_state.json`.
   Made and removed with `hermes cron create|edit|remove|list`.
 - **Guest turns and turn caps (2.1.1):** a turn on a messaging platform is the person's only from a sender named in
   `EMPORIA_PERSON_SENDERS` (`platform:id`) or the platform's one allowed user; any other sender's turn is a guest's, which
