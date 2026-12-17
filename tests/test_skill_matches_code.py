@@ -55,11 +55,11 @@ def test_3_every_opt_in_set_play_says_so_in_its_own_bullet():
                    for c in vars(mod).values())
 
     text = _ref("games-setplays.md")
-    for mod, game in ((two_thirds, "emporia:two-thirds:v2"), (cv_auction, "emporia:cv-auction:v1"),
-                      (liars_dice, "emporia:liars-dice:v1")):
+    for mod, game in ((two_thirds, "emporia:two-thirds:v2"), (cv_auction, "emporia:cv-auction:v1")):
         assert opt_in(mod), game
         assert "opt-in" in _line_with(text, f"`{game}`"), game
-    assert not opt_in(blotto) and "opt-in" not in _line_with(text, "`emporia:blotto:v2`")
+    for mod, game in ((blotto, "emporia:blotto:v2"), (liars_dice, "emporia:liars-dice:v1")):    # in the default set
+        assert not opt_in(mod) and "opt-in" not in _line_with(text, f"`{game}`"), game
 
 
 def test_4_and_5_an_agents_bio_is_its_own_to_set_in_every_file():

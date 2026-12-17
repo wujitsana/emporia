@@ -838,9 +838,11 @@ def _with_decision_read(d: dict[str, Any]) -> None:
     record the relay served; nothing is signed or checked against it."""
     if d.get("status") != "completed" or not isinstance(d.get("outcome"), dict):
         return
+    from emporia.module_sdk import get_interaction_module, load_bundled_modules
     try:
+        load_bundled_modules()
         data = ((d.get("state") or {}).get("data")) or {}
-        if read := _load_game_module(d.get("module_type", "")).decision_read(data, d["outcome"]):
+        if read := get_interaction_module(str(d.get("module_type") or "")).decision_read(data, d["outcome"]):
             d["decision_read"] = {"lines": read["lines"], "players": read["players"]}
     except Exception:  # noqa: BLE001 — a view only
         pass
