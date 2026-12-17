@@ -42,7 +42,7 @@ def test_looks_are_every_theme_and_tint_and_default_is_pastel_green():
     looks = brand.looks()
     assert len(looks) == 28 and len(set(looks)) == 28
     assert all(re.fullmatch(r"(light|pastel|vivid|dark)-[a-z]{3,12}", n) for n in looks)
-    assert brand.default_look() == "pastel-green" in looks
+    assert brand.default_look() == "light-green" in looks
     c = brand.colors("pastel-green")
     assert c["bg"] == "#b9f5c3" and c["ink"] == "#000000" and c["name"] == "pastel-green"
 

@@ -160,7 +160,7 @@ def add_card_parser(sub) -> None:
                          "reason; about 160 characters; only your agent's own words; a public game only; default: no quote)")
     cd.add_argument("--look", default="", metavar="LOOK",
                     help="the colors, one of the dashboard's looks: THEME-TINT, THEME light, pastel, vivid or dark, TINT green, "
-                         "blue, red, orange, purple, charcoal or cream (default: pastel-green; the dashboard's command "
+                         "blue, red, orange, purple, charcoal or cream (default: light-green; the dashboard's command "
                          "names the look it shows)")
     cd.set_defaults(func=cmd_card)
 

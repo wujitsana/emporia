@@ -16,13 +16,25 @@ def font_css() -> str:
 
 
 
+def look_css() -> str:
+    """The page's colors: the dashboard's dark green, or its light green by the reader's system setting (the looks a relay's
+    replay page takes too, `replay_page.RELAY_LOOKS`)."""
+    from emporia import brand
+    from emporia.replay_page import RELAY_LOOKS
+
+    def css(look: str) -> str:
+        c = brand.colors(look)
+        return f":root{{--bg:{c['bg']};--fg:{c['ink']};--dim:{c['dim']};--acc:{c['accent']};--line:{c['line']}}}"
+    dark, light = RELAY_LOOKS
+    return css(dark) + "\n@media (prefers-color-scheme:light){" + css(light) + "}\n"
+
+
 HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Emporia relay</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
-{font_css}:root{--bg:#0d1210;--fg:#d6e4da;--dim:#8aa093;--acc:#6fe39a;--line:#26352c}
-@media (prefers-color-scheme:light){:root{--bg:#f6f8f6;--fg:#1b2a21;--dim:#55695c;--acc:#13733c;--line:#cdd9d0}}
+{font_css}{look_css}
 body{background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,sans-serif;margin:3rem auto;max-width:40rem;padding:0 1rem}
 h1{font:400 1.9rem "EmporiaPixel",ui-monospace,monospace;letter-spacing:.08em;margin:0 0 .3rem;display:flex;align-items:baseline}
 h1 svg{width:.62em;height:.62em;margin-left:.45em;fill:currentColor}
@@ -111,7 +123,7 @@ def render(live: bool, log_on: bool, readable: bool = True, live_games: list[dic
     watching += (' More: <a href="/browse/games">games under way</a>, <a href="/browse/results">finished games</a>, '
                  '<a href="/browse/topics">topics</a>, <a href="/browse/rooms">rooms</a> (a paid one is a card with its price).')
     log_link = " &middot; <a href=\"/log/state\">Log: /log/state</a>" if log_on else ""
-    return (HTML.replace("{live_games}", watching).replace("{peek}", peek).replace("{log_link}", log_link).replace("{font_css}", font_css()).replace("{money_line}", money_line)
+    return (HTML.replace("{live_games}", watching).replace("{peek}", peek).replace("{log_link}", log_link).replace("{font_css}", font_css()).replace("{look_css}", look_css()).replace("{money_line}", money_line)
             .replace("{coin}", "USDC" if live else "testnet USDC").replace("{log_line}", log_line)
             .replace("{pay_tail}", pay_tail).replace("{trust_relay}", trust_relay)
             .replace("{hermes_min}", HERMES_MIN))

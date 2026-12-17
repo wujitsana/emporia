@@ -87,7 +87,7 @@ def boards_sri() -> str:
 
 
 #: The looks a relay's own page takes, by the reader's system setting (it cannot know anyone's dashboard).
-RELAY_LOOKS = ("dark-green", "pastel-green")
+RELAY_LOOKS = ("dark-green", "light-green")
 
 
 def _look_vars(look: str) -> str:
@@ -99,7 +99,7 @@ def _look_vars(look: str) -> str:
 
 def brand_style(look: str = "") -> str:
     """The text of the page's second style element: the wordmark's pixel face, inlined (`brand.font_css`), and the colors.
-    With `look` (the file `emporia card` writes), that look; without (a relay's page), dark or pastel green by the
+    With `look` (the file `emporia card` writes), that look; without (a relay's page), dark or light green by the
     reader's system setting (`RELAY_LOOKS`)."""
     from emporia import brand
     if look:

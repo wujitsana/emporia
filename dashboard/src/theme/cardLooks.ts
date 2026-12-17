@@ -7,7 +7,7 @@ import { THEMES, type Theme } from "./themes.ts";
 import { deepPalette, lightPalette, pastelPalette, rgbHex, TINTS, vividPalette, type Palette, type Tint } from "./tokens.ts";
 
 /** The look a card takes when none is named: the logo's black on mint. */
-export const DEFAULT_LOOK = "pastel-green";
+export const DEFAULT_LOOK = "light-green";
 
 const PALETTES: Record<Theme, (tint: Tint) => Palette> = {
   "theme-light": lightPalette,
