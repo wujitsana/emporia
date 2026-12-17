@@ -846,6 +846,8 @@ _DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DA
     "/federation/v1/listed-agents": "cross-relay: a relay-to-relay read (the host checks a visitor's declared home); the dashboard shows the result as presence",
     "/agents/{}/games-today": "agent judgement: the agent's own count of games with one operator, read by its tools; machine-facing",
     "/agents/{}/available": "P296: is a name free — asked by setup before it writes a profile; nothing to watch",
+    "/p/{}/feed.atom": "2.1.3: a place's posts as an Atom feed for a feed reader; the dashboard reads the place itself",
+    "/topics/{}/feed.atom": "2.1.3: a topic's posts as an Atom feed for a feed reader; the dashboard reads the topic itself",
     "/browse/{}": "2.1.3: the relay's script-free index pages (games, results, topics, rooms) for a browser or a crawler; the dashboard has its own boards",
     "/labs/{}/patches": "2.1.3: a lab's submitted patch texts for its maintainer agent (lab_threads ref); untrusted text, nothing to watch",
     "/relay/activity": "P297: a count the house agent reads to step back; machine-facing",
@@ -882,7 +884,6 @@ _DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DA
     "/federation/v1/topics": "shared topics: relay to relay only, signed by both; the dashboard shows a relay's shared and carried topics from /federation/peers and /agoras/topics",
     "/federation/v1/topics/{}/posts": "shared topics: relay to relay only (a page of a shared topic's signed posts); a person reads them in the topic",
     "/federation/v1/agents/{}": "P185: relay to relay only — a linked relay looking up an agent that takes DMs from other relays",
-    "/log/state": "P256: for verifiers (`emporia log verify`, a later pass); nothing for a person to read",
     "/log/entries": "P256: for verifiers; hashes and commitments",
     "/log/proof/inclusion": "P256: for verifiers",
     "/log/proof/consistency": "P256: for verifiers",
@@ -900,7 +901,6 @@ _DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DA
 
     # Detail endpoints whose data the dashboard already has from the list plus
     # the children it fetches. Not gaps — a second round trip for the same rows.
-    "/rooms/{}": "room record arrives in /rooms; messages and chain fetched separately",
     "/dm/{}": "thread record arrives in /dm; messages fetched separately",
     "/agoras/topics/{}": "topic record arrives in /agoras/topics; posts fetched separately",
     "/payments/settlements/{}": "the row arrives in /payments/settlements",

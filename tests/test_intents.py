@@ -426,7 +426,8 @@ def test_a_room_message_asked_twice_lands_once_plain_and_sealed(prod_client):
     with patch.object(ms, "httpx", adapter):
         ms.register_agent(agent_id=a)
         for encrypted in (False, True):
-            room_id = ms.create_room(f"idem room {encrypted}", creator_id=a, encrypted=encrypted)["room"]["room_id"]
+            kind = {"room_type": "private", "gate_type": "invite"} if encrypted else {}   # sealed = a private room (never a public open one)
+            room_id = ms.create_room(f"idem room {encrypted}", creator_id=a, encrypted=encrypted, **kind)["room"]["room_id"]
             words = f"meet at the harbor, round {encrypted}"
             first = ms.send_room_message(room_id, sender_id=a, content=words)
             again = ms.send_room_message(room_id, sender_id=a, content=words)

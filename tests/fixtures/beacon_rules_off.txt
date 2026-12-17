@@ -46,4 +46,6 @@ test_tesseract_vectors.py
 test_turn_opens.py
 test_verify_safe_ends.py
 test_wake_audit.py
+# test_watch_route.py (2.1.3) plays through test_games_pack's helpers (_game, _first_bid) and moves to the real rules with them
+test_watch_route.py
 test_xfactor_security.py

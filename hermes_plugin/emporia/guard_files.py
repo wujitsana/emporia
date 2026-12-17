@@ -190,7 +190,11 @@ def judge_body(path: str, body: str, homes: dict | None = None, workdir: str = "
         keep = ("keys.read", "secrets.read")
         for r in reading.python:                    # source that imports the key modules is software, not a read of a key
             r.facts = [f for f in r.facts if f.kind != "key_loader"]
-        return [f for r in reading.python for f in gr.python_rule([r], homes, workdir) if f.rule_id in keep]
+        # nor is it a run: but what only the person may set or call stays theirs in a file the agent writes and runs later
+        # (a person-only setting, a money call, an internal), since running a file is not read again
+        held = gs.setting_rule([], reading.python, body) + gs.internals_rule(reading.python, (), body) + [
+            f for f in gs.runtime_rule([], reading.python, body) if f.level == v.BLOCK]
+        return [f for r in reading.python for f in gr.python_rule([r], homes, workdir) if f.rule_id in keep] + held
     if k == DATA:
         out = []
         for name, value in gs.assignments(body):
@@ -208,4 +212,8 @@ def judge_body(path: str, body: str, homes: dict | None = None, workdir: str = "
     if k == SOURCE:                                  # a source file that imports the key modules is software; one text that also runs it is
         for r in reading.python:                     # read as the run it is (guard_judge._made_then_run)
             r.facts = [f for f in r.facts if f.kind not in ("key_loader", "import")]
-    return _run_findings(reading, body, homes, workdir)
+    # a script's bare NAME=value lines are no call, but the file may be sourced or read as an environment (`set -a; . ./a`):
+    # a named setting assigned there is that setting (any other EMPORIA_ name stays a test run's, as before a command)
+    held = [] if _is_python(path, body) else [gs._finding(*hit, path, body) for name, value in gs.assignments(body)
+                                             if (hit := gs.classify(name, value, False))]
+    return _run_findings(reading, body, homes, workdir) + held

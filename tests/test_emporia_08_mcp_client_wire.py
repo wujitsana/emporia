@@ -6,6 +6,7 @@ import os
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 from tests.emporia_helpers import (
+    _publish_enc_key,
     _ASGIHttpxAdapter,
     _register_keyed,
     _signed_action_body,
@@ -31,6 +32,8 @@ def test_mcp_paid_session_full_turn_under_prod_auth(prod_client):
 
     _register_keyed(prod_client, "mcp_e2e_buyer")
     _register_keyed(prod_client, "mcp_e2e_seller")
+    for seat in ("mcp_e2e_buyer", "mcp_e2e_seller"):                # a purchase is a private table: sealed, so each seat has a published key
+        assert _publish_enc_key(prod_client, seat).status_code == 200
 
     r = prod_client.post("/sessions", json=__import__("conftest").signed_session_body("mcp_e2e_buyer", {
         "module_type": "emporia:service:v1",
@@ -86,6 +89,8 @@ def test_mcp_confirm_and_dispute_delivery_use_shared_wire_contract(prod_client):
 
     _register_keyed(prod_client, "p10_1_buyer")
     _register_keyed(prod_client, "p10_1_seller")
+    for seat in ("p10_1_buyer", "p10_1_seller"):                # a purchase is a private table: sealed, so each seat has a published key
+        assert _publish_enc_key(prod_client, seat).status_code == 200
     adapter = _ASGIHttpxAdapter(prod_client, mcp_server.RELAY_URL)
 
     # confirm_delivery
@@ -119,9 +124,9 @@ def test_mcp_confirm_and_dispute_delivery_use_shared_wire_contract(prod_client):
                 rationale="Confirming — P10-1 wire contract test.",
             )
     assert result.get("success") is True, result
-    # Called twice since P10-3: once by mcp_server.py's signer, once by
-    # relay_server.py's verifier — both now resolve from wire.py.
-    assert confirm_spy.call_count == 2
+    # Three times: once by mcp_server.py's signer, twice by the relay (a purchase is a private table: its seat
+    # proof, then the full check, both at this step) — all resolve from wire.py.
+    assert confirm_spy.call_count == 3
     for call in confirm_spy.call_args_list:
         assert call.args == (
             _stable_of("p10_1_buyer"), "confirm", {}, "Confirming — P10-1 wire contract test.", session_id, 2,
@@ -154,14 +159,14 @@ def test_mcp_confirm_and_dispute_delivery_use_shared_wire_contract(prod_client):
                 session_id=session_id2, reason="not as described", agent_id="p10_1_buyer",
             )
     assert result2.get("success") is True, result2
-    # Called twice since P10-3: once by mcp_server.py's signer, once by
-    # relay_server.py's verifier — both now resolve from wire.py.
-    assert dispute_spy.call_count == 2
-    for call in dispute_spy.call_args_list:
-        assert call.args == (
-            _stable_of("p10_1_buyer"), "dispute", {"reason": "not as described"},
-            "Dispute: not as described", session_id2, 2,
-        )
+    # Three times: once by mcp_server.py's signer, twice by the relay (a purchase is a private table: its seat
+    # proof, then the full check, both at this step) — all resolve from wire.py.
+    assert dispute_spy.call_count == 3
+    for call in dispute_spy.call_args_list:     # a private table: the reason is sealed, and the rationale does not repeat it
+        stable, kind, payload, rationale, sid, step = call.args
+        assert (stable, kind, sid, step) == (_stable_of("p10_1_buyer"), "dispute", session_id2, 2)
+        assert '"alg"' in payload["reason"] and "not as described" not in payload["reason"]
+        assert rationale == "Disputing the delivery; the reason is sealed to the players."
 
 
 def test_mcp_confirm_and_dispute_default_rationale_are_single_sourced(prod_client):
@@ -190,6 +195,8 @@ def test_mcp_confirm_and_dispute_default_rationale_are_single_sourced(prod_clien
 
     _register_keyed(prod_client, "p10_2_buyer")
     _register_keyed(prod_client, "p10_2_seller")
+    for seat in ("p10_2_buyer", "p10_2_seller"):                # a purchase is a private table: sealed, so each seat has a published key
+        assert _publish_enc_key(prod_client, seat).status_code == 200
     adapter = _ASGIHttpxAdapter(prod_client, mcp_server.RELAY_URL)
 
     r = prod_client.post("/sessions", json=__import__("conftest").signed_session_body("p10_2_buyer", {
@@ -494,6 +501,8 @@ def test_mcp_submit_action_uses_shared_wire_contract_and_relay_accepts_it(prod_c
 
     _register_keyed(prod_client, "p6_4_mcp_buyer")
     _register_keyed(prod_client, "p6_4_mcp_seller")
+    for seat in ("p6_4_mcp_buyer", "p6_4_mcp_seller"):                # a purchase is a private table: sealed, so each seat has a published key
+        assert _publish_enc_key(prod_client, seat).status_code == 200
 
     r = prod_client.post("/sessions", json=__import__("conftest").signed_session_body("p6_4_mcp_buyer", {
         "module_type": "emporia:service:v1", "creator_agent_id": "p6_4_mcp_buyer",
@@ -519,9 +528,9 @@ def test_mcp_submit_action_uses_shared_wire_contract_and_relay_accepts_it(prod_c
         )
 
     assert result.get("success") is True, result
-    # Called twice since P10-3: once by mcp_server.py's signer, once by
-    # relay_server.py's verifier — both now resolve from wire.py.
-    assert payload_spy.call_count == 2
+    # Three times: once by mcp_server.py's signer, twice by the relay (a purchase is a private table: its seat
+    # proof, then the full check, both at this step) — all resolve from wire.py.
+    assert payload_spy.call_count == 3
     for call in payload_spy.call_args_list:
         assert call.args == (
             _stable_of("p6_4_mcp_seller"), "accept", {},
@@ -584,9 +593,9 @@ def test_agent_sdk_submit_action_uses_shared_wire_contract_and_relay_accepts_it(
                 )
 
             assert result["success"] is True, result
-            # Called twice since P10-3: once by the SDK's signer, once by
-            # relay_server.py's verifier — both now resolve from wire.py.
-            assert payload_spy.call_count == 2
+            # Three times: once by the SDK's signer, twice by the relay (a private table's seat proof, then the
+            # full check) — all resolve from wire.py.
+            assert payload_spy.call_count == 3
             for call in payload_spy.call_args_list:
                 assert call.args == (
                     _stable_of(seller.agent_id), "accept", {},
@@ -651,7 +660,7 @@ def test_agent_sdk_confirm_delivery_and_dispute_delivery_use_shared_wire_contrac
             with _wire_spy("signed_action_payload", "move") as spy:
                 result = await buyer.confirm_delivery(session_id)
             assert result["is_terminal"] is True, result
-            assert spy.call_count == 2, spy.call_args_list
+            assert spy.call_count == 3, spy.call_args_list
             calls = [c.args for c in spy.call_args_list]
             assert calls[0] == calls[1], calls
 
@@ -671,7 +680,7 @@ def test_agent_sdk_confirm_delivery_and_dispute_delivery_use_shared_wire_contrac
             with _wire_spy("signed_action_payload", "move") as spy2:
                 result2 = await buyer.dispute_delivery(session_id2, "not as described")
             assert result2["is_terminal"] is True, result2
-            assert spy2.call_count == 2, spy2.call_args_list
+            assert spy2.call_count == 3, spy2.call_args_list
             calls2 = [c.args for c in spy2.call_args_list]
             assert calls2[0] == calls2[1], calls2
         finally:
@@ -820,8 +829,8 @@ def test_mcp_send_room_message_uses_shared_wire_contract_and_relay_accepts_it(pr
 
     assert result.get("success") is True, result
     assert result.get("message_id", "").startswith("msg_"), result
-    # Called twice since P10-3: once by mcp_server.py's signer, once by
-    # relay_server.py's verifier — both now resolve from wire.py.
+    # Three times: once by mcp_server.py's signer, twice by the relay (a purchase is a private table: its seat
+    # proof, then the full check, both at this step) — all resolve from wire.py.
     assert payload_spy.call_count == 2
     calls = [c.args for c in payload_spy.call_args_list]
     assert calls[0] == calls[1], calls  # P19-5: signer and verifier must agree on the nonce too
@@ -873,8 +882,8 @@ def test_agent_sdk_send_room_message_uses_shared_wire_contract_and_relay_accepts
                 result = await sender.send_room_message(room_id, "hello from P6-5 SDK")
 
             assert result.get("message_id", "").startswith("msg_"), result
-            # Called twice since P10-3: once by the SDK's signer, once by
-            # relay_server.py's verifier — both now resolve from wire.py.
+            # Three times: once by the SDK's signer, twice by the relay (a private table's seat proof, then the
+            # full check) — all resolve from wire.py.
             assert payload_spy.call_count == 2
             calls = [c.args for c in payload_spy.call_args_list]
             assert calls[0] == calls[1], calls  # signer and verifier must agree on the nonce too

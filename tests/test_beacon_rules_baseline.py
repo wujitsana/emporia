@@ -29,6 +29,8 @@ _PLAYS = re.compile(r"/sessions\b|\binitial_state\b|\bapply_action\b|\bcreate_se
                     r"\bplay\(|\bDRIVERS\b")
 #: A test of the real rules.
 _REAL = re.compile(r"\breal_beacon\b|\bbeacon_chain\b")
+#: A file that names a beacon game only as text (a filter value, a doc line) and plays none says so on a line of its own.
+_TEXT_ONLY = re.compile(r"^# beacon-rules: names a beacon game as text only\b", re.M)
 
 
 def beacon_game_names() -> re.Pattern[str]:
@@ -50,6 +52,8 @@ def beacon_game_names() -> re.Pattern[str]:
 def plays_in_legacy_mode(source: str, games: re.Pattern[str]) -> bool:
     if _REAL.search(source):
         return False
+    if _TEXT_ONLY.search(source) and not _STAND_INS.search(source):
+        return False                                        # a stand-in still counts: the marker covers names, not play
     return bool(_STAND_INS.search(source) or (games.search(source) and _PLAYS.search(source)))
 
 

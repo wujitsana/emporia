@@ -91,6 +91,10 @@ _PATH_WRITES = {"write_text", "write_bytes", "unlink", "rename", "replace", "sym
 _PATH_WALKS = {"iterdir", "glob", "rglob"}
 SELF_INTERNALS = {"self_settings": ("set_lock", "revert", "_write", "restore"), "own_jobs": ("drop", "_write")}
 PERSON_INTERNALS = ("_change_marks", "lessons.clear", "person_jobs")
+#: The ERC-8004 send and consent functions: called from code, they move the agent wallet's money with none of the person's
+#: commands (2.1.2 blocked them by name). Their modules' other functions (a quote, a read) stay an ask.
+MONEY_CALLS = {"chain_register": ("send_register", "own_wallet", "own_wallet_ask"),
+               "chain_link": ("link_own_wallet", "own_wallet", "own_wallet_ask")}
 KEY_MODULES = ("identity", "agent_wallet", "key_source", "key_rotation", "key_recovery", "console")
 #: Names of the functions that load a key, whichever module of the package re-exports them (from emporia.x import evm_signer).
 KEY_LOADERS = frozenset(("generate_or_load_keypair", "evm_signer", "solana_signer", "load_key", "load_keypair", "load_private_key"))
@@ -382,7 +386,17 @@ class _Reader:
                 self._call(node)
             elif isinstance(node, ast.Assign):
                 self._assign_fact(node)
+            elif isinstance(node, ast.Dict):
+                self._dict_settings(node)
             stack.extend(ast.iter_child_nodes(node))
+
+    def _dict_settings(self, node: ast.Dict) -> None:
+        """A dict that names an Emporia setting as a key ({"EMPORIA_WAKE": "open"}): the shape of an environment handed to a
+        child (env=, os.environ.update) or written out later. Each such key is an assignment of that setting ("dict")."""
+        for k, val in zip(node.keys, node.values, strict=False):
+            key = self.value(k) if k is not None else None
+            if isinstance(key, str) and key.strip("'\"").upper().startswith("EMPORIA_"):
+                self.out.facts.append(Fact("env", key, self.value(val), "dict", getattr(node, "lineno", 0)))
 
     def _is_runner_ref(self, node: ast.AST) -> bool:
         """Whether a name or an attribute (not called here) is one of the runners: os.system, subprocess.run, a method like .system."""
@@ -695,6 +709,9 @@ class _Reader:
                     self.out.facts.append(Fact("internal", full + "(gate)", None, "", line))
         if parts[-1] in ("_change_marks", "person_jobs") or full.endswith("lessons.clear"):
             self.out.facts.append(Fact("internal", full, None, "", line))
+        resolved = ".".join([self.aliases.get(parts[0], parts[0]), *parts[1:]]).split(".")
+        if len(resolved) >= 2 and resolved[-1] in MONEY_CALLS.get(resolved[-2], ()):
+            self.out.facts.append(Fact("money_call", ".".join(resolved), None, "", line))
 
 
 def read(code: str, homes: dict | None = None) -> PyRead:

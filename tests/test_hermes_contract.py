@@ -193,6 +193,8 @@ def _ctx_uses() -> tuple[dict[str, list[ast.Call | ast.Attribute]], dict[str, st
     optional: dict[str, str] = {}
     for path in _plugin_files():
         tree = _parse(path)
+        if any(isinstance(n, ast.ClassDef) and n.name == "Context" for n in tree.body):
+            continue                     # its `ctx` is the guard's own call context (guard_judge.Context), not Hermes's
         where = str(path.relative_to(REPO))
         # strings that are looped over to build getattr(ctx, name) (session_facts.bind) are optional too
         consts = {}
@@ -263,8 +265,24 @@ def test_every_hook_the_plugin_registers_is_one_hermes_fires():
                 assert isinstance(first, ast.Constant), f"{path.name}:{node.lineno}: a hook named by a variable cannot be checked"
                 registered.setdefault(first.value, []).append(f"{path.name}:{node.lineno}")
     assert len(registered) >= 5, registered
-    unknown = {h: w for h, w in registered.items() if h not in valid}
+    unknown = {h: w for h, w in registered.items() if h not in valid and h not in _version_gated()}
     assert not unknown, f"hooks the plugin registers that Hermes does not know: {unknown}"
+
+
+def _version_gated() -> set[str]:
+    """Hooks registered only on a Hermes that fires them: `if session_facts.offers_review_hook(): ctx.register_hook(...)`."""
+    tree = _parse(PLUGIN / "__init__.py")
+    out: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and "offers_review_hook" in ast.unparse(node.test):
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Call) and getattr(sub.func, "attr", "") == "register_hook" and sub.args:
+                    out.add(sub.args[0].value)
+    return out
+
+
+def test_a_version_gated_hook_is_gated_on_a_version_that_fires_it():
+    assert _version_gated() == {"pre_background_review"}
 
 
 def test_the_keywords_the_plugin_passes_to_ctx_registrations_are_ones_hermes_takes():

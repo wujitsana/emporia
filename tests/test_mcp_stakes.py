@@ -25,9 +25,11 @@ def test_an_agent_with_its_games_full_cannot_open_another(monkeypatch):
 
     class R:
         status_code = 200
+        headers = {"content-type": "application/json"}      # a purchase is a private table: the key publish reads these
 
         def __init__(self, body):
             self.body = body
+            self.text = __import__("json").dumps(body)
 
         def json(self):
             return self.body

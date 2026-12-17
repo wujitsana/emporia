@@ -578,7 +578,7 @@ def test_agent_sdk_kicked_agents_own_rejoin_via_join_room_is_refused():
 
             with pytest.raises(httpx_module.HTTPStatusError) as exc_info:
                 await target.join_room(room_id, agent_id=target.agent_id)
-            assert exc_info.value.response.status_code == 403
+            assert exc_info.value.response.status_code == 404      # out of a private room: it is not there for the uninvited
         finally:
             await owner._http.aclose()
             await target._http.aclose()

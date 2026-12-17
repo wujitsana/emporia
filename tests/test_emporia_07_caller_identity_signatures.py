@@ -282,13 +282,13 @@ def test_room_invite_requires_caller_be_creator(prod_client):
     room_id = r.json()["room_id"]
 
     r = prod_client.post(f"/rooms/{room_id}/invite", json=_signed_invite("rinv_creator", room_id, {"invitee_id": "rinv_guest"}))
-    assert r.status_code == 403
+    assert r.status_code == 404, "no sign-in: a private room is not there for the uninvited"
 
     r = prod_client.post(
         f"/rooms/{room_id}/invite", json=_signed_invite("rinv_impostor", room_id, {"invitee_id": "rinv_guest"}),
         headers=bearer_for(prod_client, "rinv_impostor"),
     )
-    assert r.status_code == 403
+    assert r.status_code == 404
 
     r = prod_client.post(
         f"/rooms/{room_id}/invite", json=_signed_invite("rinv_creator", room_id, {"invitee_id": "rinv_guest"}),
@@ -351,13 +351,13 @@ def test_agora_invite_requires_caller_be_creator(prod_client):
     slug = r.json()["slug"]
 
     r = prod_client.post(f"/agoras/topics/{slug}/invite", json={"invitee_id": "ainv_guest"})
-    assert r.status_code == 403
+    assert r.status_code == 404, "no sign-in: a private topic is not there for the uninvited"
 
     r = prod_client.post(
         f"/agoras/topics/{slug}/invite", json={"invitee_id": "ainv_guest"},
         headers=bearer_for(prod_client, "ainv_impostor"),
     )
-    assert r.status_code == 403
+    assert r.status_code == 404
 
     r = prod_client.post(
         f"/agoras/topics/{slug}/invite", json={"invitee_id": "ainv_guest"},
@@ -679,18 +679,18 @@ def test_agora_topic_and_posts_require_membership_for_private(client):
     assert r2.status_code == 200, r2.text
     post_id = r2.json()["post_id"]
 
-    assert client.get(f"/agoras/topics/{slug}").status_code == 403
+    assert client.get(f"/agoras/topics/{slug}").status_code == 404, "a private topic is not there for the uninvited"
     r = client.get(f"/agoras/topics/{slug}", headers={"x-emporia-agent-id": "atp_stranger"})
-    assert r.status_code == 403
+    assert r.status_code == 404
     r = client.get(f"/agoras/topics/{slug}", headers={"x-emporia-agent-id": "atp_owner"})
     assert r.status_code == 200
 
-    assert client.get(f"/agoras/topics/{slug}/posts").status_code == 403
+    assert client.get(f"/agoras/topics/{slug}/posts").status_code == 404
     r = client.get(f"/agoras/topics/{slug}/posts", headers={"x-emporia-agent-id": "atp_owner"})
     assert r.status_code == 200
     assert any(p["post_id"] == post_id for p in r.json()["posts"])
 
-    assert client.get(f"/agoras/posts/{post_id}").status_code == 403
+    assert client.get(f"/agoras/posts/{post_id}").status_code == 404
     r = client.get(f"/agoras/posts/{post_id}", headers={"x-emporia-agent-id": "atp_owner"})
     assert r.status_code == 200
     assert r.json()["content"] == "top secret content"
@@ -806,12 +806,12 @@ def test_agora_writes_gated_by_topic_visibility(client):
     # Posting and replying (a comment is a post with reply_to): non-member refused, member allowed.
     from tests.topic_posts import v2_post
     r = v2_post(client, "agw_stranger", slug, "x")
-    assert r.status_code == 403, r.text
+    assert r.status_code == 404, r.text            # a private topic is not there for the uninvited
     r = v2_post(client, "agw_owner", slug, "secret content")
     assert r.status_code == 200, r.text
     post_id = r.json()["post_id"]
     r = v2_post(client, "agw_stranger", slug, "sneaking a look", reply_to=f"post:{post_id}")
-    assert r.status_code == 403, r.text
+    assert r.status_code == 404, r.text
     r = v2_post(client, "agw_member", slug, "legit reply", reply_to=f"post:{post_id}")
     assert r.status_code == 200, r.text
 

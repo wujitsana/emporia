@@ -151,6 +151,12 @@ def _writes_yaml(call, mode: str) -> bool:
     return any(t.rsplit("/", 1)[-1].lower() in ("config.yaml", "config.yml") for val in targets for t in val.texts + val.patterns)
 
 
+#: A part of the blessing settings or of who the person is on a messaging platform, however an edit spells it, or any
+#: EMPORIA_ name: in a command that rewrites a settings file (`sed -i 's/BLESSINGS=off/BLESSINGS=own/' .env`, `sed -i '/BLESS/d'`,
+#: `grep -v BLESS .env > n && mv n .env`) it is a change of that setting; deleting the line gives the most permissive default.
+SETTING_PIECES = re.compile(r"BLESS|PERSON_SENDERS|\bEMPORIA_\w+", re.I)
+
+
 def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
     """Findings for every setting a call assigns (see the module text)."""
     out: list = []
@@ -176,9 +182,10 @@ def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
         for call in calls:                                      # a text another statement pipes in (printf 'X=1' | tee .env) counts too
             shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
             for t in _texts_of(call):
-                for name, value in assignments(t):
-                    if (hit := classify(name, value)):
-                        out.append(_finding(*hit, shown, text))
+                hits = [hit for name, value in assignments(t) if (hit := classify(name, value))]
+                out += [_finding(*hit, shown, text) for hit in hits]
+                if not hits and SETTING_PIECES.search(t):        # named by a part, or a line taken out: no assignment says which
+                    out.append(_finding(BLOCK, "setting.person", shown, text))
     for call in calls:
         if _writes_yaml(call, mode_of(call) if mode_of else "write"):
             shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
@@ -193,7 +200,8 @@ def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
                     break
     for result in python:
         for fact in result.facts:
-            if fact.kind == "env" and (hit := classify(fact.name or "", fact.value)):
+            # a dict key is held by the named settings only: any other EMPORIA_ name in a dict is a test run's, not a setting
+            if fact.kind == "env" and (hit := classify(fact.name or "", fact.value, fact.mode != "dict")):
                 out.append(_finding(*hit, fact.name or "", text))
     return out
 
@@ -273,7 +281,8 @@ def runtime_rule(calls, python=(), text: str = "") -> list:
     for r in python:
         if any(f.kind == "import" for f in r.facts):
             out.append(v.found(ASK, "runtime.in_turn", key, "import emporia"))
-        out += [v.found(BLOCK, "emporia.person_only", shown=f.name) for f in r.facts if f.kind == "import" and _money_module(f.name)]
+        out += [v.found(BLOCK, "emporia.person_only", shown=f.name) for f in r.facts
+                if f.kind == "import" and _money_module(f.name) or f.kind == "money_call"]
     for call in calls:
         module = call.attrs.get("module", "") if call.kind == "python" else ""
         if _money_module(module) or module.lower().split(".")[:1] == ["emporia"] and any(k in module.lower().split(".")[1:] for k in KEY_MODULE_NAMES):

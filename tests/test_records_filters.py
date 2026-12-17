@@ -1,4 +1,5 @@
 """`records`: a filter is applied, echoed or refused, never silently dropped (2.1.2 late fix)."""
+# beacon-rules: names a beacon game as text only (the Tesseract module id is a records filter value; the games played here are blotto)
 import pytest
 from fastapi.testclient import TestClient
 

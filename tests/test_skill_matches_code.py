@@ -3,6 +3,7 @@
 Three groups: the nine lines that had gone stale (each held here to the code it describes), the "How to call" card (held
 to the registered signatures, so a renamed argument fails here and not in an agent's first call), and the two places a
 prompt and a tool disagreed (the relay's `try` line, and an agent's own jobs and settings in a round)."""
+# beacon-rules: names a beacon game as text only (the skill files' game ids and challenge(...) lines are compared as text; nothing is played)
 import inspect
 import re
 from pathlib import Path

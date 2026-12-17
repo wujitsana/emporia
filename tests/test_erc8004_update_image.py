@@ -212,4 +212,5 @@ def test_it_is_not_an_mcp_tool_and_not_reachable_from_the_server_or_the_console(
                 assert needle not in text, f"{f.name}: {needle}"
     from emporia import autonomy
     assert not any("8004" in t for t in autonomy.MONEY_TOOLS | autonomy.WRITE_TOOLS)
-    assert "update-8004-image" in (base / "hermes_plugin/emporia/key_guard.py").read_text()
+    from tests.helpers import guard_rows
+    assert guard_rows.cli_class("emporia agent update-8004-image shop") == "person_only", "the guard holds it for the person"
