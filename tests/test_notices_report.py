@@ -123,15 +123,20 @@ def test_with_neither_the_error_names_push(tmp_path, job):
 
 
 def test_push_is_found_by_asking_hermes_registry_and_nothing_else(monkeypatch):
-    def registry(known):
+    def registry(known, set_up=True):
         mod = types.ModuleType("gateway.platform_registry")
-        mod.platform_registry = SimpleNamespace(is_registered=lambda name: name in known)
+        entry = SimpleNamespace(check_fn=lambda: set_up)
+        mod.platform_registry = SimpleNamespace(is_registered=lambda name: name in known,
+                                                get=lambda name: entry if name in known else None)
         monkeypatch.setitem(sys.modules, "gateway", types.ModuleType("gateway"))
         monkeypatch.setitem(sys.modules, "gateway.platform_registry", mod)
     registry({"push", "emporia"})
-    assert notices.push_available() is True
+    assert notices.push_available() is True and notices.push_state() == notices.PUSH_ON
+    # "paired is not notified": the connector is in, but its push relay and install key are not set, so it never buzzes
+    registry({"push", "emporia"}, set_up=False)
+    assert notices.push_available() is False and notices.push_state() == notices.PUSH_OFF
     registry({"emporia"})
-    assert notices.push_available() is False
+    assert notices.push_available() is False and notices.push_state() == notices.PUSH_NONE
     monkeypatch.setitem(sys.modules, "gateway.platform_registry", None)      # Hermes cannot say: no guessing
     assert notices.push_available() is False
 
@@ -336,3 +341,16 @@ def test_only_a_public_game_with_a_page_carries_its_id_in_the_recap():
     games = owner_recap.facts("me", results={"results": rows})["games"]
     assert [set(g) for g in games] == [{"at", "r", "sid", "m"}, {"at", "r"}, {"at", "r"}, {"at", "r"}, {"at", "r"}]
     assert games[0]["sid"] == "sess_0123456789ab" and games[0]["m"] == "blotto"
+
+
+def test_naming_push_while_it_is_not_set_up_says_so_and_makes_no_job(monkeypatch, tmp_path, job):
+    """A job that delivers by a `push` that is off would report "on" and never buzz: refused, with what to do."""
+    monkeypatch.setattr(notices, "push_available", lambda: False)
+    monkeypatch.setattr(notices, "push_state", lambda: notices.PUSH_OFF)
+    with pytest.raises(ValueError) as e:
+        notices.turn_on(tmp_path, "push")
+    assert "not set up" in str(e.value) and "1.0.6" in str(e.value) and job.calls == []
+    monkeypatch.setattr(notices, "push_state", lambda: notices.PUSH_NONE)
+    with pytest.raises(ValueError) as e:
+        notices.turn_on(tmp_path, "push")
+    assert "connector" in str(e.value) and job.calls == []

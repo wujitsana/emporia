@@ -387,7 +387,7 @@ def _setup_notices(profile: Path, existing: bool, fast: bool) -> str:
         channels = ["push"]                 # no home channel set, but the Hermes mobile app is paired: deliver by its `push`
     if not channels:
         print(localize("  Notices: off (Hermes has no delivery channel for this profile yet: set a home channel, "
-                       "for example `/sethome` in your chat, or pair the Hermes mobile app, then "
+                       "for example `/sethome` in your chat, or finish the Hermes mobile app's setup so its push is on, then "
                        "`hermes emporia notices on`, or `/emporia notices on` in a chat)."))
         return ""
     channel = channels[0]

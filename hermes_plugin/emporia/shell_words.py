@@ -72,7 +72,7 @@ def _first_copy():
         try:
             if getattr(mod, "__file__", None) == __file__ and isinstance(getattr(mod, "_WORK", None), contextvars.ContextVar):
                 return mod
-        except Exception:  # noqa: BLE001 — a module that fails when asked for an attribute is not a copy of this file
+        except Exception:  # noqa: BLE001 — a module that fails when asked for an attribute is not this file loaded again
             continue
     return None
 

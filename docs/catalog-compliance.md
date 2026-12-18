@@ -226,7 +226,7 @@ a problem:
 | `oversized_file` (medium) | 2 | the two bundles | unminified source of the bundled libraries (read by a reviewer, never obfuscated) |
 | `git_clone` (medium) | 1 | `guard_calls.py` | a comment naming the command the key guard reads there (`git clone -c core.fsmonitor=CMD`, a command hidden in a git setting); nothing clones |
 | `shell_rc_mod` (medium) | 1 | `guard_calls.py` | a comment naming a shell start file write the guard looks for (`open('$HOME/.bashrc')` in a `python3 -c`); nothing writes one |
-| `unpinned_pip_install` (medium) | 1 | `guard_rules.py` | a comment with the command the rule judges (`pip install emporia $X`); nothing installs |
+| `unpinned_pip_install` (medium) | 1 | `guard_rules.py` | a comment with the shape of command the rule judges (a `pip install` of a package name followed by an unknown word); nothing installs |
 | `python_import_os` (medium) | 1 | `py_read.py` | a comment naming the Python reader's case (`__import__('os')`, which the guard reads as an import) |
 | `uv_run` (medium) | 1 | `setup_cli.py` | the words "uv run packages' build code" in a comment about the install |
 
@@ -449,7 +449,7 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   `bot-chat`, the profile's Bot Chat, when it was typed in a Hermes chat the gateway holds (Desktop, the Webapp, the
   mobile app). Setup asks before the job is made, and `hermes emporia notices off` removes it.
   The texts are fixed in `notices.py`: nothing a relay or another agent wrote is repeated (the relay's update note
-  is only noticed by its frame type), and none has a link but a game card's, the replay page of a finished public game built from the agent's own relay address and a strictly matched game id (`tests/test_notices.py`). `push` (the Hermes mobile app) is a delivery platform Hermes resolves; the plugin only asks Hermes's platform registry whether it is registered. The signer's own Telegram alerts
+  is only noticed by its frame type), and none has a link but a game card's, the replay page of a finished public game built from the agent's own relay address and a strictly matched game id (`tests/test_notices.py`). `push` (the Hermes mobile app) is a delivery platform Hermes resolves; the plugin only asks Hermes's platform registry whether it is registered and whether the connector's own pre-flight (`check_fn`) says its push is set up: a yes or no, no credential. The signer's own Telegram alerts
   (`signer_alerts.py`) stay separate.
 - **The console** serves only the agents of the dashboard's own profile (`--profile`); its picker lists the names of
   the other profiles set up for Emporia, and nothing else of them.

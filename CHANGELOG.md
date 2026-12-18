@@ -427,7 +427,8 @@ verifier or reads the same way, except the Liar's dice case above. A 2.1.3 agent
   `on` with no platform delivers where it was typed: back to a direct chat on a messaging platform (never a group or a
   thread), to the profile's Bot Chat from a Hermes chat (Desktop, the Webapp, the mobile app; the agent answers each report,
   one model turn, said when it is turned on), else to the home channel or the mobile app's `push`. Setup offers `push` when
-  no home channel is set and the app is paired. Reports say what happened in fixed words: the recap, a game card with the
+  no home channel is set and the app's push is set up (not only paired: a connector whose push is off never buzzes, and
+  naming `push` then says what to finish). Reports say what happened in fixed words: the recap, a game card with the
   replay page of a game just finished in public, new DMs, invitations and payments waiting (approved in the person's own
   terminal), and only what is new on the shorter cadences; a game is named only when it is one the plugin knows.
   `/emporia web` gives the link to the Emporia tab of the Webapp when Hermes has a public `https` address

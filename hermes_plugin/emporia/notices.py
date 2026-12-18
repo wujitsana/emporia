@@ -848,16 +848,30 @@ PUSH = "push"
 PLATFORM_NAMES = {PUSH: "push (the Hermes mobile app)"}
 
 
-def push_available() -> bool:
-    """Whether Hermes has the `push` platform registered in this profile: the official Hermes mobile app connector
-    plugin registers it (`gateway.platform_registry`, Hermes's own list of platforms, plugin-registered ones included;
-    the registry's `is_registered` is a membership test that loads no adapter and reads no credential). It says the
-    connector is installed and enabled, not that a phone is paired. False when Hermes cannot say."""
+#: `push_state`'s answers: push delivers; the connector is installed but its push is not set up; no connector.
+PUSH_ON, PUSH_OFF, PUSH_NONE = "on", "off", "none"
+
+
+def push_state() -> str:
+    """Whether Hermes can deliver by `push` (the Hermes mobile app) in this profile. The connector plugin registers the
+    platform whenever it loads, paired or not and set up or not ("paired is not notified"), so registration is only the
+    first question (`gateway.platform_registry`, Hermes's own list of platforms; a membership test). The second is the
+    connector's own pre-flight, the entry's `check_fn`: true once its push relay address and install key are set (it
+    reads them itself; this gets a yes or no, no value). PUSH_NONE when Hermes cannot say."""
     try:
         from gateway.platform_registry import platform_registry
-        return bool(platform_registry.is_registered(PUSH))
+        if not platform_registry.is_registered(PUSH):
+            return PUSH_NONE
+        entry = platform_registry.get(PUSH)
+        check = getattr(entry, "check_fn", None)
+        return PUSH_ON if callable(check) and check() is True else PUSH_OFF
     except Exception:  # noqa: BLE001
-        return False
+        return PUSH_NONE
+
+
+def push_available() -> bool:
+    """Whether Hermes delivers by `push` here now: the connector is in and its push is set up (`push_state`)."""
+    return push_state() == PUSH_ON
 
 
 #: Hermes's target for the profile's Bot Chat (the chat Desktop, the Webapp and the mobile app share). Hermes hands the
@@ -893,6 +907,10 @@ def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str
         raise ValueError("no delivery channel: set a home channel in Hermes first (`/sethome` in the chat you want them in), "
                          "or name one: `/emporia notices on telegram`, or `/emporia notices on push` for the Hermes mobile "
                          "app (in a terminal: `hermes emporia notices on --deliver push`)")
+    if deliver == PUSH and not push_available():
+        raise ValueError("the Hermes mobile app's push is not set up in this profile yet: finish the app's mobile setup "
+                         "(Hermes 1.0.6 or later) so push is on, then try again" if push_state() == PUSH_OFF else
+                         "Hermes has no `push` here: install the Hermes mobile app connector and pair the app, then try again")
     if deliver != BOT_CHAT and (not _PLATFORM.fullmatch(platform_part.lower()) or platform_part.lower() == "local" or (
             chat_part and not _CHAT.fullmatch(chat_part))):
         raise ValueError(f"{deliver!r} is not a delivery platform name (for example telegram, discord, signal, push)")

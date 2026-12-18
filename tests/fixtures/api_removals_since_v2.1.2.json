@@ -448,5 +448,11 @@
     "kind": "field",
     "shell": false,
     "reason": "Additive: a move sent twice is made once and the second send gets the first receipt (idempotent sends). Parameters unchanged."
+  },
+  {
+    "name": "tool intend description",
+    "kind": "field",
+    "shell": false,
+    "reason": "Wording only: the intention may now be held when the person asks or a quiet round's `try` line offers it (decision 12-17), not only when the person's playbook asks. The tool, its parameters and the once-a-day limit are unchanged."
   }
 ]
