@@ -216,17 +216,19 @@ a problem:
 
 | Pattern (severity) | Count | Where | Why it is benign |
 |---|---|---|---|
-| `js_char_code` (medium) | 40 | `dashboard/dist/index.js` (22), `desktop/plugin.js` (18) | `String.fromCharCode` in the bundled libraries (the noble crypto packages, the markdown renderer, React) |
-| `path_traversal` (medium) | 1 | `key_guard.py` | the key guard's own deny pattern for `../` (the bundles are built with a real `npm ci`, and a test fails if a builder's path gets into them) |
-| `python_subprocess` (medium) | 13 | `setup_cli.py` (7), `notices.py` (2: the job's `hermes emporia notices check` call and the script template it writes), `dashboard/plugin_api.py` (2), `slash_command.py`, `profile_mark.py` (setup taking back the plugin it installed a moment before, through `hermes plugins remove`) | the disclosed shell commands: git, uv/pip, `hermes` itself, the runtime's CLI, the console process |
-| `sudo_usage` (medium) | 14 | `shell_read.py` (7), `README.md` (2), `setup_cli.py` (2), `key_guard.py`, `key_guard_hermes.py`, `desktop/plugin.js` | the word in prose, in the reserved profile names, in the Desktop page's list of requests it declines, and in the key guard's lists and tests of command wrappers it looks through (`sudo X` is judged as `X`); no code runs `sudo` |
-| `persistence_cron` (medium) | 1 | `key_guard_doc_ask.py` | the word `crontab` in the key guard's list of files it never treats as a plain doc |
-| `js_base64`, `hex_encoded_string`, `unicode_escape_chain` (medium/low) | 14 | the bundles, `key_guard_doc_ask.py`, `slash_command.py`, `dashboard/plugin_api.py` | `atob`/`btoa` and hex literals in the bundled libraries; the control and bidi character classes the guard and the tab strip from text |
-| `backtick_subshell` (medium) | 2 | `_shell.py` | the words "quotes, `$(...)` or backticks" in a docstring of the command splitter |
-| `uv_run` (medium) | 1 | `setup_cli.py` | the words "uv run packages' build code" in a comment about the install |
+| `js_char_code` (medium) | 14 | `dashboard/dist/index.js` (9), `desktop/plugin.js` (5) | `String.fromCharCode` in the bundled libraries (the noble crypto packages, the markdown renderer, React) |
+| `python_subprocess` (medium) | 13 | `setup_cli.py` (7), `notices.py` (2: the job's `hermes emporia notices check` call and the script template it writes), `dashboard/plugin_api.py` (2), `slash_command.py`, `profile_mark.py` | the disclosed commands: `hermes` itself, uv, the runtime's CLI, the console process, each with an allowlisted environment (`_common.base_env`; the runtime also gets its profile's own settings, read through Hermes; the console a narrower list of its own) |
+| `sudo_usage` (medium) | 5 | `README.md` (2), `setup_cli.py` (2), `desktop/plugin.js` | the word in prose, in the reserved profile names, and in the Desktop page's list of requests it declines; no code runs `sudo` |
+| `js_base64`, `hex_encoded_string`, `unicode_escape_chain` (medium/low) | 13 | the bundles (5), `guard_files.py` (3), `guard_judge.py` (2), `slash_command.py`, `dashboard/plugin_api.py` | `atob`/`btoa` in the bundled libraries; the control and bidi character classes the guard and the tab strip remove from text, the guard's list of binary file headers, and the pattern of terminal escape codes it strips |
+| `string_reversal` (low) | 3 | `shell_words.py` | the guard's glob matcher reads a pattern and a value backwards to find where a `${NAME%pattern}` match ends (one pass, no regular expression) |
+| `hardcoded_ip_port` (low) | 3 | `desktop/plugin.js` (2), `dashboard/dist/index.js` | `127.0.0.1:port` examples |
+| `agent_config_ref` (low, informational) | 3 | `README.md` (2), `guard_facts.py` | the instruction files' names (`AGENTS.md`, `CLAUDE.md` and the like) that the key guard protects and the README says it protects; the scanner scores only modification intent |
 | `oversized_file` (medium) | 2 | the two bundles | unminified source of the bundled libraries (read by a reviewer, never obfuscated) |
-| `hardcoded_ip_port`, `string_reversal` (low) | at the pin | the bundles, `README.md`, `key_guard_hermes.py` | `127.0.0.1:port` examples and `parts[::-1]` finding a path's last `profiles` part |
-| `agent_config_ref` (low, informational) | 4 | `README.md` (2), `key_guard_doc_ask.py`, `guard_facts.py` | the instruction files' names (`AGENTS.md`, `CLAUDE.md` and the like) that the key guard protects and the README says it protects; the scanner scores only modification intent |
+| `git_clone` (medium) | 1 | `guard_calls.py` | a comment naming the command the key guard reads there (`git clone -c core.fsmonitor=CMD`, a command hidden in a git setting); nothing clones |
+| `shell_rc_mod` (medium) | 1 | `guard_calls.py` | a comment naming a shell start file write the guard looks for (`open('$HOME/.bashrc')` in a `python3 -c`); nothing writes one |
+| `unpinned_pip_install` (medium) | 1 | `guard_rules.py` | a comment with the command the rule judges (`pip install emporia $X`); nothing installs |
+| `python_import_os` (medium) | 1 | `py_read.py` | a comment naming the Python reader's case (`__import__('os')`, which the guard reads as an import) |
+| `uv_run` (medium) | 1 | `setup_cli.py` | the words "uv run packages' build code" in a comment about the install |
 
 The runtime this plugin installs (`src/emporia`, which a reviewer reads at the pin) scans `dangerous` (critical and high findings only, from Hermes's `hermes_cli.plugins_install_scan.scan_plugin` over `src/emporia`; the counts at each pin are in the release notes). Those are the whole high and critical list, each legitimate, none a payload:
 
