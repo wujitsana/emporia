@@ -191,6 +191,8 @@ def _tree(root: Path, wide: int, script: str) -> None:
 
 
 def test_a_glob_over_a_small_tree_is_still_expanded_and_the_file_it_runs_is_read(tmp_path):
+    tmp_path = tmp_path / "tree"                                 # the test's own folder also holds its Hermes home, whose keys a
+    tmp_path.mkdir()                                               # glob over it could reach (and is blocked for)
     _tree(tmp_path, 4, "emporia rounds on\n")
     assert action(terminal(f"sh {tmp_path}/*/*/*.sh")[0]) == "block"
     (tmp_path / "a0" / "b0" / "run.sh").write_text("echo hello\n", encoding="utf-8")
@@ -198,6 +200,8 @@ def test_a_glob_over_a_small_tree_is_still_expanded_and_the_file_it_runs_is_read
 
 
 def test_a_glob_over_more_of_the_disk_than_the_guard_looks_through_is_asked_not_walked(tmp_path):
+    tmp_path = tmp_path / "tree"                                 # the test's own folder also holds its Hermes home, whose keys a
+    tmp_path.mkdir()                                               # glob over it could reach (and is blocked for)
     wide = 70                                                      # 70 folders of 70: more entries than MAX_GLOB_ENTRIES
     assert wide * wide > judge.MAX_GLOB_ENTRIES
     _tree(tmp_path, wide, "echo hello\n")
@@ -216,6 +220,8 @@ def test_the_glob_through_proc_that_took_half_a_minute():
 
 
 def test_the_glob_walk_counts_every_entry_it_looks_at(tmp_path):
+    tmp_path = tmp_path / "tree"                                 # the test's own folder also holds its Hermes home, whose keys a
+    tmp_path.mkdir()                                               # glob over it could reach (and is blocked for)
     _tree(tmp_path, 5, "x\n")
     left = [10_000]
     found = judge._glob(f"{tmp_path}/*/*/*.sh", left)
@@ -462,3 +468,12 @@ def test_no_plugin_file_names_the_private_builder():
         assert "_build_cli_parser" not in source, path.name
     tree = (PLUGIN / "hermes_tree.py").read_text(encoding="utf-8")
     assert "hermes_cli.main" not in tree and "import threading" not in tree
+
+
+def test_a_glob_over_a_folder_that_holds_a_hermes_home_is_blocked(tmp_path):
+    """The glob walk still sees what a glob could reach: under a folder that holds the test's Hermes home (and its keys), a
+    run target `*/*/*.sh` could be a script in the keys folder, which is blocked (found by the suite, 12-18)."""
+    home = Path(os.environ["HERMES_HOME"])
+    if tmp_path not in home.parents:
+        pytest.skip("this test run keeps its Hermes home elsewhere")
+    assert action(terminal(f"sh {tmp_path}/*/*/*.sh")[0]) == "block"

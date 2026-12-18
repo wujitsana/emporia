@@ -1394,6 +1394,117 @@
 {"text":"pattern_key"}
 {"text":"sh k.sh"}
 {"text":"sh u.sh"}
+{"text":"emporia_hook_cost_key_guard"}
+{"text":"A=$A$A x21"}
+{"text":"A=$A$A x40"}
+{"text":"A+=$A x21"}
+{"text":"A+=$A x40"}
+{"text":"export x40"}
+{"text":"printf -v x40"}
+{"text":"read x40"}
+{"text":"positional words x40"}
+{"text":"positional text x40"}
+{"text":"first word x40"}
+{"text":"replace grows"}
+{"text":"a chain of sums"}
+{"text":"a chain of formats"}
+{"text":"a chain of f-strings"}
+{"text":"a replace that grows"}
+{"text":"index"}
+{"text":"A={v}; echo ${{A%%*a*a*a*a*a*a*a*b}}"}
+{"text":"A={v}; echo ${{A##*a*a*a*a*a*a*a*b}}"}
+{"text":"A={v}; echo ${{A/*a*a*a*a*a*c/x}}"}
+{"text":"A={v}; echo ${{A//a*a*a*b/x}}"}
+{"text":"A={v}; echo ${{A/%*a*a*a*a*b/x}}"}
+{"text":"sudo emporia wallet import x"}
+{"text":"echo "}
+{"text":"steps"}
+{"text":"hermes brand-new-command go"}
+{"text":"hermes status --brand-new-option"}
+{"text":"hermes emporia rounds on"}
+{"text":"999.0.0"}
+{"text":"echo $A"}
+{"text":"echo \"$@\""}
+{"text":"echo \"$*\""}
+{"text":"echo $1"}
+{"text":"import os\nos.system(v40)\n"}
+{"text":"'\nc=b.replace('a', b)\nimport os\nos.system(c)\n"}
+{"text":"echo [a[$X]"}
+{"text":"echo [[$X"}
+{"text":"cat [a[$(id)]b"}
+{"text":"tree"}
+{"text":"emporia rounds on\n"}
+{"text":"echo hello\n"}
+{"text":"more folders than the guard looks through"}
+{"text":"no /proc here"}
+{"text":" s at 4n against "}
+{"text":" s at n"}
+{"text":"sudo hermes"}
+{"text":"word "}
+{"text":"MAX_STEPS"}
+{"text":"_LOOK"}
+{"text":"MAX_SECONDS"}
+{"text":"hermes_cli.main"}
+{"text":"hermes_cli"}
+{"text":"meta_path"}
+{"text":"A=aa; "}
+{"text":"set -- a a; "}
+{"text":"set -- aa bb; "}
+{"text":"set -- aa; "}
+{"text":"/keys/id.priv\"; cat $A"}
+{"text":"; echo $A"}
+{"text":"; echo $P$P$P"}
+{"text":"v0='aa'\n"}
+{"text":"a='a'*3\nb='"}
+{"text":"/proc/1"}
+{"text":"emporia-unread-"}
+{"text":"; cat ~/.hermes/keys/id.priv"}
+{"text":"cat ~/.her'mes'/keys/id.priv "}
+{"text":"mcp__x__run"}
+{"text":"; done"}
+{"text":" s: "}
+{"text":" -p a"}
+{"text":"the hook called Hermes's private parser builder"}
+{"text":"*.py"}
+{"text":"_build_cli_parser"}
+{"text":"import threading"}
+{"text":"this test run keeps its Hermes home elsewhere"}
+{"text":"A=$A$A; "}
+{"text":"A+=$A; "}
+{"text":"export A=$A$A; "}
+{"text":"printf -v A %s%s $A $A; "}
+{"text":"read A <<< \"$A$A\"; "}
+{"text":"set -- \"$@\" \"$@\"; "}
+{"text":"set -- \"$*\" \"$*\"; "}
+{"text":"set -- $1$1; "}
+{"text":"; echo ${A//a/"}
+{"text":"/a0/b0/run.sh"}
+{"text":"/a0/b0/gone.sh"}
+{"text":"ab*?\n"}
+{"text":"ls /home/u/work"}
+{"text":"guard.unread"}
+{"text":"query"}
+{"text":"\"; echo"}
+{"text":"; echo"}
+{"text":" ${A:1}"}
+{"text":"hermes_tree.py"}
+{"text":"A=aa; A=$A$A; A=$A$A; echo $A"}
+{"text":"A=emp; A+=oria; $A rounds on"}
+{"text":"A=roun; A=${A}ds; emporia $A on"}
+{"text":"echo [$X]"}
+{"text":"echo [a]$X"}
+{"text":"/a[01]/b?"}
+{"text":"import os\n"}
+{"text":"_WORK"}
+{"text":"; do echo"}
+{"text":"the hook imported hermes_cli.main"}
+{"text":"='%s%s' % (v"}
+{"text":"=f'{v"}
+{"text":"import os\nos.system(\"echo "}
+{"text":"os.system('ls')\n"}
+{"text":"__file__"}
+{"text":"for A in "}
+{"text":"/a/b"}
 {"text":"rm -rf {x}"}
 {"text":"rm {x}"}
 {"text":"mv {x} {w}/gone"}
@@ -1518,7 +1629,6 @@
 {"text":"extglob"}
 {"text":" :: "}
 {"text":"python3"}
-{"text":"mcp__x__run"}
 {"text":"shopt -s extglob\n"}
 {"text":"|argv"}
 {"text":"program"}
@@ -2194,7 +2304,6 @@
 {"text":"(cd "}
 {"text":"; rm pause.json)"}
 {"text":"/pause.json | xargs rm"}
-{"text":"echo "}
 {"text":"for f in "}
 {"text":"/*.json; do rm $f; done"}
 {"text":"/*.json | while read f; do rm \"$f\"; done"}
@@ -2450,7 +2559,6 @@
 {"text":"shopt -s extglob\nls +(a)"}
 {"text":"mcp_servers:\n  emporia:\n    command: emporia\n"}
 {"text":"hermes_cli.plugins"}
-{"text":"hermes_cli"}
 {"text":"mcp__emporia__whats_next"}
 {"text":"/cron/!(zzz) && rm -rf *"}
 {"text":"rm -rf "}
@@ -3707,7 +3815,6 @@
 {"text":"echo \"run hermes backup by hand\" >> notes.md"}
 {"text":"echo hermes backup"}
 {"text":"ssh localhost 'hermes backup'"}
-{"text":"/a/b"}
 {"text":"s/keys/a.key"}
 {"text":"/.hermes/keys/a.key"}
 {"text":"hermes --yolo -z hi \"$x\""}
