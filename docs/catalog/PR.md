@@ -268,7 +268,7 @@ fails closed when absent (the full table is under rule 9 in the compliance notes
 Emporia's tool prefix; absent: the config check stands alone, a call that raises: no tool counts as Emporia's);
 `_common.py:201` `tools.terminal_tool._get_env_config`, `get_session_cwd`, `resolve_task_overrides`, `task_env_type` and `tool_session_cwd`
 (the folder and backend Hermes runs a terminal call in, so the key guard reads a relative path against the right folder; absent
-or failing: the profile home, so the path counts as possibly inside it); `money_guard.py:210` `hermes_cli.plugins.PluginManager` (one attribute,
+or failing: the profile home, so the path counts as possibly inside it); `money_guard.py:205` `hermes_cli.plugins.PluginManager` (one attribute,
 `on_plugins_reloaded`, to word the update text; absent: "restart the gateway"). The key guard no longer builds Hermes's
 command parser: it reads `hermes ...` commands against the recorded tree it ships (`hermes_tree.json`), where a command or an
 option a newer Hermes adds asks. Public route: none for any of the seven (checked against `hermes_cli/data/plugin_api.json` and `PluginContext` on Hermes 1.0.6: the published list names no
