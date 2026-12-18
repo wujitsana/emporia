@@ -317,6 +317,7 @@ def test_the_check_prints_nothing_when_quiet_and_the_message_when_not(monkeypatc
     monkeypatch.setattr(notices, "_peek", lambda what, home: None)
     monkeypatch.setattr(notices, "rounds_on", lambda home: True)
     monkeypatch.setattr(notices, "rounds_trouble", lambda home: "")
+    monkeypatch.setattr(notices, "pending_approvals", lambda home: None)
     assert notices.main("check", home=tmp_path) == 0
     assert capsys.readouterr().out == ""
     _world(monkeypatch, waited=2)
@@ -376,9 +377,11 @@ def test_notices_on_without_a_channel_says_what_to_set_in_hermes(monkeypatch, tm
     fake = _Hermes()
     monkeypatch.setattr(notices, "run_hermes", fake)
     monkeypatch.setattr(notices, "channels", lambda: [])
+    monkeypatch.setattr(notices, "push_available", lambda: False)
     assert notices.main("on", home=tmp_path) == 2
     out = capsys.readouterr().out
     assert "no delivery channel" in out and "/sethome" in out and fake.calls == []
+    assert "--deliver push" in out and "/emporia notices on push" in out
     assert notices.main("on", "local", home=tmp_path) == 2                       # local sends to no one
     monkeypatch.setattr(notices, "channels", lambda: ["telegram"])
     assert notices.main("on", "Not A Platform!", home=tmp_path) == 2
@@ -389,7 +392,7 @@ def test_notices_off_removes_only_its_own_job_and_the_script(monkeypatch, tmp_pa
     monkeypatch.setattr(notices, "run_hermes", fake)
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "emporia_notices.py").write_text("x")
-    assert notices.turn_off(tmp_path) == "notices off: the job is removed"
+    assert notices.turn_off(tmp_path).startswith("Notices are off: the job is removed.")
     assert ["cron", "remove", "abc123def456"] in fake.calls and not [c for c in fake.calls if "0011223344aa" in c[-1:]]
     assert not (tmp_path / "scripts" / "emporia_notices.py").exists()
     assert notices.choice(tmp_path) == "off"
@@ -419,7 +422,7 @@ def test_the_cron_script_runs_the_check_and_prints_what_it_prints(tmp_path):
     prof = tmp_path / "prof"
     (prof / "scripts").mkdir(parents=True)
     script = prof / "scripts" / "emporia_notices.py"
-    script.write_text(notices.SCRIPT_TEXT.replace("__HERMES__", repr(str(fake))))
+    script.write_text(notices.script_text(str(fake)))
     run = lambda: subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=30,
                                  env={**os.environ, "HERMES_HOME": "/wrong"})
     assert run().stdout == ""                                                   # silent: nothing to say
@@ -444,7 +447,7 @@ def test_the_hermes_emporia_notices_command_is_the_plugins_own(monkeypatch, tmp_
     setup_cli.register_cli(parser)
     seen = []
     monkeypatch.setattr(setup_cli, "hermes_home", lambda: tmp_path)
-    monkeypatch.setattr(setup_cli, "_notices", lambda: types.SimpleNamespace(main=lambda a, d, h: seen.append((a, d, h)) or 0))
+    monkeypatch.setattr(setup_cli, "_notices", lambda: types.SimpleNamespace(main=lambda a, d, h, e: seen.append((a, d, h)) or 0))
     assert setup_cli.dispatch(parser.parse_args(["notices"])) == 0
     assert setup_cli.dispatch(parser.parse_args(["notices", "on", "--deliver", "telegram"])) == 0
     assert seen == [("status", "", tmp_path), ("on", "telegram", tmp_path)]
@@ -518,7 +521,8 @@ def test_the_question_follows_the_setup_clarity_rule():
     from emporia import setup_choices as sc
     c = sc.CHOICES["notices"]
     assert c.question == "Send me Emporia notices on {channel}?" and c.default == "on"
-    assert c.matters and "no links" in c.matters and "chat credentials" in c.matters
+    assert c.matters and "never text from the relay or other agents" in c.matters and "chat credentials" in c.matters
+    assert "the one link is the replay page of a game your agent just finished in public, on your own relay" in c.matters
     assert [o.value for o in c.options] == ["on", "off"] and all(o.effect for o in c.options)
     assert "(recommended)" in c.labels()[0][1] and c.change.startswith("hermes emporia notices on|off")
     lines = sc.installed_lines({}, role="marketplace", keys="files", wallets=[], rounds="4h", notices="on")
@@ -583,7 +587,7 @@ def test_a_paused_or_failing_rounds_job_is_a_notice_and_a_fine_or_absent_one_is_
     home = tmp_path / "profiles" / "shop"
     off = notices.collect(home, probe=False, has_rounds=False, waited_s=0, relay_note=False, rounds_problem="off")
     assert [n["id"] for n in off] == ["rounds"] and "paused" in off[0]["text"]
-    assert "`emporia rounds on --agent shop`" in off[0]["text"]
+    assert "`/emporia rounds on`" in off[0]["text"]
     bad = notices.collect(home, probe=False, has_rounds=True, relay_note=False, rounds_problem="failing")
     assert [n["id"] for n in bad] == ["rounds"] and "last round failed" in bad[0]["text"]
     assert not URL.search(bad[0]["text"]) and "\n" not in bad[0]["text"]
@@ -714,3 +718,22 @@ def test_a_profile_with_strict_on_a_non_agent_profile_and_no_config_are_not_told
     (plain / "config.yaml").write_text("model: x\n")
     assert _media(plain) == []
     assert _media(tmp_path / "profiles" / "nowhere") == []
+
+
+def test_setup_delivers_by_push_when_no_home_channel_is_set_but_the_app_is_paired(monkeypatch, tmp_path):
+    """No home channel set, the Hermes mobile app paired (`push`): setup's all-yes path turns notices on by push."""
+    import json as _json
+
+    from emporia import cli, rounds
+    ran = []
+
+    def fake(argv):
+        ran.append(argv)
+        if argv[-1] == "channel":
+            return _json.dumps({"channels": [], "choice": "", "push": True}) + "\n"
+        return "Notices are on: push\n"
+    monkeypatch.setattr(rounds, "run_hermes", fake)
+    prof = tmp_path / "profiles" / "shop"
+    prof.mkdir(parents=True)
+    assert cli._setup_notices(prof, existing=False, fast=True) == "on"
+    assert any(a[-1] == "on" for a in ran)

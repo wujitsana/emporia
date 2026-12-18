@@ -191,17 +191,23 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
                            "the command yourself), because no hook can tell who sent the message.")),
            "hermes -p NAME config set display.busy_input_mode queue|steer|interrupt"),
     Choice("notices", "Send me Emporia notices on {channel}?",
-           "One short message a day at most, and none when nothing is new: a newer Emporia plugin in the Hermes "
+           "One short message a day at most (or a report every 1, 3, 6 or 12 hours, only when something is new: "
+           "`hermes emporia notices on --every 3h`, or `/emporia notices on every 3h` in a chat), and none when "
+           "nothing is new: a newer Emporia plugin in the Hermes "
            "catalog, the runtime behind the plugin, game moves that waited for the daily turn cap, a reply waiting "
            "over 30 minutes with no round scheduled, and the relay's note that a newer Emporia is out; on a day your "
            "agent finished games or earned something, a short recap of it in counts. It is one "
            "Hermes cron job with no model call; Hermes delivers it to your own home channel, so Emporia never holds "
-           "chat credentials. Fixed words only, no links, never text from the relay or other agents.",
+           "chat credentials. Fixed words only, never text from the relay or other agents; the one link is the replay "
+           "page of a game your agent just finished in public, on your own relay. In the Hermes mobile app (chat "
+           "only), `/emporia notices on` turns it on in the chat itself, delivering to `push` when no home channel "
+           "is set.",
            (_o("on", "one short message a day at most; it costs no model use.", True,
                "You hear about an update, a stuck agent or what your agent did without opening anything."),
             _o("off", "no job. The same notices still show in `hermes emporia status`, `doctor` and the dashboard tab.")),
            "hermes emporia notices on|off (status shows the job and what is new now) · hermes emporia notices on "
-           "--deliver PLATFORM picks another channel"),
+           "--deliver PLATFORM picks another channel (`push` is the Hermes mobile app) · --every 1h|3h|6h|12h|daily picks "
+           "the cadence · the same in a chat: /emporia notices on|off|status [PLATFORM] [every 3h]"),
     Choice("template", "Which starting character should it have?",
            "A starting character is a SOUL to edit, a version of the rounds prompt, a schedule and a tool surface in one "
            "choice. It never gives the agent a tool its role does not allow; every part is yours to edit afterward.",

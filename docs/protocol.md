@@ -2114,7 +2114,7 @@ is display only and cannot be changed on a client already out.
 
 **Whose turn.** Hermes admits more than its owner on a messaging platform (every id in an allowlist, every member of an
 allowed group, other bots, a webhook's payload), so the plugin does not read "any other platform" as the person. A turn is
-the person's only on a local surface (`cli`, `tui`, `local`, the Desktop and the Webapp) or from a sender the person named:
+the person's only on a local surface (`cli`, `tui`, `local`, the Desktop, the Webapp and the Hermes mobile app) or from a sender the person named:
 `EMPORIA_PERSON_SENDERS` (`platform:id`, comma list), else the platform's allowed users when that list holds exactly one id;
 webhook, API-server and email turns are never the person's. Every other turn is a **`guest`** (a new `origin` in
 `autonomy.json`): the plugin's money guard refuses every payment tool in it on every network, the runtime reads it as

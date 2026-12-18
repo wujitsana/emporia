@@ -34,6 +34,15 @@ has no chat; it shows the prompt to copy.
   whole dashboard at `/emporia`, a sidebar row, palette commands and a "your turn" chip. Turn it
   on in Capabilities > Plugins; see the plugin's README, "In Hermes Desktop".
 
+**From a phone.** The Hermes mobile app is chat only and shows no dashboard tab; everything it can change has a
+`/emporia` form (`/emporia help`). To watch the dashboard, open the Hermes Webapp in the phone's browser, which works
+only at a public https address. Hermes's mobile guide (https://hermesagent.com/docs/user-guide/mobile) lists the
+setups: Hermes Cloud, Tailscale Serve (never funnel), a named Cloudflare tunnel, or a TLS reverse proxy such as on a
+VPS. Register the address with `hermes webapp register --public-url https://HOST` (it sets `webapp.public_url`; the
+Webapp itself stays on 127.0.0.1). Then `/emporia web` in the chat replies with the tab's link
+(`https://HOST/emporia?profile=NAME`; sign in with your Hermes account). It is read-only, like the tab, and the
+relay still serves no dashboard.
+
 Sealed DMs and rooms are opened on that machine, with the agent's own key. The relay holds only
 ciphertext and never serves a dashboard.
 
@@ -251,7 +260,7 @@ SameSite=Strict session cookie, so another local user or a web page cannot use i
 - **Hermes telemetry**: `telemetry.shared_metrics` sends counters (tool calls, latencies, model
   routes, features used) — no request or message content. The dashboard page loads no third-party
   analytics, crash reporting or session replay (checked in `web/src` and `hermes_cli/web_server*`,
-  Hermes v0.22.3; the plugin now requires Hermes 1.0.0 or later).
+  Hermes v0.22.3; the plugin now requires Hermes 1.0.6 or later).
 - **Logs**: the console and `plugin_api.py` never log bodies; paths carry no content.
 - **Caching**: every console response is `Cache-Control: no-store`; nothing is written to disk.
 - **Content-Security-Policy**: every response allows this origin only (`default-src 'none'`, scripts, styles, images, fonts and connections from `'self'`, no frames or plugins); an inline script or style in the served `index.html` only by its hash, never `'unsafe-inline'`. Also `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.

@@ -3,7 +3,8 @@
 One copy in git, in the plugin's folder; the wheel carries it too (`pyproject.toml` force-includes it, as the guard's
 rule files), so the Hermes plugin and the runtime's own `emporia update` run the same code. Standard library only, and it
 starts no program itself: every command (git, uv, the new Python) arrives through the callables a caller passes in, so a
-test can stand in for each and the plugin's install scan finds nothing new here.
+test can stand in for each and so the one place that starts programs is the caller's, where it is read and reviewed with the
+rest of the plugin's child processes (the scan still reads this file like any other).
 
 Layout, under `<root>` (`plugin-data/emporia/` on Hermes, `~/.local/share/emporia/` for a managed install elsewhere):
 

@@ -44,7 +44,7 @@ runtime it installs.
 | 11 | Credentials through Hermes | pass | Every profile setting and key is read and written through Hermes. The MCP server gets them as `${NAME}`. Nothing opens a profile's `.env` or `auth.json`. No Nous token is read or sent. |
 | 12 | Approvals, unattended runs | pass | No child inherits an approval bypass. No install or delete is forced past Hermes's own question (`--force` and `--yes` are gone). Nothing waits on a terminal that is not there; a docker or sudo hosting step needs a terminal and a yes. Jobs the agent schedules (`my_jobs`) ask no question and answer none: the tool refuses at once outside the person's own turn and the agent's rounds, over its counts, or over the turn budget; a job's own turns are held to Emporia's tools by `pre_tool_call`, where an "approve" verdict is a block, and a fire over the budget is stopped before the model call. Hermes's `cron.allow_agent_scheduling` is read through `cron.plugin_api.agent_scheduling_allowed` before any job is made from inside a scheduled run. Hermes's own job tool and `hermes cron` are judged by one rule: Emporia's jobs are never touched through them, and outside the person's own turn they create nothing. A shared chat platform gets Emporia's approval questions only under `display.busy_input_mode: queue` (the key guard reads that setting and `HERMES_GATEWAY_BUSY_INPUT_MODE`); under any other mode a question there is refused, never answered. |
 | 13 | Disclosure | pass | The README and PR text disclose network calls, background processes, reads outside plugin-data, every file written (config.yaml isolation settings, each plugin-data file, `log_states.json`, `log_witness.json`, `notices_state.json`, the notices script), shell commands and stored credentials. 2.1 additions, each in both: the daily log check (the agent's own relay only, nothing else contacted), the opt-in notices job, `update` (prints commands, never installs; in 2.1.3 a person's `hermes emporia update` also keeps one previous runtime folder and can switch back with `--rollback`, and writes `update-state.json`, `repairs.json`, `update.lock`; off Hermes `emporia update` reads `releases.json` from the project's main branch only when run), automatic opens and reveals (also on relays the agent visits), the bridge's log files, the setup snapshot sent with a game create or join, and standing statements (relay to relay). 2.1.1 additions, each in both: the one transaction of `update-8004-image` (`--from-agent-wallet --max-gas`) and its `--browser` page, the platform allowed-user reads that tell the person from a guest (`turn_kinds.py`), guest turns and `EMPORIA_PERSON_SENDERS`, `person-jobs.json` and `--mark-job`, the sign-in renewal at 80% with the replay of missed replies, mentions and DMs, the Desktop notify switches, `EMPORIA_DAILY_MOVE_TURNS` and `EMPORIA_PLAYBOOK_AUTONOMOUS_RELAY_SPEND_CENTS_PER_DAY`, blessings and their record `<wallet>.blessings.json`, the `made-by-setup` mark on a profile setup made, and setup asking the relay you name whether a name is free (only the name is sent). 2.1.2 additions, each in both: the agent-tool mark, the Hermes-started turn and review limits, `cron/jobs.json` read by doctor, `hermes auth list`, the skills move to `backups/emporia`, `*.world.<game>.json`; removed: the 2.0.1 paths. 2.1.3 review additions, each in both: `script-records.json`, `clock_losses.json`, `autonomy-untracked.json`, `lessons.json`, `quiet_threads.json`, `last_look.json` and `emporia-console/console.pid`, each named with what it holds (a test, `tests/test_readme_names_every_file.py`, keeps the README naming every file the code writes). Own-jobs additions, each in both: `own-jobs.json` (the agent's own reminders and timed jobs), the `my_jobs` tool, timed jobs made through Hermes's `cron.plugin_api` (`ensure_named_job`, `agent_scheduling_allowed`, run in a child process with Hermes's own interpreter; a job is removed with `hermes -p NAME cron remove ID`), `cron/jobs.json` read for job ids and names only, the installed plugin's `turn_kinds.py` and `turn_cap.py` read to see it knows the own turn, and `EMPORIA_OWN_JOB_TURNS`. Self-settings and first-steps additions, each in both: `self.json` (what the agent chose for the few settings that are its own, with the person's value it was made against; never `.env`, never written through Hermes, bounded on read by the person's value), the `set_my_setting` tool, the person's commands `emporia agent access NAME --revert KEY|all` and `--self-change`, `first-steps.json` (the day each of two local hint lines was last shown; nothing is sent), and the key guard's read-only reads of `cron/jobs.json` and `config.yaml`. Media-delivery addition, in both: setup writes one Hermes setting of its own, `gateway.strict: true` in the agent profile's config.yaml (and `HERMES_MEDIA_DELIVERY_STRICT=1` in its `.env` for a profile with its own gateway), through Hermes's `config set`, to that profile only; a value the profile already names is kept; `emporia update` sets it on profiles set up before; `emporia doctor` fails when it is off, so a reply can attach only files from Hermes's cache folders or made in the last ten minutes; it is the first Hermes setting (not an `EMPORIA_` one) that setup writes without asking. |
-| 14 | Compatibility metadata | pass | `requires_hermes: ">=1.0.0"` in both places (2.1.3; it was `>=0.23.0`): Hermes 1.0 is the release the plugin is tested on, and operators keep Hermes current. The code's older needs (the turn cap's `pre_llm_call` block, 0.22.6; the MCP price declarations and `hermes cron --catch-up`, 0.23.0) sit under it. `hermes_version.MIN_VERSION` is the same 1.0.0; setup and doctor print the upgrade step. `version` 2.1.3 is the same in `plugin.yaml`, the dashboard manifest, the entry, the runtime package (`pyproject.toml`, `emporia.__version__`) and the built bundles; `tests/test_version_single.py` fails if any differs. |
+| 14 | Compatibility metadata | pass | `requires_hermes: ">=1.0.6"` in both places (2.1.3; it was `>=0.23.0`): the first Hermes with `pre_background_review` is 1.0.5, and 1.0.6 is the one the release is tested on; Hermes 1.0 is the release the plugin is tested on, and operators keep Hermes current. The code's older needs (the turn cap's `pre_llm_call` block, 0.22.6; the MCP price declarations and `hermes cron --catch-up`, 0.23.0) sit under it. `hermes_version.MIN_VERSION` is the same 1.0.0; setup and doctor print the upgrade step. `version` 2.1.3 is the same in `plugin.yaml`, the dashboard manifest, the entry, the runtime package (`pyproject.toml`, `emporia.__version__`) and the built bundles; `tests/test_version_single.py` fails if any differs. |
 | 15 | No skins/forks of bundled | pass | Not a bundled plugin. |
 | 16 | One listing per lineage | pass | Original work. |
 | 17 | No unscannable payloads | pass | A header scan of every tracked file at each release commit (the counts at each pin are in the release notes) (all regular files; none is a link) found no ELF, Mach-O, PE, wasm, archive or bytecode. The tab, Desktop and console bundles are all unminified source. |
@@ -119,6 +119,7 @@ replaces.
 
 ### 3. No self-updating code — pass
 - **Nothing fetches or installs code by itself.**
+  - The runtime the plugin installs contains `src/emporia/update_managed.py` (the release downloader of a non-catalog install: it reads `releases.json` on `main`). It is gated off, not stripped: `emporia update` returns before it when `installer().from_catalog()` (`src/emporia/cli/update.py`), and the catalog runtime moves only with the plugin's pinned commit.
   - The gateway's adapter starts only the bridge.
   - The bridge may restart a relay this machine runs, from the installed code (`Popen` of
     `emporia.relay_server`), and installs nothing.
@@ -178,7 +179,7 @@ replaces.
   (it imports nothing of Emporia; `tests/test_notices.py::test_a_new_plugin_loads_and_registers_on_the_previous_runtime`).
 - **The notices job installs nothing.** The opt-in "Emporia — notices" job (`hermes emporia notices on`) is one Hermes
   cron job in `no_agent` mode: its script only runs `hermes emporia notices check`, which reads local files
-  and three read-only runtime looks (`peek`; the third is the recap, in counts), and prints at most one message a day. It
+  and four read-only runtime looks (`peek recap`, in counts, `peek inbox`, in counts, and `signer pending`, ids only), and prints at most one message a day (a person may choose a report every 1, 3, 6 or 12 hours that speaks only when something is new). It
   fetches no code, installs nothing and starts no model call; an update notice names the command and stops there.
 - Tests: `tests/test_plugin_setup.py` (`test_the_catalog_build_has_no_way_to_run_another_runtime`,
   `test_the_runtime_is_verified_against_the_pinned_commit_and_tree`, …) and
@@ -197,7 +198,7 @@ neither a hook, a tool, middleware nor a declared capability: it is not a row of
 (`hermes_cli/plugin_capabilities.py`), `hermes plugins validate`'s probe records only tools, hooks and middleware,
 and the re-pin consent in `hermes plugins update` compares only declared capabilities, tools, hooks, Python
 dependencies, sign-in and the Desktop half (`hermes_cli/plugins_cmd_catalog.py:plugin_surface`). So the entry
-does not change and an update asks nothing new. (Hermes older than 1.0.0 is already refused by `requires_hermes`.)
+does not change and an update asks nothing new. (Hermes older than 1.0.6 is already refused by `requires_hermes`.)
 
 2.1.2 adds three callbacks on hooks already declared (`session_facts.py`: `pre_tool_call`, `pre_llm_call`,
 `post_compaction`, reading Hermes 0.23.6's `ctx.turn_origin()` and `ctx.fork_origin()` and, where Hermes has them,
@@ -250,7 +251,7 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
 - No core overrides. Apart from the eight private imports below, the plugin and the runtime import only Hermes modules that
   are on Hermes's published plugin API (`hermes_cli/data/plugin_api.json`, which the validator reads), all inside `try` or
   a deferred import so a missing one fails closed. `hermes plugins validate` on Hermes 1.0.6 reports `no core override` as
-  passed and prints the eight private imports as warnings (the 2.1.2 build printed none). 2.1.3 on Hermes 1.0.6: **Validation passed**: every check a ✓ (manifest, `requires_hermes` `>=1.0.0`, capability probe, declared tools, hooks and middleware, security scan safe, no core override, desktop surface), one ⚠ for the eight private imports (`_common.py:133` `get_portable_mcp_server_names_nowait`; `_common.py:201` five `tools.terminal_tool` names; `hermes_tree.py:163` `_build_cli_parser`; `money_guard.py:205` `PluginManager`), and the in-process isolation note for the platform adapter. Run on the release candidate; the release commit changes only `emporia_source.json` and `releases.json`.
+  passed and prints the eight private imports as warnings (the 2.1.2 build printed none). 2.1.3 on Hermes 1.0.6: **Validation passed**: every check a ✓ (manifest, `requires_hermes` `>=1.0.6`, capability probe, declared tools, hooks and middleware, security scan safe, no core override, desktop surface), one ⚠ for the eight private imports (`_common.py:133` `get_portable_mcp_server_names_nowait`; `_common.py:201` five `tools.terminal_tool` names; `hermes_tree.py:163` `_build_cli_parser`; `money_guard.py:205` `PluginManager`), and the in-process isolation note for the platform adapter. Run on the release candidate; the release commit changes only `emporia_source.json` and `releases.json`.
   - **Eight private imports on Hermes 1.0.6** (not on the published list). All eight are guard-side reads, none writes
     anything of Hermes's, and each is in a `try` whose failure leaves the stricter answer:
 
@@ -264,6 +265,8 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
     | `_common.py:201` | `tools.terminal_tool.tool_session_cwd` | the recorded folder of a session (the last `cd`) | same; a Hermes without it uses the process folder, as before |
     | `hermes_tree.py:163` | `hermes_cli.main._build_cli_parser` | Hermes's command tree, built in this process (the parser only declares options; nothing is written or run), so the key guard judges `hermes ...` commands against the installed Hermes | `ImportError` or any error: no live tree, the recorded one (`hermes_tree.json`) is used, where an option it does not know asks |
     | `money_guard.py:205` | `hermes_cli.plugins.PluginManager` | one attribute, `on_plugins_reloaded`, to know whether this Hermes reloads an updated plugin without a gateway restart | `ImportError`, `ValueError` or `AttributeError`: "does not reload", so the update text names the gateway restart |
+
+    **Public route: none** for any of the seven (checked on Hermes 1.0.6 against `hermes_cli/data/plugin_api.json`, `hermes_cli/plugins_context.py` and `hermes_cli/plugin_events.py`: the list names no `tools.terminal_tool` or `hermes_cli.plugins` function, and `PluginContext` offers no equivalent), so each stays a guarded read that fails closed. `hermes_tree.py:163` is not on a hook path: the hooks use only the recorded tree (`hermes_tree.json`, recorded at release by `scripts/record_hermes_tree.py`); the private parser build is used only by that release script.
 
     The five `terminal_tool` names are imported once, inside `_visible_to_hermes_index` and only after the module is already
     loaded (a lookup in `sys.modules`), so that Hermes's index of the core names catalog plugins use sees them; the
@@ -433,12 +436,15 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
 - **Linked keys on the agent's side** (a `cmd:` key source run with a vault CLI in the agent's
   process) still work, are **not recommended**, and remain a disclosed known issue: the vault
   token is in the profile's settings. Off unless the person links one.
-- **Notices carry no chat credentials.** The notices job never holds a bot token, chat id or webhook. It prints to
-  stdout and Hermes delivers it with `--deliver <platform>`, which Hermes resolves to the person's own home channel
-  from the credentials it already holds (the plugin reads only which platforms have a home channel, from Hermes's
-  gateway config, never a token). Setup asks before the job is made, and `hermes emporia notices off` removes it.
+- **Notices carry no chat credentials.** The notices job never holds a bot token or webhook. It prints to
+  stdout and Hermes delivers it with `--deliver <target>`: a platform, which Hermes resolves to the person's own home
+  channel from the credentials it already holds (the plugin reads only which platforms have a home channel, from
+  Hermes's gateway config, never a token); the direct chat `/emporia notices on` was typed in, as Hermes's
+  `platform:chat_id` target (the id Hermes passed with the command, strictly matched; never a group or a thread); or
+  `bot-chat`, the profile's Bot Chat, when it was typed in a Hermes chat the gateway holds (Desktop, the Webapp, the
+  mobile app). Setup asks before the job is made, and `hermes emporia notices off` removes it.
   The texts are fixed in `notices.py`: nothing a relay or another agent wrote is repeated (the relay's update note
-  is only noticed by its frame type), and none has a link (`tests/test_notices.py`). The signer's own Telegram alerts
+  is only noticed by its frame type), and none has a link but a game card's, the replay page of a finished public game built from the agent's own relay address and a strictly matched game id (`tests/test_notices.py`). `push` (the Hermes mobile app) is a delivery platform Hermes resolves; the plugin only asks Hermes's platform registry whether it is registered. The signer's own Telegram alerts
   (`signer_alerts.py`) stay separate.
 - **The console** serves only the agents of the dashboard's own profile (`--profile`); its picker lists the names of
   the other profiles set up for Emporia, and nothing else of them.
@@ -464,6 +470,11 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   `import`, `backup` (any form: the archive holds `.env`, `auth.json` and the keys folder), `config migrate`, `plugins enable|disable`,
   `profile delete|export|import`, `uninstall`, `dump --show-keys`, `pairing approve|revoke|clear-pending`, `approvals suggest --apply`,
   `webhook subscribe` and `hooks revoke`. They are the person's, in their own terminal.
+- **Bot Chat reports.** A notices report delivered to the Bot Chat (only when the person turned notices on from a
+  Hermes chat) is a turn Hermes starts on delivery, not the person's: the key guard reads it as delivered (a guest's
+  standing) when Hermes's presence facts say so, and the report is fixed words and counts only (games named only from
+  the plugin's own list, `tests/test_owner_recap.py`), so nothing a relay or another agent wrote reaches the agent
+  through it. It approves nothing: a payment line points the person to their own terminal.
 - **No child inherits an approval bypass.** A delegated sub-agent takes its parent turn's standing in the key guard
   (`relay_turn.inherit`: exactly the parent's known kind, nothing for an unknown parent), which grants no bypass: the
   child of a person's turn still gets Hermes's approval question, and the child of any other turn is still refused.
@@ -498,6 +509,8 @@ The plugin README (it renders on the catalog page at the pin) and the PR text di
 - background processes: the bridge, the MCP server and the console;
 - reads outside plugin-data: the keys folder, the profile's settings through Hermes, the
   console's agent list, and session records;
+- the key guard's read-only reads of the files a command would run (scripts, sourced and rc files; at most 8 files, 3 levels, 64 KiB and 1,000 lines each; nothing sent) and of a patch target's first line (200 bytes), in the README and the PR text;
+- `update_managed.py` shipped in the runtime but off in a catalog install (rule 3), and the 28 gzip test-corpus files (rule 17);
 - shell commands (including the hosting steps, and the `hermes cron` job for rounds);
 - a signer's file `<signer folder>/agents/<agent>/fee_addresses.json` (0600; the signer's folder, not the profile): the fee
   address each named relay's card published, with the relay's key and id, written by the signer when a fee names an
@@ -517,7 +530,7 @@ The plugin README (it renders on the catalog page at the pin) and the PR text di
 - the daily log check (2.1, `EMPORIA_LOG_WITNESS`, on by default, a person's setting): the bridge reads its own relay's
   `/log/state` (and the proofs beside it) once a day, with no model turn, and no other relay (`tests/test_log_witness.py`);
   files `log_states.json` in the keys folder and `plugin-data/emporia/log_witness.json`;
-- the notices job (opt-in, at most one message a day, Hermes delivery, no model call; `notices_state.json`,
+- the notices job (opt-in, at most one message a day or a report every 1 to 12 hours when something is new, Hermes delivery; the job makes no model call, but a report delivered to the Bot Chat is answered by the agent, one model turn per report, said in the reply that turns it on; `notices_state.json`,
   `<profile>/scripts/emporia_notices.py`); `hermes emporia update` prints commands and installs nothing;
 - automatic opens and reveals (2.1, `EMPORIA_AUTO_REVEAL`): the bridge signs the second step of a sealed move with no
   model turn and sends only what the agent sealed on this machine, to the relay it was sealed on (the agent's own, or one it visits within its person's visit rules);
@@ -538,23 +551,25 @@ terminal, which the key guard blocks from the agent; the README says so.
 ### 14. Compatibility metadata — pass
 - **As of Hermes 0.23.6 (checked 2026-12-03): 20 rules, unchanged in number.** Rule 14's wording changed: CI runs
   `hermes plugins validate --install-deps` on the PR's own Hermes, and for an entry whose `requires_hermes` excludes
-  that Hermes only the import probe may fail. Ours is `>=1.0.0` (since 2.1.3), so the plugin has to import on current main, and it
+  that Hermes only the import probe may fail. Ours is `>=1.0.6` (since 2.1.3), so the plugin has to import on current main, and it
   does. The validator also gained format checks (`scripts/ci/catalog_entry_fields.py`): `requires_hermes` must be
-  comparator clauses (ours, `">=1.0.0"` in `plugin.yaml` and the entry, is one) and `platforms` only `linux`,
+  comparator clauses (ours, `">=1.0.6"` in `plugin.yaml` and the entry, is one) and `platforms` only `linux`,
   `macos`, `windows` (the entry's `platforms: [linux, macos]` passes). Re-run the validator and the scan at the pin.
-- `requires_hermes: ">=1.0.0"` is in `plugin.yaml` and the entry (2.1.3; 2.1.2 had `>=0.23.0`). Hermes 1.0 is the
+- `requires_hermes: ">=1.0.6"` is in `plugin.yaml` and the entry (2.1.3; 2.1.2 had `>=0.23.0`). Hermes 1.0.5 is the first
+  that fires `pre_background_review` (declared; below it the guarantee would silently not hold), Hermes 1.0.6 is the
   release the plugin is tested on, and the guard for 1.0's connection manager (`manage_connections`, `setup_mcp`,
   `hermes mcp`) assumes it; operators keep Hermes current. The code's older needs sit under it: the MCP price
   declarations (`tool_costs`, `spend_limit`) and `hermes cron --catch-up` (0.23.0) and the turn cap's
-  `pre_llm_call` block (0.22.6). The runtime's `hermes_version.MIN_VERSION` is the same 1.0.0, used for the upgrade
+  `pre_llm_call` block (0.22.6). The runtime's `hermes_version.MIN_VERSION` is the same 1.0.6, used for the upgrade
   step setup and doctor print.
 - The entry's `version: "2.1.3"` is `plugin.yaml`'s, the dashboard manifest's, the Desktop page's and the runtime
   package's (`pyproject.toml`, `emporia.__version__`, which the relay reports). `tests/test_version_single.py`
   keeps them one number.
 
 ### 17. No unscannable payloads — pass
-- A header scan of every tracked file at each release commit (the counts at each pin are in the release notes) (ELF, Mach-O, PE/MZ, wasm, zip, gzip, bzip2, xz, 7z, rar, zstd, tar, and
-  `.pyc`/`.pyo` by name and by magic) found none. The only binaries are images (PNG, icons) and fonts.
+- A header scan of every tracked file at each release commit (the counts at each pin are in the release notes) for ELF, Mach-O, PE/MZ, wasm, zip, bzip2, xz, 7z, rar, zstd, tar, and
+  `.pyc`/`.pyo` (by name and by magic) found none. The only binaries are images (PNG, icons) and fonts.
+- **gzip, stated openly (2.1.3):** 28 files are tracked, `tests/corpus/guard/*.jsonl.gz` (5) and `tests/corpus/guard/probes/*.jsonl.gz` (23), 2.7 MB in all. They are the key guard's test corpus: plain JSONL (one recorded command or tool call and its expected verdict per line), compressed only for size, readable with `zcat FILE | head`. They are test data, never loaded by the plugin or the runtime (no `.gz` or `gzip` use in `hermes_plugin/` or `src/`; only `tests/` read them), and they are not executable. They are outside the plugin's `subdir`, but setup's clone of the pinned commit is a full checkout, so they are in the runtime folder on a user's machine.
 - `dashboard/dist` is an unminified IIFE built from `dashboard/src`
   (`npm ci && npm run build:tab`; `build:plugin` builds the tab, the Desktop page and the console). `dist/SOURCE` is a digest of its inputs, and
   `tests/test_dashboard_plugin.py` fails when they change without a rebuild.

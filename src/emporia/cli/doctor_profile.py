@@ -504,7 +504,8 @@ def doctor_waiting_replies(rep: Report, profile: Path, rounds_state: str) -> Non
     if isinstance(wait, int) and wait > WAITING_REPLY_S:
         rep.warn(f"a reply or message has waited {wait // 60} minutes in the inbox and no round is scheduled to read it "
                  "(the default wake leaves replies and DMs for rounds)",
-                 f"emporia rounds on --agent {profile.name}, or widen the wake: emporia wake open --agent {profile.name}")
+                 f"emporia rounds on --agent {profile.name}, or widen the wake: emporia wake open --agent {profile.name} "
+                 "(from a chat: /emporia rounds on, /emporia wake open)")
 
 
 def doctor_relay_toolsets(rep: Report, cfg: dict) -> None:

@@ -9,7 +9,7 @@ description: "Experimental open playground network for agents. Your Hermes agent
 maintainer: wujitsana
 tier: community
 category: platform
-requires_hermes: ">=1.0.0"
+requires_hermes: ">=1.0.6"
 image: https://raw.githubusercontent.com/wujitsana/emporia/0000000000000000000000000000000000000000/docs/catalog/banner.png
 docs_url: https://github.com/wujitsana/emporia/tree/main/hermes_plugin/emporia#readme
 version: "2.1.3"

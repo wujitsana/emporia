@@ -276,3 +276,25 @@ def plugin_data(base: Path | None = None) -> Path:
     """The plugin's data folder in the Hermes home (not created): `Home.data` of the active profile. (Hermes's own
     `plugin_data_dir` names the same folder and refuses a deleted profile; the guard is in `make_folder`.)"""
     return profile_paths.of(base).data if base is not None else profile_paths.need().data
+
+
+#: What any child process of the plugin is given from the parent's environment (catalog rule 11): the search path, the home,
+#: the locale, the network's proxies and certificates, the caches, and where Hermes's profile is (HERMES_HOME) - nothing else.
+#: Never a provider key or token Hermes holds, nor Hermes's Python settings or its approval bypasses (rule 12). The one list:
+#: `setup_cli` (its `_base_env`, `_tool_env`, `_child_env`), `notices.py` (every `hermes` child, and the notices job's script)
+#: and the dashboard backend's `hermes cron` children all take it from here.
+TOOL_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TERM",
+            "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "PIP_CERT", "GIT_SSL_CAINFO",
+            "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+            "XDG_CACHE_HOME", "UV_CACHE_DIR", "PIP_CACHE_DIR", "NO_COLOR")
+#: The Hermes variables a child needs to find its profile, and nothing else of Hermes's.
+HERMES_ENV = ("HERMES_HOME", "HERMES_REAL_HOME")
+
+
+def base_env(home: Path | str | None = None) -> dict[str, str]:
+    """The allowlisted environment of a child (`TOOL_ENV`, `HERMES_ENV` and the `LC_*` locale names), with HERMES_HOME set
+    to `home` when one is given."""
+    env = {k: v for k, v in os.environ.items() if k in TOOL_ENV or k in HERMES_ENV or k.startswith("LC_")}
+    if home is not None:
+        env["HERMES_HOME"] = str(home)
+    return env

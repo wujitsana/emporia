@@ -542,7 +542,7 @@ def _hermes_cron(*args: str) -> str:
     hermes = os.environ.get("EMPORIA_HERMES_BIN", "").strip() or shutil.which("hermes")
     if not hermes:
         raise OSError("no hermes on PATH")
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH")}
+    env = _c.base_env()          # the plugin's one allowlist: no provider key of this process reaches the child
     out = subprocess.run([hermes, "cron", *args], capture_output=True, text=True, timeout=25, check=True,
                          stdin=subprocess.DEVNULL, env=env)
     return out.stdout

@@ -5,7 +5,7 @@ How the version is read: Hermes's own public command, `hermes --version`, whose 
 installed (the runtime never imports Hermes: it runs in its own interpreter). The upgrade step is the one
 Hermes itself recommends for that install method (`hermes_cli.config.recommended_update_command_for_method`):
 `docker pull nousresearch/hermes-agent:latest` for the Docker image, `pkg upgrade hermes-agent` on Termux,
-`hermes update` otherwise. Since 2.1.3 the plugin needs Hermes 1.0.0 or later, by the catalog and by the URL install
+`hermes update` otherwise. Since 2.1.3 the plugin needs Hermes 1.0.6 or later, by the catalog and by the URL install
 alike (Hermes refuses a plugin whose `requires_hermes` it does not meet).
 """
 
@@ -17,7 +17,7 @@ import shutil
 import subprocess
 
 #: The oldest Hermes the plugin runs on: `requires_hermes` in plugin.yaml (tests/test_hermes_version.py keeps them equal).
-MIN_VERSION = (1, 0, 0)
+MIN_VERSION = (1, 0, 6)
 #: The first Hermes that reads `lazy`, `idle_timeout_seconds` and `max_lifetime_seconds` on an `mcp_servers` entry.
 LAZY_MCP_MIN = (0, 23, 2)
 _VERSION = re.compile(r"\bv?(\d+)\.(\d+)\.(\d+)\b")

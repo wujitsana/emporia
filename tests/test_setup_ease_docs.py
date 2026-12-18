@@ -125,12 +125,12 @@ def test_hermes_is_asked_its_version_once_per_run(tmp_path, monkeypatch=None):
     from emporia import hermes_version
     fake = tmp_path / "hermes"
     log = tmp_path / "calls"
-    fake.write_text(f"#!/bin/sh\necho call >> {log}\necho 'Hermes Agent v1.0.0 (2026.12.1)'\n")
+    fake.write_text(f"#!/bin/sh\necho call >> {log}\necho 'Hermes Agent v1.0.6 (2026.12.16)'\n")
     fake.chmod(0o755)
     old = os.environ.get("EMPORIA_HERMES_BIN")
     os.environ["EMPORIA_HERMES_BIN"] = str(fake)
     try:
-        assert hermes_version.read()[0] == (1, 0, 0) and hermes_version.read()[0] == (1, 0, 0)
+        assert hermes_version.read()[0] == (1, 0, 6) and hermes_version.read()[0] == (1, 0, 6)
         assert log.read_text().count("call") == 1
     finally:
         if old is None:

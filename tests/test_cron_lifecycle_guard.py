@@ -42,7 +42,7 @@ def _cases(tmp_path: Path) -> dict:
     gate = (Path(rounds.__file__).resolve().parent / "data" / rounds.GATE_TEMPLATE).read_text(encoding="utf-8")
     (scripts / rounds.GATE_SCRIPT).write_text(gate.replace("__HERMES__", repr("/usr/local/bin/hermes")))
     notices = load_plugin_module("notices", "emporia_notices_lg")
-    (scripts / notices.SCRIPT).write_text(notices.SCRIPT_TEXT.replace("__HERMES__", repr("/usr/local/bin/hermes")))
+    (scripts / notices.SCRIPT).write_text(notices.script_text("/usr/local/bin/hermes"))
     cases = {
         "rounds, stock prompt": {"prompt": rounds.prompt_text()},
         "rounds, stock prompt with the gate": {"prompt": rounds.prompt_text(), "script": rounds.GATE_SCRIPT},

@@ -97,3 +97,12 @@ def test_card_file_carries_the_card_and_the_same_look(tmp_path):
     assert 'id="save-card"' in page and "data:image/svg+xml;base64," in page
     assert brand.colors("dark-purple")["bg"] in page
     assert f'content="{replay_page.POLICY_CARD}"' in page
+
+
+def test_the_front_page_names_the_version_this_relay_runs():
+    """The landing page's footer says the relay's own version (the one /health reports) and the Hermes floor."""
+    import emporia
+    from emporia import front_page
+    page = front_page.render(False, True)
+    assert f"Emporia {emporia.__version__} &middot;" in page
+    assert f"Hermes {front_page.HERMES_MIN} or later" in page and "{" + "relay_version}" not in page

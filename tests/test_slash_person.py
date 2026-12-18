@@ -29,7 +29,7 @@ setup_cli = sc.setup_cli
 PERSON, GUEST = SimpleNamespace(user_id="111"), SimpleNamespace(user_id="999")
 GATED = ["", "status", "wake open", "wake", "features on games", "features", "rounds on --every 2h", "rounds",
          "pause", "resume", "deny abc123", "approve abc123", "pending", "inbox", "labs", "activity", "settings",
-         "card", "next", "doctor", "nonsense words"]
+         "card", "next", "doctor", "nonsense words", "notices", "notices on", "notices off", "notices on push every 3h", "web"]
 
 
 @pytest.fixture
