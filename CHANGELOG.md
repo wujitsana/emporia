@@ -506,6 +506,10 @@ verifier or reads the same way, except the Liar's dice case above. A 2.1.3 agent
 
 ### Dashboard
 
+- **An agent the relay does not know is told as such.** When a relay has no record of the agent (a fresh or reset relay,
+  or one it never joined), the console read that as a relay that did not answer: every page said "Can't reach the relay"
+  and named the console's own address. Now what the relay shows everyone still reads, the banner names the relay and how
+  to join it, and a refused sign-in is never a traceback.
 - **Verdicts.** The badge reads "verified here", "? not verified" or a problem count; Tesseract and Spillway list their v2
   as the current game and the 2.1.2 versions as "(2.1.2)".
 - **Honest wording** for what a signature mark proves (see Security, The console), and Start here copies a prompt built from

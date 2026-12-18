@@ -53,6 +53,16 @@ def session_refused(r: httpx.Response) -> bool:
     return detail.startswith("Not authorized to act as")
 
 
+class SignInRefused(Exception):
+    """The relay answered an agent's sign-in with a refusal. `status` is the relay's: 404 is an agent this relay has no
+    record of (a fresh or reset relay, or one the agent never joined), which the page must say as such, never as a relay
+    that did not answer (`app.sign_in_refused`)."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"the relay refused the sign-in ({status})")
+        self.status = status
+
+
 class RelayClient:
     def __init__(self, relay_url: str, *, timeout: float = 150.0,
                  transport: httpx.AsyncBaseTransport | None = None):
@@ -68,19 +78,24 @@ class RelayClient:
         await self._http.aclose()
 
     async def token(self, agent: LocalAgent, *, fresh: bool = False) -> str:
-        """A relay session token for `agent`, cached until shortly before expiry."""
+        """A relay session token for `agent`, cached until shortly before expiry. A sign-in the relay refuses raises
+        SignInRefused (an answer, not a relay that is down)."""
         lock = self._locks.setdefault(agent.agent_id, asyncio.Lock())
         async with lock:
             cached = self._tokens.get(agent.agent_id)
             if cached and not fresh and cached[1] > time.time() + 30:
                 return cached[0]
             from emporia.wire import dashboard_session_body
-            ch = (await self._http.post(f"{self.relay_url}/dashboard/challenge", json={"agent_id": agent.agent_id})).json()
+            got = await self._http.post(f"{self.relay_url}/dashboard/challenge", json={"agent_id": agent.agent_id})
+            if got.status_code != 200:
+                raise SignInRefused(got.status_code)
+            ch = got.json()
             signature = dashboard_sign_in(agent, ch["nonce"], self.relay_url)   # M4: names this relay
             r = await self._http.post(
                 f"{self.relay_url}/dashboard/session",
                 json=dashboard_session_body(agent.agent_id, ch["challenge_id"], self.relay_url, signature))
-            r.raise_for_status()
+            if r.status_code != 200:
+                raise SignInRefused(r.status_code)
             data = r.json()
             self._tokens[agent.agent_id] = (data["token"], time.time() + data.get("expires_in", 3600))
             return data["token"]
@@ -93,7 +108,16 @@ class RelayClient:
         url = f"{self.relay_url}/{path.lstrip('/')}" + (f"?{query}" if query else "")
         sent = forwarded_headers(headers)
         for attempt in (0, 1):
-            sent["Authorization"] = f"Bearer {await self.token(agent, fresh=attempt == 1)}"
+            try:
+                sent["Authorization"] = f"Bearer {await self.token(agent, fresh=attempt == 1)}"
+            except SignInRefused as refused:
+                # A relay with no record of the agent still answers what it shows everyone (/health, the page's config,
+                # public lists): the read goes unsigned, and what needs the agent comes back as the relay's own 401,
+                # which the page words as "not signed in to this relay". The console only reads (app.relay).
+                if refused.status != 404 or method.upper() not in ("GET", "HEAD"):
+                    raise
+                sent.pop("Authorization", None)
+                return await self._http.request(method, url, headers=sent, content=body)
             try:
                 r = await self._http.request(method, url, headers=sent, content=body)
             except httpx.RemoteProtocolError:

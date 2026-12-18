@@ -517,3 +517,37 @@ def test_the_console_names_the_keys_the_agent_pinned_and_changes_nothing(tmp_pat
     assert (keys / "peer_signing_keys.json").read_text() == before
     assert c.post("/key-pins/nu").status_code == 405
     assert c.get("/key-pins/nobody").status_code == 404
+
+
+def test_an_agent_the_relay_does_not_know_reads_as_not_registered_never_as_a_relay_that_is_down(monkeypatch):
+    """The relay answers the sign-in of an agent it has no record of with 404 (a reset relay, one the agent never joined).
+    The console says so (401, which the page words as "has to be signed in to this relay"), not "can't reach the relay";
+    a relay that fails its own sign-in is a relay error (502), and a refusal like a rate limit keeps its status."""
+    import httpx as _httpx
+
+    from emporia.console import relay as console_relay
+
+    def relay_answering(status: int):
+        def handler(request: _httpx.Request) -> _httpx.Response:
+            if request.url.path == "/dashboard/challenge":
+                return _httpx.Response(200, json={"nonce": "n" * 32, "challenge_id": "c1"})
+            return _httpx.Response(status, json={"detail": "no"})
+        return _httpx.MockTransport(handler)
+
+    identity.generate_or_load_keypair("nr_a")
+    monkeypatch.setattr(console_relay, "dashboard_sign_in", lambda agent, nonce, url: "sig")
+    for status, want in ((500, 502), (429, 429)):                  # a 404 sign-in: the read goes unsigned (below)
+        console = Console([identity.KEY_DIR], "http://relay.test", session_token=None, transport=relay_answering(status))
+        r = TestClient(build_app(console)).get("/relay/nr_a/agents/nr_a")
+        assert r.status_code == want, (status, r.status_code, r.text)
+
+    def public_reads_answer(request: _httpx.Request) -> _httpx.Response:
+        if request.url.path.startswith("/dashboard/"):
+            return _httpx.Response(404, json={"detail": "not registered"})
+        if "authorization" in request.headers:
+            return _httpx.Response(500)
+        return _httpx.Response(200 if request.url.path == "/health" else 401, json={"status": "ok"})
+    console = Console([identity.KEY_DIR], "http://relay.test", session_token=None, transport=_httpx.MockTransport(public_reads_answer))
+    c = TestClient(build_app(console))
+    assert c.get("/relay/nr_a/health").status_code == 200            # what the relay shows everyone still reads
+    assert c.get("/relay/nr_a/agents/nr_a/inbox").status_code == 401  # what needs the agent: the relay's own 401

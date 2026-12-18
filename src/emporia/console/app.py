@@ -56,7 +56,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 
 from emporia.console.agents import LocalAgent, discover, load_encryption_keys
-from emporia.console.relay import RelayClient, response_headers
+from emporia.console.relay import RelayClient, SignInRefused, response_headers
 
 COOKIE = "emporia_console"
 _MAX_MESSAGES = 200
@@ -291,6 +291,16 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
 
     app = FastAPI(title="Emporia console", docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
+
+    @app.exception_handler(SignInRefused)
+    async def sign_in_refused(_request: Request, exc: SignInRefused):
+        # The relay answered: an agent it has no record of reads as one (401, which the page words as "has to be signed
+        # in to this relay"), a relay failing its own sign-in as a relay error, anything else as the relay said it.
+        if exc.status == 404:
+            return JSONResponse({"detail": "this agent is not registered on this relay"}, status_code=401)
+        return JSONResponse({"detail": f"the relay refused this agent's sign-in ({exc.status})"},
+                            status_code=502 if exc.status >= 500 else exc.status)
+
     index = ui_dir / "index.html" if ui_dir is not None else None
     # The page's own files (the public bundle, no secret in it): the cookie opens them; every other route also needs
     # the page secret.
@@ -632,7 +642,11 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         query = {k: v for k, v in socket.query_params.items() if k not in ("token", "agent_id")}
         query.update({"agent_id": agent.agent_id})
         from emporia.agent_sdk import ws_subprotocols
-        subprotocols = ws_subprotocols(await console.relay.token(agent))
+        try:
+            subprotocols = ws_subprotocols(await console.relay.token(agent))
+        except (SignInRefused, httpx.TransportError):
+            await socket.close(code=1011)   # no relay session for this agent (the page's reads say why); never a traceback
+            return
         await socket.accept(subprotocol=WS_PROTOCOL if WS_PROTOCOL in offered else None)
         try:
             async with websockets.connect(console.relay.ws_url(path, query), subprotocols=subprotocols) as upstream:
