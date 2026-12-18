@@ -124,6 +124,14 @@ verifier or reads the same way, except the Liar's dice case above. A 2.1.3 agent
   set in the same text is held like the plain command; key paths are normalized first; globs that could reach a keys folder
   are refused; archiving, copying or linking a whole Hermes home or keys folder is refused; python code that imports the key
   loaders is refused.
+- **The guard's hook has one work bound** (catalog compliance review). A variable doubled over and over, a run of `[`, a run
+  target that is a glob over a deep tree and a very long `hermes` line each cost the hook seconds to half a minute (and memory
+  with it). Each is now read in time that follows its length: a value past 65,536 characters is not kept (the reading is then
+  asked, never allowed by a guess), a bracket class is found in one pass, a glob looks at 4,096 folder entries a call at the
+  most. Over all of it stands one count for a tool call (4,000,000 steps, a few seconds, with a 10-second clock behind it): a
+  call that costs more is asked, or blocked when it spells the keys. The guard reads Hermes's commands from the tree recorded in
+  the plugin only; it no longer builds Hermes's parser inside a running Hermes (seven private imports, not eight), and a
+  command or option only a newer Hermes has is asked.
 - **The guard's command lead is read in linear time.** The guard's wrapper table (`guard_programs`) follows each reading once, so
   `timeout`, `nice` and `watch` in front of an allowed command no longer send a plain read to the prompt, and `watch hermes ...`
   is asked like a child Hermes turn; the run-as steps are named for what they do, so Hermes's install scan reads no `sudo`

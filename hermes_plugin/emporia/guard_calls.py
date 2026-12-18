@@ -195,14 +195,26 @@ class Call:
         return variants(self.argv, cap)
 
 
-def variants(argv, cap: int = MAX_VARIANTS) -> list[list[str | None]]:
-    out: list[list[str | None]] = [[]]
-    for v in argv:
-        options = list(v.texts) if v.known else [None]
-        out = [row + [o] for row in out for o in options]
+def picks(options, cap: int) -> list[list] | None:
+    """Every way to take one of each word's options, as lists of words in order; None when they are more than cap. A word
+    with one option is added to the lists that are there (a new list for each word made a long command line cost its
+    length squared), and each step is counted against the call's work bound."""
+    out: list[list] = [[]]
+    for choice in options:
+        sw.spend(len(out))
+        if len(choice) == 1:
+            for row in out:
+                row.append(choice[0])
+            continue
+        out = [row + [o] for row in out for o in choice]
         if len(out) > cap:
-            return [[x.text if x.spelled else None for x in argv]]
+            return None
     return out
+
+
+def variants(argv, cap: int = MAX_VARIANTS) -> list[list[str | None]]:
+    out = picks((list(v.texts) if v.known else [None] for v in argv), cap)
+    return out if out is not None else [[x.text if x.spelled else None for x in argv]]
 
 
 class Reading:
@@ -215,12 +227,34 @@ class Reading:
         self.python: list = []                # py_read.PyRead of each Python text read (its facts are the other rules' input)
 
 
+class Consts(dict):
+    """The local constants of a scope: name -> the strings an assignment gave it. A value with a string longer than
+    sw.MAX_VALUE is not kept (the name is then unknown, as one nothing assigned: A=$A$A said over and over doubles a string
+    until it fills the memory). Every assignment of the walk goes through here, so no way of writing one is left out."""
+    __slots__ = ("flags",)
+
+    def __init__(self, source=(), flags: set | None = None) -> None:
+        dict.__init__(self, source)
+        self.flags = flags if flags is not None else getattr(source, "flags", None) if isinstance(source, Consts) else set()
+
+    def over(self) -> None:
+        """A value past a bound was left out: the reading is not whole (the flag the unread ask reads; shell_words calls this too)."""
+        self.flags.add("value")
+
+    def __setitem__(self, name, texts) -> None:
+        if sw.kept(texts):
+            dict.__setitem__(self, name, texts)
+        else:
+            self.pop(name, None)
+            self.over()
+
+
 class Scope:
     """What the walk knows at one point: local constants, the working folder chain, defined names. Copied for a subshell."""
     __slots__ = ("consts", "cwd", "funcs", "aliases", "exported", "feed", "bodies", "positional", "arrays")
 
     def __init__(self) -> None:
-        self.consts: dict[str, tuple[str, ...]] = {}
+        self.consts: Consts = Consts()
         self.cwd: list[sw.Value] = []
         self.funcs: set[str] = set()
         self.aliases: dict[str, str] = {}
@@ -230,9 +264,30 @@ class Scope:
         self.positional: tuple[str, ...] | None = None    # $@ when the text spells it (set -- a b; a function's call words)
         self.arrays: dict[str, tuple[str, ...]] = {}  # a=(x y z) with every item spelled: "${a[@]}" is those words
 
+    def enter(self, folder: sw.Value | None) -> None:
+        """A cd: the folder joins the chain. None is a folder nobody can name; one after another is still one (every reader of
+        the chain reads two in a row as one, and a chain that grew with every cd past MAX_CWD cost each later call its length)."""
+        if folder is not None:
+            self.cwd.append(folder)
+        elif not self.cwd or self.cwd[-1].known:
+            self.cwd.append(sw.unspelled(sw.WILD))
+
+    def place(self, words) -> None:
+        """Set the positional words ($@, $1 ...): unknown when a word is not spelled, and when they are more than MAX_POSITIONAL
+        or longer in all than sw.MAX_VALUE (set -- "$@" "$@" said over and over doubles them)."""
+        words = tuple(words)
+        if any(w is None for w in words):
+            self.positional = None
+        elif len(words) > MAX_POSITIONAL or sum(map(len, words)) > sw.MAX_VALUE:
+            self.positional = None
+            self.consts.over()
+        else:
+            self.positional = words
+        _set_numbered(self)
+
     def copy(self) -> Scope:
         c = Scope()
-        c.consts, c.cwd, c.funcs, c.aliases, c.exported = dict(self.consts), list(self.cwd), set(self.funcs), dict(self.aliases), set(self.exported)
+        c.consts, c.cwd, c.funcs, c.aliases, c.exported = Consts(self.consts), list(self.cwd), set(self.funcs), dict(self.aliases), set(self.exported)
         c.feed, c.bodies, c.positional, c.arrays = self.feed, dict(self.bodies), self.positional, dict(self.arrays)
         return c
 
@@ -301,6 +356,7 @@ def _split_ifs(words: list, consts: dict | None = None) -> list:
                 current = []
                 if part[0] == "S" or part[1] != "IFS" or part[3]:
                     pieces = [x for x in _re.split("[" + _re.escape(seps) + "]", text_of(part))]
+                    sw.spend(1 + FIELD_STEPS * len(pieces))    # each field is a word of its own: a value of many, written many times
                     for k, piece in enumerate(pieces):
                         if k:
                             if current:
@@ -315,6 +371,7 @@ def _split_ifs(words: list, consts: dict | None = None) -> list:
     return out
 
 
+FIELD_STEPS = 16                  # what a word made by splitting a value costs, in steps (sw.spend): it is kept, so it is memory too
 MAX_FUNCTION_DEPTH = 8            # a function's body read again where it is called, at most this deep (a function that calls itself)
 MAX_FUNCTION_READS = 64           # and this many times in one text (f() { f; f; f; }; f): past it a call stays an unknown program, asked
 
@@ -328,6 +385,7 @@ def _with_positional(words, positional):
     for w in words:
         parts = getattr(w, "parts", None)
         if parts and len(parts) == 1 and parts[0][0] == "V" and parts[0][1] in ("@", "*") and not parts[0][3]:
+            sw.spend(1 + FIELD_STEPS * len(positional))
             if parts[0][1] == "*" and parts[0][2]:
                 out.append(sa.Word([("T", " ".join(positional))]))        # "$*": one word
             else:
@@ -338,6 +396,14 @@ def _with_positional(words, positional):
 
 
 MAX_ARRAY_ITEMS = 64              # items of an array the reading keeps
+MAX_POSITIONAL = 1024             # positional words the reading keeps
+#: What the reading costs, in steps (sw.spend), sized so that a step is about a microsecond of this walk on a 2020s machine: a
+#: character of Python code, a word the parser read, a simple command walked, a redirect, a call handed to the rules.
+PYTHON_STEPS = 8
+WORD_STEPS = 4
+COMMAND_STEPS = 16
+REDIRECT_STEPS = 8
+CALL_STEPS = 24
 #: Programs whose output is text nobody reading the call can see: decoders, decompressors, downloads.
 OPAQUE_SOURCES = _re.compile(r"(?:^|[\s|;&(=" + chr(96) + r"])(?:base64|base32|basenc|xxd|uudecode|openssl|gpg|gunzip|zcat|xzcat|bzcat|zstdcat|unzip|"
                              r"curl|wget|fetch|nc|ncat|rev|cat|tac|head|tail|dd)\b|\$\(\s*<")
@@ -364,6 +430,7 @@ def _with_arrays(words, arrays):
     for w in words:
         parts = getattr(w, "parts", None)
         if parts and len(parts) == 1 and parts[0][0] == "V" and parts[0][1] in arrays and list(parts[0][3]) in ([], [("O", "flag")]):
+            sw.spend(1 + FIELD_STEPS * len(arrays[parts[0][1]]))
             out.extend(sa.Word([("T", x)]) for x in arrays[parts[0][1]])
         else:
             out.append(w)
@@ -400,6 +467,7 @@ def _with_files(words, found: sw.Value) -> tuple:
     """A find's -exec words with each {} replaced by the files it picks (a word that holds {} gets them in place of it); a command
     that holds no {} is run without files, as find runs it."""
     out = []
+    sw.spend(1 + WORD_STEPS * len(words))
     for w in words:
         if w.spelled and w.text == "{}":
             out.append(found)
@@ -449,13 +517,21 @@ class Resolver:
         self._head = None
 
     # -- entry points
+    def scope(self) -> Scope:
+        """A new scope of this reading: a value its constants leave out is a flag of the reading."""
+        scope = Scope()
+        scope.consts.flags = self.reading.flags
+        return scope
+
     def read(self, text: str, scope: Scope | None = None, depth: int = 0, origin: str = "text", data: bool = False,
              stdin_text: str | None = None) -> None:
         """Parse a shell text and walk it, adding its calls to the reading."""
         self.reading.texts += 1
+        chars, words = self.budget.chars, self.budget.words
         tree = sa.parse(text, self.budget, depth, self.comments_run)
+        sw.spend(1 + (self.budget.chars - chars) // 2 + WORD_STEPS * (self.budget.words - words))      # what the parser read, nested texts too
         self.reading.flags |= tree.flags
-        self._walk_script(tree.script, scope or Scope(), depth, origin, data, True, stdin_text)
+        self._walk_script(tree.script, scope or self.scope(), depth, origin, data, True, stdin_text)
 
     # -- the walk
     def _walk_script(self, script: sa.Script, scope: Scope, depth: int, origin: str, data: bool, top: bool,
@@ -609,6 +685,7 @@ class Resolver:
 
     # -- a simple command
     def _simple(self, cmd: sa.Simple, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
+        sw.spend(COMMAND_STEPS)
         words = _with_arrays(_with_positional(cmd.words, scope.positional), scope.arrays)
         split = words if id(cmd) in self._braced else _brace_words(words)
         if len(split) != len(words) and id(cmd) not in self._braced:
@@ -716,20 +793,20 @@ class Resolver:
         if name in ("cd", "pushd") and top:
             operands = [w for w in cmd.words[1:] if not (sw.literal(w) or "").startswith("-") or sw.literal(w) == "-"]
             if name == "cd" and operands and ("CDPATH" in scope.consts or any(_assign_name(a) == "CDPATH" for a in cmd.assigns)):
-                scope.cwd.append(sw.unspelled(sw.WILD))                  # CDPATH: the folder a relative cd names is searched for
+                scope.enter(None)                                        # CDPATH: the folder a relative cd names is searched for
             elif operands and len(scope.cwd) < MAX_CWD:
                 value = sw.resolve(operands[0], scope.consts, self.homes, True)
-                scope.cwd.append(value if value.known and value.texts != ("-",) else sw.unspelled(sw.WILD))      # cd -: where it was
+                scope.enter(value if value.known and value.texts != ("-",) else None)                          # cd -: where it was
             elif not operands and len(scope.cwd) < MAX_CWD:
                 home = (self.homes or {}).get("HOME") if name == "cd" else None
-                scope.cwd.append(sw.spelled(home) if home else sw.unspelled(sw.WILD))                          # cd: the home; pushd: a swap
+                scope.enter(sw.spelled(home) if home else None)                                                # cd: the home; pushd: a swap
             elif argv:
-                scope.cwd.append(sw.unspelled(sw.WILD))
+                scope.enter(None)
         elif name == "popd":
             if scope.cwd:
                 scope.cwd.pop()
             elif len(scope.cwd) < MAX_CWD:
-                scope.cwd.append(sw.unspelled(sw.WILD))                  # an empty stack of ours: the folder it names is not known
+                scope.enter(None)                                        # an empty stack of ours: the folder it names is not known
         elif name in ("export", "declare", "typeset", "local", "readonly"):
             for w in cmd.words[1:]:
                 head = w.parts[0] if w.parts else None
@@ -752,8 +829,7 @@ class Resolver:
         elif name == "set" and ("-a" in texts or (texts[:2] == ["-o", "allexport"])):
             self._allexport = True                       # set -a: every later assignment is exported (a setting of the agent's shell)
         elif name == "set" and texts[:1] == ["--"]:
-            scope.positional = tuple(texts[1:]) if all(x is not None for x in texts[1:]) else None     # set -- a b: $@ is a b
-            _set_numbered(scope)
+            scope.place(texts[1:])                           # set -- a b: $@ is a b
         elif name == "unset":
             for t in texts:
                 if t and not t.startswith("-"):
@@ -818,6 +894,7 @@ class Resolver:
         return True
 
     def _redirect(self, red: sa.Redir, scope: Scope) -> Redirect:
+        sw.spend(REDIRECT_STEPS)
         target = sw.resolve(red.target, scope.consts) if red.target is not None and red.op != "<<" else None
         ptarget = sw.resolve(red.target, scope.consts, self.homes, True) if red.target is not None and red.op != "<<" else None
         text = None
@@ -837,6 +914,7 @@ class Resolver:
             return
         if call.head is None:
             call.head = self._head
+        sw.spend(CALL_STEPS + len(call.argv))
         self.reading.calls.append(call)
 
     def _names(self, word: sa.Word, prog: sw.Value, scope: Scope):
@@ -895,8 +973,7 @@ class Resolver:
                 self._function_reads += 1                    # e() { emporia "$@"; }; e wallet mainnet: the body, with the call's words as $@
                 inner = scope.copy()
                 words = structure(argv)
-                inner.positional = tuple(words) if all(w is not None for w in words) else None
-                _set_numbered(inner)
+                inner.place(words)
                 for script in body:
                     self._walk_script(script, inner, depth + 1, base.origin, data, False)
             return
@@ -1200,8 +1277,7 @@ class Resolver:
             if value.known:
                 inner = scope.copy()                     # sh -c 'emporia wallet $1' _ backup: the words after the line are $0, $1, ...
                 after = argv[idx + 2:] if len(argv) > idx + 1 else ()
-                inner.positional = tuple(v.text for v in after) if all(v.spelled for v in after) else None
-                _set_numbered(inner)
+                inner.place(v.text if v.spelled else None for v in after)
                 for t in value.texts:
                     if stdin_text is not None and sw.WILD not in stdin_text:
                         fill = " ".join(stdin_text.split())
@@ -1449,6 +1525,7 @@ class Resolver:
         if depth > sa.MAX_NESTED or not self.budget.charge(len(code)):
             self.reading.flags.add("nested" if depth > sa.MAX_NESTED else "total")
             return True
+        sw.spend(1 + PYTHON_STEPS * len(code))
         result = py_read.read(code, self.homes)
         self.reading.python.append(result)
         self.reading.flags |= {f"py-{f}" for f in result.flags}
@@ -1510,6 +1587,7 @@ class Resolver:
     def _unknown(self, call: Call, scope: Scope, depth: int, stdin_text: str | None, data: bool) -> None:
         """An unknown program: every suffix that starts with a protected name is a call, every word is scanned, and the path-like
         tokens of a word that holds a command line (perl -e 'exec q(cat PATH)') are one call's words."""
+        sw.spend(1 + WORD_STEPS * len(call.argv))
         if call.program and " " in call.program:                 # a command word that is no name (BASH_FUNC_x%%=() { ...; })
             self._embedded_text(call.program, scope, depth, "embedded", data, call)
             self._path_tokens(call.program, scope, depth)
@@ -1543,6 +1621,7 @@ class Resolver:
                 self.python_hook(stdin_text, depth + 1, scope, "stdin", False)       # $PY <<EOF ... EOF: an interpreter the guard cannot name may be Python
 
     def _unknown_words(self, call: Call, scope: Scope, depth: int, data: bool) -> None:
+        sw.spend(1 + WORD_STEPS * len(call.argv))
         for v in call.argv:
             if v.known:
                 for t in v.texts:
@@ -1580,6 +1659,7 @@ class Resolver:
         self.candidates += len(found)
         for i, name in found:
             segment, bound = _segment(text, i)
+            sw.spend(1 + len(segment) // 8)
             if i and text[i - 1] in ",/|#@:!%" and text[i - 1] in segment and _SED_SUBST.search(text[max(0, i - 200):i]):
                 segment = segment[:segment.index(text[i - 1])]          # s/x/emporia rounds on/e: the delimiter that opened it closes it
             self._read_candidate(segment, bound, name, scope, depth, origin, parent)
@@ -1795,8 +1875,8 @@ def read_python(code: str, *, context: str = RUN, homes: dict | None = None, bud
     try:
         if len(code) > sa.MAX_TEXT:
             resolver.reading.flags.add("text")
-        elif not resolver.python_hook(code, 0, Scope(), "text", False):
-            resolver._embedded_text(code, Scope(), 0, "text", False)
+        elif not resolver.python_hook(code, 0, resolver.scope(), "text", False):
+            resolver._embedded_text(code, resolver.scope(), 0, "text", False)
     except RecursionError:
         resolver.reading.flags.add("depth")
     resolver.reading.flags |= resolver.budget.flags
@@ -1813,9 +1893,9 @@ def read_scan(text: str, *, context: str = RUN, homes: dict | None = None, budge
         if len(text) > sa.MAX_TEXT:
             resolver.reading.flags.add("text")
         elif resolver.budget.charge(len(text)):
-            resolver._embedded_text(text, Scope(), 0, "embedded", False)
+            resolver._embedded_text(text, resolver.scope(), 0, "embedded", False)
             if paths:
-                resolver._path_tokens(text, Scope(), 0)
+                resolver._path_tokens(text, resolver.scope(), 0)
         else:
             resolver.reading.flags.add("total")
     except RecursionError:

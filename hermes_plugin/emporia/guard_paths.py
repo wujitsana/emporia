@@ -92,6 +92,7 @@ def components(text: str, base: str = "") -> list[str]:
     parts = text.split("/")
     if not text.startswith("/") and base:
         parts = base.split("/") + parts
+    sw.spend(1 + len(parts))
     out: list[str] = []
     for p in parts:
         if p in ("", "."):
@@ -106,6 +107,16 @@ def components(text: str, base: str = "") -> list[str]:
     return out
 
 
+def _fn(name: str, pattern: str) -> bool:
+    """fnmatch of one name, counted against the call's work bound. A pattern longer than sw.MAX_WORD is not matched: turning
+    one into a matcher costs its length squared (a word of thirty thousand stars took seconds), and no path is that long, so
+    the call is one the guard does not read to its end."""
+    if len(pattern) > sw.MAX_WORD:
+        sw.give_up()
+    sw.spend(4 + (len(name) + len(pattern)) // 16)
+    return fnmatch.fnmatchcase(name, pattern)
+
+
 def _is_glob(comp: str) -> bool:
     return any(c in comp for c in GLOB) or WILD in comp
 
@@ -116,12 +127,13 @@ def _all_wild(comp: str) -> bool:
 
 def _match(comp: str, row: str) -> bool:
     """One component against one row component (* any, an fnmatch of the whole component otherwise)."""
+    sw.spend(2)
     if row == "*":
         return True
     if _is_glob(comp):
-        return fnmatch.fnmatchcase(row, comp.replace(WILD, "*")) or fnmatch.fnmatchcase(comp.replace(WILD, "*"), row)
+        return _fn(row, comp.replace(WILD, "*")) or _fn(comp.replace(WILD, "*"), row)
     if any(c in row for c in "*?["):
-        return fnmatch.fnmatchcase(comp, row)
+        return _fn(comp, row)
     return comp == row
 
 
@@ -287,7 +299,7 @@ def _glob_comp(pcomp: str, ccomp: str) -> bool:
         return True
     if pcomp[:1] in "*?[" and ccomp[:1] == ".":
         return False
-    return fnmatch.fnmatchcase(ccomp, pcomp)
+    return _fn(ccomp, pcomp)
 
 
 def _norm_probe(probe: str) -> str:
@@ -315,7 +327,7 @@ def _unrelated(probe: str, absolute: list[str]) -> bool:
     want = probe.split("/")[1:]
     if any(c in ("", ".", "..") for c in want):
         return False
-    return any(not fnmatch.fnmatchcase(a, w) for a, w in zip(absolute, want, strict=False))
+    return any(not _fn(a, w) for a, w in zip(absolute, want, strict=False))
 
 
 def _inside_folder(probe: str, absolute: list[str]) -> bool:
@@ -377,18 +389,18 @@ def _pattern(text: str, homes: Homes, workdir: str, slash_free: bool = False) ->
                 continue                                     # $X/emporia: one known word and a leading unknown names no place
             if slash_free and known and _unrelated(probe, absolute):
                 continue                                     # ls ~/*.md: a shell glob that cannot reach this place or above it
-            if fnmatch.fnmatchcase(path, probe) or (folder and fnmatch.fnmatchcase(path + "/x", probe + "/*" if not probe.endswith("*") else probe)):
+            if _fn(path, probe) or (folder and _fn(path + "/x", probe + "/*" if not probe.endswith("*") else probe)):
                 hits.append(Hit(place, "glob"))
             elif folder and probe.startswith("/") and "/" in folded.strip("/") and any(c in probe.rsplit("/", 1)[0] for c in "*?[") \
-                    and path.count("/") + 1 == probe.rstrip("/").count("/") and fnmatch.fnmatchcase(path + "/x", probe.rsplit("/", 1)[0] + "/*"):
+                    and path.count("/") + 1 == probe.rstrip("/").count("/") and _fn(path + "/x", probe.rsplit("/", 1)[0] + "/*"):
                 hits.append(Hit(place, "glob"))           # /h/.hermes/*/a.key: the folder the star can be holds a file of that name
             elif folder and probe.startswith("/") and _inside_folder(probe, absolute):
                 hits.append(Hit(place, "glob"))           # /h/plugin-data/emporia/pause.jso?: a name inside the folder, part by part
             elif folder and place in ("keys", "secrets") and len(pcomps := [c for c in probe.split("/") if c]) >= 2 and \
-                    not _all_wild(pcomps[-2]) and not _is_glob(pcomps[-2]) and fnmatch.fnmatchcase(path + "/" + pcomps[-1], probe):
+                    not _all_wild(pcomps[-2]) and not _is_glob(pcomps[-2]) and _fn(path + "/" + pcomps[-1], probe):
                 hits.append(Hit(place, "glob"))           # $X/keys/a: a file in a folder spelled as the keys folder is (ls $X/keys already was)
             for k in range(1, len(absolute)):
-                if place in ("keys", "secrets", "config", "jobs", "data") and fnmatch.fnmatchcase("/" + "/".join(absolute[:k]), probe.rstrip("/")):
+                if place in ("keys", "secrets", "config", "jobs", "data") and _fn("/" + "/".join(absolute[:k]), probe.rstrip("/")):
                     hits.append(Hit(place, "above"))
     comps = [c for c in folded.split("/") if c]
     leading_unknown = comps and (comps[0].startswith("*") or folded.startswith("*"))
@@ -439,7 +451,7 @@ def keys_sample(text: str) -> str:
     lead = text[:first].rsplit("/", 1)[0] if "/" in text[:first] else ""
     for tail in KEY_TAILS:
         sample = lead + "/x/" + "/".join(p.replace("*", "x") for p in tail) + "/y"
-        if fnmatch.fnmatchcase(_fold(sample), glob):
+        if _fn(_fold(sample), glob):
             return sample
     return ""
 
@@ -553,10 +565,10 @@ def _bare_glob(pat: str, homes: Homes, base: str) -> list[Hit]:
     if not inside:
         return hits
     for name in SECRET_NAMES:
-        if fnmatch.fnmatchcase(name, folded):
+        if _fn(name, folded):
             hits.append(Hit("secrets", "glob"))
     for name in ("keys",):
-        if fnmatch.fnmatchcase(name, folded):
+        if _fn(name, folded):
             hits.append(Hit("keys", "glob"))
     return hits
 

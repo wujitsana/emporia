@@ -31,6 +31,7 @@ MAX_SOURCE = 262_144
 MAX_NODES = 200_000
 MAX_VALUE_NODES = 64
 MAX_STRINGS = 4_096
+MAX_VALUE = 65_536                 # characters of a string the code builds: a longer one is an unknown piece, and the reading says so
 
 
 
@@ -171,7 +172,16 @@ class _Reader:
 
     # -- string values
     def value(self, node: ast.AST, budget: list | None = None) -> str | None:
-        """The string a node evaluates to (WILD for an unknown piece), None when it is no string expression at all."""
+        """The string a node evaluates to (WILD for an unknown piece), None when it is no string expression at all. A string
+        longer than MAX_VALUE is an unknown piece and a flag of the reading, which is then asked (v1 = v0 + v0, v2 = v1 + v1 and so
+        on doubles a string until it fills the memory)."""
+        out = self._value(node, budget)
+        if out is not None and len(out) > MAX_VALUE:
+            self.out.flags.add("value")
+            return WILD
+        return out
+
+    def _value(self, node: ast.AST, budget: list | None = None) -> str | None:
         budget = budget if budget is not None else [MAX_VALUE_NODES]
         budget[0] -= 1
         if budget[0] < 0:
@@ -337,6 +347,9 @@ class _Reader:
             args = [self.value(a, budget) for a in node.args]
             if node.keywords or any(a is None or WILD in a for a in args):
                 return WILD                                          # a method of a string the code builds: the result is not spelled
+            if last == "replace" and len(args) >= 2 and (inner.count(args[0]) if args[0] else len(inner) + 1) * len(args[1]) > MAX_VALUE:
+                self.out.flags.add("value")                          # a replacement that makes a string too long to keep
+                return WILD
             try:
                 return str(getattr(inner, last)(*args))
             except (TypeError, ValueError):

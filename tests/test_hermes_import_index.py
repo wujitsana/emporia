@@ -17,7 +17,6 @@ HERMES = Path("/opt/hermes")
 
 #: The names this plugin reads from Hermes at run time without importing them at load.
 LAZY = {
-    ("hermes_cli.main", "_build_cli_parser"),
     ("hermes_cli.plugins", "PluginManager"),
     *(("tools.terminal_tool", n) for n in ("tool_session_cwd", "get_session_cwd", "resolve_task_overrides", "_get_env_config",
                                            "task_env_type")),
@@ -55,7 +54,7 @@ def test_hermes_import_index_sees_the_names_read_through_sys_modules(tmp_path):
 
 def test_the_marker_imports_run_only_where_the_module_is_already_loaded():
     """No module-level import of these names: the lookups sit inside the functions that already know the module is loaded."""
-    for name in ("_common.py", "hermes_tree.py", "money_guard.py"):
+    for name in ("_common.py", "money_guard.py"):
         tree = ast.parse((PLUGIN / name).read_text())
         top = [n for n in tree.body if isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[0] in ("tools", "hermes_cli")]
         assert not top, (name, [n.module for n in top])

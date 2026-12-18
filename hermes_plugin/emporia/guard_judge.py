@@ -18,7 +18,7 @@ Self-contained (the sibling modules only).
 from __future__ import annotations
 
 import ast
-import glob
+import fnmatch
 import json
 import os
 import re
@@ -74,6 +74,7 @@ MAX_ARG_DEPTH = 8              # maps and lists of a tool call read one by one; 
 MAX_PATH = 4096                # characters of a value read as one path
 MAX_LINKS = 128                # paths followed through links for one call
 MAX_PATHS = 8                  # file paths of one write whose body is judged
+FILE_PATH_STEPS = 32           # what judging one path of a file tool costs, in steps (sw.spend)
 DEEP = "\x00deep"
 
 #: Hermes's own file-reading tools and the reading tools of the reference filesystem MCP server under the name Hermes gives them. A tool
@@ -129,6 +130,7 @@ def _command_texts(value):
 def _values(args, depth: int = 0, key: str = ""):
     """(argument name, value) of every string a tool call carries, at any depth (the name is the nearest map key)."""
     if isinstance(args, str):
+        sw.spend(1 + len(args) // 16)
         yield key, args
     elif depth > MAX_ARG_DEPTH:
         yield DEEP, _dump(args)
@@ -144,6 +146,7 @@ def _walk(args, depth: int = 0, key: str = ""):
     """("shell" | "code" | "value" | "deep", argument name, text) of everything a tool call carries: a command and code are found under
     their names wherever they sit; the folder a call runs in is not a value."""
     if isinstance(args, str):
+        sw.spend(1 + len(args) // 16)
         yield "value", key, args
     elif depth > MAX_ARG_DEPTH:
         yield "deep", DEEP, _dump(args)
@@ -278,6 +281,7 @@ class Context:
         self.workdir = _folder(args, task_id, tool_name)
         self.budget = sa.Budget()
         self.links = 0
+        self.glob_left = [MAX_GLOB_ENTRIES]
         self.out: list = []
         pty = args.get("pty")
         self.live = tool_name.lower() in PROCESS_TOOLS or pty not in (None, False, 0, "", "0", "false", "False", "no", "none", "null") \
@@ -368,6 +372,8 @@ def _shell_text(ctx: Context, text: str, live: bool | None = None, data_scan: bo
                 else v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "a text the guard could not read to its end")]
     reading = gc.read(text, context=context, homes=ctx.homes, budget=ctx.budget)
     out = gf._run_findings(reading, text, ctx.homes, ctx.workdir)
+    if reading.flags & {"value", "py-value"} and _over_keys(text):          # a value too long to keep, in a text that spells the keys
+        out.append(v.found(BLOCK, "keys.read", shown="a value too long to read"))
     out += _data_words(reading, text, ctx)
     out += _written_bodies(reading, ctx)
     out += _link_rule(reading.calls, ctx)
@@ -531,7 +537,13 @@ def _run_targets(call, ctx: Context) -> tuple[list[tuple[str, str, str]], list]:
     held: list = []
     folder = _call_base(call, ctx)
     for value, how in words:
-        for path in _value_paths(value, folder):
+        paths = _value_paths(value, folder, ctx.glob_left)
+        if paths is None:                                   # a glob over more of the disk than the guard looks through: what it runs is not known
+            shown = " ".join(sw.glob_text(p) for p in value.patterns)[:300]
+            held.append(_file_ask(shown, v.digest_text(shown + chr(0) + (folder or "")),
+                                  "is a pattern over more folders than the guard looks through for one call"))
+            continue
+        for path in paths:
             path = os.path.normpath(path)
             try:
                 real = os.path.realpath(path)
@@ -547,9 +559,16 @@ def _run_targets(call, ctx: Context) -> tuple[list[tuple[str, str, str]], list]:
     return out, held
 
 
-def _value_paths(value, folder: str | None) -> list[str]:
+MAX_GLOB_ENTRIES = 4096            # folder entries looked at to expand the globs of the run targets of one tool call
+ENTRY_STEPS = 8                    # what looking at one costs, in steps (sw.spend)
+
+
+def _value_paths(value, folder: str | None, left: list | None = None) -> list[str] | None:
     """The paths a run target names: its spelled text, or each match on disk of a shell glob (`sh ev*.sh`, at most MAX_RUN_FILES + 1,
-    so one past the limit is asked). A word with an unknown piece, or a relative one in a folder nobody can name, names none here."""
+    so one past the limit is asked). A word with an unknown piece, or a relative one in a folder nobody can name, names none here.
+    None when the globs range over more folder entries than are left to look at (left[0]; MAX_GLOB_ENTRIES for one tool call):
+    nobody looked at them all, so the target is not known."""
+    left = left if left is not None else [MAX_GLOB_ENTRIES]
     if getattr(value, "spelled", False):
         path = os.path.expanduser(value.text)
         if os.path.isabs(path):
@@ -565,11 +584,45 @@ def _value_paths(value, folder: str | None) -> list[str]:
             if folder is None:
                 continue
             pat = os.path.join(folder, pat)
-        try:
-            out += sorted(glob.glob(pat, include_hidden=True))[:MAX_RUN_FILES + 1]
-        except (OSError, ValueError, re.error):
-            continue
+        found = _glob(pat, left)
+        if found is None:
+            return None
+        out += sorted(found)[:MAX_RUN_FILES + 1]
     return out[:MAX_RUN_FILES + 1]
+
+
+_GLOB_SIGNS = frozenset("*?[")
+
+
+def _glob(pattern: str, left: list) -> list[str] | None:
+    """The paths on disk an absolute glob matches, as a shell with dotglob set reads it (a sign matches inside one path part, a
+    leading dot too). left[0] is how many folder entries may still be looked at: each one read counts, and None is the answer
+    once it is spent (the library's glob lists every match of every folder first: a pattern of many stars over a deep tree,
+    /proc's own for one, took half a minute)."""
+    parts = [p for p in pattern.split("/") if p]
+    paths = ["/"]
+    for at, part in enumerate(parts):
+        last = at == len(parts) - 1
+        if not _GLOB_SIGNS & set(part):
+            paths = [os.path.join(p, part) for p in paths]
+            continue
+        nxt: list[str] = []
+        for base in paths:
+            try:
+                with os.scandir(base) as entries:
+                    for entry in entries:
+                        left[0] -= 1
+                        sw.spend(ENTRY_STEPS)
+                        if left[0] < 0:
+                            return None
+                        if fnmatch.fnmatchcase(entry.name, part) and (last or entry.is_dir()):
+                            nxt.append(entry.path)
+            except (OSError, ValueError, re.error):
+                continue
+        paths = nxt
+        if not paths:
+            return []
+    return [p for p in paths if os.path.lexists(p)]
 
 
 def _call_base(call, ctx: Context) -> str | None:
@@ -661,6 +714,8 @@ def _python_text(ctx: Context, code: str) -> list:
                 else v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "a text the guard could not read to its end")]
     reading = gc.read_python(code, context=ctx.context, homes=ctx.homes, budget=ctx.budget)
     out = gf._run_findings(reading, code, ctx.homes, ctx.workdir)
+    if reading.flags & {"value", "py-value"} and _over_keys(code):
+        out.append(v.found(BLOCK, "keys.read", shown="a value too long to read"))
     out += _data_words(reading, code, ctx)
     out += _written_bodies(reading, ctx)
     out += _python_made_then_run(reading, ctx)
@@ -911,8 +966,11 @@ def _file_tool(ctx: Context) -> list:
     args, tool = ctx.args, ctx.tool
     paths = paths_of(args)
     editor = tool in FILE_WRITE_TOOLS
-    cfg_paths = [p for p in paths if editor and config.names_config([p], args, ctx.workdir)]
-    skip = ("config",) if cfg_paths or (editor and config.names_config([], args, ctx.workdir)) else ()
+    sw.spend(1 + FILE_PATH_STEPS * len(paths))
+    # the config is named by a path of the call or by a header of its patch (the patch is read once, not once for each path:
+    # a patch of a thousand files cost its length a thousand times)
+    names_config = editor and (config.names_config([], args, ctx.workdir) or any(config.names_config([p], {}, ctx.workdir) for p in paths))
+    skip = ("config",) if names_config else ()
     gone = deleted_paths(args)
     for path in paths:
         mode = "write"
@@ -1097,6 +1155,27 @@ def judge(tool_name: str, args: dict | None, task_id: str = "", rows=None) -> di
     """The answer for one tool call: None (allow), a block or an ask (verdict.combine over every finding)."""
     if not isinstance(args, dict):
         return None
+    with sw.bounded() as work:
+        try:
+            answer = _judge(tool_name, args, task_id, rows)
+            return _spent(args) if work.spent else answer
+        except sw.Exhausted:
+            return _spent(args)
+        finally:
+            v.forget_digests()
+
+
+def _spent(args: dict) -> dict:
+    """The answer for a call whose reading cost more than the guard spends on one call (sw.spend): it was not read to its end, so
+    it is never allowed by a guess. A block when its text spells the keys; else the ask of a call the guard cannot read (which
+    is a block in a turn with nobody to ask)."""
+    if _over_keys(_dump(args) or str(args)):
+        return v.combine([v.found(BLOCK, "keys.read", shown="a call that costs more to read than the guard spends on one call")])
+    return v.combine([v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(args)}",
+                              "a call that costs more to read than the guard spends on one call")])
+
+
+def _judge(tool_name: str, args: dict, task_id: str, rows) -> dict | None:
     if (answer := gcn.answer(tool_name, args, lambda launch: judge("terminal", launch, task_id, rows))):
         return answer
     old, gp.ROWS = gp.ROWS, rows

@@ -51,12 +51,13 @@ def migrate_to_59(config: dict) -> dict:
 
 def _readers(home: Path):
     relay = load_plugin_module("relay_turn", "emporia_relay_turn_cm")
-    tree = load_plugin_module("hermes_tree", "emporia_tree_cm")
     relay._home = lambda: home
     relay._setting = lambda name: ""
     relay.profile_config.__globals__["_CONFIG_CACHE"].clear()
-    return {"queue_only": relay.queue_only(), "doc": relay.profile_config(home / "config.yaml"),
-            "plugin_lists": tree._plugin_lists(home)}
+    doc = relay.profile_config(home / "config.yaml")
+    plugins = doc.get("plugins") if isinstance(doc.get("plugins"), dict) else {}
+    return {"queue_only": relay.queue_only(), "doc": doc,
+            "plugin_lists": (plugins.get("enabled"), plugins.get("disabled"))}
 
 
 @pytest.fixture()

@@ -3,14 +3,15 @@
 * the recorded tree (`hermes_tree.json`) is held against the table: every command of it has a row, every row names a
   command of it (the check that makes each Emporia release see the commands a new Hermes adds);
 * a command line is read as Hermes's parser reads it (aliases, unique option prefixes, `--opt=value`, `-p NAME`);
-* the live tree is built lazily, once, in a process where Hermes's own `hermes_cli.main` is loaded, and any failure of
-  it (a raise, an exit, a hang, an implausible tree) is the recorded tree, never a raise.
+* the tree the guard reads is always the recorded one: nothing of Hermes's is built, imported or called (catalog rule 9),
+  and what a newer Hermes adds reads as unknown, which asks.
 """
 from __future__ import annotations
 
 import copy
 import subprocess
 import sys
+import threading
 import time
 import types
 from pathlib import Path
@@ -107,15 +108,18 @@ def test_the_doctor_lists_the_commands_the_table_does_not_classify(tree, policy,
     fake = copy.deepcopy(tree.recorded())
     fake["s"]["plugin-made"] = {"o": {}}
     modules = {"hermes_policy": types.SimpleNamespace(unclassified=lambda: policy.unclassified(fake)),
-               "hermes_tree": types.SimpleNamespace(installed=lambda: (fake, "recorded"))}
+               "hermes_tree": types.SimpleNamespace(mismatch=lambda: None)}
     monkeypatch.setattr(setup, "_sibling", lambda name: modules[name])
     notice = setup._unclassified_notice()
-    assert "hermes plugin-made" in notice and "recorded" in notice and "ask" in notice
+    assert "hermes plugin-made" in notice and "ask" in notice
     modules["hermes_policy"] = types.SimpleNamespace(unclassified=lambda: [])
     assert setup._unclassified_notice() == ""
+    modules["hermes_tree"] = types.SimpleNamespace(mismatch=lambda: ("1.0.6", "1.0.9"))
+    notice = setup._unclassified_notice()
+    assert "1.0.9" in notice and "1.0.6" in notice and "asks" in notice
 
 
-# -- the live tree: lazy, once, and never a raise ---------------------------------------------------------------------------
+# -- the tree is the recorded one: nothing of Hermes's is built, imported or called ---------------------------------------
 def _fake_hermes(monkeypatch, build, version="9.9.9"):
     """A process in which Hermes's own `hermes_cli.main` is loaded, with `build` as its parser builder."""
     main = types.ModuleType("hermes_cli.main")
@@ -126,68 +130,59 @@ def _fake_hermes(monkeypatch, build, version="9.9.9"):
     monkeypatch.setitem(sys.modules, "hermes_cli", pkg)
 
 
-def _parser_with(commands):
-    import argparse
-    parser = argparse.ArgumentParser(prog="hermes")
-    subs = parser.add_subparsers(dest="command")
-    for name in commands:
-        subs.add_parser(name)
-    return parser, subs
-
-
-NAMES = ("config", "cron", "skills", "gateway", "plugins", *[f"cmd{i}" for i in range(30)])
-
-
 def test_without_hermes_main_loaded_the_recorded_tree_is_used_and_nothing_is_built(tree, monkeypatch):
     monkeypatch.delitem(sys.modules, "hermes_cli.main", raising=False)
     root, source = tree.installed()
     assert source == "recorded" and root == tree.recorded()
 
 
-def test_the_live_tree_is_built_once_per_version_and_read_from_the_cache(tree, monkeypatch, tmp_path):
+def test_inside_a_running_hermes_the_tree_is_still_the_recorded_one_and_its_parser_is_never_built(tree, monkeypatch, tmp_path):
+    """Catalog rule 9 (2.1.3 review): the hook path once built Hermes's parser in this process through a private call, on a
+    thread joined for seconds under a lock. Now a Hermes that is loaded changes nothing: no build, no thread, no wait."""
     built = []
 
     def build():
         built.append(1)
-        return _parser_with(NAMES)
+        raise AssertionError("the plugin called Hermes's private parser builder")
     _fake_hermes(monkeypatch, build)
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    assert tree.installed()[1] == "live" and tree.installed()[1] == "live" and len(built) == 1
-    assert "cmd7" in tree.installed()[0]["s"]
-    _fake_hermes(monkeypatch, build, version="9.9.10")                 # another Hermes: built again
-    assert tree.installed()[1] == "live" and len(built) == 2
-
-
-def test_a_build_that_raises_exits_or_is_no_tree_falls_back_to_the_recorded_one(tree, monkeypatch, tmp_path):
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-
-    def boom():
-        raise RuntimeError("x")
-
-    def leave():
-        raise SystemExit(2)
-
-    def small():
-        return _parser_with(("config",))
-    for number, build in enumerate((boom, leave, small, lambda: None)):
-        _fake_hermes(monkeypatch, build, version=f"v{number}")
-        assert tree.installed() == (tree.recorded(), "recorded")
-
-
-def test_a_build_that_hangs_is_given_up_after_the_time_limit_once_per_process(tree, monkeypatch, tmp_path):
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    monkeypatch.setattr(tree, "BUILD_SECONDS", 0.2)
-    calls = []
-
-    def slow():
-        calls.append(1)
-        time.sleep(1.5)
-        return _parser_with(NAMES)
-    _fake_hermes(monkeypatch, slow, version="slow")
+    before = threading.active_count()
     started = time.time()
     assert tree.installed() == (tree.recorded(), "recorded")
-    assert tree.installed()[1] == "recorded"
-    assert time.time() - started < 1.2 and len(calls) == 1
+    assert tree.installed()[0] is tree.recorded()
+    assert not built and threading.active_count() == before and time.time() - started < 0.5
+
+
+def test_the_tree_module_names_nothing_private_of_hermes():
+    source = (Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "hermes_tree.py").read_text(encoding="utf-8")
+    assert "_build_cli_parser" not in source and "hermes_cli.main" not in source
+    assert "import threading" not in source and "import hermes_cli" not in source and "from hermes_cli" not in source
+
+
+def test_a_command_or_an_option_only_a_newer_hermes_has_asks(tree, policy):
+    """The recorded tree is the installed Hermes's as of this release. A newer Hermes adds commands and options the tree
+    lacks: each reads as unknown, and the policy asks (never an allow by a guess)."""
+    root = tree.recorded()
+    call = tree.read(["brand-new-command", "go"], root)
+    assert call.unknown == "brand-new-command" and policy.classify(call).cls == policy.ASK
+    call = tree.read(["status", "--brand-new-option"], root)
+    assert policy.classify(call).cls in (policy.ASK, policy.PERSON)
+    call = tree.read(["--brand-new-option", "status"], root)
+    assert policy.classify(call).cls in (policy.ASK, policy.PERSON)
+
+
+def test_mismatch_names_a_newer_running_hermes_and_nothing_else(tree, monkeypatch):
+    have = tree.recorded() and tree._RECORDED["hermes"]
+    monkeypatch.delitem(sys.modules, "hermes_cli", raising=False)
+    assert tree.mismatch() is None                                     # no Hermes loaded here
+    _fake_hermes(monkeypatch, lambda: None, version=have)
+    assert tree.mismatch() is None                                     # the recorded one
+    _fake_hermes(monkeypatch, lambda: None, version="0.0.1")
+    assert tree.mismatch() is None                                     # an older one: the tree only has more than it
+    _fake_hermes(monkeypatch, lambda: None, version="999.0.0")
+    assert tree.mismatch() == (have, "999.0.0")
+    _fake_hermes(monkeypatch, lambda: None, version="nightly")
+    assert tree.mismatch() == (have, "nightly")                        # not comparable: said, not guessed
 
 
 @pytest.mark.skipif(not (HERMES / "hermes_cli" / "main.py").exists() or not (HERMES / ".venv" / "bin" / "python").exists(),
@@ -207,100 +202,3 @@ def test_reading_a_command_is_dictionary_lookups(tree, policy):
     for _ in range(3000):
         policy.classify(tree.read(["-p", "alpha", "secrets", "bw", "sync", "--apply"], root))
     assert time.time() - started < 2.0
-
-
-# -- the active profile's tree ------------------------------------------------------------------------------------------------
-def _profile(root: Path, name: str, plugins=(), enabled=()) -> Path:
-    home = root / name
-    (home / "plugins").mkdir(parents=True)
-    for plugin in plugins:
-        (home / "plugins" / plugin).mkdir()
-    (home / "config.yaml").write_text("plugins:\n  enabled: [" + ", ".join(enabled) + "]\n", encoding="utf-8")
-    return home
-
-
-def _building(tree, monkeypatch, seen):
-    """A Hermes whose parser builder adds one command per plugin folder of the home in effect (as a plugin's CLI command is)."""
-    def build():
-        home = Path(tree._common.home())
-        seen.append(str(home))
-        return _parser_with(NAMES + tuple(sorted(p.name for p in (home / "plugins").iterdir())))
-    _fake_hermes(monkeypatch, build)
-
-
-def test_the_tree_is_the_active_profiles_and_a_plugin_command_of_it_asks(tree, policy, monkeypatch, tmp_path):
-    seen: list[str] = []
-    _building(tree, monkeypatch, seen)
-    one, two = _profile(tmp_path, "one", plugins=("stubcmd",), enabled=("stubcmd",)), _profile(tmp_path, "two", plugins=("othercmd",))
-    monkeypatch.setenv("HERMES_HOME", str(one))
-    root, source = tree.installed()
-    assert source == "live" and "stubcmd" in root["s"] and "othercmd" not in root["s"]
-    assert ("stubcmd",) in policy.unclassified(root)            # (the stub's cmd0..29 are no row's either) known to the tree, not to the table: it asks
-    assert policy.classify(tree.read(["stubcmd", "go"], root)).cls == policy.ASK
-    monkeypatch.setenv("HERMES_HOME", str(two))
-    other, _ = tree.installed()
-    assert "othercmd" in other["s"] and "stubcmd" not in other["s"]
-    monkeypatch.setenv("HERMES_HOME", str(one))
-    assert tree.installed()[0] is root                                               # keyed apart, and remembered
-    assert seen == [str(one), str(two)]
-
-
-def test_a_plugin_turned_on_or_off_builds_the_tree_again(tree, monkeypatch, tmp_path):
-    seen: list[str] = []
-    _building(tree, monkeypatch, seen)
-    home = _profile(tmp_path, "one", plugins=("stubcmd",), enabled=())
-    monkeypatch.setenv("HERMES_HOME", str(home))
-    tree.installed()
-    (home / "config.yaml").write_text("plugins:\n  enabled: [stubcmd, and-more]\n", encoding="utf-8")
-    tree.installed()
-    assert len(seen) == 2
-
-
-def test_another_profile_named_in_the_command_is_never_built(tree, policy, monkeypatch, tmp_path):
-    seen: list[str] = []
-    _building(tree, monkeypatch, seen)
-    one = _profile(tmp_path, "one")
-    _profile(tmp_path, "other", plugins=("theirs",))
-    monkeypatch.setenv("HERMES_HOME", str(one))
-    root, _ = tree.installed()
-    call = tree.read(["-p", "other", "theirs", "run"], root)
-    assert call.unknown == "theirs" and policy.classify(call).cls == policy.ASK
-    assert seen == [str(one)]
-
-
-def test_a_home_that_cannot_be_resolved_is_the_recorded_tree(tree, monkeypatch, tmp_path):
-    _fake_hermes(monkeypatch, lambda: _parser_with(NAMES))
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "gone"))
-    assert tree.installed() == (tree.recorded(), "recorded")
-
-
-def test_a_build_in_another_home_than_the_keys_is_dropped(tree, monkeypatch, tmp_path):
-    """Hermes binds a home to the context of a request; a build that sees another home than the key names is not kept."""
-    home = _profile(tmp_path, "one")
-    monkeypatch.setenv("HERMES_HOME", str(home))
-    _fake_hermes(monkeypatch, lambda: _parser_with(NAMES))
-    real = tree._common.home
-    calls = []
-
-    def moving():
-        calls.append(1)
-        return real() if len(calls) == 1 else tmp_path / "elsewhere"
-    monkeypatch.setattr(tree._common, "home", moving)
-    assert tree.installed() == (tree.recorded(), "recorded")
-
-
-def test_the_tree_is_built_in_the_callers_own_context_not_the_threads_empty_one(tree, monkeypatch, tmp_path):
-    """rel-inl2 should-fix: Hermes binds the active profile's home to a context variable of the caller; the build thread
-    starts with an empty context, so it must run in a copy of the caller's, taken in `installed`."""
-    import contextvars
-    bound = contextvars.ContextVar("emporia_test_bound", default="empty")
-    seen = []
-
-    def build():
-        seen.append(bound.get())
-        return _parser_with(NAMES)
-    _fake_hermes(monkeypatch, build)
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    bound.set("callers")
-    assert tree.installed()[1] == "live"
-    assert seen == ["callers"]

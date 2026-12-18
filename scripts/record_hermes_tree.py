@@ -14,9 +14,9 @@ throwaway home, never the live one):
 then `tests/test_hermes_policy_tree.py` names each command that has no row yet. A tree recorded from a newer Hermes stays right
 for an operator on an older one: a command it has and theirs lacks only makes the reader stricter (an unknown command asks).
 
-Building the tree writes folders into HERMES_HOME: always give it a throwaway one. The recorded tree is what the guard
-reads when it cannot build the live one (`hermes_tree.installed`); `tests/test_hermes_policy.py` holds it against the
-policy table, so a command a newer Hermes adds is seen by the next Emporia release.
+Building the tree writes folders into HERMES_HOME: always give it a throwaway one. The recorded tree is the only one the guard
+reads (`hermes_tree.installed`; this script is the one place that builds Hermes's parser); `tests/test_hermes_policy_tree.py` holds
+it against the policy table, so a command a newer Hermes adds is seen by the next Emporia release.
 """
 from __future__ import annotations
 
