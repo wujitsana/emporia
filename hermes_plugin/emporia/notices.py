@@ -909,7 +909,7 @@ def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str
                          "app (in a terminal: `hermes emporia notices on --deliver push`)")
     if deliver == PUSH and not push_available():
         raise ValueError("the Hermes mobile app's push is not set up in this profile yet: finish the app's mobile setup "
-                         "(Hermes 1.0.6 or later) so push is on, then try again" if push_state() == PUSH_OFF else
+                         "so push is on, then try again" if push_state() == PUSH_OFF else
                          "Hermes has no `push` here: install the Hermes mobile app connector and pair the app, then try again")
     if deliver != BOT_CHAT and (not _PLATFORM.fullmatch(platform_part.lower()) or platform_part.lower() == "local" or (
             chat_part and not _CHAT.fullmatch(chat_part))):

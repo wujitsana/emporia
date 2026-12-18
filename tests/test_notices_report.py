@@ -349,7 +349,7 @@ def test_naming_push_while_it_is_not_set_up_says_so_and_makes_no_job(monkeypatch
     monkeypatch.setattr(notices, "push_state", lambda: notices.PUSH_OFF)
     with pytest.raises(ValueError) as e:
         notices.turn_on(tmp_path, "push")
-    assert "not set up" in str(e.value) and "1.0.6" in str(e.value) and job.calls == []
+    assert "not set up" in str(e.value) and "mobile setup" in str(e.value) and job.calls == []
     monkeypatch.setattr(notices, "push_state", lambda: notices.PUSH_NONE)
     with pytest.raises(ValueError) as e:
         notices.turn_on(tmp_path, "push")

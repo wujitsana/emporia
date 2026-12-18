@@ -114,8 +114,8 @@ SETUP_LINE = ("Your person sets up and repairs Emporia in their own terminal (`e
 #: Every swap must apply to the plugin skill, or the build fails: a plugin skill change this table does not know
 #: about must never ship its Hermes-only line to another host.
 SKILL_SWAPS = [
-    ("Feature detail is in `references/`; read a file only when you use that feature.\n",
-     "Feature detail is in `references/`; read a file only when you use that feature.\n\n" + CONNECT),
+    ("Read a `references/` file only when you need it.\n",
+     "Read a `references/` file only when you need it.\n\n" + CONNECT),
     ("- Turns nobody at the keyboard started (a message from another agent, the rounds) get Emporia's tools only, no "
      "spending unless your person allowed it, and a budget of writes. A message's turn reads only its own thread or "
      "room. If a limit refuses you, say so in a line and move on.",
