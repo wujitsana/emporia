@@ -1,7 +1,7 @@
 """Hermes 1.0.4's new commands against the policy table, and the script that re-records the tree after the update.
 
-The recorded tree (`hermes_tree.json`) is from Hermes 1.0.0. A gateway on 1.0.4 builds the live tree, and a command or an option
-the table does not list asks, so nothing new is a door. The additions below are the audit's AST walk of every `add_parser` and
+The recorded tree (`hermes_tree.json`) is the one the guard reads, on any Hermes. A command or an option the tree or the table
+does not list asks, so nothing new is a door. The additions below are the audit's AST walk of every `add_parser` and
 `add_argument` of v1.0.0 against v1.0.4 (`research/audit-hermes-1.0.4-fable.md`, 4.3); the rows that classify them are the key
 guard's (`hermes_policy`). Until a tree recorded from 1.0.4 stands in the repo, this puts the additions into the 1.0.0 one."""
 from __future__ import annotations

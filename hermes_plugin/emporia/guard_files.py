@@ -44,6 +44,7 @@ CRON_FILE = "cron" + "tab"               # spelled from parts: the install scan 
 BOM = chr(0xFEFF)
 LOGOUT_RC = tuple("." + n for n in ("bash_" + "logout", "zsh_" + "aliases", "pro" + "file"))
 MAX_BODY = 1_048_576
+RULE_PASSES = 8                # what one text's rules cost, in steps for each word of each call (sw.spend)
 
 SHELL_SUFFIXES = (".sh", ".bash", ".zsh", ".fish", ".command", ".ps1", ".bat", ".cmd")
 SCRIPT_SUFFIXES = SHELL_SUFFIXES + (".mk", ".service", ".timer", ".desktop", ".pth", ".socket", ".path", ".mount")
@@ -112,6 +113,7 @@ def target_findings(path: str, homes: dict | None = None, workdir: str = "") -> 
 def _run_findings(reading, text: str, homes: dict | None, workdir: str) -> list:
     """Every rule over one text's calls: the same findings a command with this text gets."""
     calls = reading.calls
+    sw.spend(RULE_PASSES * sum(1 + len(c.argv) for c in calls))      # every rule below walks every call's words
     out = gr.path_rule(calls, homes, workdir)
     for r in reading.python:
         out += gr.python_rule([r], homes, workdir)
@@ -122,7 +124,7 @@ def _run_findings(reading, text: str, homes: dict | None, workdir: str) -> list:
     # Each ask is keyed on the whole text, every character as written: an "always" answer covers this exact text, never another that starts the same way.
     if "opaque" in reading.flags:
         out.append(v.found(v.ASK, "guard.opaque", f"emporia-opaque-{v.digest_text(text)}", "a text nobody can see before it runs"))
-    if reading.flags & {"text", "total", "words", "calls", "nested", "depth", "candidates", "unclosed"} or any(
+    if reading.flags & {"text", "total", "words", "calls", "nested", "depth", "candidates", "unclosed", "value"} or any(
             f.startswith("py-") and f not in ("py-syntax",) for f in reading.flags):
         out.append(v.found(v.ASK, "guard.unread", f"emporia-unread-{v.digest_text(text)}", "a text the guard could not read to its end"))
     return out

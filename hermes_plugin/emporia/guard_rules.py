@@ -11,6 +11,7 @@ Self-contained (the sibling modules only).
 from __future__ import annotations
 
 import fnmatch
+import functools
 import json
 import re
 from pathlib import Path
@@ -342,17 +343,14 @@ def _kinds(how: str) -> dict:
 def _argv_words(call, cap: int = 64) -> list:
     """The argv of a call as lists of words: finite words enumerated (at most cap argvs), each unspelled word UNKNOWN
     (- and UNKNOWN when it starts with a dash: an option that is not spelled)."""
-    out: list = [[]]
-    for val in call.pargv:
+    def options(val) -> list:
         if val.known:
-            options = list(val.texts) or [""]
-        else:
-            lead = val.patterns[0] if val.patterns else ""
-            options = ["-" + UNKNOWN if lead.startswith("-") else UNKNOWN]
-            options += [p for p in val.patterns if sw.WILD not in p][:8]      # ${zz:-wake}: not known, or the spelled default
-        out = [row + [o] for row in out for o in options]
-        if len(out) > cap:
-            return [[(x.text if x.spelled else UNKNOWN) for x in call.pargv]]
+            return list(val.texts) or [""]
+        lead = val.patterns[0] if val.patterns else ""
+        return ["-" + UNKNOWN if lead.startswith("-") else UNKNOWN] + [p for p in val.patterns if sw.WILD not in p][:8]      # ${zz:-wake}: not known, or the spelled default
+    out = gc.picks((options(val) for val in call.pargv), cap)
+    if out is None:
+        return [[(x.text if x.spelled else UNKNOWN) for x in call.pargv]]
     if any(val.known and len(val.texts) > 1 for val in call.pargv):       # `{rounds,on}` is two words to the shell, not either of them
         flat: list = []
         for val in call.pargv:
@@ -367,9 +365,17 @@ def emporia_calls(calls):
     return [c for c in calls if c.program == "emporia"]
 
 
+@functools.lru_cache(maxsize=64)
+def _bag_words(words: tuple) -> tuple:
+    """(every word lowered and without its dashes, the lowered words that are no option) of an argv, worked out once for the
+    argv: every row of the table asks for them (once a row, a long command line cost its length times the table)."""
+    return (frozenset(w.lower().lstrip("-") for w in words),
+            frozenset(w.lower() for w in words if not w.startswith("-")))        # the command word is no option (emporia -rounds on)
+
+
 def _bag(words: list, command: str, action: str) -> bool:
-    low = {w.lower().lstrip("-") for w in words}
-    plain = {w.lower() for w in words if not w.startswith("-")}            # the command word is no option (emporia -rounds on)
+    sw.spend(1 + len(words) // 64)
+    low, plain = _bag_words(tuple(words))
     return command in plain and (action in low or action == "*")
 
 
@@ -487,14 +493,24 @@ def _access_rule(call, shown: str) -> list:
 _CLI_NAMES = ("emporia", "hermes")
 
 
+@functools.lru_cache(maxsize=4)
+def _spells_the_cli(text: str) -> bool:
+    """Whether a text holds the CLI's name, as it is or as its letters run together (kept for the text last asked: a rule asks it
+    of the whole text for each unknown program in it)."""
+    low = text.lower()
+    if any(n in low for n in _CLI_NAMES):
+        return True
+    return len(low) <= 1_000_000 and any(n in "".join(c for c in low if "a" <= c <= "z") for n in _CLI_NAMES)
+
+
 def _names_the_cli(text: str, pattern: str = "") -> bool:
     """Whether a text names the CLI at all, even in pieces: the name itself, the letters of the text run together (`c=(her mes); ${c[0]}${c[1]}`),
     or a command word whose spelled letters can be the name (`her$()mes`, `herm?s`, where the unknown part is WILD)."""
-    low = (text or "").lower()
-    if any(n in low for n in _CLI_NAMES):
+    sw.spend(1)
+    if _spells_the_cli(text or ""):
         return True
-    if len(low) <= 1_000_000 and any(n in "".join(c for c in low if "a" <= c <= "z") for n in _CLI_NAMES):
-        return True
+    if len(pattern) > sw.MAX_WORD:
+        sw.give_up()                                     # a pattern too long to match (guard_paths._fn): the call is not read to its end
     return bool(pattern) and any(fnmatch.fnmatchcase(n, pattern.replace(sw.WILD, "*")) for n in _CLI_NAMES) \
         and any(c != sw.WILD for c in pattern)
 
@@ -517,12 +533,15 @@ def unknown_program_rule(calls, text: str = "") -> list:
     table = _rows()
     under = recorded().get("under", {})
     out: list = []
+    spells: list = []                                    # whether the text spells a person-only line: asked of the whole text, once
     for call in calls:
         if call.program or call.kind != "unknown":
             continue
         shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
         if not call.pargv:
-            if _person_only_line(text):
+            if not spells:
+                spells.append(_person_only_line(text))
+            if spells[0]:
                 # $c, with $c past what the reading follows, in a text that spells a person-only line: that line may be what runs
                 out.append(v.found(ASK, "cli.glob", f"emporia-cli-glob-{v.digest_text(text or shown)}", shown))
             continue

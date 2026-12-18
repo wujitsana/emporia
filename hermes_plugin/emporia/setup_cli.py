@@ -1084,18 +1084,24 @@ def _registered(relay: str, agent: str) -> bool | None:
 
 
 def _unclassified_notice() -> str:
-    """The commands the installed Hermes has that the key guard's policy table does not classify (they ask the person in their
-    own turn, and are blocked in any other); "" when there are none or the check cannot run."""
+    """What the key guard's recorded Hermes command tree does not cover here: the commands of it the policy table does not
+    classify, and an installed Hermes that is not the recorded one (what it adds asks the person in their own turn, and is
+    blocked in any other); "" when there is nothing to say or the check cannot run."""
     try:
         policy, tree = _sibling("hermes_policy"), _sibling("hermes_tree")
-        found, source = policy.unclassified(), tree.installed()[1]
+        found, differs = policy.unclassified(), tree.mismatch()
     except Exception:                                         # noqa: BLE001 — a notice never breaks `doctor`
         return ""
-    if not found:
-        return ""
-    names = ", ".join("hermes " + " ".join(p) for p in found[:12]) + (f" and {len(found) - 12} more" if len(found) > 12 else "")
-    return (f"this Hermes has {len(found)} command(s) the key guard has no rule for ({source} command tree), so they ask in your "
-            f"turn and are blocked in any other: {names}. Update Emporia, or tell its maintainers.")
+    lines = []
+    if found:
+        names = ", ".join("hermes " + " ".join(p) for p in found[:12]) + (f" and {len(found) - 12} more" if len(found) > 12 else "")
+        lines.append(f"the key guard has no rule for {len(found)} Hermes command(s), so they ask in your turn and are blocked in "
+                     f"any other: {names}. Update Emporia, or tell its maintainers.")
+    if differs:
+        lines.append(f"this Hermes is {differs[1]} and the key guard reads the commands of Hermes {differs[0] or '?'} (the list this "
+                     "Emporia release recorded): a command or an option only this Hermes has asks in your turn and is blocked in "
+                     "any other. An Emporia update records the newer list.")
+    return " ".join(lines)
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:

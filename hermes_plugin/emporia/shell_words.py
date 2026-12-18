@@ -11,13 +11,18 @@ consts maps a name to the tuple of strings a local assignment gave it; homes map
 hook process's values (used only when use_homes is set: path rules). Also here: the evaluation of printf and
 echo -e text, and the brace expansion the shell does on an unquoted word.
 
+Also here, because every module of the guard imports this one: the work bound of one tool call (spend, bounded).
+
 Self-contained: imports nothing from Emporia (loaded as a package module or a bare file). No regular expression runs over
 a whole text; every bound is a count.
 """
 
 from __future__ import annotations
 
+import contextvars
 import re
+import sys
+import time
 
 from typing import NamedTuple
 
@@ -26,7 +31,109 @@ MAX_ALTERNATIVES = 64              # brace results a word may have
 MAX_WORD = 4_096                   # characters of a word matched as a path or a CLI word
 MAX_BRACE_DEPTH = 16
 MAX_BRACE_WORD = 512               # characters of a word that is brace-expanded
+MAX_VALUE = 65_536                 # characters of one string a constant keeps: a longer one is not kept, so the name is unknown
+MAX_FILLED = 2 * MAX_VALUE         # characters the constants of one word fill in: past it each further one is an unknown piece
+MAX_STEPS = 4_000_000              # the work one tool call may cost the guard (see spend): a few seconds of reading at the most
+MAX_SECONDS = 10.0                 # and the backstop of that count, by the clock
+_LOOK = 20_000
 _SPELLED, _FINITE, _UNSPELLED = "spelled", "finite", "unspelled"
+
+
+# -- the work bound of one call ---------------------------------------------------------------------------------------------
+class Exhausted(BaseException):
+    """The work bound of one call is spent (spend). Not an Exception: no handler on the way swallows it; guard_judge.judge, the
+    one place that sets a bound, is the one place that catches it."""
+
+
+class Work:
+    """The steps spent on one tool call, by every module that reads it, and the time by which it must be read."""
+    __slots__ = ("steps", "limit", "every", "look", "until")
+
+    def __init__(self, limit: int, seconds: float, every: int) -> None:
+        self.steps = 0
+        self.limit = limit
+        self.every = every                                # steps between two looks at the clock
+        self.look = every                                 # the step count at which the clock is next looked at
+        self.until = time.monotonic() + seconds
+
+    @property
+    def spent(self) -> bool:
+        return self.steps > self.limit
+
+
+_WORK: contextvars.ContextVar = contextvars.ContextVar("emporia_guard_work", default=None)
+
+# One count for a process, however many copies of this file it holds: the guard's modules load this file as a package module or
+# as a bare file under more than one name, and a count each copy kept for itself would bound nothing (the copy that sets the
+# bound is not the copy every reader spends on, and a stop raised by one copy is not the class another catches). A later copy
+# takes the three shared things of the first.
+def _first_copy():
+    for mod in list(sys.modules.values()):
+        try:
+            if getattr(mod, "__file__", None) == __file__ and isinstance(getattr(mod, "_WORK", None), contextvars.ContextVar):
+                return mod
+        except Exception:  # noqa: BLE001 — a module that fails when asked for an attribute is not a copy of this file
+            continue
+    return None
+
+
+_FIRST = _first_copy()
+if _FIRST is not None:
+    Exhausted, Work, _WORK = _FIRST.Exhausted, _FIRST.Work, _FIRST._WORK      # type: ignore[misc]
+
+
+def spend(n: int = 1) -> None:
+    """Count n steps against the bound of the call being judged, and end the reading (Exhausted) once it is spent. A step is
+    one piece handled: a character of a word resolved, a word walked, a call a rule reads, a folder entry looked at. Every
+    loop whose length a text decides counts here, so a reading that costs more than its text is long ends at the bound and
+    never stalls the agent's turn. The count is the bound (the same call gets the same answer on any machine); the clock
+    is only its backstop, looked at every _LOOK steps, for steps that cost more than they count. Outside a bounded call (a
+    module used by itself) nothing is counted."""
+    work = _WORK.get()
+    if work is not None:
+        work.steps += n
+        if work.steps > work.limit:
+            raise Exhausted()
+        if work.steps >= work.look:                       # the backstop: a walk whose steps cost more than they count (a slow
+            work.look = work.steps + work.every           # disk, a loop nobody counted) still ends, at MAX_SECONDS
+            if time.monotonic() > work.until:
+                work.steps = work.limit + 1
+                raise Exhausted()
+
+
+def give_up() -> None:
+    """End the reading of the call being judged at once: what stands here is past what the guard reads (a pattern too long to
+    match). As spend, it does nothing outside a bounded call."""
+    work = _WORK.get()
+    if work is not None:
+        work.steps = max(work.steps, work.limit) + 1
+        raise Exhausted()
+
+
+class bounded:
+    """The work bound for what runs inside the with block. A call judged inside another shares the outer bound. The Work it
+    gives says whether the bound was spent (also when something on the way held the stop back)."""
+
+    def __init__(self, limit: int = 0, seconds: float = 0.0) -> None:
+        self._limit, self._seconds, self._token = limit, seconds, None
+
+    def __enter__(self) -> Work:
+        work = _WORK.get()
+        if work is None:
+            work = Work(self._limit or MAX_STEPS, self._seconds or MAX_SECONDS, _LOOK)
+            self._token = _WORK.set(work)
+        return work
+
+    def __exit__(self, *_exc) -> bool:
+        if self._token is not None:
+            _WORK.reset(self._token)
+            self._token = None
+        return False
+
+
+def kept(texts) -> bool:
+    """Whether a constant keeps these strings: none longer than MAX_VALUE."""
+    return all(len(t) <= MAX_VALUE for t in texts)
 
 
 class Value(NamedTuple):
@@ -124,7 +231,22 @@ def _substituted(script) -> str | None:
 # ("u", ch) an unquoted literal character; ("q", ch) a quoted or escaped one; ("a", Value) a part that stands for a value;
 # ("x", None) an unknown piece (a pattern atom).
 def _items(word, consts: dict, homes: dict, use_homes: bool) -> list:
+    """The items of a word. What its values fill in is bounded: the strings they can make (each value's longest, times the
+    ways to take one of each, as far as MAX_ALTERNATIVES) hold at most MAX_FILLED characters; a value past that is an unknown
+    piece, and the constants are told (over: the reading is then not whole, which is asked)."""
     items: list = []
+    filled, ways = 0, 1
+
+    def atom(value: Value) -> None:
+        nonlocal filled, ways
+        filled += max(map(len, value.texts), default=0)
+        ways = min(ways * max(len(value.texts), 1), MAX_ALTERNATIVES)
+        if filled * ways <= MAX_FILLED:
+            items.append(("a", value))
+            return
+        items.append(("x", None))
+        _over(consts)
+
     for index, part in enumerate(word.parts):
         kind = part[0]
         if kind == "T":
@@ -136,7 +258,7 @@ def _items(word, consts: dict, homes: dict, use_homes: bool) -> list:
                 user = text[1:slash] if slash >= 0 else text[1:]
                 home = homes.get("HOME") if use_homes and not user else None
                 if home is not None:
-                    items.append(("a", spelled(home)))
+                    atom(spelled(home))
                 else:
                     items.append(("x", None))
                 text = text[slash:] if slash >= 0 else ""
@@ -147,17 +269,17 @@ def _items(word, consts: dict, homes: dict, use_homes: bool) -> list:
             name, rest = part[1], part[3]
             if not rest and name in consts:
                 value = consts[name]
-                items.append(("a", Value(_SPELLED if len(value) == 1 else _FINITE, tuple(value), ())))
+                atom(Value(_SPELLED if len(value) == 1 else _FINITE, tuple(value), ()))
             elif use_homes and name in homes and name not in consts:
                 # every operator form (${H:?}, ${H:-d}, ${H#x}, ${H@Q}, ${!H}) names the home when the variable is set; only
                 # the length form ${#H} is a number (the parser marks it flag, the one operator part it makes)
                 items.append(("x", None) if rest and rest[0] == ("O", "flag") else ("a", spelled(homes[name])))
             elif rest and (alts := _operate(name, rest, consts, homes, use_homes)) is not None:
-                items.append(("a", Value(_SPELLED if len(alts) == 1 else _FINITE, tuple(alts), ())))
+                atom(Value(_SPELLED if len(alts) == 1 else _FINITE, tuple(alts), ()))
             else:
                 items.append(("x", None))
         elif kind == "S" and (value := _substituted(part[1])) is not None:
-            items.append(("a", spelled(value)))
+            atom(spelled(value))
         else:                      # S, A, P, X, R, O: a value the text does not spell
             items.append(("x", None))
     return items
@@ -169,31 +291,118 @@ _OPERATORS = (":-", ":=", ":+", ":?", "%%", "##", "//", "/#", "/%", ",,", "^^", 
 _SLICE = re.compile(r"^\s*(-?\d+)\s*(?::\s*(-?\d+)\s*)?$")
 
 
-def _glob_regex(pattern: str) -> str:
-    """A bash pattern (WILD and * any run, ? one character) as a regular expression body."""
-    out = []
-    for c in pattern:
-        out.append(".*" if c in ("*", WILD) else "." if c == "?" else re.escape(c))
-    return "".join(out)
+class _Glob:
+    """A bash pattern (WILD and * any run, ? one character, anything else itself) as a machine that reads a string once, with no
+    backtracking: every place of the pattern it can be at is one bit. (A regular expression of the same pattern tried every
+    way to share a string among its stars: a few stars over a long value took minutes.) Every step is counted (spend)."""
+    __slots__ = ("lit", "one", "star", "accept", "cost")
+
+    def __init__(self, pattern: str) -> None:
+        elems: list = []
+        for c in pattern:
+            star = c in ("*", WILD)
+            if not (star and elems and elems[-1] is None):          # stars in a row are one
+                elems.append(None if star else c)
+        self.lit: dict = {}
+        self.one = self.star = 0
+        for at, c in enumerate(elems):
+            if c is None:
+                self.star |= 1 << at
+            elif c == "?":
+                self.one |= 1 << at
+            else:
+                self.lit[c] = self.lit.get(c, 0) | 1 << at
+        self.accept = 1 << len(elems)
+        self.cost = 1 + len(elems) // 64
+
+    def start(self) -> int:
+        return 1 | (1 & self.star) << 1
+
+    def step(self, state: int, c: str) -> int:
+        state = (state & (self.lit.get(c, 0) | self.one)) << 1 | state & self.star
+        return state | (state & self.star) << 1
+
+    def ends(self, value: str) -> list:
+        """Every e, in order, with the pattern matching value[:e] whole."""
+        spend(1 + len(value) * self.cost)
+        state = self.start()
+        out = [0] if state & self.accept else []
+        for e, c in enumerate(value, 1):
+            state = self.step(state, c)
+            if not state:
+                break
+            if state & self.accept:
+                out.append(e)
+        return out
+
+    def longest(self, value: str, at: int) -> int:
+        """The largest e with the pattern matching value[at:e] whole, or -1."""
+        state = self.start()
+        best = at if state & self.accept else -1
+        e = at
+        for e in range(at, len(value)):
+            state = self.step(state, value[e])
+            if not state:
+                break
+            if state & self.accept:
+                best = e + 1
+        spend(1 + (e - at + 1) * self.cost)
+        return best
 
 
 def _remove(value: str, op: str, pattern: str) -> str:
-    rx = re.compile(_glob_regex(pattern), re.S)
+    """${value#pattern} (the shortest matching start removed), ## (the longest), % and %% (the same at the end)."""
     if op in ("#", "##"):
-        ends = range(len(value) + 1) if op == "#" else range(len(value), -1, -1)
-        return next((value[e:] for e in ends if rx.fullmatch(value[:e])), value)
-    starts = range(len(value), -1, -1) if op == "%" else range(len(value) + 1)
-    return next((value[:s] for s in starts if rx.fullmatch(value[s:])), value)
+        ends = _Glob(pattern).ends(value)
+        return value[ends[0 if op == "#" else -1]:] if ends else value
+    ends = _Glob(pattern[::-1]).ends(value[::-1])
+    return value[:len(value) - ends[0 if op == "%" else -1]] if ends else value
 
 
-def _replace(value: str, op: str, arg: str) -> str:
+def _replace(value: str, op: str, arg: str) -> str | None:
+    """${value/pat/rep} (the first match, the longest from where it starts), // (every match), /# (at the start), /% (at the
+    end), as the regular expression this once was read them (an empty match after a match is replaced too; the end is also
+    before a last newline). None when the result is longer than MAX_FILLED."""
     pat, _, rep = arg.partition("/")
     pat, rep = pat.replace("\x01", "/"), rep.replace("\x01", "/")
     if not pat:
         return value
-    body = _glob_regex(pat)
-    rx = re.compile(("^" if op == "/#" else "") + "(?:" + body + ")" + ("$" if op == "/%" else ""), re.S)
-    return rx.sub(lambda _m: rep, value, count=0 if op == "//" else 1)
+    n = len(value)
+    if op == "/%":
+        best = None                                          # (start, end): the leftmost start; of two with one start, the true end
+        back = _Glob(pat[::-1])
+        for end in ((n, n - 1) if value.endswith("\n") else (n,)):
+            ends = back.ends(value[:end][::-1])
+            if ends and (best is None or end - ends[-1] < best[0]):
+                best = (end - ends[-1], end)
+        return value if best is None else _sized(value[:best[0]], rep, value[best[1]:])
+    glob = _Glob(pat)
+    if op == "/#":
+        e = glob.longest(value, 0)
+        return value if e < 0 else _sized(rep, value[e:])
+    out: list = []
+    size = 0
+    copied = at = 0
+    advance = False                                          # the match before was empty: one that starts where it ended must not be
+    while at <= n:
+        e = glob.longest(value, at)
+        if e < 0 or (advance and e == at):
+            at += 1
+            advance = False
+            continue
+        out += [value[copied:at], rep]
+        size += at - copied + len(rep)
+        if size > MAX_FILLED:
+            return None
+        advance = e == at
+        copied = at = e
+        if op == "/":
+            break
+    return _sized(*out, value[copied:])
+
+
+def _sized(*pieces: str) -> str | None:
+    return "".join(pieces) if sum(map(len, pieces)) <= MAX_FILLED else None
 
 
 class _Parts(NamedTuple):
@@ -222,6 +431,13 @@ def _split_replace(parts: list, consts: dict, homes: dict, use_homes: bool) -> t
             return None, None
         sides.append([s.replace("/", "\x01") for s in v.texts])
     return sides[0], sides[1]
+
+
+def _over(consts) -> None:
+    """Tell the constants (guard_calls.Consts) that a value past a bound was left out: the reading is then not whole."""
+    over = getattr(consts, "over", None)
+    if over is not None:
+        over()
 
 
 def _operate(name: str, rest: list, consts: dict, homes: dict, use_homes: bool) -> list[str] | None:
@@ -267,6 +483,9 @@ def _operate(name: str, rest: list, consts: dict, homes: dict, use_homes: bool) 
         if pat is None:
             return None
         out = [_replace(b, op, pa + "/" + r) for b in base for pa in pat for r in rep]
+        if any(o is None for o in out):                  # a replacement that makes a string too long to keep: not worked out, and
+            _over(consts)                                # the reading is not whole
+            return None
     elif op in (",,", "^^", ",", "^") and args == [""]:
         f = {",,": str.lower, "^^": str.upper, ",": lambda s: s[:1].lower() + s[1:], "^": lambda s: s[:1].upper() + s[1:]}[op]
         out = [f(b) for b in base]
@@ -407,26 +626,51 @@ def _atoms(items: list) -> list[list] | None:
     return results
 
 
-def _glob_end(items: list, i: int) -> int:
-    """Where an unquoted bracket class that starts at items[i] ends (past its ]), or -1 when none closes it."""
-    j = i + 1
-    if j < len(items) and items[j] in (("u", "!"), ("u", "^")):
-        j += 1
-    if j < len(items) and items[j] == ("u", "]"):
-        j += 1
-    while j < len(items):
-        if items[j] in (("u", "["), ("q", "[")) and j + 1 < len(items) and items[j + 1][1] in ":.=":
-            mark = items[j + 1][1]                       # [:alpha:], [.x.], [=x=]: a class inside the class, closed by its own mark and ]
-            k = j + 2
-            while k + 1 < len(items) and not (items[k][1] == mark and items[k + 1] == ("u", "]")):
-                k += 1
-            if k + 1 < len(items):
-                j = k + 2
-                continue
-        if items[j] == ("u", "]"):
-            return j + 1
-        j += 1
-    return -1
+_CLASS_MARKS = ":.="
+_NOT_READ = -2                 # _glob_ends: a class whose reading is refused (Unread)
+
+
+class Unread(ValueError):
+    """A word this reader refuses to read: the hook answers "could not read" (a block). A bracket class that holds a [ with an
+    unknown piece right after it ([a[$X]) was never read (the scan failed on it), and stays so: reading it is a looser answer."""
+
+
+def _glob_ends(items: list) -> dict:
+    """{where an unquoted bracket class starts: where it ends (past its ])} for every unquoted [ of an item list that a ] closes.
+    One pass from the right (asking each [ in turn read the rest of the word again: quadratic in a run of [). A class may
+    start with ! or ^ and then a ] that is a member. Inside it a [ with : . or = after it ([:alpha:], [.x.], [=x=]) is a class
+    inside the class, closed by its own mark and ], and skipped whole when that closer is there."""
+    n = len(items)
+    close = ("u", "]")
+    end = [-1] * (n + 3)                                  # end[j]: where a scan that stands at j finds the closing ] (past it), or -1
+    nearest: dict = {}                                    # mark -> the nearest k (at or after j + 2) with items[k] the mark and items[k + 1] the ]
+    for j in range(n - 1, -1, -1):
+        kind, c = items[j]
+        mark = items[j + 1][1] if c == "[" and kind in "uq" and j + 1 < n else None
+        k = nearest.get(mark, -1) if isinstance(mark, str) and mark in _CLASS_MARKS else -1
+        if c == "[" and kind in "uq" and j + 1 < n and not isinstance(mark, str):
+            end[j] = _NOT_READ                            # a [ inside a class with a piece nobody knows after it
+        elif k >= 0:
+            end[j] = end[k + 2]
+        elif kind == "u" and c == "]":
+            end[j] = j + 1
+        else:
+            end[j] = end[j + 1]
+        if j + 2 < n and items[j + 2] == close:          # j + 1 closes an inner class for the scans that stand left of j
+            inner = items[j + 1][1]
+            if isinstance(inner, str) and inner in _CLASS_MARKS:
+                nearest[inner] = j + 1
+    out: dict = {}
+    for i in range(n):
+        if items[i] == ("u", "["):
+            j = i + 1
+            if j < n and items[j] in (("u", "!"), ("u", "^")):
+                j += 1
+            if j < n and items[j] == close:
+                j += 1
+            if end[j] > 0 or end[j] == _NOT_READ:
+                out[i] = end[j]
+    return out
 
 
 def _flatten(items: list, split: bool = False) -> tuple[str, bool, bool]:
@@ -437,6 +681,8 @@ def _flatten(items: list, split: bool = False) -> tuple[str, bool, bool]:
     unknown = False
     slash_free = True
     i, n = 0, len(items)
+    ends = None                                                     # the bracket classes of the list, worked out at its first [
+    slashes: list = []
     while i < n:
         kind, c = items[i]
         if kind == "x" or c == WILD or (kind == "u" and c in "*?"):
@@ -445,10 +691,18 @@ def _flatten(items: list, split: bool = False) -> tuple[str, bool, bool]:
             out.append(WILD)
             unknown = True
         elif kind == "u" and c == "[":
-            end = _glob_end(items, i)
-            if end > 0 and any(ch == "/" for _, ch in items[i:end]):
+            if ends is None:
+                ends = _glob_ends(items)
+                slashes = [0]                                       # slashes[k]: the slashes before place k (a class is asked in one step)
+                for _, ch in items:
+                    slashes.append(slashes[-1] + (ch == "/"))
+            end = ends.get(i, -1)
+            if end == _NOT_READ:
+                raise Unread("a class with a class sign before a piece nobody knows")
+            crosses = end > 0 and slashes[end] > slashes[i]
+            if crosses:
                 slash_free = False
-            if split and end > 0 and any(ch == "/" for _, ch in items[i:end]):
+            if split and crosses:
                 # a shell never lets a class span a slash (it matches each part alone): the [ is one sign, and what
                 # follows it is read as path text (~/w[$X] with X = x]/../.hermes/keys/id.pri[v names the key)
                 out.append(WILD)
@@ -482,6 +736,7 @@ def resolve(word, consts: dict | None = None, homes: dict | None = None, use_hom
     consts = consts or {}
     homes = homes or {}
     items = _items(word, consts, homes, use_homes)
+    spend(1)
     if len(items) > MAX_BRACE_WORD and ("u", "{") in items:               # an oversized brace word is not expanded (the cost is
         items = [("x", None) if it in (("u", "{"), ("u", "}")) else it for it in items]   # quadratic): each brace is an unknown piece
     expanded = _expand(items)
@@ -504,6 +759,7 @@ def resolve(word, consts: dict | None = None, homes: dict | None = None, use_hom
                 flat.extend([("q", c) for c in it[1].texts[0]] if len(it[1].texts) == 1 else [("x", None)])
             else:
                 flat.append(it)
+        spend(len(flat))
         text = _flatten(flat)[0]
         return unspelled(text if WILD in text else WILD)
     texts: list[str] = []
@@ -515,6 +771,7 @@ def resolve(word, consts: dict | None = None, homes: dict | None = None, use_hom
         if flat is None:
             return unspelled(WILD)
         for one in flat:
+            spend(4 + len(one))                             # every character of every string the word can be
             text, unknown, glob_only = _flatten(one)
             (patterns if unknown else texts).append(text)
             if unknown:

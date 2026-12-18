@@ -254,16 +254,39 @@ def is_person_stop(answer: Any) -> bool:
     return isinstance(answer, dict) and answer.get("message") in person_stop_texts()
 
 
+#: The digests of the call being judged, worked out once each: a rule asks for the digest of the whole text for every finding, so
+#: a text of many statements cost its length for each of them. forget_digests empties it when the call is judged (nothing of a
+#: call is kept after it); the entry of an arguments map holds the map itself, so its place in memory names no other.
+_DIGESTS: dict = {}
+_DIGESTS_MAX = 16
+
+
+def _digest(key, of, make) -> str:
+    hit = _DIGESTS.get(key)
+    if hit is not None and hit[0] is of:
+        return hit[1]
+    if len(_DIGESTS) >= _DIGESTS_MAX:
+        _DIGESTS.clear()
+    out = make()
+    _DIGESTS[key] = (of, out)
+    return out
+
+
+def forget_digests() -> None:
+    _DIGESTS.clear()
+
+
 def digest_args(args: dict) -> str:
     """An ask key's digest of a call's arguments (a tool call: the same arguments are the same question)."""
-    return hashlib.sha256(repr(sorted((k, repr(v)) for k, v in args.items())).encode()).hexdigest()[:16]
+    return _digest(("args", id(args)), args,
+                   lambda: hashlib.sha256(repr(sorted((k, repr(v)) for k, v in args.items())).encode()).hexdigest()[:16])
 
 
 def digest_text(text: str) -> str:
     """An ask key's digest of a command, script, code or file body, every character as written: "always" covers this exact
     text only. Blanks are not collapsed: a newline that ends a comment, Python's indentation or a no-break space changes
     what runs, so two texts that differ only there never share a key (red-team 12-17)."""
-    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    return _digest(("text", id(text)), text, lambda: hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16])
 
 
 def digest_lines(parts: list[str]) -> str:
