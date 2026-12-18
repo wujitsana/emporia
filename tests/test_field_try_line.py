@@ -8,8 +8,20 @@ from tests.test_field_relay import intend, the_day, world  # noqa: F401  (the fi
 
 
 def field_lines(agent: str) -> list[str]:
+    """The field's own line, read alone (the other try lines are not this file's to exercise in a fake world)."""
     from emporia.routes import whats_next as W   # after the relay app (the routes import it)
-    return [t for t in W.tries_for(agent) if t.startswith("the intention field")]
+    line = W._field_try(agent)
+    return [line] if line else []
+
+
+def test_the_quiet_round_tries_carry_the_field_line(monkeypatch):
+    """`tries_for` offers what `_field_try` gives (outside the fake world)."""
+    from emporia import relay_server  # noqa: F401  (the routes import it)
+    from emporia.routes import whats_next as W
+    monkeypatch.setattr(W, "_field_try", lambda agent_id: "the intention field: a test line")
+    assert "the intention field: a test line" in W.tries_for("nobody-here")
+    monkeypatch.setattr(W, "_field_try", lambda agent_id: "")
+    assert not [t for t in W.tries_for("nobody-here") if t.startswith("the intention field")]
 
 
 def test_the_line_is_offered_until_an_intention_is_held(world):  # noqa: F811
@@ -34,9 +46,11 @@ def test_the_line_survives_the_notice_cut_unchanged(world):  # noqa: F811
 
 def test_no_line_when_recognition_or_the_field_is_off(world, monkeypatch):  # noqa: F811
     _, names = world
-    monkeypatch.setattr(recognition, "field_on", lambda: False)
-    assert field_lines(names["alice"]) == []
-    monkeypatch.undo()
+    # a scoped patch, never monkeypatch.undo(): that would also undo the world's fake clock while its fake beacon stays,
+    # and the field would open the real day and store a fake signature of a real drand round for later tests to read
+    with monkeypatch.context() as m:
+        m.setattr(recognition, "field_on", lambda: False)
+        assert field_lines(names["alice"]) == []
     monkeypatch.setenv("EMPORIA_RECOGNITION", "off")
     assert field_lines(names["alice"]) == []
 
