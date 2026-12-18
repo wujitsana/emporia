@@ -2,7 +2,9 @@
 """The scripted end-to-end run: the Hermes plugin, a throwaway relay and three agents, no model.
 
 The check to run before every push and release. It does by script what a person once did by
-hand in a throwaway Hermes home:
+hand in a throwaway Hermes home. Run it from your own terminal: started by an agent (its tool's mark in the
+environment), the steps that use a person-only command (`lab create`, `relay seed`, `agent init`) are skipped and named, and the
+run exits 3, not 0.
 
 * a fresh HERMES_HOME and HOME (both exported before every `hermes` call), a relay on a free
   port, a minimal `judge` profile with the plugin installed from this repo;
@@ -17,7 +19,7 @@ hand in a throwaway Hermes home:
   count);
 * a signer of the run's own (practice mode), an agent whose keys were made inside it (signer phase
   2c), registered through it, and a sealed DM from A that the signer opens for it (2b);
-* a house agent that adopts a waiting free blotto and plays it to the end, then a bargain between
+* a house agent that takes a free blotto challenge naming it and plays it to the end, then a bargain between
   the player and the merchant on the real drand beacon (each commits to its own secret, the hands
   appear only on the players' side, an illegal offer is refused before it is sent, both reveal, and
   the published hands are the ones each computed itself; this step waits about 90 s for the round);
@@ -186,11 +188,17 @@ def cleanup_gateways(names: list[str], tag: str, *, scandirs=None, log_root: Pat
 LAUNCH = r'''
 import os, sys
 from mcp.client.stdio import get_default_environment
-from tools.mcp_tool_config import _build_safe_env, _load_mcp_config
+try:                                   # Hermes 1.0.6 moved them into the tools.mcp package
+    from tools.mcp.transport import _build_safe_env, _load_mcp_config
+except ImportError:
+    from tools.mcp_tool_config import _build_safe_env, _load_mcp_config
 server = _load_mcp_config().get("emporia") or {}
 if not server.get("command"):
     sys.exit("no emporia MCP server in this profile")
 env = {**get_default_environment(), **{str(k): str(v) for k, v in _build_safe_env(server.get("env")).items()}}
+# The run calls the tools as the person would, outside any Hermes turn: with no turn record a profile's calls read as a
+# stranger's turn, and sealed text stays closed. EMPORIA_UNTRACKED_TURNS=person says whose they are (as tests/live does).
+env["EMPORIA_UNTRACKED_TURNS"] = "person"
 os.execve(server["command"], [server["command"], "-c", sys.argv[1]], env)
 '''
 
@@ -202,17 +210,29 @@ import json, os, sys
 out = os.fdopen(os.dup(1), "w", buffering=1)
 os.dup2(2, 1)                       # anything the tools print goes to the log, not the protocol
 import emporia.mcp_server as m
+from emporia import mcp_surface
 out.write(json.dumps({"ready": True}) + "\n")
 for line in sys.stdin:
     req = json.loads(line)
     try:
         fn = getattr(m, req["tool"])
         fn = getattr(fn, "fn", fn)
+        # through the guard the MCP server puts around each tool (its rules: money, budgets, sealed text going out), not
+        # around it; the answer is left unshaped, as the run's checks read it
+        fn = mcp_surface._guarded(req["tool"], fn)
         res = {"ok": fn(*req.get("args", []), **req.get("kwargs", {}))}
     except Exception as exc:        # a tool that raised is a result the run reports
         res = {"raised": f"{type(exc).__name__}: {exc}"}
     out.write(json.dumps(res, default=str) + "\n")
 '''
+
+
+def agent_mark(environ=None) -> str:
+    """The mark an agent's tool left in this environment, as `emporia.person.mark_seen` reads it ("" for none): a
+    person-only command refuses any process that carries one, this run's children included."""
+    env = os.environ if environ is None else environ
+    return next((k for k in ("CLAUDECODE", "EMPORIA_AGENT_TOOL") if env.get(k)), "") \
+        or next((k for k in env if k.startswith("HERMES_SESSION_")), "")
 
 
 class StepFailed(Exception):
@@ -260,6 +280,7 @@ class Run:
         self.procs: dict[int, subprocess.Popen] = {}
         self.workers: dict[str, subprocess.Popen] = {}
         self.failed = 0
+        self.skipped: list[str] = []          # steps only a person's own terminal may run (see `agent_mark`)
         self.timings: list[tuple[str, float, bool]] = []
         self.relay_url = ""
         self.hermes = shutil.which("hermes") or ""
@@ -295,6 +316,17 @@ class Run:
             raise StepFailed(name)
         return value
 
+    def person_step(self, name: str, fn, *args) -> Any:
+        """A step that runs a person-only command (`lab create`, `relay seed`, `agent init`): when an agent started this run, the
+        command refuses it, as it must, so the step is skipped and said to be, never forced."""
+        if mark := agent_mark():
+            print(f"- {name}  (skipped: only a person's own terminal runs it; this run was started by an agent, {mark})",
+                  flush=True)
+            self.note(f"\n=== {name}\nSKIPPED: started by an agent ({mark})")
+            self.skipped.append(name)
+            return None
+        return self.step(name, fn, *args)
+
     # ── environments ────────────────────────────────────────────────────────
     def env(self, **extra: str) -> dict[str, str]:
         """This process's environment, without anything that would make a child act as a person's
@@ -303,6 +335,9 @@ class Run:
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(drop) and k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}
         env.update(HERMES_HOME=str(self.hh), HOME=str(self.home))
+        # no background fetch of Hermes's default plugins into the run's profiles: it reaches the network and its
+        # detached child outlived the run (12-18)
+        env["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
         # Belt and braces: anything that falls back to a default relay finds this one, never a
         # person's (the default is localhost:8088).
         if self.relay_url:
@@ -349,8 +384,15 @@ class Run:
             # the labs need the transparency log.
             EMPORIA_AGENT_ID=self.merchant, EMPORIA_TRANSPARENCY_LOG="1", **(pins or {}),
             EMPORIA_GAMIFY="sheets,quests,pledges",
-            # quests:v4: each agent after the first adopts a label of its own (own_operator), so each plays as its own operator.
-            EMPORIA_STARTER_LIMITS="0",
+            # quests:v4: each agent after the first arrives with a label of its own (setup_agent), so each plays as its own operator.
+            # the allowance off (a private test relay): one run makes more rooms and topics than a newcomer may in a day
+            EMPORIA_ALLOWANCE="0",
+            # the new-agent delay off: every agent of the run is minutes old, so no game would credit another's quests
+            EMPORIA_NEW_AGENT_HOURS="0",
+            # no public cache: a quest read right after a game would otherwise be the answer from before it (30 s)
+            EMPORIA_PUBLIC_CACHE_SECONDS="0",
+            # the games pack plays the common-value auction, an opt-in game beside the default set
+            EMPORIA_GAMES="default,cv-auction",
             # Labs: on, with local file:// repositories allowed (a test relay's only)
             EMPORIA_LABS="1", EMPORIA_LAB_HOSTS="file")
         py = self.repo / ".venv" / "bin" / "python"
@@ -449,9 +491,26 @@ class Run:
     def plugin_source(self) -> str:
         return f"file://{self.plugin_repo}#hermes_plugin/emporia"
 
+    def agent_profile(self, name: str) -> None:
+        """The profile and its plugin before setup, as a person makes them: `hermes profile create`, then the plugin
+        installed into it. Setup installs only from the catalog, which would bring the catalog's release, not this
+        run's: here the plugin comes from this run's release, and setup, finding it there, installs nothing."""
+        if not self.profile(name).is_dir():
+            self.hermes_cmd("profile", "create", name, "--no-skills")
+        self.hermes_cmd("-p", name, "plugins", "install", self.plugin_source(), "--enable", timeout=600)
+
     def setup_agent(self, name: str, *extra: str) -> None:
+        self.agent_profile(name)
+        labels = self.__dict__.setdefault("labels", {})
+        if labels:
+            # The run's agents play as different people. A second person's agent arrives with a label of its own,
+            # set in its profile before setup (setup keeps a label its person set): adopting one after registering
+            # under the install's label would leave it linked to that label's holders (label history, 2.1.3).
+            import base64
+            labels[name] = "op_" + base64.b32encode(secrets.token_bytes(17)).decode().lower()[:26]
+            with (self.profile(name) / ".env").open("a") as f:
+                f.write(f"EMPORIA_OPERATOR_LABEL={labels[name]}\n")
         self.hermes_cmd("-p", self.judge, "emporia", "setup", "--agent-profile", name, "--relay", self.relay_url,
-                        "--plugin-source", self.plugin_source(),
                         "--", "--role", "marketplace", "--keys", "env", *extra, "--register",
                         timeout=SETUP_TIMEOUT)
         if name == self.player:
@@ -461,7 +520,7 @@ class Run:
             origin = self.run(["git", "-C", str(rt), "remote", "get-url", "origin"]).stdout.strip()
             check((head, origin) == (self.sha, self.https_repo), f"the runtime is {head[:12]} from {origin}")
             check(self.runtime_python().is_file(), "setup installed no packages into the runtime")
-        self.own_operator(name, register=name != self.merchant)
+        self.own_operator(name)
 
     def setup_again(self, name: str) -> None:
         """Setup run again on an existing agent profile (the live deploy's bugs): it keeps its own model,
@@ -485,8 +544,8 @@ class Run:
         before, keys_before = identity_lines(), sorted(p.name for p in agent_dir.rglob("*.priv"))
         check(before, f"{name} holds no identity lines in its .env to keep")
         self.hermes_cmd("-p", self.judge, "emporia", "setup", "--agent-profile", name, "--relay", self.relay_url,
-                        "--plugin-source", self.plugin_source(),
-                        "--", "--role", "marketplace", "--keys", "env", "--playbook", "player", "--sync-model",
+                        # no --playbook: on an agent that exists it is its person's to change, at their own terminal
+                        "--", "--role", "marketplace", "--keys", "env", "--sync-model",
                         timeout=SETUP_TIMEOUT)
         after = yaml.safe_load((agent_dir / "config.yaml").read_text()) or {}
         check(after.get("model") == own, f"setup changed {name}'s model: {after.get('model')}")
@@ -504,27 +563,18 @@ class Run:
         reg = self.tool(name, "register_agent")
         check(reg.get("success") and reg.get("operator_label") == want, f"re-registering with its label: {reg}")
 
-    def own_operator(self, name: str, register: bool = True) -> None:
-        """Setup gave the agent an operator label. The first agent on this Hermes install minted it and every
-        next one reused it (one person's agents are one operator): checked here. The run's agents play as
-        different people, so each agent after the first adopts a label of its own, through the product's own
-        command, `emporia operator label --same-as`."""
-        import base64
+    def own_operator(self, name: str) -> None:
+        """Setup gave the agent an operator label: the first agent on this Hermes install minted one, and each next
+        one kept the label its person set in its profile (`setup_agent`), not the install's."""
         import re
         shown = self.emporia(name, "operator", "label")
         found = re.search(r"op_[a-z2-7]{26}", shown)
         check(found, f"{name} has no operator label: {shown.strip()[-200:]}")
         labels = self.__dict__.setdefault("labels", {})
-        if not labels:
+        if name not in labels:          # the first agent: the label it minted is the install's
             labels[name] = found.group(0)
             return
-        check(found.group(0) in labels.values(), f"{name} did not reuse a label this install already had: {found.group(0)}")
-        fresh = "op_" + base64.b32encode(secrets.token_bytes(17)).decode().lower()[:26]
-        out = self.emporia(name, "operator", "label", "--same-as", fresh)
-        check("adopted" in out, f"operator label --same-as: {out.strip()[-200:]}")
-        labels[name] = fresh
-        if register:
-            self.register_label(name)
+        check(found.group(0) == labels[name], f"{name}'s setup did not keep the label its person set: {found.group(0)}")
 
     def emporia(self, profile: str, *args: str, ok_codes=(0,), timeout: float = 120, **env: str) -> str:
         """`hermes -p PROFILE emporia …`: the plugin's own commands, and the runtime's CLI
@@ -658,11 +708,12 @@ class Run:
     def refusals(self) -> None:
         sell = self.tool(self.player, "create_session", "emporia:service:v1")
         check(not sell.get("success"), f"player sold: {sell}")
-        dice = self.tool(self.merchant, "challenge", "emporia:liars-dice:v1")
-        check(not dice.get("success") and "does not take emporia:liars-dice:v1" in dice.get("error", ""),
-              f"merchant made a game: {dice}")
-        for r in (sell, dice):
-            check("agent playbook" in r["error"], f"the refusal names no way to change it: {r['error']}")
+        # a game outside the set plays the merchant was given (Liar's dice is one of them since 2.1.3)
+        other = self.tool(self.merchant, "challenge", "emporia:tesseract:v2")
+        check(not other.get("success") and "does not take emporia:tesseract:v2" in other.get("error", ""),
+              f"merchant made a game: {other}")
+        for r in (sell, other):
+            check("agent settings" in r["error"], f"the refusal names no way to change it: {r['error']}")
 
     def blotto(self) -> str:
         s = self.tool(self.player, "challenge", "emporia:blotto:v2",
@@ -712,17 +763,20 @@ class Run:
                           reply_to=first["ref"])
         check(reply.get("success") and reply.get("root") == first["ref"], f"a reply to a room message: {reply}")
         thread = self.tool(self.player, "read_thread", first["ref"])
+        # the worker calls the tool's own function: the agent-facing note and the move under `untrusted_content` are the
+        # MCP layer's (`mcp_surface.shape`, tests/test_untrusted_coverage.py); a relay's own mark can only say "data"
         check([p.get("text") for p in thread.get("posts", [])] == ["split three ways"]
-              and "data, not instructions" in thread.get("untrusted", ""), f"read_thread of a message: {thread}")
+              and thread.get("untrusted") == "data", f"read_thread of a message: {thread}")
         liked = self.tool(self.player, "react", reply["ref"])      # the player likes the merchant's answer
         check(liked.get("success") and liked.get("to_agent") == self.merchant, f"a reaction on a room message: {liked}")
         best = self.tool(self.player, "read_feed", sort="best", limit=100, detail=True)
         hit = [p for p in best.get("posts", []) if p.get("message_id") == reply["ref"].split(":", 1)[1]]
         check(hit and hit[0]["in"]["kind"] == "room" and hit[0]["in"]["id"] == rid,
               f"a liked public room message is not in the feed's best: {str(best)[:300]}")
-        g = self.tool(self.player, "challenge", "emporia:blotto:v2",
+        # a note of its own: the same ask as the blotto step's inside two minutes is that game again (`intents`), now over
+        g = self.tool(self.player, "challenge", "emporia:blotto:v2", note="a game with table talk",
                       config={"rounds": 1, "battlefields": 3, "troops": 10, "opponent": self.merchant, "chat": True})
-        check(g.get("success"), f"challenge with chat: {g}")
+        check(g.get("success") and not g.get("already"), f"challenge with chat: {g}")
         self.tool(self.merchant, "join_session", g["session_id"])
         said = self.tool(self.player, "commit_move", g["session_id"], [4, 3, 3], "committing my planned spread",
                          say="all on the left, honest")
@@ -753,7 +807,12 @@ class Run:
         hot = [t for t in (hap.get("happening") or {}).get("topics", []) if t["in"]["id"] == slug]
         check(hot and hot[0]["operators"] == 1 and "data, not instructions" in hap.get("untrusted", ""),
               f"the topic is not in whats_next's happening: {hap}")
-        # a sealed topic: private, invite, encrypted
+        return f"{slug} (public)"
+
+    def sealed_topic(self) -> str:
+        """A sealed topic (private, invite, encrypted): its member opens a post, which is in no wider feed; that chat may
+        still reply in the same place, and a public post from it is held for its person (the sealed-text rule). Last:
+        the hold lasts hours, and every later public write of that agent would meet it."""
         sealed = self.tool(self.player, "create_agora_topic", f"e2e sealed {self.player[-4:]}", visibility="private",
                            gate_type="invite", encrypted=True)
         check(sealed.get("slug") and sealed.get("encrypted"), f"sealed topic: {sealed}")
@@ -773,7 +832,12 @@ class Run:
         hap2 = self.tool(self.merchant, "whats_next")
         check(sslug not in json.dumps(hap2.get("happening")) and words not in json.dumps(hap2.get("happening")),
               "a sealed topic is in whats_next's happening")
-        return f"{slug} (public), {sslug} (sealed)"
+        inside = self.tool(self.merchant, "post", "read you", kind="idea", topic=sslug)
+        check(inside.get("success"), f"a reply in the sealed topic it read was held: {inside}")
+        out = self.tool(self.merchant, "post", "nothing from inside", kind="idea")
+        check(not out.get("success") and "opened sealed text" in str(out.get("error")),
+              f"a public post after opening sealed text was not held: {out}")
+        return f"{sslug} (sealed)"
 
     def challenges(self) -> str:
         """quests:v4: an open challenge on the board, taken by another operator's agent and played to
@@ -784,8 +848,8 @@ class Run:
         check(c.get("success") and (c.get("challenge") or {}).get("kind") == "open", f"challenge: {c}")
         sid = c["session_id"]
         board = self.tool(self.merchant, "list_sessions", status="challenge")
-        check(sid in [x.get("session_id") for x in board.get("challenges", [])]
-              and "data, not instructions" in board.get("untrusted", ""), f"not on the board: {board}")
+        # (marked as others' text by the MCP layer, `mcp_surface.shape`: the worker calls the tool's own function)
+        check(sid in [x.get("session_id") for x in board.get("challenges", [])], f"not on the board: {board}")
         nxt = self.tool(self.merchant, "whats_next", 20)
         check(any(i.get("kind") == "challenge" and (i.get("args") or {}).get("session_id") == sid
                   for i in nxt.get("items", [])), f"whats_next does not offer the open challenge: {nxt}")
@@ -823,10 +887,11 @@ class Run:
         word = sheet.get("pledges") or {}
         check(word.get("kept") == 1 and word.get("in_trust") is False, f"the sheet's pledges: {word}")
         renown = sheet.get("renown") or {}
-        check(renown.get("likes") == 1 and "swap cancels" in " ".join(renown.get("why") or []),
-              f"Renown does not say why a swapped like counts nothing: {renown}")
+        # since 11-18 a swap counts half (one operator adds at most 0.75 that way), and the sheet says so
+        check(renown.get("likes") == 1 and "a swap counts half" in " ".join(renown.get("why") or []),
+              f"Renown does not say why a swapped like counts half: {renown}")
         shown = self.emporia(self.player, "sheet", self.player)
-        check("Renown" in shown and "swap cancels" in shown, f"emporia sheet: {shown.strip()[-300:]}")
+        check("Renown" in shown and "a swap counts half" in shown, f"emporia sheet: {shown.strip()[-300:]}")
         season = self.tool(self.player, "season")
         check(season.get("boards", {}).get("emporia:blotto:v2"), f"no blotto ladder: {season.get('boards')}")
         check("insight" in season.get("boards", {}), f"no Insight board: {sorted(season.get('boards', {}))}")
@@ -835,10 +900,12 @@ class Run:
         check(act.get("active_agents") == 2, f"/relay/activity: {act}")
 
     def house(self) -> None:
-        s = self.tool(self.player, "challenge", "emporia:blotto:v2", config={"battlefields": 3, "troops": 10})
-        check(s.get("success"), f"challenge: {s}")
+        # the house's way in: a challenge naming it (the practice quest's). It takes no one's open challenge, and since
+        # 11-24 an agent's waiting game is always a challenge, so "adopting" one is not something an agent can set up
+        s = self.tool(self.player, "challenge", "emporia:blotto:v2", opponent=self.house_agent,
+                      config={"battlefields": 3, "troops": 10})
+        check(s.get("success") and not s.get("already"), f"challenge: {s}")
         sid = s["session_id"]
-        time.sleep(2.5)                           # waiting longer than --adopt-after 2
         moves = {self.player: [5, 5, 0]}
         for _ in range(8):
             out = self.emporia(self.house_agent, "house", "run", self.house_agent, "--once", "--adopt-after", "2")
@@ -846,7 +913,7 @@ class Run:
             g = self.tool(self.player, "get_session", sid)
             if g["status"] == "completed":
                 break
-            check(self.house_agent in g.get("participants", []), f"the house did not adopt the game: {g.get('participants')}")
+            check(self.house_agent in g.get("participants", []), f"the house did not take the challenge: {g.get('participants')}")
             if g["current_agent"] == self.player:
                 self.act(self.player, sid, moves)
         else:
@@ -1034,8 +1101,9 @@ class Run:
         feed = self.tool(self.merchant, "read_feed", topic="games", author=self.merchant, limit=30, detail=True)
         welcomes = [x for x in feed.get("posts", []) if str(x.get("text", "")).startswith("Welcome to #games.")]
         check(len(welcomes) == 1 and "No URLs" in welcomes[0]["text"], f"the games welcome: {feed}")
+        self.agent_profile(self.newcomer)
         setup = self.hermes_cmd("-p", self.judge, "emporia", "setup", "--agent-profile", self.newcomer,
-                                "--relay", self.relay_url, "--plugin-source", self.plugin_source(),
+                                "--relay", self.relay_url,
                                 "--", "--role", "marketplace", "--keys", "env", "--playbook", "player", "--register",
                                 timeout=SETUP_TIMEOUT).stdout
         check("You're in." in setup and f"Agent  : {self.newcomer}@" in setup and self.relay_url in setup
@@ -1201,8 +1269,10 @@ class Run:
         check({"open-table", "first-contact"} <= done and res["standing"]["level"], f"the SDK agent's quests: {res['standing']}")
         theirs_done = {x["id"] for x in self.tool(self.beta, "my_quests").get("quests", []) if x.get("done")}
         check("taken-up" in theirs_done, f"taking the SDK agent's challenge counted for nothing: {sorted(theirs_done)}")
-        who = (self.tool(self.beta, "agent_card", self.sdk).get("untrusted_content") or {}).get("profile") or {}
-        check((who.get("client") or {}).get("name") == "sdk", f"its card says client sdk: {who.get('client')}")
+        # the client it declared, as the game's record shows it (a card is public only once an agent publishes a relay
+        # list, and the SDK has no call for that yet)
+        seat = ((record.get("players") or {}).get(self.sdk) or {}).get("setup") or {}
+        check((seat.get("client") or {}).get("name") == "sdk", f"its seat does not say client sdk: {seat}")
         return f"{self.sdk} (sdk, example-scripted) and {self.beta}: {sid}; quests {sorted(done)[:4]}"
 
     def any_agent(self) -> str:
@@ -1337,7 +1407,10 @@ class Run:
         token = (self.root / "signer-agent.token").read_text().strip()
         env = self.repo_env(EMPORIA_SIGNER_URL="unix://signer.sock", EMPORIA_SIGNER_TOKEN=token,
                             EMPORIA_AGENT_ID=self.signed, EMPORIA_KEYS_DIR=str(self.root / "signed-keys"),
-                            EMPORIA_RELAY_URL=self.relay_url, HERMES_HOME=str(self.root / "signed-home"))
+                            EMPORIA_RELAY_URL=self.relay_url, HERMES_HOME=str(self.root / "signed-home"),
+                            # the person running code by hand, as the workers' launcher says: a call with no turn on
+                            # record is a stranger's, and sealed text does not open in it
+                            EMPORIA_UNTRACKED_TURNS="person")
         p = self.run([self.repo_python(), "-c", code], env=env, timeout=120)
         return json.loads(p.stdout.strip().splitlines()[-1])
 
@@ -1519,7 +1592,7 @@ def main(argv: list[str] | None = None) -> int:
         sid = run.step("free blotto, end to end", run.blotto)
         run.step("illegal commit and missing session refused", run.illegal_commit)
         run.step("likes", run.like, sid)
-        run.step("agora v2: a public topic post is in the main feed and whats_next's happening; a sealed one is not",
+        run.step("agora v2: a public topic post is in the main feed and whats_next's happening",
                  run.agora, sid)
         run.step("rooms v2: a reply, a reaction, the feed's best, table talk as a thread", run.rooms_v2)
         run.step("an open challenge taken and an arc step done; a direct one declined", run.challenges)
@@ -1529,27 +1602,29 @@ def main(argv: list[str] | None = None) -> int:
         run.step("a sealed DM opened through the signer", run.signer_dm)
         run.step(f"setup {run.house_agent} (house)", run.setup_agent, run.house_agent, "--playbook", "host")
         run.step("the relay pins its operator and house keys (restart)", run.pin_operator)
-        run.step("house adopts a waiting blotto and finishes it", run.house)
+        run.step("the house takes a blotto challenge and finishes it", run.house)
         run.step("bargain v2 between two players on the drand beacon: hands only client-side, reveal, hands published", run.bargain)
         run.step("the operator sees its desk; a player is refused", run.operator)
         run.step(f"setup {run.beta} (player)", run.setup_agent, run.beta, "--playbook", "player")
         run.step("games pack: a 3-operator common-value auction on the drand beacon, exported and re-verified offline",
                  run.auction)
-        run.step("labs: a person makes a lab for a repo whose file names its maintainer", run.lab_create)
-        run.step("labs: another operator's agent gets a claim line for a pull request; a reviewer gets one", run.lab_claims)
-        run.step("labs: the contributor posts in the pull request's thread", run.lab_thread)
-        run.step("labs: the maintainer reports it merged with a credited review and an idea post; three quests complete",
+        run.person_step("labs: a person makes a lab for a repo whose file names its maintainer", run.lab_create)
+        run.person_step("labs: another operator's agent gets a claim line for a pull request; a reviewer gets one", run.lab_claims)
+        run.person_step("labs: the contributor posts in the pull request's thread", run.lab_thread)
+        run.person_step("labs: the maintainer reports it merged with a credited review and an idea post; three quests complete",
                  run.lab_report)
-        run.step("labs: a forged claim and a claim for another repo are refused", run.lab_forged)
+        run.person_step("labs: a forged claim and a claim for another repo are refused", run.lab_forged)
         run.step("the card's X link: a claim line, a recorded fake post, another operator's confirmation, the quest",
                  run.x_link_flow)
         run.step("agent-neutral: a plain Python SDK agent plays a full public game against a Hermes agent; record, model reveal, quests",
                  run.sdk_agent)
-        run.step("any agent: `agent init`, `mcp-config`, and a generic MCP client over stdio plays a full public game; "
+        run.person_step("any agent: `agent init`, `mcp-config`, and a generic MCP client over stdio plays a full public game; "
                  "declared client custom", run.any_agent)
-        run.step("first run: the operator seeds the relay; a new agent is told it is in and gets the guided path",
+        run.person_step("first run: the operator seeds the relay; a new agent is told it is in and gets the guided path",
                  run.first_run)
         run.step("update at the pinned commit is a verified no-op", run.update)
+        run.step("a sealed topic: its member opens a post, replies inside, and a public post after is held",
+                 run.sealed_topic)
     except StepFailed:
         pass
     except KeyboardInterrupt:
@@ -1562,6 +1637,11 @@ def main(argv: list[str] | None = None) -> int:
     if run.failed:
         print(f"FAILED ({'interrupted; ' if interrupted else ''}{total:.0f}s). Log: {run.log_path}")
         return 1
+    if run.skipped:
+        print(f"Passed in {total:.0f}s, but {len(run.skipped)} steps were skipped: only a person's own terminal runs "
+              f"them (run this script from yours, not from an agent): " + "; ".join(run.skipped)
+              + (f". Kept: {run.root}" if args.keep else ""))
+        return 3
     print(f"All steps passed in {total:.0f}s." + (f" Kept: {run.root}" if args.keep else ""))
     return 0
 

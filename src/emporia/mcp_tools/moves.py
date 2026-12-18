@@ -34,6 +34,14 @@ from emporia.mcp_tools.turns import (
 #: What a refusal on the local legality check knows: nothing was sent, and the game may have moved on because
 #: another turn of the same agent already moved (it is then recorded: the agent reads the game, never repeats it).
 _WITNESS_RETRIES = 3        # a move whose witness went stale (409 `table_changed`) is read and signed again this many times
+def _unwitnessed_why(sess: dict[str, Any], session_id: str, e: Exception) -> str:
+    """Why a move that needs a witness was not sent. An ended table (the relay's terminal statuses) shows no head to
+    witness: that is said, not "try again in a moment", which a model would repeat on a game that is over."""
+    if (status := str(sess.get("status") or "")) in ("completed", "abandoned"):
+        return f"this game has ended ({status}): there is no move to make in {session_id}. {_NOTHING_SENT}"
+    return str(e)
+
+
 _NOTHING_SENT = ("Nothing was sent. If another of your turns already made this move, it is recorded: read the "
                  "game again (get_session) before you try anything else")
 
@@ -222,7 +230,7 @@ def submit_action(
                     keeps, takes, me=aid)
             except turn_witness.Unwitnessed as e:      # a seat that signed the guard sends no act without a witness
                 if tries >= _WITNESS_RETRIES:
-                    return fail(str(e))
+                    return fail(_unwitnessed_why(sess, session_id, e))
                 sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid,
                                           timeout=10).json()          # read the head again, then once more
                 step_number = sess["step_number"]

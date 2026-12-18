@@ -74,6 +74,9 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     if opponent and not rematch_of:
         cfg["opponent"] = opponent
     out = ms._create_session(module_type=module_type, config=cfg)
+    if out.get("success") and out.get("already"):        # the same challenge a moment ago: that one stands
+        out["next"] = f"that challenge stands ({out.get('session_id')}): get_session shows who has joined"
+        return out
     if out.get("success"):
         ch = (out.get("config") or {}).get("challenge") or {}
         out["challenge"] = ch

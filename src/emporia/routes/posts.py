@@ -171,6 +171,10 @@ def _item(r, host: str, likes: int, replies: int, reactions: dict | None = None)
         "topic": r["topic"], "reply_to": r["reply_to"], "quote_of": r["quote_of"], "at": r["at"],
         "author_id": r["author_id"], "author_stable_id": r["author_stable_id"], "nonce": r["nonce"],
         "signature": r["signature"], "copy": bool(r["is_copy"]),
+        # additive (2.1.3): what a reader needs to check the post is its author's own word (`wire.post_verdict`) — the key
+        # it was signed with and the key log the relay recorded with it; the stable id vouches for both, not this relay
+        "author_public_key_hex": r["author_public_key_hex"], "key_log": json.loads(r["key_log_json"] or "[]"),
+        **({"signed_topic": r["signed_topic"]} if "signed_topic" in r.keys() and r["signed_topic"] else {}),
         "author_address": r["author_id"] if federated else address(r["author_id"], host),
         "author_fingerprint": fingerprint(r["author_public_key_hex"]),
         "origin_relay": r["origin_relay"], "elsewhere": federated,

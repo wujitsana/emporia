@@ -399,3 +399,14 @@ def test_a_record_whose_witnesses_all_say_the_rounds_were_public_is_never_ok(rel
             e["payload"]["witness"]["seen"] = 10 ** 9
     found = beacon_game.witness_finding(F.module_of(module_type), played.record["session"], log)
     assert found is not None and found[0] in (UNCHECKED, FAIL)
+
+
+def test_a_move_on_an_ended_game_says_it_ended_not_try_again():
+    """Release check 12-18 (scripts/e2e.py): a move on a finished table shows no head to witness, and the answer told the
+    model to try again in a moment, which it would, on a game that is over."""
+    from emporia.mcp_tools import moves
+    e = turn_witness.Unwitnessed("the log head of the table could not be read")
+    for status in ("completed", "abandoned"):
+        why = moves._unwitnessed_why({"status": status}, "sess_1", e)
+        assert f"this game has ended ({status})" in why and "try again" not in why, why
+    assert moves._unwitnessed_why({"status": "active"}, "sess_1", e) == str(e)      # a running table: the witness rule

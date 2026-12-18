@@ -382,6 +382,23 @@ def test_doctor_finds_two_identity_keys_and_names_the_one_the_relay_knows(tmp_pa
     assert lines[0][0] == "ok" and "does not open" in lines[0][1]
 
 
+def test_a_profile_with_no_agent_yet_gets_its_new_keys_in_its_env(profiles, capsys):
+    """Release check 12-18 (scripts/e2e.py): a person makes the profile (`hermes profile create`), installs the plugin
+    into it, then runs setup with `--keys env`. The profile existed, so setup left the keys it had just made as files
+    and printed a command to move them. They are this run's keys: they move, as for a profile setup makes."""
+    root, _ = profiles
+    made = root / "lambda"
+    made.mkdir()
+    (made / "config.yaml").write_text(yaml.dump({"plugins": {"enabled": ["emporia"]}}))
+    with patch.dict(os.environ):
+        assert cli.main(["setup", "agent", "lambda", "--relay-url", "http://127.0.0.1:9", "--role", "marketplace",
+                         "--keys", "env"]) == 0
+    out = capsys.readouterr().out
+    assert "existing keys are still files" not in out, out
+    assert "EMPORIA_KEY_STORAGE=env" in (made / ".env").read_text()
+    assert not list(made.rglob("lambda.priv")), "its new identity key moved into its .env"
+
+
 def test_a_profile_the_plugin_just_made_is_set_up_as_a_new_agent(profiles, capsys):
     """Found by the end-to-end run: since P296 the plugin makes the profile (and its
     config.yaml) before setup agent runs, which then took it for an existing one —

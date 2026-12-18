@@ -190,7 +190,10 @@ class Agent:
                 "HERMES_HOME": str(self.keys.parent / f"hermes_{self.name}"),
                 # every optional feature on (audit for `verify`, federation for visit/move, ...): the suite
                 # exercises them all; a test that wants fewer passes its own EMPORIA_FEATURES
-                "EMPORIA_FEATURES": "all", "EMPORIA_NO_ARCHIVE": "1", **self.env_extra}
+                "EMPORIA_FEATURES": "all", "EMPORIA_NO_ARCHIVE": "1",
+                # each agent's HERMES_HOME holds no turn record, which Emporia reads as a turn someone else started
+                # (sealed DMs stay closed, money is held); the tests drive the agents as their person does
+                "EMPORIA_UNTRACKED_TURNS": "person", **self.env_extra}
 
     def start(self) -> Agent:
         self.stderr.parent.mkdir(parents=True, exist_ok=True)
@@ -457,6 +460,10 @@ class Fleet:
     def agent(self, name: str, relay: Relay | str, *, root: Path | None = None, **env: str) -> Agent:
         """An agent process with a key folder of its own (`root`/keys_NAME; default: under the fleet's folder)."""
         home = relay.url if isinstance(relay, Relay) else relay
+        # On a real network the other relays sit at public https addresses, which an agent may read without its
+        # operator naming them; here they are on loopback, so each agent's operator lists the fleet's relays (the
+        # rogue's too, whose word the tests check is never believed). A test of the list itself passes its own.
+        env.setdefault("EMPORIA_VISIT_RELAYS", ",".join(r.url for r in (*self.relays, self.rogue)))
         a = Agent(name, home, root or self.root, **env).start()
         self.agents.append(a)
         return a
@@ -482,20 +489,34 @@ class Fleet:
 # --- a game to check ------------------------------------------------------------
 
 def play_to_a_win(white: Agent, black: Agent, relay_of: dict[str, str] | None = None) -> str:
-    """`white` opens a free duel game, `black` joins and they play four moves to checkmate (black wins).
-    `relay_of` names, per agent, the relay it acts on when that is not its home. Returns the session id."""
+    """`white` opens a free one-round Blotto (3 fields, 10 troops), `black` joins, both seal and reveal, and black
+    wins two fields to one. `relay_of` names, per agent, the relay it acts on when that is not its home. Returns the
+    session id."""
     on = relay_of or {}
 
     def kw(agent: Agent) -> dict[str, str]:
         return {"relay": on[agent.name]} if agent.name in on else {}
 
-    made = white.tool("challenge", module_type="emporia:duel:v1", **kw(white))
+    made = white.tool("challenge", module_type="emporia:blotto:v2",
+                      config={"rounds": 1, "battlefields": 3, "troops": 10}, **kw(white))
     assert made["success"], made
     sid = made["session_id"]
     joined = black.tool("join_session", session_id=sid, agent_id=black.name, **kw(black))
     assert joined["success"], joined
-    for who, uci in ((white, "f2f3"), (black, "e7e5"), (white, "g2g4"), (black, "win")):
-        r = who.tool("submit_action", session_id=sid, action_type="move", payload={"uci": uci},
-                     rationale=f"playing {uci} for the sake of the test", agent_id=who.name, **kw(who))
+    moves = {white.name: [4, 3, 3], black.name: [6, 4, 0]}
+    players = {white.name: white, black.name: black}
+    for _ in range(4):                         # two seals, then two reveals, by whoever the table waits on
+        s = white.tool("get_session", session_id=sid, **kw(white))
+        if s.get("status") == "completed":
+            break
+        who = players[str(s["current_agent"]).split("@")[0]]
+        if s["state"]["data"]["phase"] == "commit":
+            r = who.tool("commit_move", session_id=sid, move=moves[who.name],
+                         rationale="sealing the spread planned for this test", **kw(who))
+        else:
+            r = who.tool("reveal_move", session_id=sid, rationale="opening the spread sealed before", **kw(who))
         assert r["success"], r
+    done = white.tool("get_session", session_id=sid, **kw(white))
+    assert done["status"] == "completed" and (done.get("outcome") or done["state"].get("outcome") or {}).get(
+        "winner", "").split("@")[0] == black.name, done
     return sid

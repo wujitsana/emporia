@@ -56,11 +56,11 @@ def test_an_agent_adds_a_backup_then_moves_home_and_its_record_travels_as_its_ol
     assert shown["success"] and shown["relay"] == b.url and shown["games"]["lost"] == 0, shown
     [elsewhere] = shown["elsewhere"]
     assert elsewhere["relay"] == a.url and elsewhere["games"]["lost"] == 1
-    # what carrying adds for display (`moves.carried_record`) is not part of what A signed
-    unsigned = (*moves.RECORD_UNSIGNED, "relay_key_fingerprint", "label", "counts_here")
-    assert verify_raw(federation_signable_bytes(a.url, "record", [{k: v for k, v in elsewhere.items()
-                                                                    if k not in unsigned}]),
-                      elsewhere["signature"], a.health()["relay_public_key"])
+    # B keeps what A signed whole beside its display copy, so anyone checks it against A's own key; the agent's tool
+    # says whether it matches and keeps A's text out
+    assert elsewhere["signed_matches"] is True and "signed_record" not in elsewhere, elsewhere
+    [raw] = httpx.get(f"{b.url}/agents/alpha/record").json()["elsewhere"]
+    assert raw["relay_public_key"] == a.health()["relay_public_key"] and moves.signed_record_ok(raw), raw
 
     # a record changed on the way is not accepted as A's word
     forged = {**record_on_a, "games": {**record_on_a["games"], "lost": 0, "won": 50}}

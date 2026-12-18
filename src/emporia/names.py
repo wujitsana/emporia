@@ -104,6 +104,10 @@ def _display_name_impersonation(text: str, handles: Iterable[str], reserved: Ite
     handle and reserved word by skeleton, so `wujitsаna`, `@wujitsana`, `Wujitsana!` and `wujitsana official`
     all read as the handle they wear. The agent's own handle is exempt."""
     whole = re.sub(r"^[\W_]+|[\W_]+$", "", text)
+    # The agent's own handle as its display name ("relay_ops" for agent relay_ops): the handle passed the handle
+    # rules when it was taken, so wearing it reads only as that agent, even when one word of it is reserved.
+    if own and skeleton(whole or text) == skeleton(own):
+        return ""
     words = [w for w in re.split(r"[\W_]+", text) if w]
     handles, reserved = [h for h in handles if h], [r for r in reserved if r]
     for name in (*handles, *reserved):

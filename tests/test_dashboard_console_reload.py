@@ -175,7 +175,7 @@ second = load(2)                         # what Hermes 1.0.3 does after a plugin
 sock, secret = asyncio.run(second._ensure_console())
 pid2 = second._consoles[str(second._home())].proc.pid
 # read before this process exits: on exit each load's atexit stops the console it holds
-print(json.dumps({{"pid1": proc1.pid, "pid2": pid2, "first_running": proc1.poll() is None,
+print(json.dumps({{"pid1": proc1.pid, "pid2": pid2, "first_running": proc1.poll() is None, "sock": str(sock),
                   "up": asyncio.run(second._console_up(sock, secret))}}))
 ''')
     started: set[int] = set()        # every console this test made, by the pid it recorded or printed: all stopped at the end
@@ -188,7 +188,8 @@ print(json.dumps({{"pid1": proc1.pid, "pid2": pid2, "first_running": proc1.poll(
         started.update((r["pid1"], r["pid2"]))
         assert r["pid1"] != r["pid2"] and r["up"]
         assert not r["first_running"], "the first load's console is stopped before the second starts its own"
-        assert json.loads((runtime / record.PID_NAME).read_text())["pid"] == r["pid2"]
+        # recorded beside the socket: the configured folder, or the short one a deep temp path falls back to
+        assert json.loads((Path(r["sock"]).parent / record.PID_NAME).read_text())["pid"] == r["pid2"]
     finally:
         try:
             started.add(int(json.loads((runtime / record.PID_NAME).read_text())["pid"]))

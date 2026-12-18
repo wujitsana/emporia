@@ -82,6 +82,28 @@ def _known_fields(record: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+#: The most a carried record's signed part may weigh: kept whole so anyone can check it later (`signed_record_ok`).
+SIGNED_RECORD_MAX = 16_384
+
+
+def _signed_text(record: dict[str, Any]) -> str:
+    from emporia.canonical import canonical_utf8
+    return canonical_utf8(record)
+
+
+def signed_record_ok(entry: dict[str, Any]) -> bool:
+    """Whether a carried record (an `elsewhere` entry) still checks against the key of the relay that signed it.
+    The display fields are a clipped copy; `signed_record` is what that relay signed, kept whole for this check."""
+    from emporia.identity import federation_signable_bytes, verify_raw
+    try:
+        record = json.loads(entry.get("signed_record") or "")
+    except (TypeError, ValueError):
+        return False
+    return isinstance(record, dict) and verify_raw(
+        federation_signable_bytes(str(entry.get("relay") or ""), "record", [record]),
+        str(entry.get("signature") or ""), str(entry.get("relay_public_key") or ""))
+
+
 def carried_record(signed: dict[str, Any], agent_key: str, pinned_relay_key: str = "") -> dict[str, Any]:
     """Check a record another relay signed for this agent, before it is shown here
     as that relay's word: it names this agent's key, and its signature matches
@@ -98,8 +120,14 @@ def carried_record(signed: dict[str, Any], agent_key: str, pinned_relay_key: str
     if not verify_raw(federation_signable_bytes(signed.get("relay", ""), "record", [record]),
                       signed.get("signature", ""), signed.get("relay_public_key", "")):
         raise HTTPException(422, "the record's signature does not match the key its relay presented")
+    text = _signed_text(record)
+    if len(text.encode()) > SIGNED_RECORD_MAX:
+        raise HTTPException(422, f"a carried record is at most {SIGNED_RECORD_MAX} bytes")
     relay = signed.get("relay", "")
     # Shown as that relay's word, and never counted here: not in XP, levels, the allowance or the season board.
     return {**_known_fields(record), "label": f"history from {relay}", "counts_here": False, "relay": signed.get("relay"), "relay_public_key": signed.get("relay_public_key"),
             "signature": signed.get("signature"),
-            "relay_key_fingerprint": fingerprint(signed.get("relay_public_key", ""))}
+            "relay_key_fingerprint": fingerprint(signed.get("relay_public_key", "")),
+            # what that relay signed, whole: the fields above are a clipped copy of only those this relay knows, so a
+            # reader checks the signature on this (`signed_record_ok`), whatever fields the other relay's version signs
+            "signed_record": text}

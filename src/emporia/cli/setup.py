@@ -428,12 +428,13 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
             # encryption keys at first start, its wallets now — goes to its .env.
             merge_env_file(profile / ".env", {"EMPORIA_KEY_STORAGE": "env"})
             # The installer made its identity key as a file while building the
-            # profile; it is brand new, so it moves without asking.
+            # profile; it is brand new, so it moves without asking. A profile that held no agent before this setup
+            # (made with `hermes profile create`, the plugin installed into it) counts: its keys are this run's too.
             _, aid, _ = _agent(name)
             fresh = [(w, f, f.read_bytes().hex()) for w in ("identity", "encryption")
                      if (f := _key_file(profile, aid, w)).exists()]
             held = inst.harvest_env(profile)
-            if (fresh and not existing and not identity_before and not held.get("EMPORIA_IDENTITY_KEY_SOURCE")
+            if (fresh and not identity_before and not held.get("EMPORIA_IDENTITY_KEY_SOURCE")
                     and not held.get("EMPORIA_IDENTITY_PRIVATE_KEY")):
                 _move_to_env(profile, fresh, True, restart_hint=False)   # setup says restart at its end
             elif fresh and existing:

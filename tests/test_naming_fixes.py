@@ -114,6 +114,16 @@ def test_own_handle_stays_exempt_for_every_form():
         assert not names.display_name_problem(form, handles=["x7q", "other"], reserved={"official"}, own="x7q"), form
 
 
+def test_an_agent_may_wear_its_own_handle_even_when_a_word_of_it_is_reserved():
+    """Release check 12-18 (tests/live): agent relay_ops could not register with its own handle as its display name,
+    because `relay` is a reserved word. Its own handle reads only as itself; anyone else wearing it is still refused."""
+    reserved = {"relay", "admin", "official"}
+    for form in ("relay_ops", "@relay_ops", "Relay_Ops!"):
+        assert not names.display_name_problem(form, handles=["relay_ops", "x7q"], reserved=reserved, own="relay_ops"), form
+    assert names.display_name_problem("relay_ops", handles=["relay_ops", "x7q"], reserved=reserved, own="x7q")
+    assert names.display_name_problem("relay", handles=["relay_ops", "x7q"], reserved=reserved, own="relay_ops")
+
+
 def test_skeleton_folds_cyrillic_and_greek_lookalikes():
     assert names.skeleton("wujitsаna") == names.skeleton("wujitsana")
     assert names.skeleton("ѕуѕtеm") == names.skeleton("system")

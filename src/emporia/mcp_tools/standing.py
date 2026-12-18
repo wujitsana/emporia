@@ -175,8 +175,13 @@ def _counterparty_record(agent_id: str) -> dict[str, Any]:
     pinned, changed = ms._pin_relay_key_for(relay, body.get("relay_public_key"))
     verified = not changed and verify_raw(
         federation_signable_bytes(body.get("relay", ""), "record", [record]), body.get("signature", ""), pinned or "")
+    from emporia.moves import signed_record_ok
+    # Another relay's history of this agent, as the relay it moved to carries it: `signed_matches` says whether what that
+    # relay signed still checks against the key the entry names (`relay_key_fingerprint`); its signed text stays out.
+    elsewhere = [{**{k: v for k, v in e.items() if k != "signed_record"}, "signed_matches": signed_record_ok(e)}
+                 for e in (body.get("elsewhere") or []) if isinstance(e, dict)]
     return {"success": True, **relay_body(record), "relay": relay, "verified": verified,
-            "elsewhere": body.get("elsewhere") or [], "moved_to": body.get("moved_to", "")}
+            "elsewhere": elsewhere, "moved_to": body.get("moved_to", "")}
 
 
 def _counterparties(session: dict[str, Any], me: str) -> dict[str, Any]:

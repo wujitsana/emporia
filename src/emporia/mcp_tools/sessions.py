@@ -65,6 +65,19 @@ def _relay_wide() -> list[dict[str, str]]:
         return []
 
 
+def _has_ended(session_id: Any, aid: str) -> bool:
+    """Whether the relay says this game has ended (its terminal statuses). Unreadable: False, so a repeat stays a repeat."""
+    if not isinstance(session_id, str) or not session_id:
+        return False
+    try:
+        from emporia import relay_answer
+        r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
+        got = relay_answer.parse(r.status_code, r.headers.get("content-type", "application/json"), r.text)
+        return relay_answer.ok_dict(got.status, got.data).get("status") in ("completed", "abandoned")
+    except Exception:  # noqa: BLE001 - a game that cannot be read is not known to have ended
+        return False
+
+
 @_relay_aware
 def create_session(
     module_type: str,
@@ -169,8 +182,12 @@ def _create_session(
             return fail(why)
     # IDEMP: the same game asked twice inside two minutes is made once (a retry reuses the first try's nonce and time,
     # so the relay's duplicate refusal says it landed, and the game's id, computed from the nonce, is the same)
-    act = intents.once(aid, relay, "create_session", module_type,
-                       [config or {}, payment_mode, price, currency])
+    meaning = [config or {}, payment_mode, price, currency]
+    act = intents.once(aid, relay, "create_session", module_type, meaning)
+    if act.done and _has_ended(act.answer().get("session_id"), aid):
+        # the game asked a moment ago is over (a one-round game is): the same ask again is another game, not a repeat
+        act.forget()
+        act = intents.once(aid, relay, "create_session", module_type, meaning)
     if act.done:
         return act.answer()
     try:

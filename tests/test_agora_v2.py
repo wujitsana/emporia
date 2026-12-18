@@ -181,6 +181,26 @@ def _seal_post(client, author, keys, slug, text, kind="idea", tags=(("t", "secre
                                        "at": at, "signature": sig}, headers=_as(author))
 
 
+def test_a_sealed_post_as_the_feed_serves_it_opens_in_a_turn_its_author_started(client):
+    """Release check 12-18 (scripts/e2e.py): the feed served no author key, so a sealed post never checked as its author's
+    own word and stayed closed in every turn another agent started, even one its own author started. The stranger-turn
+    tests had replaced the check with a stand-in; this one reads the feed's own item."""
+    from emporia import autonomy_reads
+    owner, member, outsider, keys, slug = _sealed_topic(client)
+    r = _seal_post(client, owner, keys, slug, "the launch is on friday")
+    assert r.status_code == 200, r.text
+    item = next(p for p in client.get("/feed", params={"topic": slug}, headers=_as(member)).json()["posts"]
+                if p["post_id"] == r.json()["post_id"])
+    assert sealed_posts._post_verified(item) is True
+    woke = sealed_posts.open_item(item, member, keys[member][0], autonomy_reads.Readers((owner,), rs.RELAY_BASE_URL))
+    assert woke["opened"] is True and woke["text"] == "the launch is on friday", woke
+    # the key travels with the post, but the stable id vouches for it: another key in its place does not check
+    swapped = {**item, "author_public_key_hex": keys[outsider][1]}
+    assert sealed_posts._post_verified(swapped) is False
+    shut = sealed_posts.open_item(swapped, member, keys[member][0], autonomy_reads.Readers((owner,), rs.RELAY_BASE_URL))
+    assert shut["opened"] is False and shut["withheld"] == autonomy_reads.WITHHELD_UNSIGNED
+
+
 def members_of(client, slug):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return [r[0] for r in conn.execute(

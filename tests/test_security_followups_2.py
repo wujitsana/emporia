@@ -84,7 +84,11 @@ def test_the_runner_names_its_profile_in_its_command_line(tmp_path, monkeypatch)
     {"command": "ls keys", "workdir": "~/.hermes"},
     {"path": "/home/a/.hermes/./keys/b.json"},
 ])
-def test_the_key_guard_matches_paths_as_they_resolve(args):
+def test_the_key_guard_matches_paths_as_they_resolve(args, tmp_path, monkeypatch):
+    # A workdir is read where it stands, and one that does not exist as the nearest folder that does: so `~/.hermes`
+    # exists here, as on any machine where keys can be under it (alone, a fresh test home has none).
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".hermes").mkdir()
     r = guard.pre_tool_call("terminal", args)
     assert r and r["action"] == "block", args
 

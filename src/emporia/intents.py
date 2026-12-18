@@ -234,6 +234,10 @@ class Act:
         """The relay refused it: a corrected retry is a new act."""
         self._write(None)
 
+    def forget(self) -> None:
+        """What landed no longer answers this ask (a game that has since ended): the next ask like it is a new act."""
+        self._write(None)
+
     def verdict(self, status: int, detail: Any = None, /, **ids: Any) -> str:
         """Settle the act from the relay's status (and its `detail`): "landed" (2xx), "duplicate" (409 with
         `ERR_DUPLICATE_NONCE` on an act with an earlier try on record: that try landed; `duplicate` is set and `answer()` is the result), "refused" (any

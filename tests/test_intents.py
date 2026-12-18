@@ -297,6 +297,37 @@ def test_a_game_asked_twice_is_made_once_with_one_id(relay, monkeypatch):
     assert second["session_id"] == wire.session_id_for(relay.objects["sessions"][0]["nonce"])
 
 
+def test_the_same_game_asked_again_after_it_ended_is_a_new_game(relay, monkeypatch):
+    """Release check 12-18 (scripts/e2e.py): a one-round game asked for, played out and asked for again inside the window
+    came back as `already` with the finished game, and the challenge said to wait for the opponent to join it. A game the
+    relay says has ended answers no ask: the same ask again makes another. A running one is still the same ask."""
+    from emporia.mcp_tools import sessions
+    monkeypatch.setattr(ms, "_offer_session", lambda *a, **k: False)
+    monkeypatch.setattr(ms, "_playbook_refusal", lambda *a, **k: None)
+    monkeypatch.setattr(ms, "_open_games_refusal", lambda *a, **k: None)
+    status: dict[str, str] = {}
+    real = relay.request
+
+    def request(method, url, agent_id="", json=None, timeout=0, **kw):
+        sid = url.removeprefix(BASE + "/sessions/")
+        if method.lower() == "get" and sid in status:
+            return httpx.Response(200, json={"session_id": sid, "status": status[sid]}, request=httpx.Request("GET", url))
+        return real(method, url, agent_id=agent_id, json=json, timeout=timeout, **kw)
+
+    monkeypatch.setattr(ms, "_bearer_request", request)
+    first = sessions._create_session("emporia:blotto:v2", agent_id=AID)
+    status[first["session_id"]] = "active"
+    again = sessions._create_session("emporia:blotto:v2", agent_id=AID)
+    assert again.get("already") is True and again["session_id"] == first["session_id"]
+    for ended in ("completed", "abandoned"):
+        status[again["session_id"]] = ended
+        new = sessions._create_session("emporia:blotto:v2", agent_id=AID)
+        assert new["success"] is True and not new.get("already") and new["session_id"] != again["session_id"], new
+        status[new["session_id"]] = "active"
+        again = new
+    assert relay.count("sessions") == 3
+
+
 # ---- the property ----------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("seed", range(40))

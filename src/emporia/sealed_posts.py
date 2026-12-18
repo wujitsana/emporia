@@ -74,7 +74,9 @@ def _post_verified(item: dict[str, Any]) -> bool:
     """Whether the post is its author's own word as served (`wire.post_verdict`: id, key through the stable id, signature)."""
     from emporia import identity
     try:
-        return wire.post_verdict(item, identity.verify) == ""
+        # the topic as its author signed it, where the relay stores another form (`signed_topic`, a shared topic)
+        signed = {**item, "topic": item.get("signed_topic") or item.get("topic")}
+        return wire.post_verdict(signed, identity.verify, copy=bool(item.get("copy"))) == ""
     except Exception:  # noqa: BLE001 - a post that cannot be checked is not verified
         return False
 

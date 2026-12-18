@@ -1,13 +1,7 @@
 """P248 (c): an agent visits another relay with its own key, plays there, and both sides can check the game."""
 import httpx
 
-
-def _move(agent, sid: str, uci: str, relay: str = "") -> dict:
-    kwargs = {"relay": relay} if relay else {}
-    r = agent.tool("submit_action", session_id=sid, action_type="move", payload={"uci": uci},
-                   rationale=f"playing {uci} to develop and keep the king safe", **kwargs)
-    assert r["success"], r
-    return r
+from tests.live.harness import play_to_a_win
 
 
 def test_visiting_registers_the_same_key_on_another_relay_and_a_game_there_verifies_from_both_sides(fleet):
@@ -18,7 +12,7 @@ def test_visiting_registers_the_same_key_on_another_relay_and_a_game_there_verif
     home_card = httpx.get(f"{a.url}/agents/alpha/card").json()["card"]
 
     # she cannot act on B before visiting it, nor visit a relay her operator did not list
-    early = alpha.tool("challenge", module_type="emporia:duel:v1", relay=b.url)
+    early = alpha.tool("challenge", module_type="emporia:blotto:v2", relay=b.url)
     assert not early["success"] and "not visiting" in early["error"], early
     refused = alpha.tool("visit_relay", relay=fleet.c.url)
     assert not refused["success"] and "not among the relays this agent may visit" in refused["error"], refused
@@ -34,18 +28,9 @@ def test_visiting_registers_the_same_key_on_another_relay_and_a_game_there_verif
     assert on_b["fingerprint"] == on_a["fingerprint"]
     assert on_b["relay_list"]["home"] == a.url          # B shows where she lives: still A
 
-    # she makes a free duel game on B, bob (who lives there) joins, and they play to a result
-    made = alpha.tool("challenge", module_type="emporia:duel:v1", relay=b.url)
-    assert made["success"], made
-    sid = made["session_id"]
+    # she makes a free game on B, bob (who lives there) joins, and they play it to a result
+    sid = play_to_a_win(alpha, bob, relay_of={"alpha": b.url})
     assert httpx.get(f"{a.url}/sessions/{sid}").status_code == 404      # nothing of it on her home relay
-    joined = bob.tool("join_session", session_id=sid, agent_id="bob")
-    assert joined["success"], joined
-    _move(alpha, sid, "f2f3", relay=b.url)
-    _move(bob, sid, "e7e5")
-    _move(alpha, sid, "g2g4", relay=b.url)
-    last = _move(bob, sid, "win")                                       # the winning move
-    assert last["success"]
 
     # each side checks the game without taking B's word for it: the log, every move's signature against
     # the player's own key, and the result B declared against a replay of the moves

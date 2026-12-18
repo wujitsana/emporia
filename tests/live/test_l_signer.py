@@ -10,7 +10,7 @@ import signal
 import time
 from pathlib import Path
 
-from emporia import cli
+from emporia import cli, networks
 from emporia.key_source import unset_env_lines
 from conftest import payee_for
 from tests.live.harness import free_port
@@ -31,7 +31,7 @@ PAY = ("import json, os\nfrom emporia import agent_wallet as w\n"
 def _challenge(cents: int) -> dict:
     return {"x402": {"x402Version": 2, "resource": {"url": "http://relay/game"},
                      "accepts": [{"scheme": "exact", "network": "eip155:84532", "amount": str(cents * 10_000),
-                                  "payTo": "0x" + "11" * 20, "maxTimeoutSeconds": 60, "asset": "0x" + "22" * 20,
+                                  "payTo": "0x" + "11" * 20, "maxTimeoutSeconds": 60, "asset": networks.NETWORKS["eip155:84532"].usdc,
                                   "extra": {"name": "USDC", "version": "2"}}]},
             "payee": PAYEE}
 
@@ -82,8 +82,9 @@ def test_a_wallet_moves_behind_the_signer_pays_waits_for_approval_and_comes_back
     assert run("setup", "agent", "alpha", "--keys", "files", "--wallet", "--max-daily-cents", "700")[0] == 0
     monkeypatch.setattr(cli, "_TTY", True)                 # from here, the person's own terminal
     prof, key_dir = root / "alpha", root / "alpha" / "home" / ".hermes" / "keys"
-    unattended = pay(50, as_person=False)               # the money guard holds without the person's say-so
-    assert not unattended["ok"] and "unattended turn" in unattended["error"], unattended
+    # An unattended turn spends only its testnet allowance (100 cents a day by default): past it, the guard holds.
+    unattended = pay(150, as_person=False)
+    assert not unattended["ok"] and "daily allowance" in unattended["error"], unattended
     first = pay(50)
     assert first["ok"] and not first["signer"], first
     address = first["address"]
