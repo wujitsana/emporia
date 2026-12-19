@@ -258,7 +258,8 @@ def test_a_2_1_2_agent_is_not_offered_a_table_of_a_game_that_needs_2_1_3(client,
         facts = client.get(f"/agents/{who}/next", headers=_hdr(who)).json()
         assert (sid in [c["session_id"] for c in facts["challenges"]]) is sees, who
         assert (plain["session_id"] in [w["session_id"] for w in facts["waiting"]]) is sees, who
-        assert not any("join_session" in t for t in facts["tries"]) or sees
+        # its own two tables (a table another test left open on the shared relay is another game's: CI part 2, 12-19)
+        assert not any(f'"{s}"' in t for t in facts["tries"] for s in (sid, plain["session_id"])) or sees
 
 
 def test_an_invite_to_such_a_table_is_not_a_join_for_a_2_1_2_agent_but_says_to_update(client, monkeypatch):

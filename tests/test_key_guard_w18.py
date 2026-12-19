@@ -6,6 +6,7 @@ probe at d78d6bc4 (approve in a person's turn where 7e7d1bf9 blocked). Both load
 """
 from __future__ import annotations
 
+import os
 import time
 
 import pytest
@@ -241,8 +242,12 @@ def test_a_word_the_shell_builds_where_it_can_be_the_door_is_still_unknown(guard
 
 def test_hermes_as_a_folder_or_a_host_does_not_make_a_variable_command_word_unknown(guard, world):
     """Red by probe at d78d6bc4 (approve): `hermes` as a substring anywhere armed the rule. `hermes_backup`-like words still arm it."""
+    # a folder named hermes that exists here: /opt/hermes is one only where Hermes is installed there (CI's runner has none, and
+    # a path that is no folder can be the hermes program: `./run_*.sh /opt/hermes` was asked there, CI 12-19)
+    folder = os.path.join(world.root, "opt", "hermes")
+    os.makedirs(folder, exist_ok=True)
     for c in FOLDER_NOT_COMMAND:
-        assert verdict(guard, c) is None, c
+        assert verdict(guard, c.replace("/opt/hermes", folder)) is None, c
     assert verdict(guard, "$CC -o hermes_test test.c") is None           # (a compile line names no row of the CLI)
     assert verdict(guard, "$EDITOR ~/.hermes/SOUL.md") == "block"          # the character file is the person's: opened by an editor it is a write
     assert verdict(guard, "hermes {backup,}") == "block"                  # `{backup,}` is `backup` and nothing: the person-only row

@@ -24,7 +24,10 @@ import os
 import re
 from urllib.parse import unquote
 import shlex
+import platform
 import stat
+import struct
+import sys
 import warnings
 
 try:
@@ -396,8 +399,46 @@ MAX_RUN_FILE_BYTES = 65_536
 MAX_RUN_TOTAL_LINES = 3000
 #: Interpreters whose language the guard does not parse: a file they run is scanned for the paths it spells.
 OTHER_LANGUAGES = frozenset("perl ruby node nodejs deno bun php lua luajit tclsh wish rscript osascript awk gawk mawk nawk".split())
-#: The magic numbers of compiled programs (ELF, Mach-O, PE, wasm): such a file is not text the guard reads.
-BINARY_MAGIC = (b"\x7fELF", b"MZ", b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa", b"\x00asm")
+#: The ELF machine number of this host's CPU (`e_machine`): a program built for another CPU does not load here. None: a CPU
+#: this table does not name: no file there is taken to be a program, so each is read as text.
+_ELF_MACHINE = {"x86_64": 62, "amd64": 62, "aarch64": 183, "arm64": 183, "i386": 3, "i686": 3, "armv7l": 40, "armv6l": 40,
+                "riscv64": 243, "ppc64le": 21, "ppc64": 21, "s390x": 22}.get(platform.machine().lower())
+#: The ELF class of this machine's programs: 2 for 64-bit, 1 for 32-bit.
+_ELF_CLASS = 2 if struct.calcsize("P") == 8 else 1
+#: How much of a file's start the program check reads (an ELF header is 64 bytes, a Mach-O one 28).
+PROGRAM_HEAD = 64
+
+
+def _loads_as_program(head: bytes, size: int) -> bool:
+    """Whether this machine's kernel runs the file as a compiled program: on Linux an ELF header for this CPU, an executable
+    or a shared object, whose program headers fit in the file; on macOS a Mach-O executable (or a universal one). A file
+    that only starts like one (`MZ=1`, `\\x7fELF` and then shell lines) fails to load, and the shell (or glibc's execvp, for
+    `env ./f`, `timeout 5 ./f`) then runs it as a script: that file is read as text (review 12-19). A real program that
+    passes is not judged by its bytes; the signer and a separate OS user keep keys from what a program does."""
+    if sys.platform.startswith("linux"):
+        # this machine's word size and a CPU the table names: an ELF of another class or CPU does not load (review 12-19)
+        if _ELF_MACHINE is None or len(head) < 64 or head[:4] != b"\x7fELF" or head[4] != _ELF_CLASS or head[5] not in (1, 2) \
+                or head[6] != 1:
+            return False
+        end = "<" if head[5] == 1 else ">"
+        e_type, e_machine, e_version = struct.unpack_from(end + "HHI", head, 16)
+        if e_type not in (2, 3) or e_version != 1 or (_ELF_MACHINE is not None and e_machine != _ELF_MACHINE):
+            return False
+        if head[4] == 2:
+            (phoff,) = struct.unpack_from(end + "Q", head, 32)
+            phentsize, phnum = struct.unpack_from(end + "HH", head, 54)
+            want = 56
+        else:
+            (phoff,) = struct.unpack_from(end + "I", head, 28)
+            phentsize, phnum = struct.unpack_from(end + "HH", head, 42)
+            want = 32
+        return phentsize == want and phnum >= 1 and phoff + phnum * phentsize <= size
+    if sys.platform == "darwin":
+        if len(head) >= 16 and struct.unpack_from("<I", head)[0] in (0xFEEDFACF, 0xFEEDFACE):         # a Mach-O, little-endian
+            return struct.unpack_from("<I", head, 12)[0] == 2                        # MH_EXECUTE
+        if len(head) >= 8 and struct.unpack_from(">I", head)[0] in (0xCAFEBABE, 0xCAFEBABF):
+            return 1 <= struct.unpack_from(">I", head, 4)[0] <= 30                   # a universal binary (a Java class is not)
+    return False
 
 
 def _files_run(reading, ctx: Context, depth: int) -> list:
@@ -417,12 +458,13 @@ def _files_run(reading, ctx: Context, depth: int) -> list:
         targets, held = _run_targets(call, ctx)
         out += held
         for full, how, folder in targets:
-            if full in seen["files"]:
+            # a file run as a program and the same file handed to an interpreter are two reads (`./f; sh ./f`: review 12-19)
+            if (full, how) in seen["files"]:
                 continue
-            seen["files"].add(full)
-            body = _read_run_file(full)
+            seen["files"].add((full, how))
+            body = _read_run_file(full, run_as_program=how == "head")
             if body is None:
-                continue                                        # a compiled program, or no regular file: not a text the guard reads
+                continue                                        # a compiled program run as one, or no regular file: not a text the guard reads
             tag = v.digest_text(full + chr(0) + (body or ""))
             if depth >= MAX_RUN_DEPTH or len(seen["files"]) > MAX_RUN_FILES:
                 if body and _over_keys(body):                   # a chain padded past the guard's depth still never reaches the keys
@@ -637,9 +679,12 @@ def _call_base(call, ctx: Context) -> str | None:
     return folder
 
 
-def _read_run_file(full: str):
-    """The text of a file a call runs: None for a compiled program (its magic number) or no regular file, False when it cannot be read
-    whole (past gf.MAX_BODY, or it changed while read). NUL bytes are dropped, as a shell drops them from a script it reads."""
+def _read_run_file(full: str, run_as_program: bool = False):
+    """The text of a file a call runs: None for no regular file, or for a compiled program this machine loads
+    (`_loads_as_program`) the call runs as the command word, at any size (an interpreter is several MiB). False when it cannot be read whole (past gf.MAX_BODY, or it changed
+    while read). NUL bytes are dropped, as a shell drops them from a script it reads. A file an interpreter is handed (`sh FILE`,
+    `. FILE`, `python FILE`) is read as the text it reads, whatever its first bytes: a magic number there is no program, and a
+    file that only starts like one was skipped unread (release check 12-19)."""
     try:
         if not os.path.isfile(full):
             return None
@@ -651,26 +696,50 @@ def _read_run_file(full: str):
         if not stat.S_ISREG(st.st_mode):
             return False                                    # a FIFO or a device swapped in after the check: never waited on
         size = st.st_size
-        if size > gf.MAX_BODY:
-            return False
         with os.fdopen(fd, "rb") as handle:
             fd = -1
-            raw = handle.read(size + 1)
+            # the program check before the size: a compiled program is no text the guard reads, however large (an
+            # interpreter is several MiB: `.venv/bin/python` was asked about as unreadable, release check 12-19)
+            head = handle.read(PROGRAM_HEAD)
+            if run_as_program and _loads_as_program(head, size):
+                return None
+            if size > gf.MAX_BODY:
+                return False
+            raw = head + handle.read(max(0, size + 1 - len(head)))       # (a size of 0 at fstat that has bytes: never all of it)
     except (OSError, ValueError):
         return False
     finally:
         if fd >= 0:
             os.close(fd)
-    if raw.startswith(BINARY_MAGIC):
-        return None
     if len(raw) > size:
         return False                                        # it grew while read
     return raw.replace(b"\0", b"").decode("utf-8", "replace")
 
 
+#: Programs that never write a file they are given (they read it, list it, or change only its mode or time): a name in their words is
+#: no file made. Any other program may write what it is given (`sed w`, `curl -o`, `python3 gen.py out.sh`), so its words count.
+_NAMES_NOT_MADE = frozenset("cat ls head tail grep egrep fgrep rg wc stat file diff cmp md5sum sha1sum sha256sum sha512sum "
+                            "test [ chmod chown chgrp touch realpath readlink basename dirname which type du echo printf pwd true "
+                            "false mkdir".split())
+#: (`less -o FILE` logs its input to FILE, and `git diff|log|show --output=FILE` writes one: neither is here, review 12-19.)
+_GIT_NAMES_NOT_MADE = frozenset(("add", "status", "blame", "ls-files"))
+
+
+def _names_made(call) -> bool:
+    """Whether the words of this call can name a file it makes. A wrapper's words are the call it runs, which is read as its own call
+    (`timeout 5 python3 job.py` made no job.py: release check 12-19)."""
+    if call.kind in ("data", "wrapper") or call.program in _NAMES_NOT_MADE:
+        return False
+    if call.program == "git":
+        sub = next((x.text for x in call.argv if x.spelled and not x.text.startswith("-")), None)
+        return sub not in _GIT_NAMES_NOT_MADE
+    return True
+
+
 def _made_then_run(reading, ctx: Context) -> list:
     """A file one statement of the text made by a program whose output the guard cannot see (sed w, tee, cp, a redirect of a command) and a
-    later statement runs: what the file holds is unread, so the person is asked (a block where nobody answers)."""
+    later statement runs: what the file holds is unread, so the person is asked (a block where nobody answers). Running a file does not
+    make it: a run's own file is not counted, nor the words of a call that cannot write what it names (`_names_made`)."""
     named: set = set()
     out: list = []
     for call in reading.calls:
@@ -679,14 +748,17 @@ def _made_then_run(reading, ctx: Context) -> list:
             run = next((x.text for x in call.argv if x.spelled and not x.text.startswith("-")), None)
         if run and run in named:
             out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", f"{run}, made and run in one text"))
-        if call.kind == "data":
+        # a data call's text is read where it is written, unless a word of it is no text the guard has (echo of a download's output)
+        if call.kind == "data" and all(x.spelled for x in call.argv):
             continue
         for r in call.redirs:
             if r.op.startswith(">") and r.ptarget is not None:
                 named.update(r.ptarget.texts)
+        if not _names_made(call):
+            continue
         for val in call.argv:
             for t in val.texts:
-                named.update(w for w in t.replace(";", " ").split() if "." in w and "/" not in w[:1])
+                named.update(w for w in t.replace(";", " ").split() if "." in w and "/" not in w[:1] and w != run)
     return out
 
 

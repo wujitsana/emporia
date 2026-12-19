@@ -93,9 +93,19 @@ def answer_hash(text) -> str:
 
 # -- the rows ---------------------------------------------------------------------------------------------------------
 def read_rows(name: str) -> list[dict]:
+    return [json.loads(line) for line in stored_text(name).decode("utf-8").splitlines() if line.strip()]
+
+
+def stored_text(name: str) -> bytes:
+    """A corpus file's rows as text, the compressed one uncompressed."""
     path = corpus_path(name)
-    text = gzip.decompress(path.read_bytes()).decode("utf-8") if path.suffix == ".gz" else path.read_text(encoding="utf-8")
-    return [json.loads(line) for line in text.splitlines() if line.strip()]
+    return gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes()
+
+
+def rows_text(rows: list[dict]) -> bytes:
+    """The rows as the file holds them, before any compression: what an up-to-date check compares (the compressed bytes
+    differ with the zlib a Python links: CI's 3.12 found the matrix out of date with the same rows, 12-19)."""
+    return "".join(json.dumps(r, ensure_ascii=True, separators=(",", ":")) + "\n" for r in rows).encode()
 
 
 def corpus_path(name: str) -> Path:
@@ -104,7 +114,7 @@ def corpus_path(name: str) -> Path:
 
 
 def render_rows(name: str, rows: list[dict]) -> bytes:
-    text = "".join(json.dumps(r, ensure_ascii=True, separators=(",", ":")) + "\n" for r in rows).encode()
+    text = rows_text(rows)
     return gzip.compress(text, 9, mtime=0) if name == "matrix" else text
 
 

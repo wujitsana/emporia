@@ -173,8 +173,12 @@ verifier or reads the same way, except the Liar's dice case above. A 2.1.3 agent
   and another language's script (`perl f`, whose paths are scanned). A script it runs is followed in turn, from the folder it
   runs in, three files deep and eight files a call. A file past that depth, or over 1,000 lines or 64 KiB (3,000 lines in all
   for one call), is blocked when it spells the keys folder or another key store and otherwise asked, at once: it is not parsed for seconds first. A file that cannot be read is
-  asked, and a compiled program is not read. An ask is keyed on the file's path and exact bytes, so "always" covers the file as
-  it is now and a later edit is asked again. A file's text handed to `sh -c`, `eval` or `source <(...)` through a substitution
+  asked. A compiled program this machine loads, run as the command (`./tool`, `.venv/bin/python job.py`: then `job.py` is
+  read), is not read, whatever its size; a file that only starts like one, and any file handed to an interpreter (`sh f`,
+  `. f`, `python3 f`), is read as text. A file one statement makes (a redirect of a command, `tee`, `cp`, `curl -o`) and a
+  later one runs is asked about, since nobody has read it yet; a file only named first (`cat f; python3 f`) is not.
+  An ask is keyed on the file's path and exact bytes, so "always" covers the file as it is now and a later edit is asked
+  again. A file's text handed to `sh -c`, `eval` or `source <(...)` through a substitution
   (`sh -c "$(cat f)"`) is asked as a download is. The file is never opened when it, or where it leads, is a protected place.
 
 - **Links are judged where they lead.** A path that is a symbolic link, or runs through one, is also judged at its real target,

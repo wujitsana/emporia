@@ -49,7 +49,7 @@ def test_every_guard_test_string_and_review_row_is_in_the_corpus(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         built = build.build(Path(tmp))
     stale = [name for name, rows in built.items()
-             if not gc.corpus_path(name).exists() or gc.corpus_path(name).read_bytes() != gc.render_rows(name, rows)]
+             if not gc.corpus_path(name).exists() or gc.stored_text(name) != gc.rows_text(rows)]
     assert not stale, f"the corpus is out of date: {stale}: run scripts/build_guard_corpus.py "
 
 

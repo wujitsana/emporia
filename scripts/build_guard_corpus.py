@@ -97,13 +97,15 @@ def main() -> int:
     bad = []
     for name, rows in built.items():
         path = gc.corpus_path(name)
-        text = gc.render_rows(name, rows)
+        same = path.exists() and gc.stored_text(name) == gc.rows_text(rows)       # the rows, not the compressed bytes (zlib differs)
         if opts.check:
-            if not path.exists() or path.read_bytes() != text:
+            if not same:
                 bad.append(name)
+        elif same:
+            print(f"{name}: {len(rows)} rows, unchanged")
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(text)
+            path.write_bytes(gc.render_rows(name, rows))
             print(f"{name}: {len(rows)} rows")
     if bad:
         print("out of date:", ", ".join(bad))

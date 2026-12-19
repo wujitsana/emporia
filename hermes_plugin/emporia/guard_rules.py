@@ -220,6 +220,8 @@ def path_rule(calls, homes: dict | None = None, workdir: str = "") -> list:
                 if text.startswith("/proc/") and gp.proc_environ(gp.components(text)):
                     out.append(v.found(BLOCK, "keys.read", shown=shown))
             for hit in gp.names(val, homes, call.cwd, workdir):
+                if hit.how == "glob" and mode == "names" and call.kind == "data" and val.fixed:
+                    continue                    # echo "$X", a quoted substitution: printed, never expanded to names (release check 12-19)
                 f = _finding(hit.place, hit.how, mode, call, shown)
                 if f is not None:
                     out.append(f)

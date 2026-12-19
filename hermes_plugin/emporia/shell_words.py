@@ -143,6 +143,10 @@ class Value(NamedTuple):
     #: The patterns whose every WILD is one glob sign (*, ?, [...], never **) and no unknown piece: a shell's glob, which
     #: stays inside one path part. Only the path rule reads it (guard_paths._pattern); a pattern not in it is read as before.
     slash_free: frozenset = frozenset()
+    #: The shell makes no file names of this word: every glob sign and every unknown piece of it is inside quotes (a quoted
+    #: parameter or substitution). Only the path rule reads it, for a program that prints its words (echo "$X" lists no
+    #: folder: release check 12-19); False (may expand) unless resolve saw the word's parts.
+    fixed: bool = False
 
     @property
     def spelled(self) -> bool:
@@ -729,10 +733,36 @@ def _flatten(items: list, split: bool = False) -> tuple[str, bool, bool]:
     return text, unknown, slash_free and unknown
 
 
+_GLOB_SIGNS = frozenset("*?[")
+
+
+def _fixed(word) -> bool:
+    """Whether the shell makes no file names of a word: no unquoted glob sign, extended glob or process substitution, and every
+    parameter, substitution and arithmetic part quoted (an unquoted one is split and globbed by its value)."""
+    for p in getattr(word, "parts", ()):
+        kind = p[0]
+        if kind == "Q":
+            continue
+        if kind == "T":
+            if any(c in _GLOB_SIGNS for c in p[1]):
+                return False
+            continue
+        if kind in ("V", "S", "A") and p[2]:
+            continue
+        return False
+    return True
+
+
 def resolve(word, consts: dict | None = None, homes: dict | None = None, use_homes: bool = False) -> Value:
     """The value of a word (see the module text). A word longer than MAX_WORD characters keeps its text
     (the callers match only its first MAX_WORD characters and still read it as a runner string); one with braces past
-    MAX_BRACE_WORD characters has each brace as an unknown piece."""
+    MAX_BRACE_WORD characters has each brace as an unknown piece. An unspelled value says whether its unknown pieces are all
+    quoted (fixed)."""
+    value = _resolve(word, consts, homes, use_homes)
+    return value._replace(fixed=True) if not value.known and _fixed(word) else value
+
+
+def _resolve(word, consts: dict | None, homes: dict | None, use_homes: bool) -> Value:
     consts = consts or {}
     homes = homes or {}
     items = _items(word, consts, homes, use_homes)
