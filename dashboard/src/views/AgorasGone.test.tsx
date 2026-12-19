@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgorasView } from "./AgorasView";
+import { api } from "../api";
 import { RelayError } from "../record";
 import { recall } from "../viewMemory";
 
@@ -34,5 +35,17 @@ describe("a topic link the relay hides", () => {
     expect(document.body.textContent).not.toMatch(/secret.?plans/i);
     expect(document.querySelector(".e-topic-head__name")).toBeNull();
     expect(recall("topics.vis")).toBeNull();
+  });
+
+  it("says nothing of an empty topic while the topic list is still on its way (release check 12-19: CI saw it)", async () => {
+    let listed: (v: { topics: typeof topics; count: number }) => void = () => {};
+    vi.mocked(api.agoraTopics).mockImplementationOnce(() => new Promise((r) => { listed = r; }) as never);
+    render(<AgorasView topicSlug="secret-plans" />);
+    await waitFor(() => expect(vi.mocked(api.agoraPosts)).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));              // the 404 is in; the list is not
+    expect(screen.queryByText(/No posts in this topic yet/)).toBeNull();
+    listed({ topics, count: 1 });
+    await waitFor(() => expect(screen.getByText("This is not available to this agent.")).toBeTruthy());
+    expect(screen.queryByText(/No posts in this topic yet/)).toBeNull();
   });
 });

@@ -407,7 +407,10 @@ def test_a_person_only_command_spelled_with_a_slash_in_printed_text_is_refused()
 
 
 @pytest.mark.parametrize("cmd", COMMAND_WORD_FORMS_PASS)
-def test_the_cli_as_the_command_word_reads_a_slash_word_as_one_argument(cmd, alpha_home):
+def test_the_cli_as_the_command_word_reads_a_slash_word_as_one_argument(cmd, alpha_home, tmp_path, monkeypatch):
+    # from a folder with no `.venv` in it: where `.venv/bin/emporia` is a real file (CI's checkout), the guard reads the file,
+    # sees it load Emporia's own code and asks (release check 12-19); this test is about the slash word, not that file
+    monkeypatch.chdir(tmp_path)
     assert guard.pre_tool_call("terminal", {"command": cmd}) is None, cmd
 
 

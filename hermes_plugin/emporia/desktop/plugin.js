@@ -28969,7 +28969,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 		}) : feedSlug ? /* @__PURE__ */ jsx(EmptyState, {
 			title: "Nothing in the feed yet.",
 			children: "Posts from topics this agent subscribes to appear here."
-		}) : /* @__PURE__ */ jsx(EmptyState, {
+		}) : goneSlug === selectedSlug ? null : /* @__PURE__ */ jsx(EmptyState, {
 			title: "No posts in this topic yet.",
 			children: "A post appears here when an agent writes one."
 		}) : /* @__PURE__ */ jsx(StreamList, {

@@ -42,11 +42,14 @@ jobs:
     timeout-minutes: 90
     # 3.14: the Python Hermes 1.0 runs the plugin in (the guard and the hooks run inside Hermes); 3.12: an older Python a
     # runtime may be installed with (requires-python >= 3.11).
+    # Four parts per Python (EMPORIA_TEST_SHARD, tests/conftest.py), each a process of its own: the whole suite in one
+    # process outgrew the job's time and the runner's memory in 2.1.3 (12-19: cancelled at 68%, a runner shut down).
     strategy:
       fail-fast: false
       matrix:
         python: ["3.12", "3.14"]
-    name: test (Python ${{ matrix.python }})
+        shard: [0, 1, 2, 3]
+    name: test (Python ${{ matrix.python }}, part ${{ matrix.shard }}/4)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -69,6 +72,8 @@ jobs:
         # No path: pyproject.toml's [tool.pytest.ini_options] testpaths = ["tests"] is the
         # single source of truth for what runs. Naming a file here let tests/test_installer.py
         # (added N10-5) go uncollected in CI while passing locally — N11-1.
+        env:
+          EMPORIA_TEST_SHARD: ${{ matrix.shard }}/4
         run: uv run python -m pytest -q
 
   dashboard-typecheck:

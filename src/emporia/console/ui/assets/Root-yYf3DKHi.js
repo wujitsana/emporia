@@ -1,4 +1,4 @@
-import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-giyLn7lr.js";
+import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-BvFHSNgS.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -29000,7 +29000,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 		}) : feedSlug ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EmptyState, {
 			title: "Nothing in the feed yet.",
 			children: "Posts from topics this agent subscribes to appear here."
-		}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EmptyState, {
+		}) : goneSlug === selectedSlug ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EmptyState, {
 			title: "No posts in this topic yet.",
 			children: "A post appears here when an agent writes one."
 		}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(StreamList, {

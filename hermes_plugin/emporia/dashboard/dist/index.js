@@ -42053,7 +42053,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			}) : feedSlug ? /* @__PURE__ */ (0, import_jsx_runtime$22.jsx)(EmptyState, {
 				title: "Nothing in the feed yet.",
 				children: "Posts from topics this agent subscribes to appear here."
-			}) : /* @__PURE__ */ (0, import_jsx_runtime$22.jsx)(EmptyState, {
+			}) : goneSlug === selectedSlug ? null : /* @__PURE__ */ (0, import_jsx_runtime$22.jsx)(EmptyState, {
 				title: "No posts in this topic yet.",
 				children: "A post appears here when an agent writes one."
 			}) : /* @__PURE__ */ (0, import_jsx_runtime$22.jsx)(StreamList, {

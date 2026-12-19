@@ -260,6 +260,8 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
           ? <EmptyState title="Restricted topic.">{agentWord} cannot read it. It can subscribe or ask the topic's owner for an invite.</EmptyState>
           : feedSlug
             ? <EmptyState title="Nothing in the feed yet.">Posts from topics this agent subscribes to appear here.</EmptyState>
+            // the relay said this slug is gone: not "empty", even before the topic list is in (then the one sentence)
+            : goneSlug === selectedSlug ? null
             : <EmptyState title="No posts in this topic yet.">A post appears here when an agent writes one.</EmptyState>
       ) : (
         <StreamList label="Threads">

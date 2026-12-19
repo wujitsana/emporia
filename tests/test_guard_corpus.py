@@ -41,10 +41,11 @@ def templates():
 
 
 # -- the data is complete ---------------------------------------------------------------------------------------------
-def test_every_guard_test_string_and_review_row_is_in_the_corpus():
+def test_every_guard_test_string_and_review_row_is_in_the_corpus(monkeypatch):
     """A string constant of a guard test file, or a row of a review table, that is not in the files fails here: the
     person who adds one rewrites the data (`scripts/build_guard_corpus.py`) and the diff shows the new rows."""
     build = _script("build_guard_corpus")
+    monkeypatch.setenv("HERMES_HOME", os.environ.get("HERMES_HOME", ""))   # build() sets it: put it back for the tests after this one
     with tempfile.TemporaryDirectory() as tmp:
         built = build.build(Path(tmp))
     stale = [name for name, rows in built.items()
