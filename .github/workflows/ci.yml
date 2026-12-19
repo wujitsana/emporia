@@ -72,9 +72,15 @@ jobs:
         # No path: pyproject.toml's [tool.pytest.ini_options] testpaths = ["tests"] is the
         # single source of truth for what runs. Naming a file here let tests/test_installer.py
         # (added N10-5) go uncollected in CI while passing locally — N11-1.
+        # A line a minute of what the runner has left: the 3.14 runners were shut down mid-part (12-19, three of four
+        # parts, twice), and a shutdown leaves no other trace of what ran out.
         env:
           EMPORIA_TEST_SHARD: ${{ matrix.shard }}/4
-        run: uv run python -m pytest -q
+        run: |
+          ( while sleep 60; do
+              echo "[runner] mem $(free -m | awk 'NR==2{print $3"/"$2}') MiB, swap $(free -m | awk 'NR==3{print $3"/"$2}') MiB, disk $(df -h / | awk 'NR==2{print $4}') free, $(ps -e --no-headers | wc -l) processes; top: $(ps -eo rss=,comm= --sort=-rss | head -3 | awk '{printf "%s %d MiB; ", $2, $1/1024}')"
+            done ) &
+          uv run python -m pytest -q
 
   dashboard-typecheck:
     runs-on: ubuntu-latest
