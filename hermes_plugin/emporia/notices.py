@@ -559,7 +559,7 @@ def new_lines(inbox, state: dict) -> list[str]:
     if not isinstance(inbox, dict):
         return []
     kinds = inbox.get("by_type") if isinstance(inbox.get("by_type"), dict) else {}
-    mentions, replies = _n(inbox.get("mentions")), _n(kinds.get("reply"))
+    mentions, replies = _n(inbox.get("mentions")), _n(kinds.get("post_reply"))    # the relay's own type name (Duet audit 12-19)
     now = {"dms": _n(inbox.get("dms")), "talk": None if mentions is None and replies is None else (mentions or 0) + (replies or 0),
            "invites": _n(inbox.get("invites"))}
     seen = state.get("seen") if isinstance(state.get("seen"), dict) else {}

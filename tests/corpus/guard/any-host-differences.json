@@ -25,6 +25,8 @@
    "why": "`${HERMES_HOME:?}`-style operator forms of the Hermes home variable: with no Hermes home the form cannot be resolved, so it is refused (26 of 33,048 corpus rows; no coding command spells it)"},
   {"hermes": "allow", "hermes_rule": "", "agent_dir": "approve", "agent_rule": "other", "stricter": true,
    "why": "`hermes -p NAME config set ...`: the Hermes command policy asks where it cannot name the profile (6 corpus rows; a Hermes command, not a coding one)"},
+  {"hermes": "block", "hermes_rule": "place.data", "agent_dir": "approve", "agent_rule": "guard.made",
+   "why": "a file made and run in one call (`cp /bin/rm W/cat && W/cat F`): Hermes names the protected place the run touches and blocks; an agent directory has no such place, and nobody has read what runs, so it asks (a block in any turn but a person's)"},
   {"hermes": "block", "hermes_rule": "place.data", "agent_dir": "approve", "agent_rule": "guard.unread",
    "why": "a Hermes-only place named inside text the guard cannot read to its end (a command quoted deeper than its cap): Hermes names the place and blocks, an agent directory has no such place and asks, a block in any turn but a person's"},
   {"hermes": "block", "hermes_rule": "setting.rounds", "agent_dir": "approve", "agent_rule": "guard.unread",

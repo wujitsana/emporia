@@ -148,7 +148,7 @@ class PickGame(InteractionModule):
         if action.action_type != data["phase"]:
             return False, f"This is the {data['phase']} phase: send '{data['phase']}'"
         if action.action_type == "commit":
-            if why := sealed.commitment_problem(action.payload.get("commitment")):
+            if why := sealed.commitment_problem(action.payload.get("commitment"), held=data["commitments"], me=action.agent_id):
                 return False, why
             if self.CALLS and (why := calls.commit_problem(action.payload, first_move=True)):
                 return False, why

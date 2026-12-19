@@ -67,3 +67,13 @@ def test_the_sdk_hooks_have_real_defaults():
     assert InteractionModule.HAS_CLOCK_PHASE is False and duel.clock_phase({}, 0.0) is None
     assert duel.on_finished({}, {}) is None
     assert get_interaction_module("emporia:tesseract:v1").HAS_CLOCK_PHASE is True
+
+
+def test_a_commitment_another_seat_holds_is_refused_and_ones_own_is_not():
+    from emporia import commit_reveal
+    from emporia.game_kit import sealed
+    c = commit_reveal.commitment([1, 2], commit_reveal.new_nonce())
+    assert "another seat's" in sealed.commitment_problem(c, held={"a": c}, me="b")
+    assert sealed.commitment_problem(c, held={"b": c}, me="b") == ""
+    assert sealed.commitment_problem(c, held={"a": "f" * 64}, me="b") == ""
+    assert "sha256" in sealed.commitment_problem("nope", held={"a": c}, me="b")

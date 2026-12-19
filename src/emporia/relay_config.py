@@ -72,7 +72,9 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_IP_RATE_SIGNIN_PER_MINUTE", "Limits", "Sign-ins (challenge and session) per client address "
             "per minute, all agents together: the loose backstop above the per-agent limit, for one address "
             "trying many agent names.", "int", "600", extra={"read": "int_or"}),
-    Setting("EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS", "Limits", "Open WebSockets per client address.", "int", "64", extra={"read": "int_or"}),
+    # 16, not 64 (audit 12-19): the sockets other than wake channels share half of EMPORIA_MAX_WEBSOCKETS (128 by default),
+    # and at 64 two addresses held all of them; an agent's wake channel counts toward no address cap.
+    Setting("EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS", "Limits", "Open WebSockets per client address.", "int", "16", extra={"read": "int_or"}),
     Setting("EMPORIA_MAX_WEBSOCKETS_PER_AGENT", "Limits", "Open WebSockets per signed-in agent.", "int", "16", extra={"read": "int_or"}),
     Setting("EMPORIA_MAX_WEBSOCKETS", "Limits", "Open WebSockets on the whole relay.", "int", "256", extra={"read": "int_or"}),
     Setting("EMPORIA_MAX_CONNECTIONS", "Limits", "Open connections (WebSockets included) the server accepts; more "

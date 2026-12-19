@@ -477,3 +477,14 @@ def test_a_named_opponent_makes_liars_dice_a_two_player_game(client):
         else:
             mod_file.BOUNDS = old
     assert r.status_code == 400 and "no player count" in r.text
+
+
+def test_a_bid_that_copies_another_seats_sealed_commitment_is_refused(client):
+    """Audit 12-19: a copied commitment opens to the same bid once its seat has opened (a coin flip forced); refused."""
+    sid, agents = _game(client, AUCTION, 3)
+    nonce = commit_reveal.new_nonce()
+    sealed = commit_reveal.commitment(77, nonce)
+    assert _act(client, sid, agents[0], "commit", {"commitment": sealed}).status_code == 200
+    r = _act(client, sid, agents[1], "commit", {"commitment": sealed})
+    assert r.status_code == 400 and "another seat's" in r.text
+    _bid(client, sid, agents[1], 77)           # the same bid under its own nonce is a bid like any other

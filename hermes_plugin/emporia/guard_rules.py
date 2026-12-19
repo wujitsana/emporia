@@ -207,7 +207,9 @@ def path_rule(calls, homes: dict | None = None, workdir: str = "") -> list:
             out.append(v.found(BLOCK, "keys.read", shown=shown))
         if call.head is not None and call.head.known and any(t.startswith("/proc/") and gp.proc_environ(gp.components(t)) for t in call.head.texts):
             out.append(v.found(BLOCK, "keys.read", shown=shown))
-        if call.head is not None and call.head.known and any("/" in t or t.startswith(("~", ".")) for t in call.head.texts):
+        # (`.` alone is the source builtin, not the folder it names: `. venv/bin/activate` in a home above the keys was blocked; what it
+        # sources is read as a file it runs, guard audit 12-19)
+        if call.head is not None and call.head.known and any(("/" in t or t.startswith(("~", "."))) and t != "." for t in call.head.texts):
             for hit in gp.names(call.head, homes, call.cwd, workdir):          # a program or a script run by its path
                 f = _finding(hit.place, hit.how, "run", call, shown)
                 if f is not None:
@@ -311,8 +313,21 @@ def recorded() -> dict:
 LEVEL_OF = {"emporia.person_only": BLOCK, "emporia.sensitive": ASK, "emporia.relay_control": ASK}
 
 
-def _rows() -> list:
-    """EMPORIA_ROWS: (command, action, level, how), level the rule id (LEVEL_OF says block or ask), how as recorded."""
+_ROWS_BUILT: list = []      # [(the inputs' identities, the table)]: built once, again only when a table or the record is replaced
+
+
+def _rows() -> tuple:
+    """EMPORIA_ROWS: (command, action, level, how), level the rule id (LEVEL_OF says block or ask), how as recorded. Read twice a
+    check from fixed tables, so it is built once (a test that swaps a table gets a fresh one: the key is the tables' identity)."""
+    key = (id(rows.PERSON_ONLY), id(rows.SENSITIVE), id(rows.RELAY_CONTROL), id(rows.ANY_BUT), id(recorded()), len(recorded()))
+    if _ROWS_BUILT and _ROWS_BUILT[0][0] == key:
+        return _ROWS_BUILT[0][1]
+    table = tuple(_build_rows())
+    _ROWS_BUILT[:] = [(key, table)]
+    return table
+
+
+def _build_rows() -> list:
     out = []
     how = recorded().get("how", {})
     for rule_id, table in (("emporia.person_only", rows.PERSON_ONLY), ("emporia.sensitive", rows.SENSITIVE),

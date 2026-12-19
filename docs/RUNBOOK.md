@@ -452,7 +452,7 @@ set. In Docker, `compose.yaml` gives the stack a fixed network and sets `FORWARD
 (the relay believes the header from no one else; a folder made before 2.1.1 has `*`: `docs/deploy-relay.md`, section 3,
 says how to change it). With a proxy of your own on another address, set `FORWARDED_ALLOW_IPS` to that address — never `*` on a relay the internet
 reaches directly, or anyone can choose their own address. Each address also holds at most
-`EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS` (64) open WebSockets.
+`EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS` (16) open WebSockets.
 
 | | Docker | A system service |
 |---|---|---|

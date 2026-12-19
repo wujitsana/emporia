@@ -118,7 +118,7 @@ def _fn(name: str, pattern: str) -> bool:
 
 
 def _is_glob(comp: str) -> bool:
-    return any(c in comp for c in GLOB) or WILD in comp
+    return "*" in comp or "?" in comp or "[" in comp or WILD in comp          # (GLOB and WILD, as plain tests: read for every part)
 
 
 def _all_wild(comp: str) -> bool:
@@ -132,7 +132,7 @@ def _match(comp: str, row: str) -> bool:
         return True
     if _is_glob(comp):
         return _fn(row, comp.replace(WILD, "*")) or _fn(comp.replace(WILD, "*"), row)
-    if any(c in row for c in "*?["):
+    if "*" in row or "?" in row or "[" in row:
         return _fn(comp, row)
     return comp == row
 
@@ -245,11 +245,13 @@ def _concrete(comps: list[str], homes: Homes, workdir: str) -> list[Hit]:
     for place in _place_of_tails(comps):
         hits.append(Hit(place, "names"))
     for place, absolute, folder in homes.places():
-        n = len(absolute)
-        if len(comps) >= n and all(_match(comps[k], absolute[k]) or comps[k] == absolute[k] for k in range(n)):
+        n, lim, m = len(absolute), min(len(comps), len(absolute)), 0
+        while m < lim and (comps[m] == absolute[m] or _match(comps[m], absolute[m])):
+            m += 1                                       # the parts matched, walked once (plain equal parts never reach the matcher)
+        if len(comps) >= n and m == n:
             if folder or len(comps) == n:
                 hits.append(Hit(place, "names"))
-        elif len(comps) < n and all(_match(comps[k], absolute[k]) or comps[k] == absolute[k] for k in range(len(comps))):
+        elif len(comps) < n and m == len(comps):
             hits.append(Hit(place, "above"))
     if _secret_name(last) and _in_hermes_home(comps, homes):
         hits.append(Hit("secrets", "names"))
@@ -410,6 +412,10 @@ def _pattern(text: str, homes: Homes, workdir: str, slash_free: bool = False) ->
                                                                                     and not folded.startswith(("/", "~"))))
     if folded.startswith("/") and comps and not any("*" in c or "?" in c or "[" in c for c in comps[:-1]):
         placed = True                                  # /known/folder/*.json: the folder is named, the star only picks inside it (read whole above)
+    if slash_free and "/" not in folded and not folded.startswith("~"):
+        # a shell glob with no slash (*.json: its stars hold none) is ./*.json, a name in the call's folder (read whole above where that
+        # is known), never a name anywhere; an unknown piece ($X.json) may hold a slash and is still read by its tail (guard audit 12-19)
+        placed = True
     if placed and ".hermes" in comps and not folded.startswith("/"):
         placed = False                                 # .hermes/*/alpha.key: a relative word shaped like a profile home is read by its tail too (as spelled)
     named_tail = WILD in text and bool(comps) and not _all_wild(comps[-1])     # $X/auth.json yes; ./$X (anything) no

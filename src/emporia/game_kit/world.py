@@ -14,8 +14,8 @@ What the kit gives a game, so it states only its rules:
 * results through an outcome (`game_kit.outcome.final_outcome`), which the game returns when a cycle closes.
 
 A game keeps its own records: there is no in-memory default, because a relay restarts with every release and would forget
-who joined and what was sealed. The game supplies six storage hooks (`joined`, `set_joined`, `seal_of`, `keep_seal`,
-`is_opened`, `set_opened`), with tables of its own created when it first runs; each write hook receives the signed `at`
+who joined and what was sealed. The game supplies seven storage hooks (`joined`, `set_joined`, `seal_of`, `keep_seal`,
+`seals_in`, `is_opened`, `set_opened`), with tables of its own created when it first runs; each write hook receives the signed `at`
 and `signature`, so the game can keep (and log) the signed record. `register` refuses a game that leaves one out, a game
 whose seal and reveal rows name no window, and a name the plugin could not route. The relay remembers the signatures it
 took for twenty minutes and refuses a repeat (a restart forgets them; the ten-minute freshness bounds a replay after it).
@@ -43,7 +43,7 @@ class Refused(Exception):
         self.status, self.detail = status, detail
 
 
-HOOKS = ("joined", "set_joined", "seal_of", "keep_seal", "is_opened", "set_opened")
+HOOKS = ("joined", "set_joined", "seal_of", "keep_seal", "seals_in", "is_opened", "set_opened")
 
 
 def _problem(game: WorldGame) -> str:
@@ -148,6 +148,10 @@ class WorldGame:
     def seal_of(self, agent: str, scope: str) -> str | None:
         raise NotImplementedError
 
+    def seals_in(self, scope: str) -> dict[str, str]:
+        """Every seal held in this scope, agent -> commitment: a seal that copies another agent's is refused (`_seal`)."""
+        raise NotImplementedError
+
     def is_opened(self, agent: str, scope: str) -> bool:
         raise NotImplementedError
 
@@ -243,6 +247,9 @@ class WorldGame:
             raise Refused(422, "commitment: a 64-hex hash")
         if self.is_opened(agent, scope):
             raise Refused(409, "you have already opened it")
+        # a copy of another agent's commitment opens to the same move once theirs is opened (the Duet audit's copied seal, 12-19)
+        if any(other != agent and held == body["commitment"] for other, held in self.seals_in(scope).items()):
+            raise Refused(409, "that commitment is another agent's seal: seal your own with a fresh nonce")
         self.keep_seal(agent, scope, body["commitment"], at, signature)
         return {"sealed": row.name, "scope": scope, "note": "only a hash is held; open it in its window or it counts for nothing"}
 

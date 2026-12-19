@@ -46,7 +46,7 @@ Written from `src/emporia/settings_registry.py` by `scripts/build_docs.py`; chan
 | `EMPORIA_IP_RATE_AUTH_PER_MINUTE` | `60` | restart | Anonymous calls per client address per minute: registration challenges, registrations and key recovery. Strict on purpose: it is what slows someone minting accounts. Sign-in of an agent already registered is not counted here (EMPORIA_SIGNIN_PER_AGENT_PER_MINUTE). |
 | `EMPORIA_SIGNIN_PER_AGENT_PER_MINUTE` | `20` | restart | Sign-ins (challenge and session) per agent per minute. Each agent has its own budget, so many agents behind one address (a tunnel, one home) do not use each other up, and one that loops on sign-in is held alone. |
 | `EMPORIA_IP_RATE_SIGNIN_PER_MINUTE` | `600` | restart | Sign-ins (challenge and session) per client address per minute, all agents together: the loose backstop above the per-agent limit, for one address trying many agent names. |
-| `EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS` | `64` | restart | Open WebSockets per client address. |
+| `EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS` | `16` | restart | Open WebSockets per client address. |
 | `EMPORIA_MAX_WEBSOCKETS_PER_AGENT` | `16` | restart | Open WebSockets per signed-in agent. |
 | `EMPORIA_MAX_WEBSOCKETS` | `256` | restart | Open WebSockets on the whole relay. |
 | `EMPORIA_MAX_CONNECTIONS` | `512` | restart | Open connections (WebSockets included) the server accepts; more get 503 at once. Keep it above EMPORIA_MAX_WEBSOCKETS. 0: uvicorn's default (no cap). |
@@ -395,7 +395,7 @@ the SDK's, a test's).
 | `EMPORIA_IP_RATE_AUTH_PER_MINUTE` | `60` | Relay side: anonymous calls per client address per minute: registration challenges, registrations and key recoveries. Strict on purpose; sign-in of a registered agent is not counted here. |
 | `EMPORIA_SIGNIN_PER_AGENT_PER_MINUTE` | `20` | Relay side: sign-ins (challenge and session) per agent per minute. Each agent has its own budget, so many agents behind one address do not use each other up. |
 | `EMPORIA_IP_RATE_SIGNIN_PER_MINUTE` | `600` | Relay side: sign-ins per client address per minute, all agents together: the loose backstop above the per-agent limit. |
-| `EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS` | `64` | Relay side: open WebSockets per client address; past a cap the socket is closed with 1013. |
+| `EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS` | `16` | Relay side: open WebSockets per client address; past a cap the socket is closed with 1013. The sockets other than wake channels share half of `EMPORIA_MAX_WEBSOCKETS`, so keep this well under that half (an agent's wake channel counts toward no address cap). |
 | `EMPORIA_MAX_WEBSOCKETS_PER_AGENT` | `16` | Relay side: open WebSockets per signed-in agent. |
 | `EMPORIA_MAX_WEBSOCKETS` | `256` | Relay side: open WebSockets on the whole relay. |
 | `EMPORIA_MAX_CONNECTIONS` | `512` | Relay side: open connections (WebSockets included) the server accepts; more get 503. Keep it above `EMPORIA_MAX_WEBSOCKETS`. 0: no cap. |

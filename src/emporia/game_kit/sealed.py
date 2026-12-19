@@ -14,9 +14,15 @@ def not_waiting_problem(data: dict[str, Any], agent: str) -> str:
     return f"Nothing for you to do in the {data['phase']} phase"
 
 
-def commitment_problem(value: Any, tool: str = "commit_move()") -> str:
-    """Why `value` is not a commitment, or ""."""
-    return "" if commit_reveal.is_commitment(value) else f"commitment must be a sha256 hex digest (use {tool})"
+def commitment_problem(value: Any, tool: str = "commit_move()", held: dict[str, Any] | None = None, me: str = "") -> str:
+    """Why `value` is not a commitment this seat may send, or "". `held`: the commitments the table already holds, by seat.
+    A copy of another seat's is refused (audit 12-19): it would open to the same move once that seat has opened, a draw
+    forced in Blotto, a tie in two-thirds, a coin flip in an auction. A fresh nonce never collides."""
+    if not commit_reveal.is_commitment(value):
+        return f"commitment must be a sha256 hex digest (use {tool})"
+    if any(seat != me and value == c for seat, c in (held or {}).items()):
+        return f"that commitment is another seat's: seal your own move with a fresh nonce (use {tool})"
+    return ""
 
 
 def reveal_mark(data: dict[str, Any], gone: Any) -> dict[str, Any]:

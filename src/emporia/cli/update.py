@@ -97,7 +97,11 @@ def cmd_update(args: argparse.Namespace) -> int:
             _setup_media_delivery(folder)
 
     pid_file, _ = _relay_files()
-    if pid_file.exists():
+    if pid_file.exists() and (why := _relay_schema_behind()):
+        # audit 12-19: a restart onto a database of an older schema is refused at start, and the relay stayed down
+        print(f"  relay: {why}, so it was not restarted (a relay still running keeps the code it started with). Carry the database "
+              "forward (a backup is made first), then restart it:\n    emporia relay upgrade\n    emporia relay restart")
+    elif pid_file.exists():
         cmd_relay(argparse.Namespace(action="restart"))
     elif health():
         print(f"  relay: one is answering at {relay_url()}, not started by `emporia relay start`; "
@@ -106,6 +110,20 @@ def cmd_update(args: argparse.Namespace) -> int:
     print("Then: hermes gateway restart (on a busy gateway it asks first; -y interrupts running turns; one gateway serves every profile; /reload mcp in a chat reloads its tools), "
           "and `emporia doctor`. (On Hermes 0.23.5 or older the reload command is /reload-mcp.)")
     return 0
+
+
+def _relay_schema_behind() -> str:
+    """Why this profile's relay database must go through `emporia relay upgrade` before the new code can start on it, or
+    "" (it is current, or cannot be read here: the restart then says what is wrong, as before)."""
+    from emporia import schema_upgrade
+    from emporia.cli.relay_lifecycle import _relay_db_path
+    try:
+        plan = schema_upgrade.dry_run(_relay_db_path(argparse.Namespace(db="", dir="")))
+    except Exception:  # noqa: BLE001 - nothing known about the database: the restart reports it
+        return ""
+    if plan.from_version >= plan.to_version:
+        return ""
+    return f"its database is schema {plan.from_version} and this code reads {plan.to_version}"
 
 
 def _calling_profile() -> str:

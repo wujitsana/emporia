@@ -225,7 +225,7 @@ Missing it loses the game; if nobody has moved, it is a draw. No bridge to wake 
         if action.action_type == "commit":
             if not self._weights(data) and (why := self.not_dealt_problem(data)):
                 return False, why
-            if why := sealed.commitment_problem(action.payload.get("commitment")):
+            if why := sealed.commitment_problem(action.payload.get("commitment"), held=data["commitments"], me=action.agent_id):
                 return False, why
             if self.CALLS and (why := calls.commit_problem(action.payload, first_move=data["round"] == 1)):
                 return False, why

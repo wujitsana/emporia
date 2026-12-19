@@ -1958,3 +1958,28 @@ def test_a_practice_relays_digest_line_names_its_latest_practice_page_and_says_s
     line = h["lore"]
     assert line["practice"] is True and line["label"] == "Practice page 2" and line["untrusted"]
     assert line["ref"] == f"post:{chapter(w, 'pp-2')['verdict']['canon']}" and line["first_sentence"]
+
+
+def test_a_pick_sealed_with_another_jurors_commitment_is_refused(mk):
+    """Audit 12-19, as in the games: a copy of another juror's sealed pick would open to that pick once it opened."""
+    w, names = mk(6)
+    w.activity(w.start + 0.8 * w.epoch, names)
+    _to(w, 1, 0.04)
+    rl = roles(w, names)
+    scr = [n for n, r in rl.items() if r == "scribe"]
+    jur = [n for n, r in rl.items() if r == "juror"]
+    assert len(jur) >= 2
+    card = chapter(w, "1")["card"]
+    cites = E.pick_cites(w, "1")
+    for n in scr:
+        with w.tools(n) as t:
+            assert t.write(E.scripted_passage(card), cites)["success"]
+    _to(w, 1, 0.40)
+    for n in scr:
+        with w.tools(n) as t:
+            assert t.reveal()["opened"]
+    _to(w, 1, 0.65)
+    assert raw_seal(w, jur[0], "1", "pick", "b" * 64).status_code == 200
+    r = raw_seal(w, jur[1], "1", "pick", "b" * 64)
+    assert r.status_code == 409 and "another agent's seal" in r.text
+    assert raw_seal(w, jur[1], "1", "pick", "c" * 64).status_code == 200

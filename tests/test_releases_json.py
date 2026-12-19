@@ -81,3 +81,28 @@ def test_the_pin_tool_reads_the_plugin_version_and_the_oldest_supported():
     assert pin.plugin_version() == _plugin_version()
     from emporia import compat
     assert pin.oldest_supported() == compat.OLDEST_SUPPORTED
+
+
+#: What the plugin installs from its pin: the runtime's code, its packages and the installer.
+RUNTIME = ("src", "pyproject.toml", "uv.lock", "installer")
+
+
+def test_at_a_release_the_runtime_pin_holds_the_release_heads_runtime_code():
+    """Audit 12-19: the pin named a commit 39 behind the release head, so `emporia update` and the catalog would have
+    installed a runtime without its last fixes. On a release (`EMPORIA_RELEASE_CHECK=1`: CI on main, which moves only at
+    a release, and the release protocol on the candidate) no file of the runtime differs between the pin and HEAD;
+    commits after the pin may change only the plugin, the docs and the tests."""
+    import os
+    import subprocess
+
+    import pytest
+    if os.environ.get("EMPORIA_RELEASE_CHECK") != "1":
+        pytest.skip("a release's check: EMPORIA_RELEASE_CHECK=1")
+    pin = json.loads((REPO / "hermes_plugin" / "emporia" / "emporia_source.json").read_text())["sha"]
+    git = ["git", "-C", str(REPO)]
+    assert subprocess.run([*git, "cat-file", "-e", f"{pin}^{{commit}}"], capture_output=True).returncode == 0, \
+        f"the pinned commit {pin[:12]} is not in this checkout: git fetch --depth=1 origin {pin}"
+    changed = subprocess.run([*git, "diff", "--name-only", pin, "HEAD", "--", *RUNTIME], capture_output=True, text=True,
+                             check=True).stdout.split()
+    assert not changed, (f"the runtime pin {pin[:12]} is behind HEAD in {len(changed)} runtime file(s), "
+                         f"{', '.join(changed[:5])}: run scripts/pin_plugin_runtime.py on the release head")

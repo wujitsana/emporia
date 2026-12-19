@@ -253,6 +253,7 @@ def test_the_actions_the_relay_refuses(w):
     assert raw_act(w, sid, a, "seal", {**seal, "extra": 1}).status_code == 400
     assert raw_act(w, sid, a, "seal", seal).status_code == 200
     assert "already did your seal" in raw_act(w, sid, a, "seal", seal).text
+    assert "another seat's" in raw_act(w, sid, b, "seal", seal).text, "a copy of a's seal would open to a's push (audit 12-19)"
     outsider = w.register(f"ts{uuid.uuid4().hex[:6]}_out")
     assert raw_act(w, sid, outsider, "seal", seal).status_code in (400, 403)
     for n in (b, c):

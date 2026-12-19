@@ -384,7 +384,6 @@ def _shell_text(ctx: Context, text: str, live: bool | None = None, data_scan: bo
         out += _link_python(r, ctx)
     out += _home_walk(reading, text)
     out += _literal_reach(reading, text, ctx)
-    out += _made_then_run(reading, ctx)
     if text.count("(") and not reading.python and len(text) < 100_000 and _is_python(text):      # a command that is Python code (import os; ...): read as code too
         out += _python_text(ctx, text)
     return _rekeyed(out, ctx.args, text) + _files_run(reading, ctx, run_depth)
@@ -454,10 +453,29 @@ def _files_run(reading, ctx: Context, depth: int) -> list:
     if seen is None:
         seen = ctx.run_files = {"files": set(), "lines": 0}
     out: list = []
+    # Another call of this text, before or after this one (a loop, a trap, a background job), fetches or unpacks files whose names
+    # the guard cannot see: a file this text runs that is not there yet comes from it, after the guard reads (Duet audit 12-19).
+    makers = [c for c in reading.calls if _makes_files(c)]
+    made: set = set()               # the paths an earlier call of this text wrote or replaced (`_made_paths`)
+    unpacked = False                # an earlier call unpacked an archive or copied a remote folder: names nobody can list
     for call in reading.calls:
         targets, held = _run_targets(call, ctx)
         out += held
+        # ctx.fetched: a file an earlier call ran fetches (`sh f.sh; sh r.sh`, f.sh holding `curl -O .../r.sh`: review 12-19)
+        maker = any(m is not call for m in makers) or getattr(ctx, "fetched", False)
         for full, how, folder in targets:
+            if full in made or (unpacked and os.path.lexists(full)):
+                # written by an earlier call whose bytes the guard does not have, then run (`curl -s u > x.sh; ./x.sh`, `source x.sh`),
+                # or after an unpack that may replace it (`tar xf a.tgz && sh install.sh`, install.sh on disk): what is on disk now is
+                # not what runs (guard audit 12-19)
+                out.append(_made_ask(ctx, full))
+                continue
+            if not os.path.lexists(full):
+                # `curl -O URL && sh r.sh`, `tar xf a.tgz && ./setup.sh`, `sh inst*.sh` after an unpack (never recorded as read,
+                # so a run of it before the maker is not taken for this one: review 12-19)
+                if maker:
+                    out.append(_made_ask(ctx, full))
+                continue
             # a file run as a program and the same file handed to an interpreter are two reads (`./f; sh ./f`: review 12-19)
             if (full, how) in seen["files"]:
                 continue
@@ -497,7 +515,85 @@ def _files_run(reading, ctx: Context, depth: int) -> list:
             finally:
                 ctx.workdir = outer
             out += [f._replace(key=f"{f.key}-run-{tag}") if f.key else f for f in found]
+        made |= _made_paths(call, ctx)
+        unpacked = unpacked or (call in makers and _unpacks(call))
+    if makers:
+        ctx.fetched = True          # read: what the text that ran this one runs next may come from its fetch
+
     return out
+
+
+#: Programs that bring in files whose names their words need not spell: a download saved under the server's name, an archive's
+#: members, a clone or a checkout. A build, an install or a generator makes files too, but from what is on this machine; asking at
+#: each first run of its output (`python3 -m venv v && v/bin/pip ...`, `make && ./build/app`) would be noise (review 12-19).
+_UNPACKERS = frozenset("bsdtar unzip 7z 7za 7zz unrar cpio unxz unzstd gunzip bunzip2 uncompress".split())
+_DECOMPRESSORS = frozenset("gzip xz zstd bzip2 lzma lz4 brotli".split())        # with -d
+_REMOTE_COPY = frozenset("scp sftp rsync rclone".split())                          # a download: a last word with no host
+_VCS = frozenset("svn hg fossil".split())
+_GIT_FETCHES = frozenset("clone pull checkout switch restore reset merge rebase cherry-pick am apply stash submodule worktree "
+                         "sparse-checkout".split())
+_GIT_VALUE_OPTIONS = frozenset(("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"))
+_GH_FETCHES = frozenset((("repo", "clone"), ("release", "download"), ("run", "download"), ("pr", "checkout"), ("gist", "clone")))
+_GH_VALUE_OPTIONS = frozenset(("-R", "--repo", "--hostname"))
+
+
+def _words(call) -> list[str]:
+    return [x.text for x in call.argv if x.spelled and x.text is not None]
+
+
+def _subcommands(words: list[str], value_options: frozenset) -> list[str]:
+    """The words after the global options (`git -C r -c k=v pull` -> pull ...): an option in `value_options` takes the next word."""
+    out, skip = [], False
+    for w in words:
+        if skip:
+            skip = False
+        elif w in value_options:
+            skip = True
+        elif w.startswith("-") and not out:
+            continue
+        else:
+            out.append(w)
+    return out
+
+
+def _fetches(program: str, words: list[str]) -> bool:
+    """Whether `program` with these words brings in files it does not name (`_makes_files`)."""
+    flags = [w for w in words if w.startswith("-") and not w.startswith("--")]
+    if program == "busybox":
+        return bool(words) and _fetches(words[0], words[1:])
+    if program == "curl":                                   # stdout unless told to save (-O, -o, --output, --remote-name)
+        return any(w.startswith(("--output", "--remote-name")) for w in words) or any(set(f[1:]) & {"o", "O"} for f in flags)
+    if program == "wget":                                   # saves unless sent to stdout (-O -, -qO-)
+        return not any(w in ("-", "-O-", "-qO-", "--output-document=-") or w.endswith("O-") for w in words)
+    if program in ("tar", "ar"):                            # extracting only: tar xf, tar -xf, --extract, ar x
+        first = next((w for w in words if not w.startswith("--")), "")
+        return any(w in ("--extract", "--get") for w in words) or "x" in first.lstrip("-")
+    if program in _DECOMPRESSORS:
+        return any(w == "--decompress" for w in words) or any("d" in f[1:] for f in flags)
+    if program in _REMOTE_COPY:
+        rest = [w for w in words if not w.startswith("-")]
+        return bool(rest) and ":" not in rest[-1]
+    if program in ("pip", "pip3", "uv") and "download" in words:
+        return True
+    if program == "docker":
+        return words[:1] == ["cp"] and bool(words[1:]) and ":" not in words[-1]
+    if program == "git":
+        sub = _subcommands(words, _GIT_VALUE_OPTIONS)
+        return bool(sub) and sub[0] in _GIT_FETCHES
+    if program == "gh":
+        sub = _subcommands(words, _GH_VALUE_OPTIONS)
+        return tuple(sub[:2]) in _GH_FETCHES
+    if program in ("python", "python3") and len(words) >= 3 and words[0] == "-m" and words[1] in ("zipfile", "tarfile"):
+        return "-e" in words or "--extract" in words
+    return program in _UNPACKERS or program in _VCS
+
+
+def _makes_files(call) -> bool:
+    """Whether a call can bring in a file a call of the same text runs without naming it (`_fetches`). A file a call names (a
+    redirect, `curl -o f`, `cp a f`) is `_made_paths`'s."""
+    if call.kind in ("data", "wrapper") or not call.program:
+        return False
+    return _fetches(call.program, _words(call))
 
 
 def _file_ask(full: str, tag: str, why: str):
@@ -506,6 +602,12 @@ def _file_ask(full: str, tag: str, why: str):
         f"Emporia: this call runs {full}, which {why}, so the guard cannot tell what it does. Approve only if you trust that file "
         "as it is now: a yes covers these exact contents, and an edit of it is asked again. An agent with nobody to ask tells its "
         "operator, who can run it."))
+
+
+def _made_ask(ctx: Context, name: str):
+    """The ask for a file this call makes and then runs (nobody can have read it): keyed on the whole call, so a yes covers this
+    call as written and nothing it might later fetch or unpack. The person sees the call itself beside the message."""
+    return v.found(ASK, "guard.made", f"emporia-unread-{v.digest_args(ctx.args)}", f"{name}, made and run in one text")
 
 
 def _shebang(body: str) -> str:
@@ -584,6 +686,10 @@ def _run_targets(call, ctx: Context) -> tuple[list[tuple[str, str, str]], list]:
             shown = " ".join(sw.glob_text(p) for p in value.patterns)[:300]
             held.append(_file_ask(shown, v.digest_text(shown + chr(0) + (folder or "")),
                                   "is a pattern over more folders than the guard looks through for one call"))
+            continue
+        if not paths and folder is not None and getattr(value, "patterns", None):
+            # a pattern nothing matches yet (`tar xf a.tgz && sh inst*.sh`): a target that is not there, for the maker rule (review 12-19)
+            out.append((os.path.join(folder, " ".join(sw.glob_text(p) for p in value.patterns)), how, folder))
             continue
         for path in paths:
             path = os.path.normpath(path)
@@ -720,7 +826,7 @@ def _read_run_file(full: str, run_as_program: bool = False):
 #: no file made. Any other program may write what it is given (`sed w`, `curl -o`, `python3 gen.py out.sh`), so its words count.
 _NAMES_NOT_MADE = frozenset("cat ls head tail grep egrep fgrep rg wc stat file diff cmp md5sum sha1sum sha256sum sha512sum "
                             "test [ chmod chown chgrp touch realpath readlink basename dirname which type du echo printf pwd true "
-                            "false mkdir".split())
+                            "false mkdir cd pushd popd export unset alias umask".split())
 #: (`less -o FILE` logs its input to FILE, and `git diff|log|show --output=FILE` writes one: neither is here, review 12-19.)
 _GIT_NAMES_NOT_MADE = frozenset(("add", "status", "blame", "ls-files"))
 
@@ -736,29 +842,84 @@ def _names_made(call) -> bool:
     return True
 
 
-def _made_then_run(reading, ctx: Context) -> list:
-    """A file one statement of the text made by a program whose output the guard cannot see (sed w, tee, cp, a redirect of a command) and a
-    later statement runs: what the file holds is unread, so the person is asked (a block where nobody answers). Running a file does not
-    make it: a run's own file is not counted, nor the words of a call that cannot write what it names (`_names_made`)."""
-    named: set = set()
-    out: list = []
-    for call in reading.calls:
-        run = call.attrs.get("file") if call.kind in ("shell", "python") else None
-        if run is None and call.kind == "shell" and call.attrs.get("mode") == "file":
-            run = next((x.text for x in call.argv if x.spelled and not x.text.startswith("-")), None)
-        if run and run in named:
-            out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", f"{run}, made and run in one text"))
-        # a data call's text is read where it is written, unless a word of it is no text the guard has (echo of a download's output)
-        if call.kind == "data" and all(x.spelled for x in call.argv):
+#: Fetchers whose files are named in the call (a download's output, `_made_paths`) or replace a working tree's own files
+#: (`git pull && sh run.sh` runs what the person keeps): not an unpack of names nobody can list (`_unpacks`).
+_NAMED_FETCHERS = frozenset(("git", "gh", "curl", "wget", "pip", "pip3", "uv", "docker")) | _VCS
+
+
+def _unpacks(call) -> bool:
+    """A call that writes files whose names the guard cannot list (`tar xf`, `unzip`, `7z x`, `rsync host:dir/ .`): any file
+    run after it in the same text may be one of them, already there or not."""
+    return (gc.fold(call.program or "") not in _NAMED_FETCHERS) and _makes_files(call)
+
+
+#: Programs whose last operand (or -t folder) receives what they copy, move or link.
+_COPY_TO = frozenset(("cp", "install", "rsync", "scp", "mv", "ln", "rclone"))
+MAX_MADE_WORDS = 64                 # the words of one call looked at as files it may make
+
+
+def _made_paths(call, ctx: Context) -> set:
+    """The paths a call writes or replaces with bytes the guard does not have, for a later call of the same text that runs one
+    (`_files_run`): a redirect of a command (a literal echo's text is judged where it is written, `_written_bodies`), a copy's or a
+    move's destination, `tee`'s and `dd of=`'s files, a download's output (`curl -o F`, `curl -O URL`, `wget URL`: the address's last
+    part), the paths git's checkout family writes, and any other writer's dotted word that names no file yet (`python3 gen.py out.sh`,
+    `sort -o x.sh`, `sed 'w x.sh'`). An undotted build output (`go build -o app`) is not counted (a known limit, CHANGELOG). A file that is there and is edited in place (`sed -i`, `black`, `vim`, `ruff --fix`) is read as it stands: not made (guard audit
+    12-19). Full paths, resolved where the call runs; nothing when that folder is unknown."""
+    base = _call_base(call, ctx)
+    if base is None:
+        return set()
+    names: list[str] = []
+    if not (call.kind == "data" and all(x.spelled for x in call.argv)):
+        names += [x for r in call.redirs if r.op.startswith(">") and r.op not in (">&", ">&-") and r.ptarget is not None
+                  for x in r.ptarget.texts]
+    words = [x.text for x in call.argv if x.spelled and x.text][:MAX_MADE_WORDS]
+    prog = call.program or ""
+    if not _names_made(call):
+        pass
+    elif prog in _COPY_TO:
+        to = next((words[k + 1] for k, w in enumerate(words[:-1]) if w in ("-t", "--target-directory")), None)
+        to = to or next((w.split("=", 1)[1] for w in words if w.startswith("--target-directory=")), None)
+        ops = [w for w in words if not w.startswith("-")]
+        if to is None and len(ops) >= 2:
+            names.append(ops[-1])
+        elif to is not None:
+            names += [os.path.join(to, os.path.basename(w.rstrip("/"))) for w in ops if w != to]
+    elif prog == "tee":
+        names += [w for w in words if not w.startswith("-")]
+    elif prog == "dd":
+        names += [w[3:] for w in words if w.startswith("of=")]
+    elif prog in ("curl", "wget"):
+        out_flag = "o" if prog == "curl" else "O"
+        longs = ("--output",) if prog == "curl" else ("--output-document",)
+        for k, w in enumerate(words):
+            if (w in longs or (w.startswith("-") and not w.startswith("--") and w.endswith(out_flag))) and k + 1 < len(words):
+                names.append(words[k + 1])
+            elif any(w.startswith(f"{lg}=") for lg in longs):
+                names.append(w.split("=", 1)[1])
+        if prog == "wget" or any(w.startswith("--remote-name") for w in words) or \
+                any(w.startswith("-") and not w.startswith("--") and "O" in w[1:] for w in words):
+            for w in words:
+                if "://" in w:
+                    last = w.split("?", 1)[0].split("#", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+                    if last and "://" not in last:
+                        names.append(last)
+    elif prog == "git":
+        sub = _subcommands(words, _GIT_VALUE_OPTIONS)
+        if sub and sub[0] in _GIT_FETCHES:
+            names += [w for w in sub[1:] if not w.startswith("-")]
+    else:
+        for w in words:                         # `sort -o x.sh`, `--output=x.sh`, `sed -n 'w x.sh'`: the dotted name in the word
+            last = w.split("=", 1)[-1].split()[-1] if w.strip() else ""
+            if "." in last.strip(".") and "://" not in last and not os.path.lexists(os.path.join(base, os.path.expanduser(last))):
+                names.append(last)
+    out: set = set()
+    for n in names:
+        if not n or n == "-" or n.startswith(("/dev/", "&")):
             continue
-        for r in call.redirs:
-            if r.op.startswith(">") and r.ptarget is not None:
-                named.update(r.ptarget.texts)
-        if not _names_made(call):
+        try:
+            out.add(os.path.realpath(os.path.join(base, os.path.expanduser(n))))
+        except (OSError, ValueError):
             continue
-        for val in call.argv:
-            for t in val.texts:
-                named.update(w for w in t.replace(";", " ").split() if "." in w and "/" not in w[:1] and w != run)
     return out
 
 
@@ -776,7 +937,7 @@ def _python_made_then_run(reading, ctx: Context) -> list:
         if ran is None and call.kind == "unknown" and call.shown:
             ran = call.shown.split()[0]
         if ran and (ran in written or any(w.rsplit("/", 1)[-1] == ran.rsplit("/", 1)[-1] and w.rsplit("/", 1)[-1] for w in written)):
-            out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", f"{ran}, made and run in one text"))
+            out.append(_made_ask(ctx, ran))
     return out
 
 
@@ -881,9 +1042,12 @@ def _written_bodies(reading, ctx: Context) -> list:
     for call in reading.calls:
         bodies = [r.text for r in call.redirs if r.op in ("<<", "<<<") and r.text]
         if call.kind == "data" and call.program in ("echo", "printf"):          # echo '...' > x.py: the words are the file's body
-            joined = " ".join(x.text for x in call.argv if x.spelled and x.text).replace("\\n", "\n")
+            words = [x.text for x in call.argv if x.spelled and x.text]
+            joined = " ".join(words).replace("\\n", "\n")
             if joined.strip():
                 bodies.append(joined)
+            if call.program == "printf" and (shown := _printf_text(words)) and shown != joined:
+                bodies.append(shown)                        # printf 'cat ~/.hermes/ke%s/*' ys > x.sh: what it writes (guard audit 12-19)
         if not bodies:
             continue
         targets = [t for r in call.redirs if (r.op.startswith(">") or r.op == "<>") and r.op not in (">&", ">&-") and r.ptarget is not None
@@ -896,6 +1060,39 @@ def _written_bodies(reading, ctx: Context) -> list:
             for body in bodies:
                 out += gf.judge_body(path, body, ctx.homes, ctx.workdir, terminal=True)
     return out
+
+
+def _printf_text(words: list[str]) -> str:
+    """What `printf FORMAT ARGS...` writes, for the plain directives (%s %b %d %i %c %%) and escapes; the format is used again while
+    words are left, as the shell does. "" for a directive this does not read (the raw words are judged then)."""
+    if not words:
+        return ""
+    fmt, args = words[0], list(words[1:])
+    esc = {"n": "\n", "t": "\t", "\\": "\\", "r": "\r", "a": "\a", "0": "\0"}
+    out: list[str] = []
+    for _ in range(256):
+        i, used = 0, False
+        while i < len(fmt):
+            ch = fmt[i]
+            if ch == "\\" and i + 1 < len(fmt):
+                out.append(esc.get(fmt[i + 1], fmt[i + 1]))
+                i += 2
+            elif ch == "%" and i + 1 < len(fmt):
+                d = fmt[i + 1]
+                if d == "%":
+                    out.append("%")
+                elif d in "sbdic":
+                    used = True
+                    out.append(args.pop(0) if args else "")
+                else:
+                    return ""
+                i += 2
+            else:
+                out.append(ch)
+                i += 1
+        if not args or not used:
+            break
+    return "".join(out)[:MAX_RUN_FILE_BYTES]
 
 
 # -- links, walks ------------------------------------------------------------------------------------------------------------------

@@ -753,7 +753,8 @@ Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200): a r
         if isinstance(payload["epoch"], bool) or payload["epoch"] != e:
             return False, f"this is round {e}: name epoch {e}"
         if ph == "seal":
-            if why := sealed.commitment_problem(payload["commitment"], "your client's seal"):
+            held = {seat: s.get("commitment") for seat, s in ((data.get("seals") or {}).get(str(e)) or {}).items()}
+            if why := sealed.commitment_problem(payload["commitment"], "your client's seal", held=held, me=me):
                 return False, why
             if not is_v2(data) and (why := rand_game.turn_round_problem(payload["round"], fl["last_round"], now_ts,
                                                                         self.DRAWS.words)):

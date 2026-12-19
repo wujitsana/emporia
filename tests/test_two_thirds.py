@@ -108,3 +108,12 @@ def test_bad_settings_are_refused(client, config):
     r = client.post("/sessions", json={"module_type": GAME, "creator_agent_id": a, "config": config},
                     headers={"x-emporia-agent-id": a})
     assert r.status_code == 400
+
+
+def test_a_commit_that_copies_another_seats_sealed_commitment_is_refused(client):
+    """Audit 12-19: a copied commitment opens to the same pick once its seat has opened, a tie forced."""
+    sid, (a, b, _c) = _game(client)
+    sealed = calls.commitment(33, None, commit_reveal.new_nonce())
+    assert _act(client, sid, a, "commit", {"commitment": sealed}).status_code == 200
+    r = _act(client, sid, b, "commit", {"commitment": sealed})
+    assert r.status_code == 400 and "another seat's" in r.text

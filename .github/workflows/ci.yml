@@ -87,6 +87,14 @@ jobs:
             done ) &
           uv run python -m pytest -q
 
+      - name: The runtime pin holds the runtime's code (main moves only at a release)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1 && matrix.python == '3.12'
+        env:
+          EMPORIA_RELEASE_CHECK: "1"
+        run: |
+          git fetch --depth=1 origin "$(python3 -c 'import json; print(json.load(open("hermes_plugin/emporia/emporia_source.json"))["sha"])')"
+          uv run python -m pytest -q -p no:cacheprovider tests/test_releases_json.py
+
   dashboard-typecheck:
     runs-on: ubuntu-latest
     timeout-minutes: 20

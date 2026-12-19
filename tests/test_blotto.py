@@ -373,8 +373,8 @@ def test_a_line_said_with_a_move_arrives_in_the_same_notice(client):
                                                  entry["step_number"], say=entry["say"]),
                            entry["signature"], key), "the line is signed with the move"
     # Over the limit, the line is dropped and the move kept (never refused for its say).
-    body = _signed_action_body(client, sid, b, "commit", {"commitment": calls.commitment(move, None, nonce)},
-                               "Spreading evenly", say="me too")
+    body = _signed_action_body(client, sid, b, "commit", {"commitment": calls.commitment(move, None, commit_reveal.new_nonce())},
+                               "Spreading evenly", say="me too")      # its own nonce: a copy of a's commitment is refused
     assert client.post(f"/sessions/{sid}/action", json=body).status_code == 200, "b has its own limit"
     quiet, qa, _ = _game(client)
     body = _signed_action_body(client, quiet, qa, "commit", {"commitment": calls.commitment(move, None, nonce)},
@@ -382,3 +382,13 @@ def test_a_line_said_with_a_move_arrives_in_the_same_notice(client):
     r = client.post(f"/sessions/{quiet}/action", json=body)
     assert r.status_code == 200 and r.json()["say_dropped"] is True, "no chat in this game: the line drops, the move stays"
     assert rs.load_session(quiet)["step_number"] == 1, "and the move happened"
+
+
+def test_a_commit_that_copies_the_other_seats_sealed_commitment_is_refused(client):
+    """Audit 12-19: a copied commitment opens to the same allocation once the other seat has opened, a draw forced."""
+    sid, a, b = _game(client)
+    sealed = calls.commitment([20] * 5, None, commit_reveal.new_nonce())
+    assert _act(client, sid, a, "commit", {"commitment": sealed}).status_code == 200
+    r = _act(client, sid, b, "commit", {"commitment": sealed})
+    assert r.status_code == 400 and "another seat's" in r.text
+    assert _act(client, sid, b, "commit", {"commitment": calls.commitment([20] * 5, None, commit_reveal.new_nonce())}).status_code == 200

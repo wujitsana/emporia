@@ -217,7 +217,7 @@ def judge_body(path: str, body: str, homes: dict | None = None, workdir: str = "
         return _run_findings(gc.read_scan(body, homes=homes, paths=True), body, homes, workdir)
     reading = gc.read_python(body, homes=homes) if _is_python(path, body) else gc.read(body, homes=homes)
     if k == SOURCE:                                  # a source file that imports the key modules is software; one text that also runs it is
-        for r in reading.python:                     # read as the run it is (guard_judge._made_then_run)
+        for r in reading.python:                     # read as the run it is (guard_judge._made_paths)
             r.facts = [f for f in r.facts if f.kind not in ("key_loader", "import")]
     # a script's bare NAME=value lines are no call, but the file may be sourced or read as an environment (`set -a; . ./a`):
     # a named setting assigned there is that setting (any other EMPORIA_ name stays a test run's, as before a command)

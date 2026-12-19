@@ -397,3 +397,52 @@ def test_a_table_with_too_little_time_before_the_cutoff_owes_no_confirmation():
     cutoff = rand.round_time(9) - rand.VOID_CUTOFF_S
     assert rand_confirm.rule(commits, ["a", "b"], ["a"], now_ts=cutoff - rand_confirm.MIN_WINDOW_S) is not None
     assert rand_confirm.rule(commits, ["a", "b"], ["a"], now_ts=cutoff - rand_confirm.MIN_WINDOW_S + 1) is None
+
+
+# ── who declares (audit 12-19: an owed confirmation nobody signs in time ends the table) ─────────────────────────────
+
+def test_the_mcp_tools_declare_only_inside_hermes_where_the_bridge_signs(monkeypatch):
+    from emporia import autoreveal, profile_paths
+    from emporia.mcp_tools import sessions
+    monkeypatch.setattr(rand_moves, "DECLARE_CONFIRMATION", True)
+    monkeypatch.setattr(autoreveal, "enabled", lambda env=None: True)
+    monkeypatch.setattr(profile_paths, "inside_hermes", lambda env=None: True)
+    assert sessions._declares_confirmation() is True
+    monkeypatch.setattr(profile_paths, "inside_hermes", lambda env=None: False)
+    assert sessions._declares_confirmation() is False, "another MCP host: nothing signs it in time"
+
+
+def test_an_sdk_agent_declares_only_while_it_listens_and_its_listener_confirms_on_the_start_frame(monkeypatch):
+    import asyncio
+
+    from emporia.agent_sdk import EmporiaAgent
+    agent = EmporiaAgent.__new__(EmporiaAgent)
+    agent.agent_id, agent._listening = "a1", 0
+    seen: list = []
+
+    async def get_session(sid):
+        seen.append(("read", sid, agent._listening))
+        return {}
+
+    async def loop(path, label, handle, on_connect=None, **kw):
+        await on_connect()                           # the line comes up: the active games are read once
+        await handle({"type": "session_started", "session_id": "sess_x"})
+        await handle({"type": "your_turn", "session_id": "sess_x"})
+
+    async def list_sessions(status=None, module_type=None, mine=False):
+        assert status == "active" and mine
+        return [{"session_id": "sess_old"}]
+
+    async def on_message(msg):
+        seen.append(("frame", msg["type"]))
+
+    agent.get_session, agent._listen_loop, agent.list_sessions = get_session, loop, list_sessions
+    asyncio.run(agent.listen_agent(on_message))
+    assert seen == [("read", "sess_old", 1), ("read", "sess_x", 1), ("frame", "session_started"), ("frame", "your_turn")]
+    assert agent._listening == 0 and agent._declares_confirmation() is False, "a create or join after it stopped declares none"
+    monkeypatch.setattr(rand_moves, "DECLARE_CONFIRMATION", True)
+    agent._listening = 1
+    assert agent._declares_confirmation() is True
+    import inspect
+    src = inspect.getsource(EmporiaAgent)
+    assert src.count("confirm=self._declares_confirmation()") == 2 and "confirm=rand_moves.DECLARE_CONFIRMATION" not in src

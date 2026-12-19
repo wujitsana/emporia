@@ -283,7 +283,7 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
         if action.action_type != ("commit" if data["phase"] == "commit" else "reveal"):
             return False, f"This is the {data['phase']} phase: send '{'commit' if data['phase'] == 'commit' else 'reveal'}'"
         if data["phase"] == "commit":
-            if why := sealed.commitment_problem(payload.get("commitment")):
+            if why := sealed.commitment_problem(payload.get("commitment"), held=data["commitments"], me=me):
                 return False, why
             return True, ""
         move, nonce = payload.get("move"), payload.get("nonce")

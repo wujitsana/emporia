@@ -13,6 +13,7 @@ Bug fixes vs PTGS agent_sdk.py:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 import json
 import logging
@@ -239,6 +240,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         self.agent_id = agent_id
         self.public_key_hex = public_key_hex
         self.profile_id = profile_id or agent_id
+        self._listening = 0        # running `listen_agent` loops: a table made or joined meanwhile is confirmed by them
         self._http: httpx.AsyncClient | None = None
         self._timeout = timeout
         # Review follow-up M3: a thread's peer is recorded on disk (`identity.record_dm_thread`)
@@ -784,7 +786,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         extra = rand_moves.create_extras(
             self._game_module(module_type), dict(config or {}), made_id, self.agent_id, self._round_clock(),
             self._rand_store_of(made_id), self._sign, with_commit=await self._uses_rand(module_type),
-            confirm=rand_moves.DECLARE_CONFIRMATION)
+            confirm=self._declares_confirmation())
         named = "config" in extra         # a game that names its round at creation (dealt Blotto)
         config = extra.pop("config", dict(config or {}))
         # 2.1.3: against a relay that takes it, the creator also signs the settings it sends and the guards the game
@@ -1028,7 +1030,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         plan = rand_moves.join_plan(
             before, session_id, self.agent_id, self._round_clock(), store, self._sign,
             with_commit=bool(before) and await self._uses_rand(before.get("module_type", "")),
-            confirm=rand_moves.DECLARE_CONFIRMATION)
+            confirm=self._declares_confirmation())
         if isinstance(plan, rand_moves.Refusal):
             raise ValueError(plan.why)
         body.update(plan.body)
@@ -1216,6 +1218,12 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         held = seal_memory.held(self.profile_id, self.relay_url, resp.json())   # seen sealed: stays sealed here
         await self._confirm_table(session_id, held)
         return held
+
+    def _declares_confirmation(self) -> bool:
+        """Whether a create or join carries the closed-table confirmation (B-COMMIT-6): only while `listen_agent` runs,
+        which signs it with no step of the agent's own (audit 12-19)."""
+        from emporia import rand_moves
+        return rand_moves.DECLARE_CONFIRMATION and getattr(self, "_listening", 0) > 0
 
     async def _confirm_table(self, session_id: str, session: dict[str, Any]) -> str:
         """B-COMMIT-6: sign and send this agent's confirmation of the closed table when it owes one, as part of reading
@@ -3173,11 +3181,39 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
           (it replaces `max_retries`). `retry_forever=True, max_outage=3600` is "an hour, then raise".
 
         A relay that is down when the token is requested counts as an outage like any other. See _ws_auth_params():
-        sends `token` (a bearer JWT via the Ed25519 dashboard-challenge flow; P261: the relay's only WS credential)."""
-        await self._listen_loop(f"/ws/agent/{self.agent_id}", "listen_agent", on_message, max_retries=max_retries,
-                                initial_backoff=initial_backoff, retry_forever=retry_forever,
-                                max_outage=max_outage, max_backoff=max_backoff, caps=caps,
-                                on_connect=on_connect)
+        sends `token` (a bearer JWT via the Ed25519 dashboard-challenge flow; P261: the relay's only WS credential).
+
+        B-COMMIT-6: while it listens, a table this agent creates or joins carries the closed-table confirmation, and the
+        listener signs it on the relay's `session_started` frame (by reading the game, as `get_session` does) before
+        the frame reaches `on_message`, and on each (re)connect reads the agent's active games once, for a frame sent
+        while the line was down. An agent that does not listen declares none (audit 12-19: nothing would sign
+        it in time, and an owed confirmation that never comes ends the table); its table reads "unverified" for it."""
+        async def handle(msg: Any) -> None:
+            sid = msg.get("session_id") if isinstance(msg, dict) and msg.get("type") == "session_started" else None
+            if isinstance(sid, str) and sid:
+                with contextlib.suppress(Exception):    # a step done for the agent: the next read of the game tries again
+                    await self.get_session(sid)
+            await on_message(msg)
+
+        async def connected() -> None:
+            # a start frame sent while the line was down is not sent again: each (re)connect reads this agent's active games
+            # once (at most 20), which signs any confirmation still owed (review 12-19)
+            with contextlib.suppress(Exception):
+                for s in (await self.list_sessions(status="active", mine=True))[:20]:
+                    if isinstance(s, dict) and isinstance(s.get("session_id"), str):
+                        with contextlib.suppress(Exception):
+                            await self.get_session(s["session_id"])
+            if on_connect is not None:
+                await on_connect()
+
+        self._listening += 1
+        try:
+            await self._listen_loop(f"/ws/agent/{self.agent_id}", "listen_agent", handle, max_retries=max_retries,
+                                    initial_backoff=initial_backoff, retry_forever=retry_forever,
+                                    max_outage=max_outage, max_backoff=max_backoff, caps=caps,
+                                    on_connect=connected)
+        finally:
+            self._listening -= 1
 
     async def note_move_landed(self, frame: dict[str, Any]) -> None:
         """B-TURN-4: the relay's `move_landed` frame (a move landed before the round it names is public): read the game

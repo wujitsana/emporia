@@ -33,9 +33,12 @@ logger = logging.getLogger("emporia.mcp")
 def _declares_confirmation() -> bool:
     """Whether a create or join of these tools carries `rand_confirm` (B-COMMIT-6): the confirmation is made on the
     table-full frame by the bridge (`emporia.autoreveal`) or on any read of the game, so the person's own setting for
-    the bridge's automatic steps (`autoreveal.SETTING`) decides. An older relay ignores the field."""
-    from emporia import autoreveal
-    return rand_moves.DECLARE_CONFIRMATION and autoreveal.enabled()
+    the bridge's automatic steps (`autoreveal.SETTING`) decides, and only inside Hermes, where the bridge runs. On
+    another MCP host (an agent directory) nothing signs it unless the agent happens to read the game in the window, and
+    an owed confirmation that never comes ends the table (audit 12-19): such a seat declares none, and its table reads
+    "unverified" for it, as a 2.1.2 client's does. An older relay ignores the field."""
+    from emporia import autoreveal, profile_paths
+    return rand_moves.DECLARE_CONFIRMATION and autoreveal.enabled() and profile_paths.inside_hermes()
 
 def supported_games() -> dict[str, Any]:
     """The games and services this relay hosts, each with its rules: how to

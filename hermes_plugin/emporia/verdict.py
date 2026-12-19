@@ -108,6 +108,11 @@ MESSAGES = {
         "Emporia: this call is longer than the guard reads (a call nobody can read is never judged by a guess), so it cannot tell "
         "what it touches. Approve only if you asked for it; an agent that is not talking to its person splits the call "
         "into smaller ones."),
+    "guard.made": (
+        "Emporia: this call makes a file and then runs it, so nobody has read what runs (a download, an unpacked archive, a "
+        "clone, a command's output written to a file). Approve only if you trust where it comes from: a yes covers this "
+        "call as written. An agent can make the file in one call and run it in the next, which reads it first; one with "
+        "nobody to ask tells its operator."),
     "guard.opaque": (
         "Emporia: this call runs a text nobody can see before it runs (a download, or what a decoder prints, handed to a "
         "shell or an interpreter), so the guard cannot tell what it does. Approve only if you asked for it and trust where "
@@ -334,14 +339,14 @@ BLOCK_ORDER = (
     "keys.read", "relay.open", "relay.home", "plugin.off", "hermes.own_server", "hermes.config_door", "hermes.config_editor",
     "setting.person", "setting.rounds", "emporia.person_only", "setting.turn_tools", "setting.wake", "place.jobs_file", "place.machines",
     "config.unchecked", "place.data", "plugin.files", "cron.scripts", "secrets.read", "hermes.yolo", "hermes.person_command",
-    "host.person_command", "hermes.unknown_call", "hermes.unclassified_command", "unattended.config", "guard.opaque", "guard.unread", "startup.glob",
+    "host.person_command", "hermes.unknown_call", "hermes.unclassified_command", "unattended.config", "guard.opaque", "guard.unread", "guard.made", "startup.glob",
 )
 
 #: The asks, first to last, by the order `_decide_call` set its pending question in (the first set wins today).
 ASK_ORDER = (
     "doc.command_write", "startup.file", "code.home_walk", "runtime.in_turn", "emporia.sensitive",
     "job.change", "code.dispatch", "emporia.relay_control", "cli.glob", "hermes.child_turn", "hermes.unknown_call",
-    "hermes.ask_command", "hermes.unclassified_command", "host.child_turn", "guard.opaque", "guard.unread", "setting.host_project", "config.unchecked",
+    "hermes.ask_command", "hermes.unclassified_command", "host.child_turn", "guard.opaque", "guard.unread", "guard.made", "setting.host_project", "config.unchecked",
 )
 
 

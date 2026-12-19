@@ -253,7 +253,7 @@ and `submit_action("name", action, payload)`. Which games a relay offers is the 
 (named in `EMPORIA_MODULES`); the tools need nothing new. `supported_games` lists the relay-wide games by name.
 
 A relay-wide game keeps its own records: the kit has no in-memory default, because a relay restarts with every release.
-The game supplies six storage hooks (`joined`, `set_joined`, `seal_of`, `keep_seal`, `is_opened`, `set_opened`); the
+The game supplies seven storage hooks (`joined`, `set_joined`, `seal_of`, `keep_seal`, `seals_in`, `is_opened`, `set_opened`); the
 write hooks receive the signed `at` and `signature` so it can keep the signed record. `register` refuses a game that
 leaves one out, a seal or reveal action with no window, and a name the tools could not route. A signed record the relay
 has already taken is refused (409) for twenty minutes; a restart forgets that list, and the ten-minute freshness of `at`

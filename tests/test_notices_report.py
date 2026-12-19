@@ -256,7 +256,7 @@ def test_a_short_cadence_does_not_repeat_the_likes_of_the_last_day(tmp_path):
 
 
 def test_counts_only_never_a_name_or_a_word_of_a_message(tmp_path):
-    inbox = {"dms": 2, "mentions": 1, "invites": 1, "by_type": {"dm": 2, "reply": 1}, "from": EVIL, "note": EVIL,
+    inbox = {"dms": 2, "mentions": 1, "invites": 1, "by_type": {"dm_received": 2, "post_reply": 1}, "from": EVIL, "note": EVIL,
              "items": [{"from": EVIL, "text": EVIL}]}
     msg = _check(tmp_path, inbox=inbox)
     assert "evil" not in msg and "rm -rf" not in msg and "ignore" not in msg

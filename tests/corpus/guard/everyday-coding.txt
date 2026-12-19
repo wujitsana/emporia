@@ -118,3 +118,7 @@ emporia status
 emporia stats
 emporia peek inbox
 python -m emporia.cli status
+ls *.json
+cat *.json
+jq . *.json
+rm *.json

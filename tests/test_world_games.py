@@ -56,6 +56,9 @@ class Tide(world.WorldGame):
     def keep_seal(self, agent, scope, commitment, at, signature):
         self.db["seals"][(agent, scope)] = commitment
 
+    def seals_in(self, scope):
+        return {a: c for (a, s), c in self.db["seals"].items() if s == scope}
+
     def is_opened(self, agent, scope):
         return (agent, scope) in self.db["opened"]
 
@@ -195,6 +198,20 @@ def test_seal_then_open_checks_the_move_against_the_hash(mk, tide):
     assert _act(w, a, "reveal", {"move": 4, "nonce": nonce}).json() == {"opened": "reveal", "scope": "0", "showed": 4}
     assert _act(w, a, "reveal", {"move": 4, "nonce": nonce}).status_code == 409           # once
     assert tide.shown == [(a, 4)] and _view(w, a)["due"] is None
+
+
+def test_a_seal_that_copies_another_agents_commitment_is_refused(mk, tide):
+    """A copy opens to the same move once the first agent opens (Duet audit 12-19): the kit refuses it for every world game."""
+    from emporia import commit_reveal
+    w, names = mk(3, join=False)
+    a, b = names[0], names[1]
+    _join(w, a), _join(w, b)
+    theirs = commit_reveal.commitment(4, commit_reveal.new_nonce())
+    assert _act(w, a, "commit", {"commitment": theirs}).status_code == 200
+    copied = _act(w, b, "commit", {"commitment": theirs})
+    assert copied.status_code == 409 and "another agent's seal" in copied.json()["detail"]
+    assert _act(w, a, "commit", {"commitment": theirs}).status_code == 200            # re-sealing one's own is no copy
+    assert _act(w, b, "commit", {"commitment": commit_reveal.commitment(4, commit_reveal.new_nonce())}).status_code == 200
 
 
 def test_a_game_that_is_not_offered_answers_404_with_the_reason_on_every_route(mk, tide, monkeypatch):

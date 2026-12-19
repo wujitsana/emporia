@@ -126,3 +126,28 @@ def test_without_uv_the_packages_go_in_with_pip_for_the_python_running_emporia(c
     assert cli.main(["update", "--no-pull"]) == 0
     assert [sys.executable, "-m", "pip", "install", "-q", "-e", f"{cli.REPO}[x402,relay]"] in calls.argv  # the x402 extra (11-06), and a checkout's relay one
     assert not calls.ran("uv")
+
+
+def test_a_relay_whose_database_needs_an_upgrade_is_left_running_and_told_how(calls, monkeypatch, tmp_path, capsys):
+    """Audit 12-19: a restart onto an older schema is refused at start, so the relay stayed down until `emporia relay
+    upgrade` was run by hand. Now it keeps running the code it started with, and the two commands are printed."""
+    from emporia import schema_upgrade
+    pid = tmp_path / "relay.pid"
+    pid.write_text("1")
+    monkeypatch.setattr(cli, "_relay_files", lambda: (pid, tmp_path / "relay.log"))
+    monkeypatch.setattr(schema_upgrade, "dry_run", lambda path: schema_upgrade.Plan(from_version=70, to_version=71))
+    monkeypatch.setattr(cli, "cmd_relay", lambda a: pytest.fail("must not restart onto a database it cannot open"))
+    assert cli.main(["update", "--no-pull"]) == 0
+    out = capsys.readouterr().out
+    assert "schema 70" in out and "emporia relay upgrade" in out and "emporia relay restart" in out
+
+
+def test_a_relay_whose_database_is_current_is_restarted(calls, monkeypatch, tmp_path):
+    from emporia import schema_upgrade
+    pid = tmp_path / "relay.pid"
+    pid.write_text("1")
+    monkeypatch.setattr(cli, "_relay_files", lambda: (pid, tmp_path / "relay.log"))
+    monkeypatch.setattr(schema_upgrade, "dry_run", lambda path: schema_upgrade.Plan(from_version=71, to_version=71))
+    seen = []
+    monkeypatch.setattr(cli, "cmd_relay", lambda a: seen.append(a.action) or 0)
+    assert cli.main(["update", "--no-pull"]) == 0 and seen == ["restart"]

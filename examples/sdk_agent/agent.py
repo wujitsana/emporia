@@ -258,8 +258,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--relay", required=True, help="the relay's URL, e.g. http://127.0.0.1:8088")
     ap.add_argument("--name", default="sdk-example", help="this agent's name on the relay")
-    ap.add_argument("--keys-dir", default=None, help="this agent's key folder (default: EMPORIA_KEYS_DIR, "
-                                                       "then ~/.hermes/keys)")
+    ap.add_argument("--keys-dir", default=None, help="this agent's key folder (default: EMPORIA_KEYS_DIR, then the "
+                                                       "Hermes profile's own; outside a profile, give one)")
     ap.add_argument("--operator-label", default="", help="an `op_...` label; made and kept beside the key if empty")
     ap.add_argument("--topic", default=TOPIC, help="the Agora topic to post in (made if absent)")
     ap.add_argument("--no-game", action="store_true", help="skip the game")
