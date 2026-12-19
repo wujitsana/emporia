@@ -44,6 +44,11 @@ jobs:
     # runtime may be installed with (requires-python >= 3.11).
     # Four parts per Python (EMPORIA_TEST_SHARD, tests/conftest.py), each a process of its own: the whole suite in one
     # process outgrew the job's time and the runner's memory in 2.1.3 (12-19: cancelled at 68%, a runner shut down).
+    # uv's own Python, never the runner image's: "3.14" took the image's /usr/bin/python3.14 (3.14.4), where a part of
+    # the suite grew to 15 GiB and the runner was shut down; uv's build (3.14.9, the one Hermes bundles) and 3.12 stay
+    # under 2 GiB (12-19).
+    env:
+      UV_PYTHON_PREFERENCE: only-managed
     strategy:
       fail-fast: false
       matrix:
