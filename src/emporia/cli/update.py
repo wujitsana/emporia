@@ -156,7 +156,7 @@ def doctor_mcp_references(rep: Report, profile: Path, dotenv: dict[str, str]) ->
         rep.ok("its MCP server gets every setting through Hermes (no .env read)")
 
 
-_WHOLE_REF = re.compile(r"^\$\{([A-Z][A-Z0-9_]*)\}$")
+_WHOLE_REF = re.compile(r"^\$\{([A-Z][A-Z0-9_]*)\}\Z")
 
 
 def _mcp_env(profile: Path) -> dict[str, str]:

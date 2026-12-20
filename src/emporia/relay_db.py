@@ -37,7 +37,7 @@ PREFIX = "emporia-"
 SUFFIX = ".sqlite3"
 #: Exactly the names `_new_name` writes: a fixed-width UTC stamp, an optional -N, the suffix. Nothing else in a
 #: folder is a backup (a database named emporia-*.sqlite3 beside them is not).
-BACKUP_NAME = re.compile(r"^emporia-\d{8}T\d{6,12}Z(-\d+)?\.sqlite3$")
+BACKUP_NAME = re.compile(r"^emporia-\d{8}T\d{6,12}Z(-\d+)?\.sqlite3\Z")
 DEFAULT_KEEP = 7
 DAY_SECONDS = 24 * 3600
 #: How long the integrity check of one fresh backup may take.

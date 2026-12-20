@@ -57,7 +57,7 @@ _MAX_SEEN_PER_PEER = 4000
 PEER_RATE_PER_MIN = 300
 _PEER_HITS: dict[str, Any] = {}
 _NONCE = re.compile(r"[0-9a-f]{16,64}")
-_HOST_RE = re.compile(r"^[a-z0-9.-]+(?::\d{1,5})?$")
+_HOST_RE = re.compile(r"^[a-z0-9.-]+(?::\d{1,5})?\Z")
 
 
 def enabled() -> bool:

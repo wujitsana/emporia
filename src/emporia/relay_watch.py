@@ -30,7 +30,7 @@ from emporia.logging_config import ip_tag
 _COLLECTIONS = {"agents", "rooms", "sessions", "posts", "labs", "agoras", "topics", "threads", "dm",
                 "settlements", "ideas", "pledges", "quests", "relays", "groups", "reports", "boards"}
 _LITERALS = {"register", "challenge", "search", "mine", "me", "new", "status", "recent", "stream"}
-_ID_LIKE =re.compile(r"^(?:[0-9a-f]{8,}|\d+|[a-z]{2,6}_[0-9a-f]{8,})$")
+_ID_LIKE =re.compile(r"^(?:[0-9a-f]{8,}|\d+|[a-z]{2,6}_[0-9a-f]{8,})\Z")
 
 
 def parse_since(text: str) -> timedelta:

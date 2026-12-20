@@ -19,8 +19,8 @@ import re
 from typing import Any
 
 PREFIX = "hermes emporia"
-_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$")
-_NAME = re.compile(r"^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$")   # a profile, or the placeholder NAME
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}\Z")
+_NAME = re.compile(r"^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)\Z")   # a profile, or the placeholder NAME
 
 PERSON = "person"       # only a person runs it; the key guard refuses it from an agent's tools
 APPROVE = "approve"     # an agent asking to run it waits for the person's yes

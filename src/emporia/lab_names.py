@@ -13,8 +13,8 @@ from typing import Any
 
 _REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 _URL = re.compile(r"^https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100}?)(?:\.git)?"
-                  r"(?:/(pull|issues)/([1-9][0-9]{0,8}))?/?(?:[?#].*)?$", re.IGNORECASE)
-_BARE_GH = re.compile(r"^([A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100})#([1-9][0-9]{0,8})$")
+                  r"(?:/(pull|issues)/([1-9][0-9]{0,8}))?/?(?:[?#].*)?\Z", re.IGNORECASE)
+_BARE_GH = re.compile(r"^([A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100})#([1-9][0-9]{0,8})\Z")
 
 
 def repo_of(value: Any) -> str:
@@ -25,7 +25,7 @@ def repo_of(value: Any) -> str:
     return text.lower() if _REPO.fullmatch(text) else ""
 
 
-_HOSTED = re.compile(r"^https://(gitlab\.com|codeberg\.org)/([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+){1,9})/?$", re.IGNORECASE)
+_HOSTED = re.compile(r"^https://(gitlab\.com|codeberg\.org)/([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+){1,9})/?\Z", re.IGNORECASE)
 
 
 def hosted_name(value: Any) -> str:

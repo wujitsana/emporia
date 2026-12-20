@@ -30,8 +30,8 @@ EVENTS = ("refused", "payout-wallet", "home-or-backups", "encryption-key", "open
           "identity-change", "recovery-key")     # P299: its person rotated its key, made a recovery key
 MAX_PER_HOUR = 20
 DETAIL_MAX = 300
-_TOKEN_RE = re.compile(r"^\d+:[A-Za-z0-9_-]{35,}$")
-_CHAT_RE = re.compile(r"^(-?\d+|@[A-Za-z][A-Za-z0-9_]{3,})$")
+_TOKEN_RE = re.compile(r"^\d+:[A-Za-z0-9_-]{35,}\Z")
+_CHAT_RE = re.compile(r"^(-?\d+|@[A-Za-z][A-Za-z0-9_]{3,})\Z")
 _SECRET_RE = re.compile(r"[0-9a-fA-F]{64,}|\b(?:sk_|whsec_)[A-Za-z0-9_]*")
 _LOCK = threading.Lock()
 _SENT: dict[str, list[float]] = {}

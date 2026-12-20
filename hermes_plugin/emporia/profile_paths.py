@@ -31,7 +31,7 @@ from pathlib import Path
 
 DEFAULT = "default"
 #: Hermes's profile-id shape (`hermes_cli/profiles.py`): lowercase, digits, `-`, `_`, at most 64.
-NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")
 #: A person who set Emporia up in the root profile on purpose, or a test that writes a throwaway root, says so here.
 ALLOW_ROOT = "EMPORIA_ALLOW_ROOT"
 #: A developer's checkout: read the `.env` of the profile that holds the code (`config.load_profile_dotenv`).

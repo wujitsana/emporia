@@ -33,7 +33,7 @@ from emporia import relay_state
 from emporia import agent_rows
 
 router = APIRouter()
-_NONCE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
+_NONCE = re.compile(r"^[A-Za-z0-9_-]{16,128}\Z")
 _LOAD_LIMIT = 1000
 
 

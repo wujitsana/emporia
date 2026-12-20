@@ -150,10 +150,10 @@ def reserved_name_problem(agent_id: str, stable_id: str) -> str:
 # from this mutable display name, transfer/release semantics, or reserved/premium names
 # gated on trust_level — full namespace ownership is a bigger design than this warrants
 # before x402, so this stays scoped to charset/normalization/collision only.
-_AGENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$")
+_AGENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]\Z")
 
 
-_HEX_HANDLE_RE = re.compile(r"^[0-9a-f]{32,}$")
+_HEX_HANDLE_RE = re.compile(r"^[0-9a-f]{32,}\Z")
 
 
 def _normalize_agent_id(agent_id: str) -> str:

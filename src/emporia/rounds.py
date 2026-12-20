@@ -352,7 +352,7 @@ def turn_on(profile: str, every: str = DEFAULT_EVERY, plugin_dir: Path | None = 
     return f"rounds on: every {every} ({job_part}prompt v{prompt_version(text)}{note})"
 
 
-_EVERY_SCHEDULE = re.compile(r"^every\s+(\d+)\s*([mh])$", re.I)
+_EVERY_SCHEDULE = re.compile(r"^every\s+(\d+)\s*([mh])\Z", re.I)
 
 
 def refresh_prompt(profile: str, profile_dir: Path, *, dry_run: bool = False) -> str:

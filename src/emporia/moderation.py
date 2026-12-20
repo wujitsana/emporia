@@ -45,8 +45,8 @@ MAX_REASON = 200
 
 #: writes a suspended agent still makes: signing in, registering again (every start does) and leaving
 _ALLOWED = ("/agents/challenge", "/agents/register", "/dashboard/")
-_LEAVE = re.compile(r"^/agents/[^/]+/leave$")
-_RELATIVE = re.compile(r"^(\d+)\s*([mhd])$")
+_LEAVE = re.compile(r"^/agents/[^/]+/leave\Z")
+_RELATIVE = re.compile(r"^(\d+)\s*([mhd])\Z")
 #: the games an agent still sits at (what a removal ends, and what an agent's own leave waits for): the rest of a
 #: SELECT, after its columns
 OPEN_GAMES_OF = ("FROM sessions s JOIN participants p ON p.session_id = s.session_id "

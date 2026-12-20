@@ -18,7 +18,7 @@ from emporia.cli.common import QUIET_STDOUT, _TTY, _person_sets, _persons_termin
 
 
 # The relay's own rule (relay_server._AGENT_ID_RE), checked here before anything is written.
-_AGENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$")
+_AGENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]\Z")
 
 
 #: What `_name_on_relay` says when the relay could not answer (anything else with None is "reserved": registration decides).

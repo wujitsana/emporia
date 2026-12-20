@@ -3903,8 +3903,8 @@ _X402_ADDRESS_PATTERNS = {
     # P1b-2: an EVM address and a Solana address are different key spaces
     # (secp256k1 vs. ed25519), so a wallet is set per network_family rather
     # than as one universal address — see AGENT_REGISTRY.get/set_x402_pay_to.
-    "evm": re.compile(r"^0x[0-9a-fA-F]{40}$"),
-    "svm": re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$"),  # base58, Bitcoin alphabet (no 0OIl)
+    "evm": re.compile(r"^0x[0-9a-fA-F]{40}\Z"),
+    "svm": re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}\Z"),  # base58, Bitcoin alphabet (no 0OIl)
 }
 
 

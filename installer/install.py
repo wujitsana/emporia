@@ -176,7 +176,7 @@ def resolve_install_profile(explicit: str | None, env_name: str | None = None) -
 
 
 # The relay's agent-id rule (emporia.relay_server._AGENT_ID_RE).
-AGENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$")
+AGENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]\Z")
 
 
 def find_profile_dir_by_name(name: str) -> Path | None:

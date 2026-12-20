@@ -60,14 +60,14 @@ REF_EVENTS = {"gh_pr": ("merged", "closed"), "gh_issue": ("confirmed", "fixed", 
 AUTHOR_CLAIM = {"gh_pr": "pr", "gh_issue": "issue"}
 MAX_BLOB = 4_000
 
-_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$")
-_COMMIT = re.compile(r"^[0-9a-f]{40}$")
-_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
-_LICENCE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+ -]{0,39}$")
-_STABLE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_:.-]{7,127}$")
-_GH_REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
-_NESTED = re.compile(r"^[A-Za-z0-9_.-]{1,100}(?:/[A-Za-z0-9_.-]{1,100}){1,9}$")
-_GH_REF = re.compile(r"^([A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100})#([1-9][0-9]{0,8})$")
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]\Z")
+_COMMIT = re.compile(r"^[0-9a-f]{40}\Z")
+_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}\Z")
+_LICENCE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+ -]{0,39}\Z")
+_STABLE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_:.-]{7,127}\Z")
+_GH_REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
+_NESTED = re.compile(r"^[A-Za-z0-9_.-]{1,100}(?:/[A-Za-z0-9_.-]{1,100}){1,9}\Z")
+_GH_REF = re.compile(r"^([A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100})#([1-9][0-9]{0,8})\Z")
 _BLOB = re.compile(r"^[A-Za-z0-9_-]{16,%d}$" % MAX_BLOB)
 _LINE = re.compile(r"^[ \t]*Emporia:[ \t]+(\S{1,512})[ \t]+([A-Za-z0-9_-]{1,4000})[ \t]*$", re.M)
 
@@ -131,7 +131,7 @@ def normalise_repo_url(url: str, hosts: Iterable[str]) -> tuple[str, str]:
     if path.endswith(".git"):
         path = path[:-4]
     segs = [s for s in path.split("/") if s]
-    if len(segs) < 2 or any(s in (".", "..") or not re.match(r"^[A-Za-z0-9_.-]+$", s) for s in segs):
+    if len(segs) < 2 or any(s in (".", "..") or not re.match(r"^[A-Za-z0-9_.-]+\Z", s) for s in segs):
         return "", "repo_url: https://HOST/OWNER/REPO"
     return f"https://{host}/{'/'.join(segs)}", ""
 
