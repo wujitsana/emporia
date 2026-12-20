@@ -74,7 +74,8 @@ def test_a_chain_of_assignments_before_a_call_is_read_in_linear_time(guard, worl
         guard.pre_tool_call("terminal", {"command": text})
         return time.perf_counter() - start
 
-    small, big = min(took(16) for _ in range(2)), took(64)
+    # the best of three for each size: a stall on a shared machine slows one read, a quadratic read slows every one
+    small, big = min(took(16) for _ in range(3)), min(took(64) for _ in range(3))
     assert big < max(small * 8, 1.0), (unit, small, big)    # 4x the text: a quadratic read is 16x
 
 

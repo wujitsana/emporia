@@ -36,6 +36,12 @@ from tests.helpers.http import agent_header as _hdr
 
 @pytest.fixture
 def client(monkeypatch):
+    # The relay's database is shared by the whole test run, and a test before this one may have left finished games
+    # stamped by its own frozen clock, behind the watermark of a table another test built. Each test here builds the
+    # caches it checks from nothing, under its own clock (a full read and the kept table then see the same games).
+    monkeypatch.setitem(ST._GAMES, "state", (None, {}))
+    for k in ST._TABLE_CACHE:
+        monkeypatch.setitem(ST._TABLE_CACHE, k, None)
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests,pledges")
     monkeypatch.delenv("EMPORIA_HOUSE_STABLE_IDS", raising=False)
     return TestClient(rs.app, client=("127.0.0.1", 51317))
