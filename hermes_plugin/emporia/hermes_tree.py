@@ -112,7 +112,10 @@ def mismatch() -> tuple[str, str] | None:
     version cannot be compared with it; None when it is the same or older, or no Hermes is loaded here. The running version
     is read from the module Hermes itself loaded (its public `__version__`); nothing is imported."""
     recorded()
-    running = str(getattr(sys.modules.get("hermes_cli"), "__version__", "") or "")
+    try:
+        running = str(getattr(sys.modules.get("hermes_cli"), "__version__", "") or "")
+    except Exception:  # noqa: BLE001 — a lazy `__version__` that raises: a version that cannot be compared (12-20)
+        return (_RECORDED["hermes"], "unreadable")
     if not running or running == _RECORDED["hermes"]:
         return None
     have, here = _numbers(_RECORDED["hermes"]), _numbers(running)

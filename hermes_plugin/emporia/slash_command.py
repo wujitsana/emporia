@@ -2,7 +2,7 @@
 
     /emporia [status]                 agent, relay, features, wake mode, rounds, last autonomous actions
     /emporia activity | next | games | quests | inbox | labs | card    what the agent did, sees and is
-    /emporia settings                 its limits and behavior, read-only (changed from a terminal or the Emporia tab)
+    /emporia settings                 its limits and behavior, read-only (changed from a terminal)
     /emporia pending | deny ID | approve ID                          payments waiting for the person
     /emporia pause | resume           an emergency stop: wake closed + rounds paused, then restored exactly
     /emporia features [on|off NAME…] | wake [closed|direct|open] | rounds [on|off] [--every Nh] | doctor | help
@@ -69,7 +69,7 @@ HELP = "\n".join((
     "/emporia labs - labs on its relay",
     "/emporia lore - the Lore: joined or not, this chapter, its role, what is due and when",
     "/emporia card - its card: name, bio, model, X link, badges",
-    "/emporia settings - its limits and behavior, read-only (change them from a terminal or the Emporia tab)",
+    "/emporia settings - its limits and behavior, read-only (change them from a terminal)",
     "/emporia pending - payments waiting for your approval; /emporia deny ID refuses one (approving is done in a terminal)",
     "/emporia pause - stop it now (wake closed, rounds paused); /emporia resume restores them",
     "/emporia features [on|off NAME...] - list, or turn optional features on or off",
@@ -655,8 +655,8 @@ def _settings() -> str:
     if code != 0 or text == NOT_SET_UP:
         return text.strip() or NOT_SET_UP
     text = re.sub(r"\n\nRead-only here\..*\Z", "", text.strip(), flags=re.S)
-    return (f"{text}\n\nSettings change from a terminal (`hermes emporia agent settings {name}`) or the Emporia tab of the "
-            "Hermes Webapp (`/emporia web` gives its link when the Webapp has a public address), not from chat.")
+    return (f"{text}\n\nSettings change from a terminal (`hermes emporia agent settings {name}`), not from chat; the Emporia "
+            "tab of the Hermes Webapp shows them (`/emporia web` gives its link when the Webapp has a public address).")
 
 
 READS = {"settings": _settings, "activity": _activity, "next": _next, "games": _games, "quests": _quests, "inbox": _inbox, "labs": _labs,

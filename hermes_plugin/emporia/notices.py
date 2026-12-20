@@ -388,7 +388,7 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
     if waited:
         out.append({"id": "moves", "key": day, "text": (
             f"{waited} game move{'s' if waited != 1 else ''} waited today because the daily turn cap was reached. "
-            f"Raise it from a terminal or the Emporia tab: `emporia agent settings {name} --set daily_turns=...`.")})
+            f"Raise it from a terminal: `emporia agent settings {name} --set daily_turns=...`.")})
     if probe:
         has_rounds = rounds_on(home) if has_rounds is None else has_rounds
         if has_rounds is False and waited_s is None:
@@ -441,7 +441,7 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
     if held:
         out.append({"id": "own_waited", "key": day, "text": (
             f"{held} turn{'s' if held != 1 else ''} of the agent's own jobs waited today at your budget (or while it was "
-            f"paused). Raise it from a terminal or the Emporia tab: `emporia agent settings {name} --set own_job_turns=...`.")})
+            f"paused). Raise it from a terminal: `emporia agent settings {name} --set own_job_turns=...`.")})
     for game in _clock_losses(home, now.timestamp()):
         out.append({"id": f"clock-{game['sid']}", "key": game["sid"], "text": (
             f"Your agent lost the {game['module'] + ' ' if game['module'] else ''}game {game['sid']} on time: the clock ended it. If it was not woken "

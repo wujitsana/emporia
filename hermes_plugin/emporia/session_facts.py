@@ -216,7 +216,10 @@ SKIP_SKILLS = {"action": "skip_skills"}
 def offers_review_hook() -> bool:
     """Whether this Hermes fires `pre_background_review` (1.0.5 and later; a version it does not tell counts as later)."""
     import sys
-    version = str(getattr(sys.modules.get("hermes_cli"), "__version__", "") or "")
+    try:                                             # a lazy `__version__` may raise anything: unknown, so later (12-20)
+        version = str(getattr(sys.modules.get("hermes_cli"), "__version__", "") or "")
+    except Exception:  # noqa: BLE001
+        version = ""
     parts = version.split(".")[:3]
     if len(parts) < 3 or not all(p.isdigit() for p in parts):
         return True

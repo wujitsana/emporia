@@ -22,6 +22,7 @@ for a in "$@"; do
 done
 echo "$url" >> "$FAKE_LOG"
 [ -z "${FAKE_CURL_FAIL:-}" ] || exit 22
+case "$url" in */releases.json) printf '%s' "${FAKE_RELEASES:-}" > "$out"; exit 0 ;; esac
 cat > "$out" <<'PY'
 import sys
 print("STUB", *sys.argv[1:])
@@ -61,11 +62,27 @@ def test_the_steps_are_fetched_at_the_commit_and_run_with_every_option_passed_on
     assert p.stdout.strip() == f"STUB --layout docker --check --sudo --dir /x/y -f a.yml {NEW}"
 
 
-def test_no_commit_fetches_the_steps_from_main_and_lets_them_name_the_newest_release(env):
+def test_no_commit_fetches_the_steps_at_the_newest_release_never_at_main(env):
+    # 12-20 review (relay L3): the steps that stop, back up and upgrade came from main's tip, not from the release
+    e, log = env
+    e["FAKE_RELEASES"] = '{"latest": {"version": "9.9.9", "sha": "%s"}, "releases": []}' % NEW
     p = run(env, "--yes")
-    assert p.returncode == 0
-    assert "/wujitsana/emporia/main/src/emporia/relay_update.py" in env[1].read_text()
-    assert p.stdout.strip() == "STUB --layout docker --yes"
+    assert p.returncode == 0, p.stderr
+    fetched = log.read_text().split()
+    assert fetched[0].endswith("/wujitsana/emporia/main/releases.json")
+    assert fetched[1].endswith(f"/wujitsana/emporia/{NEW}/src/emporia/relay_update.py")
+    assert "/main/src/" not in log.read_text()
+    assert p.stdout.strip() == f"STUB --layout docker --yes {NEW}"
+
+
+@pytest.mark.parametrize("releases", ["", "not json", '{"latest": {"sha": "main"}}', '{"latest": {"sha": "abc"}}',
+                                      '{"releases": []}'])
+def test_no_commit_and_no_release_commit_stops_before_fetching_the_steps(env, releases):
+    e, log = env
+    e["FAKE_RELEASES"] = releases
+    p = run(env, "--yes")
+    assert p.returncode == 1 and "names no release commit" in p.stderr
+    assert "relay_update.py" not in log.read_text()
 
 
 def test_the_exit_code_of_the_steps_is_the_scripts_exit_code(env):

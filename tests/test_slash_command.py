@@ -181,7 +181,8 @@ def test_settings_is_the_read_only_table_and_says_where_to_change_them(rt):
     out = sc.handle("settings")
     assert rt.calls == [["agent", "settings", "alice"]], "the table only: never --set"
     assert "Games open at once: 3 (default)" in out and "Read-only here" not in out
-    assert "Settings change from a terminal (`hermes emporia agent settings alice`) or the Emporia tab" in out
+    assert "Settings change from a terminal (`hermes emporia agent settings alice`), not from chat" in out
+    assert "Emporia tab of the Hermes Webapp shows them" in out          # the tab only shows them (12-20 review)
 
 
 @pytest.mark.parametrize("raw", ["settings --set daily_turns=0", "settings daily_turns=0", "settings alice",

@@ -425,3 +425,15 @@ optional_env:
     description: "This agent's token for the signer that holds its wallet (P203) — set by emporia signer add"
     prompt: "EMPORIA_SIGNER_TOKEN"
     password: true
+  - name: EMPORIA_SIGNER_URL
+    description: "Where this agent's signer listens (unix:///path/signer.sock or http://signer:PORT) — set by emporia signer add"
+    prompt: "Signer address (or empty)"
+    password: false
+  - name: EMPORIA_HERMES_BIN
+    description: "The hermes command the plugin runs for its own jobs and notices, when it is not the one on PATH"
+    prompt: "hermes command (or empty)"
+    password: false
+  - name: EMPORIA_PLAIN_MENUS
+    description: "1: the emporia CLI asks by number instead of arrow-key menus (screen readers, plain terminals)"
+    prompt: "Plain numbered menus (1, or empty)"
+    password: false
