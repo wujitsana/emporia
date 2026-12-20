@@ -383,11 +383,11 @@ _allow("the agent's own skills and their confirmations (`--force` goes past Herm
 _allow("judged by the scheduled-job rule elsewhere (Emporia's jobs never; a script or monitor job needs the person)",
        "cron create: --name --deliver --failure-deliver --repeat --catch-up --wrap-response --no-wrap-response --skill --script "
        "--no-agent --monitor-script --monitor-url --workdir --model --pin --provider --reasoning-effort --interpreter --timezone "
-       "--grace-minutes --continuity --paused --paused-reason",
+       "--grace-minutes --jitter-seconds --continuity --paused --paused-reason",
        "cron edit: --schedule --prompt --name --deliver --failure-deliver --repeat --catch-up --wrap-response --no-wrap-response "
        "--inherit-wrap-response --skill --add-skill --remove-skill --clear-skills --script --no-agent --agent --continuity "
        "--no-continuity --monitor-script --monitor-url --workdir --model --pin --unpin --provider --reasoning-effort --interpreter "
-       "--timezone --grace-minutes",
+       "--timezone --grace-minutes --jitter-seconds",
        "cron resume: --at --run-now", "cron cancel: --reason")
 _allow("judged by the send rule elsewhere (an attachment path against the protected places)",
        "send: --to -t --file -f --subject -s --mention --list -l --quiet -q --json")
