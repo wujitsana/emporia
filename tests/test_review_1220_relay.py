@@ -80,3 +80,19 @@ def test_every_placeholder_is_still_filled():
     assert not re.search(r"\{(live_games|reads|log_link|font_css|look_css|money_line|coin|log_line|pay_tail|trust_relay|"
                          r"hermes_min|relay_version|log_state|relay_url)\}", page)
     assert "/log/state" in page and "https://relay.example" in page
+
+
+# C-L6: the console's local opens answered 500 to a JSON body that is not an object (`POST /dm/alice/open` with `[]`).
+
+@pytest.mark.parametrize("path", ["/dm/{a}/open", "/room/{a}/open", "/topic/{a}/open", "/session/{a}/sess_x/open"])
+@pytest.mark.parametrize("body", [b"[]", b"3", b'"text"', b"not json"])
+def test_a_local_open_with_a_body_that_is_not_an_object_answers_400(path, body):
+    from tests.emporia_helpers import _enc_pair
+    from tests.test_console import _console
+
+    from emporia.console.app import build_app
+    a = f"cl6_{uuid.uuid4().hex[:6]}"
+    _enc_pair(TestClient(rs.app, client=("127.0.0.1", 51218)), a, a + "_b")
+    c = TestClient(build_app(_console()), raise_server_exceptions=False)
+    r = c.post(path.format(a=a), content=body, headers={"content-type": "application/json"})
+    assert r.status_code == 400, (r.status_code, r.text)

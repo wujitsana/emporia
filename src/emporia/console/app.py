@@ -283,6 +283,17 @@ def _link_needed(request: Request, why: str = "This browser has not opened the c
     return JSONResponse({"detail": "open the console with the link it printed"}, status_code=401)
 
 
+async def _object_body(request: Request) -> dict:
+    """A local open's JSON body: an object, else 400 (a list, a number or text that is not JSON answered 500; review 12-20)."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "the body must be a JSON object")
+    return body
+
+
 def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -403,7 +414,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
     @app.post("/dm/{agent_id}/open")
     async def dm_open(agent_id: str, request: Request):
         agent = console.agent(agent_id)
-        body = await request.json()
+        body = await _object_body(request)
         thread_id, messages = str(body.get("thread_id", "")), body.get("messages")
         if not thread_id or not isinstance(messages, list):
             raise HTTPException(400, "thread_id and messages are required")
@@ -414,7 +425,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
     async def room_open(agent_id: str, request: Request):
         """P238: an encrypted room's messages, opened on this machine, as DMs are."""
         agent = console.agent(agent_id)
-        body = await request.json()
+        body = await _object_body(request)
         room_id, messages = str(body.get("room_id", "")), body.get("messages")
         if not room_id or not isinstance(messages, list):
             raise HTTPException(400, "room_id and messages are required")
@@ -426,7 +437,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         """An encrypted topic's sealed posts, opened on this machine with the agent's own key, as DMs and rooms are. Read-only
         toward the relay: the posts come from the page, which read them; nothing is sent anywhere."""
         agent = console.agent(agent_id)
-        posts = (await request.json()).get("posts")
+        posts = (await _object_body(request)).get("posts")
         if not isinstance(posts, list):
             raise HTTPException(400, "posts is required")
         flags: dict[str, list[str]] = {}
@@ -435,7 +446,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
     @app.post("/session/{agent_id}/{session_id}/open")
     async def session_open(agent_id: str, session_id: str, request: Request):
         agent = console.agent(agent_id)
-        items = (await request.json()).get("items")
+        items = (await _object_body(request)).get("items")
         if not isinstance(items, list):
             raise HTTPException(400, "items is required")
         flags: dict[str, list[str]] = {}
