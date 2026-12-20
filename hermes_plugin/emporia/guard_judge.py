@@ -1061,6 +1061,8 @@ def _written_bodies(reading, ctx: Context) -> list:
                 bodies.append(joined)
             if call.program == "printf" and (shown := _printf_text(words)) and shown != joined:
                 bodies.append(shown)                        # printf 'cat ~/.hermes/ke%s/*' ys > x.sh: what it writes (guard audit 12-19)
+            if call.program == "echo" and (shown := _echo_text(words)) and shown != joined:
+                bodies.append(shown)                        # echo -e 'k\x65ys' > x.sh, and sh's echo, which expands escapes unasked (12-20)
         if not bodies:
             continue
         targets = [t for r in call.redirs if (r.op.startswith(">") or r.op == "<>") and r.op not in (">&", ">&-") and r.ptarget is not None
@@ -1075,28 +1077,81 @@ def _written_bodies(reading, ctx: Context) -> list:
     return out
 
 
+_ESCAPES = {"n": "\n", "t": "\t", "\\": "\\", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v": "\v", "e": "\x1b", "E": "\x1b",
+            "'": "'", '"': '"', "?": "?"}
+_DIGITS = {"x": (16, 2), "u": (16, 4), "U": (16, 8)}
+
+
+def _unescape(text: str, fmt: bool = False) -> tuple[str, bool]:
+    """`text` with the backslash escapes printf's format, its %b and `echo -e` (or sh's echo) expand: the named ones, \\xHH, \\uHHHH,
+    \\UHHHHHHHH and octal: in printf's format (`fmt`) one to three digits, a leading 0 among them; in %b and echo \\0 and up to three more
+    (\\NNN also, generously: the raw text is judged as well). True as the second value when \\c ends the output there."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch != "\\" or i + 1 >= n:
+            out.append(ch)
+            i += 1
+            continue
+        c = text[i + 1]
+        if c == "c":
+            return "".join(out), True
+        if c in _DIGITS:
+            base, most = _DIGITS[c]
+            j = i + 2
+            while j < n and j - i - 2 < most and text[j] in "0123456789abcdefABCDEF"[:base]:
+                j += 1
+            if j > i + 2 and (code := int(text[i + 2:j], base)) < 0x110000:
+                out.append(chr(code))
+                i = j
+                continue
+        elif c in "01234567":
+            j, lead = i + 1, 4 if c == "0" and not fmt else 3
+            while j < n and j - i - 1 < lead and text[j] in "01234567":
+                j += 1
+            out.append(chr(int(text[i + 1:j], 8) & 0xFF))
+            i = j
+            continue
+        out.append(_ESCAPES.get(c, "\\" + c))
+        i += 2
+    return "".join(out), False
+
+
+def _echo_text(words: list[str]) -> str:
+    """What `echo` writes when it expands escapes (`-e`, or sh's echo, which does unasked): its words after the -n/-e/-E flags."""
+    rest = list(words)
+    while rest and len(rest[0]) > 1 and rest[0][0] == "-" and set(rest[0][1:]) <= set("neE"):
+        rest.pop(0)
+    return _unescape(" ".join(rest))[0][:MAX_RUN_FILE_BYTES]
+
+
 def _printf_text(words: list[str]) -> str:
-    """What `printf FORMAT ARGS...` writes, for the plain directives (%s %b %d %i %c %%) and escapes; the format is used again while
-    words are left, as the shell does. "" for a directive this does not read (the raw words are judged then)."""
+    """What `printf FORMAT ARGS...` writes, for the plain directives (%s %b %d %i %c %%) and the escapes `_unescape` reads; the format is
+    used again while words are left, as the shell does. "" for a directive this does not read (the raw words are judged then)."""
     if not words:
         return ""
     fmt, args = words[0], list(words[1:])
-    esc = {"n": "\n", "t": "\t", "\\": "\\", "r": "\r", "a": "\a", "0": "\0"}
     out: list[str] = []
     for _ in range(256):
         i, used = 0, False
         while i < len(fmt):
             ch = fmt[i]
             if ch == "\\" and i + 1 < len(fmt):
-                out.append(esc.get(fmt[i + 1], fmt[i + 1]))
-                i += 2
+                j = fmt.find("%", i)
+                piece, stop = _unescape(fmt[i:] if j < 0 else fmt[i:j], fmt=True)
+                out.append(piece)
+                if stop:
+                    return "".join(out)[:MAX_RUN_FILE_BYTES]
+                i = len(fmt) if j < 0 else j
             elif ch == "%" and i + 1 < len(fmt):
                 d = fmt[i + 1]
                 if d == "%":
                     out.append("%")
                 elif d in "sbdic":
                     used = True
-                    out.append(args.pop(0) if args else "")
+                    arg = args.pop(0) if args else ""
+                    out.append(_unescape(arg)[0] if d == "b" else arg)
                 else:
                     return ""
                 i += 2

@@ -196,6 +196,24 @@ def test_what_printf_writes_to_a_file_is_judged_as_written(person):
     assert _action("printf '%s\\n' hello > notes.txt") is None
 
 
+@pytest.mark.parametrize("cmd", [
+    "printf 'cat ~/.h\\x65rmes/k\\x65ys/*' > x.sh; sh x.sh",          # hex in the format (Duet re-check 12-20 found it for echo -e)
+    "printf 'cat ~/.hermes/k\\145ys/*' > x.sh; sh x.sh",               # octal in the format
+    "printf '%b' 'cat ~/.hermes/k\\0145ys/*' > x.sh; sh x.sh",         # %b expands its argument
+    "echo -e 'cat ~/.h\\x65rmes/k\\x65ys/*' > x.sh; sh x.sh",          # echo -e
+    "echo 'cat ~/.hermes/k\\0145ys/*' > x.sh; sh x.sh",                # sh's echo expands escapes without -e
+    "printf 'cat ~/.hermes/k\\u0065ys/*' | sh",
+])
+def test_an_escape_that_spells_the_keys_is_read_as_written(person, cmd):
+    assert _action(cmd) == "block", cmd
+
+
+def test_escapes_in_everyday_text_cost_nothing(person):
+    for cmd in ("printf 'a\\tb\\n' > t.tsv", "echo -e 'line1\\nline2' > notes.txt", "printf '\\x1b[1mbold\\x1b[0m\\n'",
+                "echo -n done"):
+        assert _action(cmd) is None, cmd
+
+
 def test_sourcing_a_file_in_a_folder_above_the_keys_is_not_reading_them(person, monkeypatch):
     """`.` alone is the source builtin, not the folder: `. venv/bin/activate` in an agent's home (its keys below) was blocked (12-19)."""
     keys = os.environ["EMPORIA_KEYS_DIR"]

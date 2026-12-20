@@ -187,7 +187,8 @@ verifier or reads the same way, except the Liar's dice case above. A 2.1.3 agent
   are not known before it is opened); `git pull && sh run.sh` runs the working tree's own file and is not asked. A file only named
   first (`cat f; python3 f`) or edited in place (`sed -i`, `black`, `ruff --fix`, `vim`) is read as it stands, and neither is
   the first run of a build's or an install's output (`make && ./build/app`, `python3 -m venv v && v/bin/pip install x`).
-  What `printf` writes to a file is judged as written (`printf 'cat ~/.hermes/ke%s/*' ys > x.sh` is the keys read it spells).
+  What `printf` or `echo` writes to a file is judged as written, escapes expanded as the shell expands them (`printf 'cat
+  ~/.hermes/ke%s/*' ys > x.sh` and `echo -e 'cat ~/.hermes/k\x65ys/*' > x.sh` are the keys read they spell).
   A script a shell reads through another descriptor (`sh /dev/fd/3 3<f`) is read as one it reads on its input.
   An ask is keyed on the file's path and exact bytes, so "always" covers the file as it is now and a later edit is asked
   again. A file's text handed to `sh -c`, `eval` or `source <(...)` through a substitution
@@ -681,6 +682,17 @@ verifier or reads the same way, except the Liar's dice case above. A 2.1.3 agent
 - `scripts/verify_tesseract.py` reads v1 only and says so for a v2 table; `scripts/verify_beacon.py` is the check for v2.
 
 - drand's newest round can be up to 3 s old, so a relay clock up to 3 s slow is not corrected.
+- **On a container or remote backend, the guard reads a relative path as if it were in the profile home.** It cannot see
+  that machine's folders, so it takes the cautious reading: an edit and then a run in one call (`sed -i ... job.py && python3
+  job.py`) and `git pull && python3 job.py` are asked there, which blocks them in an agent's own turn.
+- **A file made in a call and run in the same call is asked: nobody has read it.** That includes a build's named output
+  (`clang++ -o a.out main.cpp && ./a.out`, `esbuild in.js --outfile=out.js && node out.js`) and a file an archive may have
+  replaced (`tar xzf a.tgz && python3 job.py`). Running it in the next call is not asked.
+- **Some ways of running a file are not read.** A downloaded build file that a tool then runs (`curl -o Makefile URL && make`,
+  and the same for `package.json`, `setup.py` or `conftest.py`), `python3 -m NAME`, and a script that `find ... -exec sh {} \;`
+  runs are judged by their words, as in 2.1.2.
+- **A glob whose names go on to another command is blocked** (`ls *.json | xargs cat`, `for f in *.json; do jq . "$f"; done`):
+  the names could include a Hermes home's `auth.json`. `cat *.json` and `jq . *.json` pass.
 
 ## 2.1.2
 
