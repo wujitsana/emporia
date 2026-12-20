@@ -33,5 +33,5 @@ def is_commitment(value: Any) -> bool:
 
 
 def matches(committed: str, move: Any, nonce: Any) -> bool:
-    return (isinstance(nonce, str) and len(nonce) >= MIN_NONCE_CHARS
-            and secrets.compare_digest(committed, commitment(move, nonce)))
+    return (isinstance(nonce, str) and len(nonce) >= MIN_NONCE_CHARS and is_commitment(committed)   # a stored non-hex
+            and secrets.compare_digest(committed, commitment(move, nonce)))                        # one raised (12-20)

@@ -145,8 +145,9 @@ def verify(credential: str, *, payer_id: str, resource: str, amount_cents: int,
         fields = offer["binding"]
     except Exception as e:
         raise TempoError(f"{HEADER} must be base64(JSON {{offer, payload}})") from e
-    if not hmac.compare_digest(hmac.new(offer_key(secret), _binding(fields), hashlib.sha256).hexdigest(),
-                               str(offer.get("mac", ""))):
+    mac = str(offer.get("mac", ""))
+    if not mac.isascii() or not hmac.compare_digest(hmac.new(offer_key(secret), _binding(fields), hashlib.sha256).hexdigest(),
+                                                    mac):
         raise TempoError("this offer was not issued by this relay, or was altered")
     expected = {"payer": payer_id, "resource": resource, "amount": str(_atomic(amount_cents)),
                 "currency": cfg["token"], "recipient": recipient.lower(), "chainId": cfg["chain_id"]}

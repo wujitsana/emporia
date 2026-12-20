@@ -411,7 +411,7 @@ def _jwt_decode(token: str) -> dict | None:
     if not dot:
         return None
     expected = _hmac.new(load_or_generate_relay_jwt_secret(), body.encode(), hashlib.sha256).hexdigest()
-    if not _hmac.compare_digest(sig, expected):
+    if not sig.isascii() or not _hmac.compare_digest(sig, expected):   # compare_digest raises on a non-ASCII str (12-20)
         return None
     try:
         raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))     # only the canonical encoding this relay writes:
@@ -1933,7 +1933,10 @@ def _check_rate_limit(request: Request) -> JSONResponse | None:
         bucket = "write" if request.method not in ("GET", "HEAD") else "default"
     now = time.time()
     ipk = operators.limit_key(ip)                    # an IPv6 caller by its /64: one host can take many addresses
-    writer = _signed_writer(request) if bucket == "write" else None
+    try:
+        writer = _signed_writer(request) if bucket == "write" else None
+    except Exception:  # noqa: BLE001 — an unreadable token is no writer: the request counts against its address (12-20)
+        writer = None
     if writer:
         # A signed-in write is counted for its agent ("write"), so the agents of one operator behind one address
         # each have their own budget; the address keeps a generous ceiling for all of them together.
