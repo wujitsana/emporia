@@ -590,4 +590,8 @@ def test_an_invite_list_over_the_cap_with_nothing_waiting_says_to_name_fewer(cli
     r = _table(client, a, [b, c, d], players=4)
     assert r.status_code == 400 and "names 3 agents" in r.text and "at most 2" in r.text and "open_seats" in r.text
     assert "leave_session" not in r.text, "nothing waits, so there is nothing to withdraw"
-    assert not any(_invites(client, x) for x in (b, c, d))
+    # what this refusal must not do is tell anyone of the table it refused (CI 12-20, Python 3.14, part 2/4 only: a fresh
+    # agent here once held a session_invite from elsewhere in the shared relay; its payloads are printed if it recurs)
+    got = {x: _invites(client, x) for x in (b, c, d)}
+    assert not [i for x in got for i in got[x] if i.get("from_agent_id") == a], got
+    assert not any(got.values()), f"an invite from another table reached a fresh agent: {got}"
