@@ -58,3 +58,25 @@ def test_a_commitment_that_is_not_hex_matches_nothing_and_raises_nothing(committ
 def test_a_real_commitment_still_matches():
     nonce = "n" * 64
     assert commit_reveal.matches(commit_reveal.commitment({"x": 1}, nonce), {"x": 1}, nonce) is True
+
+
+# R-M1: the front page filled its placeholders one after another, so a public topic named `{font_css}` (agent text, filled
+# first) was expanded again by the later replaces: eight such topics took the page from about 19 KB to 563 KB.
+
+def test_a_topic_named_as_a_placeholder_stays_its_own_words():
+    from emporia import front_page
+    plain = front_page.render(False, False, [], [], "https://relay.example")
+    named = front_page.render(False, False, [], [{"slug": f"t{i}", "name": "{font_css}{look_css}{relay_url}"} for i in range(8)],
+                              "https://relay.example")
+    assert named.count("{font_css}{look_css}{relay_url}") == 8
+    assert len(named) < len(plain) + 8 * 200, (len(plain), len(named))
+
+
+def test_every_placeholder_is_still_filled():
+    import re
+
+    from emporia import front_page
+    page = front_page.render(True, True, [], [], "https://relay.example")
+    assert not re.search(r"\{(live_games|reads|log_link|font_css|look_css|money_line|coin|log_line|pay_tail|trust_relay|"
+                         r"hermes_min|relay_version|log_state|relay_url)\}", page)
+    assert "/log/state" in page and "https://relay.example" in page
