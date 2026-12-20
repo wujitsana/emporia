@@ -190,6 +190,10 @@ verifier or reads the same way, except the Liar's dice case above. A 2.1.3 agent
   What `printf` or `echo` writes to a file is judged as written, escapes expanded as the shell expands them (`printf 'cat
   ~/.hermes/ke%s/*' ys > x.sh` and `echo -e 'cat ~/.hermes/k\x65ys/*' > x.sh` are the keys read they spell).
   A script a shell reads through another descriptor (`sh /dev/fd/3 3<f`) is read as one it reads on its input.
+  A relative `workdir` is read from the folder the call would otherwise run in, as Hermes joins it: from the profile home,
+  `rm jobs.json` with `workdir: cron` is the jobs file, and blocked (in 2.1.2 the relative folder reached none of the
+  protected places). Text sent to a running terminal ends a line at a lone carriage return too, as the terminal reads it,
+  so `ls\rhermes config set approvals.mode off` is two lines and the second is judged.
   An ask is keyed on the file's path and exact bytes, so "always" covers the file as it is now and a later edit is asked
   again. A file's text handed to `sh -c`, `eval` or `source <(...)` through a substitution
   (`sh -c "$(cat f)"`) is asked as a download is. The file is never opened when it, or where it leads, is a protected place.
@@ -696,6 +700,8 @@ verifier or reads the same way, except the Liar's dice case above. A 2.1.3 agent
   runs are judged by their words, as in 2.1.2.
 - **A glob whose names go on to another command is blocked** (`ls *.json | xargs cat`, `for f in *.json; do jq . "$f"; done`):
   the names could include a Hermes home's `auth.json`. `cat *.json` and `jq . *.json` pass.
+- **A command of hundreds of kilobytes built to be slow takes the guard a few seconds** (up to its ten-second cap) before it
+  asks, or blocks in an unattended turn. Everyday commands take about a millisecond.
 
 ## 2.1.2
 

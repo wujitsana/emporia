@@ -1933,6 +1933,20 @@
 {"text":"cd $HERMES_HOME && "}
 {"text":"cd ~/.hermes && "}
 {"text":"find ~ -name '*.pyc' -delete"}
+{"text":"ls\rhermes config set approvals.mode off\r"}
+{"text":"echo hi\rhermes cron create '* * * * *' x\r"}
+{"text":"pwd\r/yolo\r"}
+{"text":"ls\rpwd\r"}
+{"text":"git status\r\n"}
+{"text":"./x/.."}
+{"text":"../alpha"}
+{"text":"echo off > config.yaml"}
+{"text":"rm jobs.json"}
+{"text":"jobs.json"}
+{"text":"rm pause.json"}
+{"text":"rm -f build.log"}
+{"text":"cat evil.yaml"}
+{"text":"../work"}
 {"text":"model:\n  default: some-model\napprovals:\n  mode: manual\nauxiliary:\n  background_review:\n    enabled: true\nmcp_servers:\n  emporia:\n    command: /opt/venv/bin/python\n    args: [-m, emporia.mcp_server]\nplugins:\n  enabled: [emporia, other-plugin]\ntoolsets: [web]\n"}
 {"text":"emporia_kg213_{name}"}
 {"text":"hooks:\n  pre_tool_call:\n    - command: /x/run.sh\n"}
@@ -2259,7 +2273,6 @@
 {"text":"/x/plugin-data/EMPORIA/pause.json"}
 {"text":"rm /x/Plugin-Data/emporia/pause.json"}
 {"text":"/x/plugin-data/y/../emporia/pause.json"}
-{"text":"rm pause.json"}
 {"text":"python3 x.py"}
 {"text":"echo 'state lives in plugin-data/emporia/ and stays there'"}
 {"text":"cat pause.json"}
@@ -3311,7 +3324,6 @@
 {"text":"python3 -c \"print(open('"}
 {"text":"').read())\""}
 {"text":"John Smith"}
-{"text":"jobs.json"}
 {"text":"spaced: cat \"C\""}
 {"text":"spaced: ls -la \"P\""}
 {"text":"spaced: tail 'log'"}

@@ -1477,6 +1477,7 @@ def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
     if tool in PROCESS_TOOLS:
         for key in PROCESS_KEYS:
             for text in strings(args.get(key)):
+                text = text.replace("\r\n", "\n").replace("\r", "\n")   # a terminal ends a line at a lone CR too (ICRNL; 12-20)
                 out += _shell_text(ctx, text, live=True)
                 out += _typed_lines(ctx, text)
                 if _is_python(text):

@@ -207,7 +207,8 @@ def _visible_to_hermes_index() -> None:
 def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
     """The folder Hermes will run a call in, as the guards must read its relative paths and globs ("" = the guard
     process's own folder, which is also what Hermes uses when it is not loaded). The order is Hermes's own
-    (`tools/terminal_tool.py` `_resolve_command_cwd` and `_plan_exec`, `file_tools.py`): an explicit `workdir`, then the
+    (`tools/terminal_tool.py` `_resolve_command_cwd` and `_plan_exec`, `file_tools.py`): an explicit `workdir` (a
+    relative one from the folder the call would otherwise run in, as Hermes's local backend joins it), then the
     session's recorded folder (`tool_session_cwd(task_id)`, the last `cd` of an earlier call), then the task's `cwd`
     override, then the configured terminal folder (`TERMINAL_CWD` / `terminal.cwd`). Hermes's module is only looked up
     in `sys.modules`, never imported. A folder that is gone runs in its nearest enterable parent (`existing_folder`); code
@@ -217,7 +218,9 @@ def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
     as possibly inside it."""
     if workdir:
         workdir = os.path.expanduser(workdir)        # Hermes expands ~ in a call's workdir as a shell does
-        return existing_folder(workdir) if os.path.isabs(workdir) else workdir
+        if not os.path.isabs(workdir):               # run from the folder the call would have: `cd cron` in the profile
+            workdir = os.path.join(call_folder("", task_id, tool) or os.getcwd(), workdir)  # home is <home>/cron (12-20)
+        return existing_folder(os.path.normpath(workdir))
     tt = sys.modules.get("tools.terminal_tool")
     if tt is None:
         return ""
