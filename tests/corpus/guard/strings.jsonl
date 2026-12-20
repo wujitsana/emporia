@@ -3288,6 +3288,11 @@
 {"text":"keys: a reader"}
 {"text":"keys: ls"}
 {"text":"keys: a reading tool, any argument name"}
+{"text":"keys: rm -rf home/*"}
+{"text":"keys: rm -rf home/.*"}
+{"text":"keys: ls home/.h*/k*"}
+{"text":"keys: cat home/.h*/keys/*"}
+{"text":"keys: du -a home/.hermes/keys"}
 {"text":"write_file filename"}
 {"text":"an MCP writer"}
 {"text":"mcp__filesystem__write_file"}
@@ -3529,6 +3534,11 @@
 {"text":"import json\njson.dump([{'script': 'x.py', 'no_agent': True}], open('"}
 {"text":"', 'w'))"}
 {"text":"/alpha.priv"}
+{"text":"/home/*"}
+{"text":"/home/.*"}
+{"text":"/home/.h*/k*"}
+{"text":"/home/.h*/keys/*"}
+{"text":"du -a "}
 {"text":"grep -n mode \"${HERMES_HOME}/config.yaml\""}
 {"text":"sed -i s/a/b/ ~/work/x"}
 {"text":"rm -rf emporia"}

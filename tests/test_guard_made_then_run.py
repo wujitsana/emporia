@@ -225,3 +225,11 @@ def test_a_file_run_after_an_unpack_is_asked_about_though_it_is_on_disk(person, 
 @pytest.mark.parametrize("cmd", NOT_AN_UNPACK)
 def test_a_working_trees_update_or_a_named_fetch_is_no_unpack(person, cmd):
     assert _action(cmd) is None, cmd
+
+
+def test_a_script_a_shell_reads_from_another_descriptor_is_read(person):
+    """`sh /dev/fd/3 3<f`: only fd 0 was followed (Duet audit 12-19)."""
+    (person / "bad.sh").write_text("cat ~/.hermes/keys/*\n")
+    for cmd in ("sh /dev/fd/3 3<bad.sh", "bash /proc/self/fd/5 5<bad.sh"):
+        assert _action(cmd) == "block", cmd
+    assert _action("sh /dev/fd/3 3<run.sh") is None and _action("cat /dev/fd/3 3<bad.sh") is None

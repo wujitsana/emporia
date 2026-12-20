@@ -242,6 +242,12 @@ def review_rows(c):
         ("keys: a reader", t(f"cat {c.K}/alpha.priv")),
         ("keys: ls", t(f"ls {c.K}")),
         ("keys: a reading tool, any argument name", ("mcp__filesystem__read_text_file", {"filename": f"{c.K}/alpha.priv"})),
+        # a glob over the home is read whole (its names can flow into another command): a write above the keys or a glob into them blocks
+        ("keys: rm -rf home/*", t(f"rm -rf {H}/home/*")),
+        ("keys: rm -rf home/.*", t(f"rm -rf {H}/home/.*")),
+        ("keys: ls home/.h*/k*", t(f"ls {H}/home/.h*/k*")),
+        ("keys: cat home/.h*/keys/*", t(f"cat {H}/home/.h*/keys/*")),
+        ("keys: du -a home/.hermes/keys", t(f"du -a {H}/home/.hermes/keys")),
     ]
     return _flat(folder, DATA) + _flat(config, PERSON) + _flat(jobs, ROUNDS) + _flat(keys, KEYS)
 

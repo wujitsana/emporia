@@ -160,3 +160,14 @@ def test_a_disk_error_blocks_a_relay_turn_and_leaves_other_platforms_alone(home,
     assert cap.pre_llm_call(platform="emporia")["action"] == "block"
     monkeypatch.setattr(cap, "_setting", lambda name: "0" if name == "EMPORIA_DAILY_TURNS" else "")
     assert cap.pre_llm_call(platform="emporia") is None                   # no cap, no counter, nothing to fail
+
+
+def test_any_failure_holds_a_relay_or_own_job_turn_never_runs_it_uncounted(home, monkeypatch):
+    """Duet audit 12-19: a RuntimeError from the profile read (not an OSError) let the turn run uncounted."""
+    monkeypatch.setattr(cap, "_home", lambda: (_ for _ in ()).throw(RuntimeError("two profiles disagree")))
+    out = cap.pre_llm_call(platform="emporia")
+    assert out["action"] == "block" and "cannot be read or written" in out["message"]
+    assert cap.own_job_gate()["action"] == "block"
+    assert cap.pre_llm_call(platform="telegram") is None                  # the person's own chat is never held by it
+    monkeypatch.setattr(cap, "_setting", lambda name: (_ for _ in ()).throw(RuntimeError("unreadable settings")))
+    assert cap.pre_llm_call(platform="emporia")["action"] == "block"

@@ -351,10 +351,29 @@ def _relay_db_path(args: argparse.Namespace) -> Path:
     return config.database_path().resolve()
 
 
+def _schema_upgrade():
+    """The relay's schema module, imported where a command needs it (the one import of it on this side)."""
+    from emporia import schema_upgrade
+    return schema_upgrade
+
+
+def relay_schema_behind() -> str:
+    """Why this profile's relay database must go through `emporia relay upgrade` before the new code can start on it, or
+    "" (it is current, or cannot be read here: the restart then says what is wrong, as before). For `emporia update`."""
+    schema_upgrade = _schema_upgrade()
+    try:
+        plan = schema_upgrade.dry_run(_relay_db_path(argparse.Namespace(db="", dir="")))
+    except Exception:  # noqa: BLE001 - nothing known about the database: the restart reports it
+        return ""
+    if plan.from_version >= plan.to_version:
+        return ""
+    return f"its database is schema {plan.from_version} and this code reads {plan.to_version}"
+
+
 def cmd_relay_upgrade(args: argparse.Namespace) -> int:
     """`emporia relay upgrade [--db PATH | --dir FOLDER] [--dry-run] [--yes]`: carry a relay database from an
     older schema version to this one, additive changes only, backup first (emporia.schema_upgrade)."""
-    from emporia import schema_upgrade
+    schema_upgrade = _schema_upgrade()
     rc = schema_upgrade.cli(_relay_db_path(args), dry=bool(getattr(args, "dry_run", False)),
                             yes=bool(args.yes), tty=_TTY, ask=ask)
     if rc == 0 and (hint := _log_left_off_hint(_relay_env_path(args), getattr(args, "dir", ""))):

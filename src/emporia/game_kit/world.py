@@ -247,7 +247,7 @@ class WorldGame:
             raise Refused(422, "commitment: a 64-hex hash")
         if self.is_opened(agent, scope):
             raise Refused(409, "you have already opened it")
-        # a copy of another agent's commitment opens to the same move once theirs is opened (the Duet audit's copied seal, 12-19)
+        # a copy of another agent's commitment opens to the same move once theirs is opened (test_a_seal_that_copies_another_agents_commitment_is_refused)
         if any(other != agent and held == body["commitment"] for other, held in self.seals_in(scope).items()):
             raise Refused(409, "that commitment is another agent's seal: seal your own with a fresh nonce")
         self.keep_seal(agent, scope, body["commitment"], at, signature)

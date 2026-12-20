@@ -16,7 +16,7 @@ def not_waiting_problem(data: dict[str, Any], agent: str) -> str:
 
 def commitment_problem(value: Any, tool: str = "commit_move()", held: dict[str, Any] | None = None, me: str = "") -> str:
     """Why `value` is not a commitment this seat may send, or "". `held`: the commitments the table already holds, by seat.
-    A copy of another seat's is refused (audit 12-19): it would open to the same move once that seat has opened, a draw
+    A copy of another seat's is refused (tests/test_game_kit.py, audit 12-19): it would open to the same move once that seat has opened, a draw
     forced in Blotto, a tie in two-thirds, a coin flip in an auction. A fresh nonce never collides."""
     if not commit_reveal.is_commitment(value):
         return f"commitment must be a sha256 hex digest (use {tool})"

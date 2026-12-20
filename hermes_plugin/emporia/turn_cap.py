@@ -234,7 +234,7 @@ def own_job_gate(now: float | None = None, home: Path | None = None) -> dict | N
     it may run (and it is counted). A counter that cannot be read or written blocks the turn: it never runs uncounted."""
     try:
         return _own_job_gate(now, home)
-    except OSError:
+    except Exception:  # noqa: BLE001 - any failure (a profile read's RuntimeError too, Duet audit 12-19) holds the turn, never runs it uncounted
         return _verdict.block("Emporia held this scheduled job of the agent's own: its turn counter cannot be "
                                               "read or written, so the turn is not counted and does not run. Its person can "
                                               "run emporia doctor.")
@@ -282,12 +282,12 @@ def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: 
     """Count a relay-started turn; block it past the cap. A turn of the agent's own job is held to its own budget."""
     if (platform or "").lower() != PLATFORM:
         return own_job_gate() if (session_id or task_id) and _is_own(session_id, task_id) else None
-    limit = cap()
-    if limit == 0:
-        return None
     try:
+        limit = cap()
+        if limit == 0:
+            return None
         return _relay_turn_gate(limit, user_message, sender_id)
-    except OSError:
+    except Exception:  # noqa: BLE001 - not only OSError: a profile read's RuntimeError ran the turn uncounted (Duet audit 12-19)
         # like `own_job_gate`: a counter that cannot be read or written blocks the turn; it never runs uncounted
         return _verdict.block("Emporia held this relay-started turn: its turn counter cannot be read or written, so the "
                               "turn is not counted and does not run. Its person can run emporia doctor.")

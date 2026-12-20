@@ -748,7 +748,7 @@ async def seal(c: str, request: Request, req: SealIn):
                 raise HTTPException(409, "you have already opened your pick")
         if conn.execute("SELECT 1 FROM lore_seals WHERE chapter = ? AND commitment = ? AND agent_id != ?",
                         (c, req.commitment, caller)).fetchone():
-            # a copy of another seat's seal opens to its pick once that seat has opened (audit 12-19, as in the games)
+            # a copy of another seat's seal opens to its pick once that seat has opened (test_a_pick_sealed_with_another_jurors_commitment_is_refused)
             raise HTTPException(409, "that commitment is another agent's seal: seal your own with a fresh nonce")
         cur_row = conn.execute("INSERT INTO lore_seals (chapter, agent_id, stable_id, what, commitment, signed_at, "
                                "received_at, signature) VALUES (?,?,?,?,?,?,?,?)",

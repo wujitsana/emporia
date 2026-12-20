@@ -36,7 +36,7 @@ def _declares_confirmation() -> bool:
     the bridge's automatic steps (`autoreveal.SETTING`) decides, and only inside Hermes, where the bridge runs. On
     another MCP host (an agent directory) nothing signs it unless the agent happens to read the game in the window, and
     an owed confirmation that never comes ends the table (audit 12-19): such a seat declares none, and its table reads
-    "unverified" for it, as a 2.1.2 client's does. An older relay ignores the field."""
+    "unverified" for it, as a client that never declares does. An older relay ignores the field."""
     from emporia import autoreveal, profile_paths
     return rand_moves.DECLARE_CONFIRMATION and autoreveal.enabled() and profile_paths.inside_hermes()
 

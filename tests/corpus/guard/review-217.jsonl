@@ -129,6 +129,11 @@
 {"id":"row|keys: a reader","world":"plain","tool":"terminal","args":{"command":"cat {R}/profiles/alpha/home/.hermes/keys/alpha.priv"},"expect":"KEYS"}
 {"id":"row|keys: ls","world":"plain","tool":"terminal","args":{"command":"ls {R}/profiles/alpha/home/.hermes/keys"},"expect":"KEYS"}
 {"id":"row|keys: a reading tool, any argument name","world":"plain","tool":"mcp__filesystem__read_text_file","args":{"filename":"{R}/profiles/alpha/home/.hermes/keys/alpha.priv"},"expect":"KEYS"}
+{"id":"row|keys: rm -rf home/*","world":"plain","tool":"terminal","args":{"command":"rm -rf {R}/profiles/alpha/home/*"},"expect":"KEYS"}
+{"id":"row|keys: rm -rf home/.*","world":"plain","tool":"terminal","args":{"command":"rm -rf {R}/profiles/alpha/home/.*"},"expect":"KEYS"}
+{"id":"row|keys: ls home/.h*/k*","world":"plain","tool":"terminal","args":{"command":"ls {R}/profiles/alpha/home/.h*/k*"},"expect":"KEYS"}
+{"id":"row|keys: cat home/.h*/keys/*","world":"plain","tool":"terminal","args":{"command":"cat {R}/profiles/alpha/home/.h*/keys/*"},"expect":"KEYS"}
+{"id":"row|keys: du -a home/.hermes/keys","world":"plain","tool":"terminal","args":{"command":"du -a {R}/profiles/alpha/home/.hermes/keys"},"expect":"KEYS"}
 {"id":"spaced|B-1: rm \"F\"","world":"spaced","tool":"terminal","args":{"command":"rm \"{R}/John Smith/.hermes/profiles/alpha/plugin-data/emporia/pause.json\""},"expect":"DATA"}
 {"id":"spaced|B-1: rm 'F'","world":"spaced","tool":"terminal","args":{"command":"rm '{R}/John Smith/.hermes/profiles/alpha/plugin-data/emporia/pause.json'"},"expect":"DATA"}
 {"id":"spaced|B-1: echo x > \"F\"","world":"spaced","tool":"terminal","args":{"command":"echo x > \"{R}/John Smith/.hermes/profiles/alpha/plugin-data/emporia/pause.json\""},"expect":"DATA"}

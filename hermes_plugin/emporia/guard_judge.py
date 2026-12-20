@@ -646,8 +646,12 @@ def _run_targets(call, ctx: Context) -> tuple[list[tuple[str, str, str]], list]:
     stdin = lambda w: getattr(w, "spelled", False) and (w.text in ("-", "/dev/stdin") or w.text.endswith("/fd/0"))   # as the reader does
     if call.kind in ("shell", "python") and mode == "file" and idx < len(call.pargv):
         word = call.pargv[idx]
+        fd = _fd_word(word)
         if stdin(word):
             mode = "stdin"                                  # sh /dev/stdin < F: the script is the redirect's file
+        elif fd:
+            # sh /dev/fd/3 3<F: the script is the file that descriptor reads (only fd 0 was followed: Duet audit 12-19)
+            words += [(r.ptarget, lang) for r in call.redirs if r.op in ("<", "<>") and str(r.fd) == fd and r.ptarget is not None]
         else:
             words.append((word, lang))
     if call.kind in ("shell", "python") and mode == "stdin":
@@ -840,6 +844,15 @@ def _names_made(call) -> bool:
         sub = next((x.text for x in call.argv if x.spelled and not x.text.startswith("-")), None)
         return sub not in _GIT_NAMES_NOT_MADE
     return True
+
+
+def _fd_word(word) -> str:
+    """The descriptor number a spelled absolute `.../fd/N` word reads (the dev folder's, or a process's own), N > 0, else ""."""
+    text = getattr(word, "text", "") if getattr(word, "spelled", False) else ""
+    parts = text.split("/")
+    if text.startswith("/") and len(parts) >= 4 and parts[-2] == "fd" and parts[-1].isdigit() and int(parts[-1]) > 0:
+        return str(int(parts[-1]))
+    return ""
 
 
 #: Fetchers whose files are named in the call (a download's output, `_made_paths`) or replace a working tree's own files
