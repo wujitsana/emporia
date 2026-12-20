@@ -87,7 +87,8 @@ def test_agents_are_chosen_by_label_network_and_time_and_all_given_must_hold(wav
         assert by(since="10m", label=w["label"]) == w["labeled"]
         assert by(since="10m", label=w["label"], network_of=w["netted"][0]) == []
         ahead = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
-        assert by(since=ahead) == []
+        # this wave only: the shared relay may hold another test's agents stamped later (a game's golden fixture)
+        assert not set(by(since=ahead)) & set(w["labeled"] + w["netted"] + w["others"])
         for bad in ({}, {"label": "not-a-label"}, {"network_of": f"nobody_{w['tag']}"}, {"since": "soon"}):
             with pytest.raises(ValueError):
                 M.select(conn, **bad)
