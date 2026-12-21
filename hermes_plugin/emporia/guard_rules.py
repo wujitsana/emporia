@@ -206,7 +206,7 @@ def path_rule(calls, homes: dict | None = None, workdir: str = "") -> list:
             out.append(v.found(BLOCK, "keys.read", shown=shown))
         if gp.expands_key_env(call.shown or ""):
             out.append(v.found(BLOCK, "keys.read", shown=shown))
-        if call.head is not None and call.head.known and any(t.startswith("/proc/") and gp.proc_environ(gp.components(t)) for t in call.head.texts):
+        if call.head is not None and call.head.known and any(gp.environ_word(t, workdir) for t in call.head.texts):
             out.append(v.found(BLOCK, "keys.read", shown=shown))
         # (`.` alone is the source builtin, not the folder it names: `. venv/bin/activate` in a home above the keys was blocked; what it
         # sources is read as a file it runs, guard audit 12-19)
@@ -220,7 +220,7 @@ def path_rule(calls, homes: dict | None = None, workdir: str = "") -> list:
             for text in val.texts + val.patterns:
                 if gp.names_key_env(text):
                     out.append(v.found(BLOCK, "keys.read", shown=shown))
-                if text.startswith("/proc/") and gp.proc_environ(gp.components(text)):
+                if gp.environ_word(text, workdir):
                     out.append(v.found(BLOCK, "keys.read", shown=shown))
             for hit in gp.names(val, homes, call.cwd, workdir):
                 if hit.how == "glob" and mode == "names" and call.kind == "data" and val.fixed:
@@ -276,7 +276,7 @@ def python_rule(results, homes: dict | None = None, workdir: str = "") -> list:
                 key = fact.value or UNKNOWN
                 if UNKNOWN in key or config_owner(key):
                     out.append(_finding("config", "names", "write", None, f"{fact.name}({key!r})"))
-            elif fact.kind == "file" and fact.value is not None and fact.value.startswith("/proc/") and gp.proc_environ(gp.components(fact.value)):
+            elif fact.kind == "file" and fact.value is not None and gp.environ_word(fact.value, workdir):
                 out.append(v.found(BLOCK, "keys.read", shown=fact.value))              # a process's environment holds the keys it was handed
             elif fact.kind == "file" and fact.value is not None:
                 if fact.mode == "write" and fact.value.rsplit("/", 1)[-1].lower() == "soul.md":

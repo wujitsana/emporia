@@ -175,7 +175,7 @@ PROCESS = [
     ("/plugins list\n", "allow"),
     ("/tools list\n", "allow"),
     (":w\n", "allow"),
-    ("\x1b[A:wq\n", "allow"),
+    ("\x1b[A:wq\n", "approve"),                # (since 12-21: a control character in live input is asked, tests/test_guard_followup_1221.py)
     (":call setline(1, 'x')\n", "allow"),
     ("y\n", "allow"),
 ]

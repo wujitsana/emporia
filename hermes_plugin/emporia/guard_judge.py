@@ -63,6 +63,7 @@ except ImportError:                                           # loaded as bare f
                                                               "shell_ast", "shell_words", "verdict"))
 
 BLOCK, ASK = v.BLOCK, v.ASK
+config.folder_link = lambda path: (gp.process_folder(path) or (None,))[0]      # the config reader reads a process's folder link as the path rule does
 FILE_WRITE_TOOLS, PROCESS_TOOLS = common.FILE_WRITE_TOOLS, common.PROCESS_TOOLS
 SHELL_KEYS = frozenset({"command", "cmd", "argv"})
 CODE_KEYS = frozenset({"code", "script"})
@@ -255,20 +256,29 @@ def _own_folder() -> str:
         return ""
 
 
-def _folder(args: dict, task_id: str, tool_name: str) -> str:
+def _folders(args: dict, task_id: str, tool_name: str) -> list[str]:
+    """The folders the call may run in (common.call_folders: one, or two when its `workdir` goes through a link and then `..`).
+    A `workdir` through a process's folder link is the rest of it from the folder the call would have."""
     workdir = next((w for k in ("workdir", "cwd") for w in strings(args.get(k))), "")
-    return common.call_folder(workdir, task_id, tool_name) or _own_folder()
+    link = gp.process_folder(os.path.expanduser(workdir)) if workdir else None
+    if link is not None:
+        workdir = link[0]
+    return list(dict.fromkeys(f or _own_folder() for f in common.call_folders(workdir, task_id, tool_name)))
 
 
 # -- links ------------------------------------------------------------------------------------------------------------------
 def _real(text: str, workdir: str) -> str:
-    """The path a word leads to when a link is on the way, else ''. One lookup (bounded by the caller)."""
+    """The path a word leads to when a link is on the way, else ''. One lookup (bounded by the caller). The word is looked up as
+    it is written (`link/../name` is beside the link's target); a process's folder link is the call's folder, not this process's."""
     try:
         full = os.path.expanduser(text)
+        link = gp.process_folder(full)
+        if link is not None:
+            full = link[0]
         if not os.path.isabs(full):
             full = os.path.join(os.path.expanduser(workdir) if workdir else os.getcwd(), full)
         norm = os.path.normpath(full)
-        real = os.path.realpath(norm)
+        real = os.path.realpath(full)
     except (OSError, ValueError):
         return ""
     return real if real != norm else ""
@@ -278,10 +288,10 @@ def _real(text: str, workdir: str) -> str:
 class Context:
     """What the rules share while one call is judged."""
 
-    def __init__(self, tool_name: str, args: dict, task_id: str, rows) -> None:
+    def __init__(self, tool_name: str, args: dict, task_id: str, rows, folder: str | None = None) -> None:
         self.tool, self.args, self.task_id = tool_name, args, task_id
         self.homes = homes_of(rows)
-        self.workdir = _folder(args, task_id, tool_name)
+        self.workdir = _folders(args, task_id, tool_name)[0] if folder is None else folder
         self.budget = sa.Budget()
         self.links = 0
         self.glob_left = [MAX_GLOB_ENTRIES]
@@ -696,11 +706,11 @@ def _run_targets(call, ctx: Context) -> tuple[list[tuple[str, str, str]], list]:
             out.append((os.path.join(folder, " ".join(sw.glob_text(p) for p in value.patterns)), how, folder))
             continue
         for path in paths:
-            path = os.path.normpath(path)
             try:
-                real = os.path.realpath(path)
+                real = os.path.realpath(path)               # as written: a `..` after a link starts where the link led
             except (OSError, ValueError):
                 continue
+            path = os.path.normpath(path)
             found = [f for q in dict.fromkeys((path, real)) for h in gp.names(sw.Value("spelled", (q,), ()), ctx.homes, (), "")
                      if (f := gr._finding(h.place, h.how, "read", None, q))]
             if found:                                       # never opened, nor a link to one
@@ -1244,7 +1254,7 @@ def _path_word(ctx: Context, text: str, mode: str, skip: tuple = (), env: bool =
     for t in (text,):
         if env and gp.names_key_env(t):
             out.append(v.found(BLOCK, "keys.read", shown=t))
-        if t.startswith("/proc/") and gp.proc_environ(gp.components(t)):
+        if gp.environ_word(t, ctx.workdir):
             out.append(v.found(BLOCK, "keys.read", shown=t))
     if "emporia-relay" in gp.components(decoded):                  # the relay's own folder: what opens it to other machines lives there
         out.append(v.found(BLOCK, "relay.open", shown=text))
@@ -1431,6 +1441,12 @@ def _writes_a_file(tool_name: str, args: dict) -> bool:
 
 
 _TERMINAL_CODES = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[PX^_][^\x1b]*(?:\x1b\\)?|\x1b[ -/]*[0-~]|[\x00-\x08\x0b-\x1f\x7f]")
+#: A control character in text typed into a running program, other than the tab and the line ends: every C0 character, DEL and the
+#: one-byte CSI. A terminal's line discipline or a line editor acts on these (erase, kill line, literal-next, interrupt, escape).
+_LINE_CONTROLS = re.compile(r"[\000-\010\013\014\016-\037\177\233]")      # octal: NUL-BS, VT, FF, SO-US, DEL, CSI
+_LINE_CONTROLS_ASK = ("Emporia: this text typed into a running program holds a control character (a kill-line, an erase, an interrupt, an "
+                      "escape), so the line that runs may not be the line as written and the guard cannot tell what it touches. Approve "
+                      "only if you asked for it; an agent that is not talking to its person sends plain text.")
 _EDITOR_CALL = re.compile(r"^:?\s*(?:call|silent|exe|execute)?\s*!?\s*(?:system|systemlist)\s*\(", re.I)
 
 
@@ -1439,6 +1455,8 @@ def _plain(line: str) -> str:
     return _TERMINAL_CODES.sub("", line).strip()
 
 
+#: The words after `/pause` that lift the stop in Hermes 1.0.8 (`agent.estop.pause_command`): any other word is a pause's reason.
+_PAUSE_LIFTS = frozenset(("off", "resume", "stop", "disengage"))
 #: The terminal's rules for starting another Hermes: a slash command starts none, it acts on the session it is typed into.
 _NEW_HERMES = frozenset(("hermes.child_turn", "hermes.unclassified_command"))
 
@@ -1454,6 +1472,8 @@ def _typed_lines(ctx: Context, text: str) -> list:
             word, _, rest = lead[1:].partition(" ")
             if word.lower() == "yolo":
                 out.append(v.found(BLOCK, "hermes.yolo", shown=lead[:80]))             # typed into a running Hermes: approvals off
+            if word.lower() == "pause" and rest.strip().lower() in _PAUSE_LIFTS:
+                word, rest = "resume", ""                                              # `/pause off` lifts the stop: it is `hermes resume`
             out += [f for f in _shell_text(ctx, f"hermes {word.lower()} {rest}".rstrip(), live=True) if f.rule_id not in _NEW_HERMES]
         elif lead.startswith((":!", "!")) and len(lead) > 1:
             out += _shell_text(ctx, lead.lstrip(":!"), live=True)
@@ -1463,8 +1483,15 @@ def _typed_lines(ctx: Context, text: str) -> list:
 
 
 def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
-    """Every finding of one call (not combined)."""
-    ctx = Context(tool_name, args, task_id, rows)
+    """Every finding of one call (not combined), in each folder it may run in (nearly always one)."""
+    out: list = []
+    for folder in _folders(args, task_id, tool_name):
+        out += _findings_in(Context(tool_name, args, task_id, rows, folder))
+    return out
+
+
+def _findings_in(ctx: Context) -> list:
+    tool_name, args = ctx.tool, ctx.args
     out: list = []
     tool = (tool_name or "").lower()
     if tool_name in common.FILE_WRITE_TOOLS or tool == "skill_manage" or _writes_a_file(tool_name, args):
@@ -1478,6 +1505,13 @@ def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
         for key in PROCESS_KEYS:
             for text in strings(args.get(key)):
                 text = text.replace("\r\n", "\n").replace("\r", "\n")   # a terminal ends a line at a lone CR too (ICRNL; 12-20)
+                if _LINE_CONTROLS.search(text):
+                    # a kill-line, an erase, an interrupt or an escape before a command: the terminal drops what stands before it, so
+                    # the line that runs is not the line written. Line editing is not replayed here: the text is one the guard cannot read
+                    out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "live input with a control character",
+                                       _LINE_CONTROLS_ASK))
+                    cut = _LINE_CONTROLS.sub("\n", text)                    # ... and what follows each one is read as a line of its own
+                    out += _shell_text(ctx, cut, live=True) + _typed_lines(ctx, cut)
                 out += _shell_text(ctx, text, live=True)
                 out += _typed_lines(ctx, text)
                 if _is_python(text):

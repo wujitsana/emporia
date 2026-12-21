@@ -202,9 +202,28 @@ def terminal_edit(args: dict, split, spell) -> str:
 
 
 # -- a file-write tool ----------------------------------------------------------------------------------------------
-def _real(path: str, workdir: str) -> str:
+#: Reads a word that goes through a process's folder link as the rest of it from the call's folder, else None
+#: (`guard_paths.process_folder`, set by the guard that loads both: this module imports no path code of its own).
+folder_link = None
+
+
+def _reals(path: str, workdir: str) -> list[str]:
+    """Where a path leads, both ways it can be read: as it is written (a `..` after a link starts where the link led, as the
+    kernel walks it), then with each `..` taken back by name first. They differ only when a link is on the way."""
     base = os.path.expanduser(workdir) if workdir else os.getcwd()
-    return os.path.realpath(os.path.normpath(os.path.join(base, os.path.expanduser(path.strip().replace("\0", "")))))
+    path = os.path.expanduser(path.strip().replace("\0", ""))
+    link = folder_link(path) if folder_link is not None else None
+    full = os.path.join(base, link if link is not None else path)
+    return list(dict.fromkeys((os.path.realpath(full), os.path.realpath(os.path.normpath(full)))))
+
+
+def _real(path: str, workdir: str) -> str:
+    return _reals(path, workdir)[0]
+
+
+def _named(path: str, workdir: str) -> bool:
+    """Whether a path names a config.yaml: by the name, or where it leads by either reading."""
+    return bool(_NAME.search(path.strip())) or any(_NAME.search(r) for r in _reals(path, workdir))
 
 
 def is_profile_file(real: str) -> bool:
@@ -283,28 +302,34 @@ def _v4a(patch: str, workdir: str):
         elif sections and not line.startswith("*** "):
             sections[-1][2].append(line)
     for verb, path, body, dest in sections:
-        names = [p for p in (path, dest) if p and (_NAME.search(p) or _NAME.search(_real(p, workdir)))]
-        if not names:
+        if not any(p and _named(p, workdir) for p in (path, dest)):
             continue
-        real = _real(path, workdir)
-        if verb == "delete":
+        for real in _reals(path, workdir):
+            yield from _v4a_section(verb, real, body, dest, workdir)
+
+
+def _v4a_section(verb: str, real: str, body: list[str], dest: str | None, workdir: str):
+    """The effects of one V4A section on the file one reading of its path leads to."""
+    if verb == "delete":
+        yield real, None
+    elif verb == "add":
+        yield real, "\n".join(x[1:] if x.startswith("+") else x for x in body)
+    elif verb == "move":
+        text = _read(real)
+        yield real, None
+        for there in _reals(dest, workdir):
+            yield there, text
+    else:
+        text = _read(real) or ""
+        for old, new in _hunks(body):
+            if not old.strip():                # an addition with no line to anchor it: where it lands is unknown
+                raise _Unknown
+            text = _replace(text, old, new, False)
+        yield real, text
+        if dest:
             yield real, None
-        elif verb == "add":
-            yield real, "\n".join(x[1:] if x.startswith("+") else x for x in body)
-        elif verb == "move":
-            text = _read(real)
-            yield real, None
-            yield _real(dest, workdir), text
-        else:
-            text = _read(real) or ""
-            for old, new in _hunks(body):
-                if not old.strip():                # an addition with no line to anchor it: where it lands is unknown
-                    raise _Unknown
-                text = _replace(text, old, new, False)
-            yield real, text
-            if dest:
-                yield real, None
-                yield _real(dest, workdir), text
+            for there in _reals(dest, workdir):
+                yield there, text
 
 
 def _simple(args: dict, real: str) -> str | None:
@@ -434,7 +459,7 @@ def _own_paths(args: dict) -> list[str]:
 def names_config(paths, args: dict, workdir: str) -> bool:
     """Whether a file tool's paths, or a V4A header of its patch, name a config.yaml (by the name, or where a link
     leads): the calls `file_edit` works out."""
-    if any(_NAME.search(p.strip()) or _NAME.search(_real(p, workdir)) for p in paths):
+    if any(_named(p, workdir) for p in paths):
         return True
     patch = args.get("patch")
     return isinstance(patch, str) and any(m and _NAME.search(m.group(m.lastindex).strip()) for line in patch.split("\n")
@@ -459,13 +484,11 @@ def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dic
         for path in paths:
             if v4a and path not in own:
                 continue                                 # a path the v4a patch names is read with its hunks below
-            real = _real(path, workdir)
-            if _NAME.search(path.strip()) or _NAME.search(real):     # by its name, or where a link leads
-                effects.append((real, _simple(args, real)))
+            if _named(path, workdir):                    # by its name, or where a link leads
+                effects += [(real, _simple(args, real)) for real in _reals(path, workdir)]
         if v4a:
             effects += list(_v4a(patch, workdir))
-        elif isinstance(patch, str) and patch.strip() and any(_NAME.search(p.strip()) or _NAME.search(_real(p, workdir))
-                                                               for p in paths):
+        elif isinstance(patch, str) and patch.strip() and any(_named(p, workdir) for p in paths):
             raise _Unknown
     except _Unknown:
         return unchecked if _any_profile(paths, args, workdir) else None
@@ -477,11 +500,11 @@ def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dic
 
 def _any_profile(paths: list[str], args: dict, workdir: str) -> bool:
     """Whether a call that could not be worked out is aimed at a profile's config.yaml (its path, or a V4A header)."""
-    named = [p for p in paths if _NAME.search(p.strip()) or _NAME.search(_real(p, workdir))]
+    named = [p for p in paths if _named(p, workdir)]
     patch = args.get("patch")
     if isinstance(patch, str):
         for line in patch.split("\n"):
             for m in (_HEADER.match(line), _MOVE_TO.match(line)):
                 if m and _NAME.search(m.group(m.lastindex).strip()):
                     named.append(m.group(m.lastindex).strip())
-    return any(_is_profile(_real(p, workdir)) for p in named)
+    return any(_is_profile(r) for p in named for r in _reals(p, workdir))

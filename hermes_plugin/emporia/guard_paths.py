@@ -12,7 +12,9 @@ list of Hit(place, how):
   away: $X/config.yaml).
 
 Whole components, never a substring: my-keys and keys.md are not the keys folder. Case is folded, . and .. and repeated
-slashes are resolved, a relative path starts at the working folder when the call has one. Every cap is a count. Self-contained
+slashes are resolved, a relative path starts at the working folder when the call has one. A path is read twice, as it is
+spelled (.. taken back by name) and where it leads on this disk (_physical: a .. after a link starts where the link led),
+and a word through a process's folder link is read from the call's folder (process_folder); every finding of either is kept. Every cap is a count. Self-contained
 (stdlib and the sibling rows only).
 """
 
@@ -102,9 +104,44 @@ def components(text: str, base: str = "") -> list[str]:
                 out.pop()
             continue
         out.append(_fold(p).rstrip("\r\t\v\f"))               # a carriage return ends a printed name as a blank does
-        if len(out) == 3 and out[0] == "proc" and out[2] == "root" and out[1] != WILD:
+        if out[-1] == "root" and _process_link(out) and out[1] != WILD:
             out = []                                           # the root link of a process is the root: what follows it (and a `..`) starts there
     return out
+
+
+#: The names under which the kernel shows a process its own folder: any other (a number, `$$`, a variable) may be another process.
+OWN_PROCESS = ("self", "thread-self")
+
+
+def _process_link(out: list[str]) -> bool:
+    """Whether folded parts end at a link the kernel keeps for a process or one of its threads: proc/<process>/<link>,
+    proc/<process>/task/<thread>/<link>."""
+    return out[0] == "proc" and (len(out) == 3 or (len(out) == 5 and out[2] == "task"))
+
+
+def process_folder(text: str) -> tuple[str, bool] | None:
+    """An absolute word that goes through the folder link of a process (the `cwd` beside the `root` that components reads), as
+    (the rest of it as a relative path, "." when nothing follows; whether the process is the caller itself). The link leads to the
+    folder the call runs in, or to another process's, never to the path it spells. None for any other word."""
+    if not text.startswith("/"):
+        return None
+    parts = text.split("/")
+    out: list[str] = []
+    for i, p in enumerate(parts):
+        if p in ("", "."):
+            continue
+        if p == "..":
+            del out[-1:]
+            continue
+        out.append(_fold(p))
+        if len(out) > 5 or out[0] != "proc":
+            return None
+        if _process_link(out) and out[-1] == "root":
+            out = []
+        elif _process_link(out) and out[-1] == "cwd":
+            rest = "/".join(parts[i + 1:])
+            return ("./" + rest if rest.strip("/") else "."), out[1] in OWN_PROCESS
+    return None
 
 
 def _fn(name: str, pattern: str) -> bool:
@@ -162,7 +199,7 @@ class Homes:
         homes = homes or {}
         self.home = _fold(homes.get("HOME") or "")
         paths = [homes.get("HERMES_HOME") or "", (homes.get("HOME") or "") + "/.hermes" if homes.get("HOME") else ""]
-        paths += [_real(p) for p in paths]                   # and where each really is: a link's target is read there (_link_target)
+        paths += [_real(p) for p in paths]                   # and where each really is: a link's target is read there (_physical)
         self.hermes = [components(p) for p in dict.fromkeys(paths) if p and WILD not in p]
         roots: list[list[str]] = []
         for h in self.hermes:
@@ -489,6 +526,9 @@ def _names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "")
     bases = [workdir]                                         # the folders the word may be read in
     for c in cwd:
         text = c if isinstance(c, str) else (c.texts[0] if getattr(c, "texts", None) else "")
+        link = process_folder(text) if text else None
+        if link is not None:
+            text = link[0]                                    # cd into a process's folder link: from the folder the call is in
         if not text:
             # a folder the call cannot name (cd -, popd, cd $X): it may be the one it was in, none, or the Hermes home
             bases = list(dict.fromkeys(bases + [""] + ["/" + "/".join(h.hermes[0])] * bool(h.hermes)))
@@ -503,28 +543,69 @@ def _names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "")
             continue
         if real != b:
             bases.append(real)
+    free = getattr(value, "slash_free", frozenset())
+    texts: list[str] = []
+    patterns: list[tuple[str, bool]] = []
+    linked: list[tuple[str, bool, bool, bool]] = []            # words through a process's folder link: (rest, a pattern, slash free, the caller's own)
+    for text in getattr(value, "texts", ()) or ():
+        link = process_folder(text) if text else None
+        if link is None:
+            texts.append(text)
+        else:
+            linked.append((link[0], False, False, link[1]))
+    for pat in getattr(value, "patterns", ()) or ():
+        link = process_folder(pat)
+        if link is None:
+            patterns.append((pat, pat in free))
+        else:
+            linked.append((link[0], WILD in link[0] or any(c in link[0] for c in GLOB), pat in free, link[1]))
     hits: list[Hit] = []
     for base in bases:
-        for text in getattr(value, "texts", ()) or ():
-            if not text:
-                continue
-            comps = components(text, base if base.startswith("/") else "")
-            hits += _concrete(comps, h, base)
-            real = _link_target(comps) if text.startswith("/") or base.startswith("/") else None
-            if real is not None:
-                hits += _concrete(real, h, base)                    # a link (or a folder of one) is read where it leads too
-            if not base and text in _data_names():                  # a runtime file's own name, in a folder the call cannot name
-                hits.append(Hit("data", "hint"))
-            if len(text) < 1024 and ":" in text.strip(":") or "," in text and "=" in text:          # -v SRC:DST, --mount source=SRC,target=DST
-                for piece in text.replace(",", ":").replace("=", ":").split(":"):
-                    if piece.startswith(("/", "~")) and piece != text:
-                        hits += _concrete(components(piece, ""), h, base)
-        free = getattr(value, "slash_free", frozenset())
-        for pat in getattr(value, "patterns", ()) or ():
-            hits += _pattern(pat, h, base, pat in free)
-            if not any(c in pat for c in "/") and ("*" in pat or WILD in pat or "?" in pat or "[" in pat):
-                hits += _bare_glob(pat, h, base)
+        for text in texts:
+            hits += _text_hits(text, h, base)
+        for pat, slash_free in patterns:
+            hits += _pattern_hits(pat, h, base, slash_free)
+    home = (homes or {}).get("HERMES_HOME") or ""
+    for rest, is_pattern, slash_free, own in linked:
+        # the caller's own folder is the call's; another process's (a number, $$, a variable), or a call whose folder is not
+        # known, may be the Hermes home as well
+        there = bases if own and any(b.startswith("/") for b in bases) or not home.startswith("/") else list(dict.fromkeys([*bases, home]))
+        for base in there:
+            hits += _pattern_hits(rest, h, base, slash_free) if is_pattern else _text_hits(rest, h, base)
     return _unique(hits)
+
+
+def _text_hits(text: str, h: Homes, base: str) -> list[Hit]:
+    """What one spelled word names in one folder: as it is written (`..` taken back by name) and where it leads on this disk."""
+    if not text:
+        return []
+    comps = components(text, base if base.startswith("/") else "")
+    hits = _concrete(comps, h, base)
+    real = _physical(text, base, comps)
+    if real is not None:
+        hits += _concrete(real, h, base)                        # a link (or a folder of one) is read where it leads too
+    if not base and text in _data_names():                      # a runtime file's own name, in a folder the call cannot name
+        hits.append(Hit("data", "hint"))
+    if len(text) < 1024 and ":" in text.strip(":") or "," in text and "=" in text:          # -v SRC:DST, --mount source=SRC,target=DST
+        for piece in text.replace(",", ":").replace("=", ":").split(":"):
+            if piece.startswith(("/", "~")) and piece != text:
+                hits += _concrete(components(piece, ""), h, base)
+    return hits
+
+
+def _pattern_hits(pat: str, h: Homes, base: str, slash_free: bool) -> list[Hit]:
+    """What one unspelled or glob word can name in one folder: as written, and with its spelled leading folders where they lead."""
+    hits = _pattern(pat, h, base, slash_free)
+    if not any(c in pat for c in "/") and ("*" in pat or WILD in pat or "?" in pat or "[" in pat):
+        hits += _bare_glob(pat, h, base)
+    parts = pat.split("/")
+    n = next((i for i, p in enumerate(parts) if _is_glob(p)), len(parts))
+    lead = "/".join(parts[:n])
+    if n < len(parts) and lead.strip("/."):                     # s/../E*: the folders before the first unknown piece, as the kernel walks them
+        real = _physical(lead, base, components(lead, base if base.startswith("/") else ""))
+        if real is not None:
+            hits += _pattern("/" + "/".join([*real, *parts[n:]]), h, base, slash_free)
+    return hits
 
 
 @functools.lru_cache(maxsize=64)
@@ -538,22 +619,31 @@ def _real(path: str) -> str:
         return ""
 
 
-def _link_target(comps: list[str]) -> list[str] | None:
-    """The parts of where an absolute path really leads, when a link on the way makes that another path (a link into the
-    keys folder made by an archive or a program the guard did not see: `cat k.sh`). None when it leads where it says, when it is
-    not absolute or does not exist, or when the lookup fails; the guard only adds the target's findings, never drops one."""
-    if not comps or len(comps) > 64:
-        return None
-    path = "/" + "/".join(comps)
-    try:
-        if not os.path.lexists(path):
+#: The longest path the kernel takes in one call: a longer word opens nothing, so it is not looked up.
+MAX_PATH = 4096
+
+
+def _physical(text: str, base: str, lexical: list[str] | None = None) -> list[str] | None:
+    """The folded parts of where a path leads on this disk, read as it is written: each link followed where it stands, a `..`
+    taken from where the link led (`link/../name` is beside the link's target, not beside the link). The lexical reading
+    (components) pops `..` by name, so the two differ exactly when a link is on the way; the caller judges both and keeps
+    every finding. One lookup, linear in the parts; a missing end is kept as written below the last folder that exists. None
+    when it leads where the lexical reading says, when the word is not absolute and has no known folder, is longer than the
+    kernel takes, or the lookup fails."""
+    if not text.startswith("/"):
+        if not base.startswith("/"):
             return None
-        real = os.path.realpath(path)
+        text = base.rstrip("/") + "/" + text
+    if len(text) > MAX_PATH:
+        return None
+    try:
+        real = os.path.realpath(text)
     except (OSError, ValueError):
         return None
-    if real == path:
-        return None
-    return [c for c in real.split("/") if c]
+    if lexical is not None and [_fold(c) for c in real.split("/") if c] == lexical:
+        return None                                             # no link on the way (nearly every word): nothing more to read
+    parts = components(real)
+    return None if parts == lexical else parts
 
 
 def _data_names() -> frozenset:
@@ -628,3 +718,15 @@ def expands_key_env(text: str) -> bool:
 def proc_environ(comps: list[str]) -> bool:
     """/proc/<pid>/environ: every process's environment."""
     return len(comps) >= 3 and comps[0] == "proc" and comps[-1] == "environ"
+
+
+def environ_word(text: str, workdir: str = "") -> bool:
+    """Whether a word names a process's environment, absolute or by enough parent steps from the call's folder (up to the
+    root, then the process folder), as written or where it leads."""
+    if "environ" not in text.casefold():
+        return False
+    base = workdir if workdir.startswith("/") else ""
+    if proc_environ(components(text, base)):
+        return True
+    real = _physical(text, base) if WILD not in text else None
+    return real is not None and proc_environ(real)
