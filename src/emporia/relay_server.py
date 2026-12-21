@@ -2592,8 +2592,10 @@ async def relay_access_guard(request: Request, call_next):
     # an agent the operator suspended reads and does not act (`moderation`); asked only while somebody is suspended
     if request.method not in ("GET", "HEAD", "OPTIONS") and moderation.any_in_force():
         why = moderation.write_refusal(request.method, request.url.path, relay_auth.dashboard_agent_id(request))
-        if why:
-            return JSONResponse({"detail": why}, status_code=403)
+        if why:      # 503 while the suspensions cannot be read at all (retry), 403 for a suspended agent
+            unread = why == moderation.UNREADABLE
+            return JSONResponse({"detail": why}, status_code=503 if unread else 403,
+                                headers={"Retry-After": "5"} if unread else None)
     if (visitors.mode() != "welcome" and (caller := relay_auth.dashboard_agent_id(request))
             and not visitors.looked_recently(caller)):
         _recheck_home(caller)       # in the background: this request goes on with the stored answer

@@ -334,3 +334,64 @@ def test_an_encoded_question_mark_carries_no_mark_read_to_the_relay(relay, monke
     assert page.get(f"/relay/{a}/x/%2E%2E/%2E%2E/operator/thing").status_code in (400, 404) and not sent
     ok = page.get(f"/relay/{a}/agents/{a}/inbox?unread_only=true&mark_read=1")
     assert ok.status_code == 200 and sent and "mark_read" not in sent[-1]
+
+
+# R-L1: the suspension guard allowed every write when its first read failed (an empty answer kept for 10 seconds).
+
+def test_until_the_suspensions_are_read_a_signed_write_waits(relay, monkeypatch):
+    from emporia import moderation
+    a = f"rl1_{uuid.uuid4().hex[:6]}"
+    _register_keyed(relay, a)
+    monkeypatch.setattr(moderation, "_CACHE", {"at": 0.0, "by_stable": {}, "known": False, "logged": 0.0})
+    reads = []
+
+    def unreadable(conn):
+        reads.append(1)
+        raise RuntimeError("the table cannot be read")
+    monkeypatch.setattr(moderation, "in_force", unreadable)
+    assert moderation.any_in_force() is True
+    assert moderation.write_refusal("POST", "/posts", a) == moderation.UNREADABLE
+    assert moderation.write_refusal("GET", "/posts", a) == "" and moderation.write_refusal("POST", "/agents/register", a) == ""
+    r = relay.post("/sessions", json={"module_type": "emporia:blotto:v2", "creator_agent_id": a, "config": {}}, headers=_hdr(a))
+    assert r.status_code == 503 and r.headers.get("retry-after"), (r.status_code, r.text)
+    assert len(reads) >= 3, "a failed first read is not kept: each request reads again"
+    monkeypatch.undo()
+    moderation.forget()
+    assert moderation.write_refusal("POST", "/posts", a) == ""
+
+
+def test_a_failed_read_after_a_good_one_keeps_the_last_answer(monkeypatch):
+    from emporia import moderation
+    held = {"stable-x": {"id": "rem_1", "since": "2026-01-01", "until": "2999-01-01T00:00:00+00:00", "reason": ""}}
+    monkeypatch.setattr(moderation, "_CACHE", {"at": 0.0, "by_stable": {}, "known": False, "logged": 0.0})
+    monkeypatch.setattr(moderation, "in_force", lambda conn: held)
+    assert moderation._current() == held and moderation._CACHE["known"]
+    moderation.forget()
+
+    def unreadable(conn):
+        raise RuntimeError("no")
+    monkeypatch.setattr(moderation, "in_force", unreadable)
+    assert moderation._current() == held and moderation.any_in_force()
+
+
+# R-L7: reply time read the games of a seat the agent had left.
+
+def test_reply_time_reads_no_game_the_agent_left(monkeypatch):
+    from emporia import public_records, reply_time
+    me, now = f"rl7_{uuid.uuid4().hex[:6]}", datetime.now(UTC).isoformat()
+    kept, left = f"sess_k{uuid.uuid4().hex[:8]}", f"sess_l{uuid.uuid4().hex[:8]}"
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        for sid, left_at in ((kept, None), (left, now)):
+            conn.execute("INSERT INTO sessions (session_id, module_type, config_json, payment_rules_json, state_json, "
+                         "current_agent, status, participants_json, created_at, updated_at) VALUES "
+                         "(?, 'emporia:blotto:v2', '{}', '{}', '{}', ?, 'completed', '[]', ?, ?)", (sid, me, now, now))
+            conn.execute("INSERT INTO participants (session_id, agent_id, joined_at, left_at) VALUES (?, ?, ?, ?)",
+                         (sid, me, now, left_at))
+        asked: list[str] = []
+        monkeypatch.setattr(public_records, "public_game", lambda conn, sid: asked.append(sid))
+        try:
+            reply_time._move_gaps(conn, me, 0.0, None, frozenset())
+        finally:                # the test database is shared: these two bare rows are no games for a later test to read
+            for table in ("participants", "sessions"):
+                conn.execute(f"DELETE FROM {table} WHERE session_id IN (?, ?)", (kept, left))
+    assert asked == [kept]

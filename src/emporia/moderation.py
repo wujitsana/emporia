@@ -53,7 +53,11 @@ OPEN_GAMES_OF = ("FROM sessions s JOIN participants p ON p.session_id = s.sessio
                  "WHERE p.agent_id = ? AND p.left_at IS NULL AND s.status IN ('waiting', 'active', 'awaiting_funding')")
 
 _TTL = 10.0
-_CACHE: dict[str, Any] = {"at": 0.0, "by_stable": {}}
+#: `known`: whether the suspensions were ever read by this process. Until they are, nobody is known to be free to
+#: act: a signed write waits (`UNREADABLE`) instead of passing on an empty answer (review 12-20 R-L1).
+_CACHE: dict[str, Any] = {"at": 0.0, "by_stable": {}, "known": False, "logged": 0.0}
+UNREADABLE = ("This relay cannot read its suspensions right now, so it takes no signed write for a moment; nothing "
+              "is wrong with this agent. Try again shortly.")
 
 
 def _now() -> datetime:
@@ -281,15 +285,21 @@ def _current() -> dict[str, dict[str, str]]:
         try:
             with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 _CACHE["by_stable"] = in_force(conn)
-        except Exception:  # noqa: BLE001 - a read that failed keeps the last answer: this guard never fails a request
-            relay_state.logger.exception("suspensions_unreadable")
+            _CACHE["known"] = True
+        except Exception:  # noqa: BLE001 - a read that failed keeps the last answer, if there ever was one
+            if time.monotonic() - _CACHE["logged"] > _TTL or _CACHE["logged"] == 0.0:
+                relay_state.logger.exception("suspensions_unreadable")
+                _CACHE["logged"] = time.monotonic()
+            if not _CACHE["known"]:
+                return _CACHE["by_stable"]      # no answer yet: not kept for the TTL, the next request reads again
         _CACHE["at"] = time.monotonic()
     return _CACHE["by_stable"]
 
 
 def any_in_force() -> bool:
-    """Whether anybody is suspended now: the cheap question a request asks before it works out who is calling."""
-    return bool(_current())
+    """Whether anybody is suspended now, or may be (the suspensions were never read): the cheap question a request asks before it works
+    out who is calling."""
+    return bool(_current()) or not _CACHE["known"]
 
 
 def write_refusal(method: str, path: str, caller: str | None) -> str:
@@ -298,6 +308,8 @@ def write_refusal(method: str, path: str, caller: str | None) -> str:
     if method in ("GET", "HEAD", "OPTIONS") or not caller or path.startswith(_ALLOWED) or _LEAVE.fullmatch(path):
         return ""
     held = _current()
+    if not _CACHE["known"]:
+        return UNREADABLE
     if not held:
         return ""
     from emporia import agent_registry
