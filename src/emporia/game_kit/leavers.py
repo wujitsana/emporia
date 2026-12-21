@@ -366,7 +366,7 @@ def check_round_proofs(session: dict[str, Any], log: list[dict[str, Any]], publi
 
 #: What a mark may hold that is the relay's own clock and no rule's: never signed, never compared. (A game that opens a
 #: phase when a seat leaves says THAT it did in the mark, from the log; the relay writes WHEN beside it.)
-CLOCK_FACTS = ("reveal_opened_at",)
+CLOCK_FACTS = ("reveal_opened_at", "turn_passed_at")
 
 
 def rule_mark(mark: dict[str, Any]) -> dict[str, Any]:
@@ -374,10 +374,43 @@ def rule_mark(mark: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in mark.items() if k not in CLOCK_FACTS}
 
 
-def stamped(mark: dict[str, Any], now_ts: float) -> dict[str, Any]:
-    """`mark` with the relay's own clock fact beside a phase it says it opened (`reveal_opened`): when it did."""
+def stamped(mark: dict[str, Any], now_ts: float, turn_passed: bool = False) -> dict[str, Any]:
+    """`mark` with the relay's own clock facts: beside a phase it says it opened (`reveal_opened`), when it did; and,
+    `turn_passed` (the seat that left was the one on the move clock, so the turn passed to the next seat with this
+    leave), when: the next seat's move clock counts from then (`turn_passed_at`), never from the leaver's spent one."""
     from emporia.game_kit import clock
-    return {**mark, "reveal_opened_at": clock.iso(now_ts)} if mark.get("reveal_opened") else mark
+    out = {**mark, "reveal_opened_at": clock.iso(now_ts)} if mark.get("reveal_opened") else dict(mark)
+    return {**out, "turn_passed_at": clock.iso(now_ts)} if turn_passed else out
+
+
+def turn_passed_at(metadata: dict[str, Any] | None) -> Any:
+    """The latest time a turn passed on by a leave of the seat that was to move (a datetime), or None: what a game with
+    a move clock per turn counts the clock from when it is later than the turn's own start (`started_after_leave`)."""
+    from datetime import datetime
+    best = None
+    for m in left_of(metadata).values():
+        try:
+            at = datetime.fromisoformat(str(m["turn_passed_at"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if at.tzinfo is not None and (best is None or at > best):
+            best = at
+    return best
+
+
+def started_after_leave(data: dict[str, Any], metadata: dict[str, Any] | None, started_key: str) -> dict[str, Any]:
+    """`data` with its move clock's start (`data[started_key]`) moved to the leave of the seat that was to move, when
+    that is the later of the two: a seat that inherits a turn from a leaver gets a full move's time. The ONE place a
+    leave moves a move clock; `data` itself when no such leave is later (or the start cannot be read)."""
+    from datetime import datetime
+    at = turn_passed_at(metadata)
+    try:
+        started = datetime.fromisoformat(str(data[started_key]))
+    except (KeyError, TypeError, ValueError):
+        return data
+    if at is None or started.tzinfo is None or at <= started:
+        return data
+    return {**data, started_key: at.isoformat()}
 
 
 def moves_before(entries: list[dict[str, Any]]) -> int:
@@ -455,7 +488,7 @@ def _mark_findings(session: dict[str, Any], log: list[dict[str, Any]], v2: set[s
         plays_on = (module is not None and len(active(players, {KEY: gone})) >= 3
                     and bool(module.PLAYS_ON_WITHOUT_A_SEAT))
         if who not in v2 and witnessed:
-            if plays_on and (len(mark) > 1 or type(module).seat_left is not InteractionModule.seat_left):
+            if plays_on and (len(rule_mark(mark)) > 1 or type(module).seat_left is not InteractionModule.seat_left):
                 out.append(("leave_mark", "unchecked", f"{who}'s leave is a 2.1.2 client's: nothing signs where in the "
                                                        "log it was made, so the mark that puts the seat out of the "
                                                        "game is the relay's word"))

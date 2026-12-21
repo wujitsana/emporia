@@ -329,3 +329,110 @@ def test_g1_a_short_reveal_window_cannot_close_before_the_sweep_tells_the_waitin
     assert module.validate_action(waiting, theirs)[0] is True
     over, out = module.is_terminal(module.apply_action(waiting, theirs).new_state)
     assert over and out["termination"] == "timeout" and out["winner"] == other, "the seat that missed its move loses"
+
+
+# ── agent-games G2, G3, G5: Liar's dice with a seat that left ────────────────────────────────────────────────────────
+
+DICE_SIG = hashlib.sha256(b"a round's signature").hexdigest()
+FOUR = list("abcd")
+
+
+def _dice_secrets(refusers: str = "") -> dict:
+    return {p: {"s": (bytes([i + 1]) * 32).hex(), "nonce": "00" * 32} for i, p in enumerate(FOUR) if p not in refusers}
+
+
+def _dice_running(started: datetime, bids: list[dict], left: dict | None = None) -> SessionState:
+    from emporia.modules import liars_dice as LD
+    assert LD.LiarsDiceModule.PLAYS_ON_WITHOUT_A_SEAT
+    data = {"rand": {"scope": "s", "beacon_sig": DICE_SIG, "round": 7}, "seats": FOUR, "players": 4, "dice": 2,
+            "ones_wild": False, "move_time_limit_s": 600, "bids": bids, "turn_started_at": started.isoformat()}
+    return SessionState(data=data, current_agent="a", step_number=len(bids),
+                        metadata={"participants": FOUR, **({"left": left} if left else {})})
+
+
+def test_g2_the_seat_after_a_leaver_gets_a_full_move_not_the_leavers_spent_clock():
+    """Four seats, limit 600 s. The seat to bid waits 599 s and leaves: the next seat is on the clock from the leave."""
+    from emporia.game_kit import leavers
+    from emporia.modules import liars_dice as LD
+    module = LD.LiarsDiceModule()
+    now = datetime.now(UTC)
+    order = module._order(_dice_running(now, []).data, FOUR)
+    first, second = order[0], order[1]
+    spent = now - timedelta(seconds=602)                       # the turn began 602 s ago: the leaver's clock is spent
+    mark = leavers.stamped({"step": 0}, (now - timedelta(seconds=3)).timestamp(), turn_passed=True)
+    assert leavers.rule_mark(mark) == {"step": 0}, "the stamp is the relay's clock fact, no rule's: a verifier does not compare it"
+    state = _dice_running(spent, [], {first: mark})
+    assert module.is_terminal(state) == (False, {}), "three seconds after the leave nobody has timed out"
+    bid = SessionAction(agent_id=second, action_type="bid", payload={"quantity": 1, "face": 3})
+    assert module.validate_action(state, bid) == (True, ""), "and the seat that inherited the turn may bid"
+    # a full limit after the leave the inheriting seat is the one that did not move
+    long_ago = leavers.stamped({"step": 0}, (now - timedelta(seconds=601)).timestamp(), turn_passed=True)
+    over, out = module.is_terminal(_dice_running(now - timedelta(seconds=1300), [], {first: long_ago}))
+    assert over and out["termination"] == "timeout" and second in out["reason"]
+    # a leave of a seat that was not to move passes no turn and moves no clock
+    idle = leavers.stamped({"step": 0}, now.timestamp())
+    assert "turn_passed_at" not in idle
+    over, out = module.is_terminal(_dice_running(spent, [], {order[2]: idle}))
+    assert over and out["termination"] == "timeout" and first in out["reason"]
+    # a stamp older than the turn's own start (a bid landed since) changes nothing; one that cannot be read is ignored
+    data = _dice_running(now, []).data
+    assert leavers.started_after_leave(data, {"left": {first: long_ago}}, "turn_started_at") is data
+    assert leavers.started_after_leave(data, {"left": {first: {"step": 0, "turn_passed_at": "soon"}}}, "turn_started_at") is data
+    assert leavers.started_after_leave(data, {"left": {first: {"step": 0, "turn_passed_at": 5}}}, "turn_started_at") is data
+
+
+def test_g2_the_leave_route_stamps_only_the_seat_that_was_to_move():
+    import emporia.relay_server  # noqa: F401  (the routes load with the relay)
+    from emporia.modules import liars_dice as LD
+    from emporia.routes.sessions import finish
+    module = LD.LiarsDiceModule()
+    state = _dice_running(datetime.now(UTC), [])
+    order = module._order(state.data, FOUR)
+    assert finish._was_to_move(module, state, order[0]) is True
+    assert finish._was_to_move(module, state, order[1]) is False
+    gone = SessionState(data=state.data, current_agent="a", step_number=0,
+                        metadata={**state.metadata, "left": {order[0]: {"step": 0}}})
+    assert finish._was_to_move(module, gone, order[1]) is True, "with the first seat gone the second is to move"
+    assert finish._was_to_move(object(), state, order[0]) is False, "a game that names no seat to move"
+
+
+def _dice_called(bidder: str, challenger: str, face: int, quantity: int, refusers: str, left: dict, withhold: bool = True):
+    from emporia.modules import liars_dice as LD
+    past = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+    reveals = {p: v for p, v in _dice_secrets(refusers).items() if p not in left}
+    data = {"rand": {"scope": "s", "beacon_sig": DICE_SIG, "reveals": reveals}, "seats": FOUR,
+            "players": 4, "dice": 2, "ones_wild": False, "reveal_by": past,
+            "bids": [{"n": 1, "by": bidder, "quantity": quantity, "face": face}],
+            "ended": {"how": "liar", "by": challenger, "bid": 1, "bidder": bidder}}
+    over, out = LD.LiarsDiceModule()._settle(data, FOUR, {"withhold_v2": withhold, "left": left})
+    assert over
+    return out
+
+
+def _a_face_shown(by: str, others: str) -> int:
+    """A face among the dice the revealed seats `by` + `others` hold (so a bid of one of it is already good)."""
+    from emporia.modules import liars_dice as LD
+    data = {"rand": {"scope": "s", "beacon_sig": DICE_SIG, "reveals": _dice_secrets()}, "dice": 2}
+    return LD.LiarsDiceModule()._dice(data, FOUR)[by][0]
+
+
+def test_g3_a_seat_that_left_is_not_named_the_winner_of_a_forfeit():
+    """The review's table (every seat signed `withhold-v2`): B bids and leaves before the call, C calls liar, A and C
+    reveal, D refuses, and the dice shown already make the bid good. B was named the winner with +1 and rating 1.0."""
+    face = _a_face_shown("a", "c")
+    out = _dice_called("b", "c", face, 1, refusers="d", left={"b": {"step": 1}})
+    assert out["winner"] is None and out["outcome_type"] == "draw" and out["termination"] == "forfeit"
+    assert out["points"].get("b", 0) == 0 and out["rating_scores"].get("b", 0.5) != 1.0
+    assert out["points"]["c"] == -1 and out["points"]["d"] == -1, "the penalties stand: the challenge failed, d refused"
+    assert out["tied"] == ["a"] and out["refused_by"] == ["d"] and out["no_win"] is True
+    # with the bidder still at the table the same play is its win, as before
+    stays = _dice_called("b", "c", face, 1, refusers="d", left={})
+    assert stays["winner"] == "b" and stays["points"]["b"] == 1 and stays["rating_scores"]["b"] == 1.0
+
+
+def test_g5_a_leavers_standing_claim_takes_no_point_when_everyone_revealed():
+    face = _a_face_shown("a", "c")
+    out = _dice_called("b", "c", face, 1, refusers="", left={"b": {"step": 1}})
+    assert out["winner"] is None and out["outcome_type"] == "draw" and out["termination"] == "bid_held"
+    assert out["points"]["b"] == 0, "nobody takes the point of a seat that left"
+    assert out["points"]["c"] == -1 and sorted(out["tied"]) == ["a", "d"]
