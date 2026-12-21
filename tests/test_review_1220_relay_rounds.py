@@ -8,6 +8,7 @@ from __future__ import annotations
 import pytest
 
 from emporia import beacon
+from emporia import relay_server  # noqa: F401  (loads the routes in order: round_proofs alone is a circular import)
 from emporia.routes.sessions import round_proofs
 from tests import test_beacon_contract as BC0
 from tests.test_beacon_contract import DICE, relay, wakes  # noqa: F401  (the fixtures)
