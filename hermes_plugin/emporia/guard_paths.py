@@ -721,8 +721,8 @@ def proc_environ(comps: list[str]) -> bool:
 
 
 def environ_word(text: str, workdir: str = "") -> bool:
-    """Whether a word names a process's environment, absolute or by enough `..` from the call's folder (`../..` up to the root, then the process folder),
-    as written or where it leads."""
+    """Whether a word names a process's environment, absolute or by enough parent steps from the call's folder (up to the
+    root, then the process folder), as written or where it leads."""
     if "environ" not in text.casefold():
         return False
     base = workdir if workdir.startswith("/") else ""

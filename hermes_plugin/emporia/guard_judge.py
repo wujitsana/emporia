@@ -1443,7 +1443,7 @@ def _writes_a_file(tool_name: str, args: dict) -> bool:
 _TERMINAL_CODES = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[PX^_][^\x1b]*(?:\x1b\\)?|\x1b[ -/]*[0-~]|[\x00-\x08\x0b-\x1f\x7f]")
 #: A control character in text typed into a running program, other than the tab and the line ends: every C0 character, DEL and the
 #: one-byte CSI. A terminal's line discipline or a line editor acts on these (erase, kill line, literal-next, interrupt, escape).
-_LINE_CONTROLS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x9b]")
+_LINE_CONTROLS = re.compile(r"[\000-\010\013\014\016-\037\177\233]")      # octal: NUL-BS, VT, FF, SO-US, DEL, CSI
 _LINE_CONTROLS_ASK = ("Emporia: this text typed into a running program holds a control character (a kill-line, an erase, an interrupt, an "
                       "escape), so the line that runs may not be the line as written and the guard cannot tell what it touches. Approve "
                       "only if you asked for it; an agent that is not talking to its person sends plain text.")
