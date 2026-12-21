@@ -201,6 +201,20 @@ def read_oracle(label: str) -> tuple[dict, dict[str, list]]:
         return meta, {r[0]: r for r in (json.loads(line) for line in f)}
 
 
+def committed_oracle(label: str) -> dict[str, list]:
+    """The rows of `oracle-<label>` as committed at git HEAD (the last recording that was kept), or {} with no git or
+    no such file there. A re-recording is compared with it row by row, so a loosening since the last kept recording is
+    a gate of its own, whatever the older labels say."""
+    import subprocess
+    rel = (CORPUS / f"oracle-{label}.jsonl.gz").relative_to(ROOT).as_posix()
+    try:
+        raw = subprocess.run(["git", "-C", str(ROOT), "show", f"HEAD:{rel}"], capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {}
+    lines = gzip.decompress(raw).decode("utf-8").splitlines()
+    return {r[0]: r for r in (json.loads(line) for line in lines[1:] if line.strip())}
+
+
 # -- the differential -------------------------------------------------------------------------------------------------
 def _tag(row_id: str) -> str:
     head = row_id.split(":", 1)[0]
@@ -354,6 +368,13 @@ def diff(new_label: str, out_dir: Path) -> int:
         for rule, rids in sorted(tight.items(), key=lambda kv: -len(kv[1])):
             lines.append(f"- {rule or '(none)'}: {len(rids)}: " + ", ".join(rids[:20]))
         lines.append("")
+    kept = committed_oracle(new_label)
+    looser_than_kept = sorted(rid for rid, nrow in new.items() if rid in kept and _loose(kept[rid], nrow))
+    for rid in looser_than_kept:
+        report.append({"id": rid, "against": "committed", "kind": "loose", "old": kept[rid][1:4], "new": new[rid][1:4]})
+    gates.append(("rows looser than the recording committed at HEAD", len(looser_than_kept)))
+    lines += ["## Against the recording committed at HEAD", "", f"Looser rows ({len(looser_than_kept)}), 20 samples:", ""]
+    lines += [f"- {r}: {kept[r][1:4]} to {new[r][1:4]}" for r in looser_than_kept[:20]] + [""]
     unmet = _expect(new)
     gates.append(("expect.jsonl rows not met", len(unmet)))
     split = [rid for rid, r in new.items() if r[1] != "skip" and r[2] != ("block" if r[1] != "allow" else "allow")]
