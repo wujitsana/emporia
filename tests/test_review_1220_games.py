@@ -298,3 +298,34 @@ def test_m2_the_signer_holds_every_payment_that_is_not_on_a_testnet_whatever_thr
         agent_wallet.require_approval("a", 1, "USDC on Base", {"rail": "x402", "network": "eip155:8453"})
         agent_wallet.require_approval("a", 9_000_000, "USDC on Base Sepolia", {"rail": "x402", "network": "eip155:84532"})
         assert len(asked) == before + 1
+
+
+# ── agent-games G1: the waiting seat hears of a timeout from the sweep, so no reveal window is shorter than that ──────
+
+def test_g1_a_short_reveal_window_cannot_close_before_the_sweep_tells_the_waiting_seat():
+    """The review's table: `move_time_limit_s: 30, reveal_window_s: 30`. The seat that let its own clock run out reveals
+    at once; the other hears of it from the sweep, up to 300 s later. It still has its window then."""
+    module = V.SpillwayModuleV2()
+    asked = {"move_time_limit_s": 30, "reveal_window_s": 30}
+    assert module.validate_config(asked)[0] is True
+    assert module.initial_state(["a", "b"], asked).data["reveal_window_s"] == V.REVEAL_FLOOR_S >= 300 + 120
+    assert module.initial_state(["a", "b"], {}).data["reveal_window_s"] == 600, "the default is as it was"
+    assert module.initial_state(["a", "b"], {"move_time_limit_s": 3000}).data["reveal_window_s"] == 3000
+    _, state = _midway()
+    data = {**state.data, "move_time_limit_s": 30, "reveal_window_s": V.REVEAL_FLOOR_S}
+    late = V._view(data)["to_move"]
+    other = next(p for p in data["seats"] if p != late)
+
+    def at(seconds_past_the_limit: float) -> SessionState:
+        started = datetime.now(UTC) - timedelta(seconds=30 + seconds_past_the_limit)
+        return SessionState(data={**data, "turn_started_at": started.isoformat()}, current_agent=late,
+                            step_number=state.step_number, metadata={"participants": list(data["seats"])})
+    reveal = SessionAction(agent_id=late, action_type="reveal", payload={"s": SECRETS[late].hex(), "nonce": NONCE.hex()})
+    told = module.apply_action(at(1), reveal).new_state            # the late mover reveals a second after its own timeout
+    waiting = SessionState(data={**told.data, "turn_started_at": at(300).data["turn_started_at"]}, current_agent=late,
+                           step_number=told.step_number, metadata=told.metadata)
+    assert module.is_terminal(waiting) == (False, {}), "a full sweep later the seat that waited has not forfeited"
+    theirs = SessionAction(agent_id=other, action_type="reveal", payload={"s": SECRETS[other].hex(), "nonce": NONCE.hex()})
+    assert module.validate_action(waiting, theirs)[0] is True
+    over, out = module.is_terminal(module.apply_action(waiting, theirs).new_state)
+    assert over and out["termination"] == "timeout" and out["winner"] == other, "the seat that missed its move loses"

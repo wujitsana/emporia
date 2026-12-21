@@ -23,7 +23,8 @@ gate is not the one its secret gives LOSES: the result is a forfeit (`terminatio
 `false_gate_by` naming it as a liar), the other seat wins. A seat that did not reveal forfeits the same way. Both
 seats forfeiting is a draw (nobody revealed: `unrevealed`). Gates are therefore checked at the end, not live. The reveals are owed after a play that ended and also after a move
 not made in time (`timed_out`): the clock's end waits for them like any end, so a gate stated before it is still checked,
-and a false gate beats a timeout win. `reveal_window_s` is never shorter than `move_time_limit_s`. A leave is the
+and a false gate beats a timeout win. `reveal_window_s` is never shorter than `move_time_limit_s`, nor than
+`REVEAL_FLOOR_S` (the waiting seat hears of a timeout from the relay's sweep). A leave is the
 leaver's forfeit at once (the relay stores it): the leaver loses, which a false gate or a refusal would have cost it too,
 so leaving never beats revealing, and its gates are the relay's word (nobody else holds its secret).
 
@@ -60,6 +61,11 @@ from emporia.modules import spillway as S
 GAME_ID = "emporia:spillway:v2"
 DEFAULTS = {**S.DEFAULTS, "reveal_window_s": 600}     # the window is the larger of this and the move limit
 BOUNDS = {**S.BOUNDS, "reveal_window_s": MOVE_BOUNDS}
+#: The shortest reveal window a table has, whatever it asks for. After a move not made in time no move lands to tell the
+#: waiting seat that its reveal is owed: it hears it from the relay's session sweep (every 300 s unless the operator set
+#: another interval), so a shorter window could close before the seat was ever told, and the seat that missed its move
+#: would win by the other's "refused" reveal. The sweep's interval plus two minutes for the seat's bridge to answer.
+REVEAL_FLOOR_S = 420
 #: The actions of the game a client replays and signs: a drop, the end reveal and a void.
 DROP_KEYS = frozenset({"channel", "round", "gate"})
 #: The terminations the rules alone decide (a seat's reveal or its absence, the board), not a clock or a leave.
@@ -382,7 +388,7 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
     def initial_state(self, participants: list[str], config: dict[str, Any]) -> SessionState:
         state = super().initial_state(participants, config)
         data = {**state.data, "reveal_window_s": max(int(config.get("reveal_window_s", DEFAULTS["reveal_window_s"])),
-                                      int(state.data["move_time_limit_s"])),
+                                      int(state.data["move_time_limit_s"]), REVEAL_FLOOR_S),
                 "reveal_by": None}
         return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
                             metadata=state.metadata)
