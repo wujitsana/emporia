@@ -87,11 +87,12 @@ def test_as_agent_as_root_with_a_cmd_source_is_a_clean_failure(tmp_path, monkeyp
 
 # SI-3
 def test_the_mainnet_unlock_text_is_true_without_a_threshold():
-    assert "no approval threshold" in cli._approval_phrase({})
-    assert "wait for" in cli._approval_phrase({"EMPORIA_PAYMENT_APPROVAL_CENTS": "500"})
+    # Review 12-20 (integrity M2): the signer holds every mainnet payment whatever threshold is stored, and says so
+    assert "every mainnet payment waits" in cli._approval_phrase({})
+    assert "every mainnet payment waits" in cli._approval_phrase({"EMPORIA_PAYMENT_APPROVAL_CENTS": "500"})
     assert "$5.00" in cli._approval_phrase({"EMPORIA_PAYMENT_APPROVAL_CENTS": "500"})
-    # A-1: the question is the agent app's; at the signer the caps are the limit unless a threshold is set
-    assert "up to the caps" in cli._approval_phrase({}) and "never signed unasked" not in cli._approval_phrase({})
+    assert "testnet payments only" in cli._approval_phrase({"EMPORIA_PAYMENT_APPROVAL_CENTS": "500"})
+    assert "up to the caps" not in cli._approval_phrase({}) and "never signed unasked" not in cli._approval_phrase({})
     assert "every mainnet payment waits" in cli._approval_phrase({"EMPORIA_PAYMENT_APPROVAL_CENTS": "0"})
 
 

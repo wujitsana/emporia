@@ -258,3 +258,43 @@ def test_h1_bargain_reads_the_last_offer_from_the_signed_count():
     assert bargain.signed_end_problem(served, two, ["a", "b"]) == ""
     assert bargain.signed_end_problem({"max_offers": 0}, [offer, _entry("b", "decline")], ["a", "b"]) != ""
     assert bargain.signed_end_problem({"max_offers": "1"}, [offer, _entry("b", "decline")], ["a", "b"]) != ""
+
+
+# ── integrity M2: inside the signer, no stored threshold applies on a network that is not a testnet ──────────────────
+
+def test_m2_the_signer_holds_every_payment_that_is_not_on_a_testnet_whatever_threshold_it_stores():
+    """Policy: mainnet unlocked, threshold 500 (what setup suggests and `signer add` copies). A 4.99 USDC payment on Base
+    was signed with no question; it now waits for the person. A testnet payment keeps the stored threshold."""
+    from pathlib import Path
+
+    import pytest
+
+    from emporia import agent_wallet
+    asked: list[str] = []
+    env = {"EMPORIA_X402_MAINNET": "1", "EMPORIA_PAYMENT_APPROVAL_CENTS": "500",
+           "EMPORIA_X402_PAY_NETWORKS": "eip155:84532,eip155:8453"}
+    scope = agent_wallet.Scope(env=env, key_dir=Path("."), approver=lambda m: asked.append(m) or True)
+    with agent_wallet.scope(scope):
+        agent_wallet.require_approval("a", 4_990_000, "USDC on Base Sepolia", {"rail": "x402", "network": "eip155:84532"})
+        assert asked == [], "a testnet payment under the stored threshold is not asked"
+        agent_wallet.require_approval("a", 5_010_000, "USDC on Base Sepolia", {"rail": "x402", "network": "eip155:84532"})
+        assert len(asked) == 1, "a testnet payment above it is"
+        agent_wallet.require_approval("a", 4_990_000, "USDC on Base", {"rail": "x402", "network": "eip155:8453"})
+        assert len(asked) == 2 and "every payment needs your approval" in asked[-1]
+        agent_wallet.require_approval("a", 1, "in stablecoin on Tempo", {"rail": "tempo", "network": "eip155:4217"})
+        assert len(asked) == 3, "the smallest mainnet payment waits too"
+        for terms in (None, {}, {"network": ""}, {"network": "eip155:999999"}, {"network": None}):
+            before = len(asked)
+            agent_wallet.require_approval("a", 1, "to somewhere", terms)
+            assert len(asked) == before + 1, f"a network that is not a known testnet is real money: {terms}"
+    # with no way to ask, a mainnet payment in the signer is refused, not signed
+    with agent_wallet.scope(agent_wallet.Scope(env=env, key_dir=Path("."), approver=None)):
+        with pytest.raises(agent_wallet.AgentWalletError, match="Not paid"):
+            agent_wallet.require_approval("a", 1, "USDC on Base", {"rail": "x402", "network": "eip155:8453"})
+    # a policy with no threshold at all: the same
+    bare = agent_wallet.Scope(env={"EMPORIA_X402_MAINNET": "1"}, key_dir=Path("."), approver=lambda m: asked.append(m) or True)
+    with agent_wallet.scope(bare):
+        before = len(asked)
+        agent_wallet.require_approval("a", 1, "USDC on Base", {"rail": "x402", "network": "eip155:8453"})
+        agent_wallet.require_approval("a", 9_000_000, "USDC on Base Sepolia", {"rail": "x402", "network": "eip155:84532"})
+        assert len(asked) == before + 1

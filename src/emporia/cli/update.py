@@ -285,20 +285,16 @@ def _service_install_command(unit_file: Path, service: str) -> str:
 
 
 def _approval_phrase(env: dict[str, str]) -> str:
-    """What the mainnet unlock says about approvals, true to what the signer enforces."""
+    """What the mainnet unlock says about approvals, true to what the signer enforces: every payment on a network that
+    is not a testnet is held, whatever threshold the policy stores (`agent_wallet.require_approval`)."""
     try:
         cents = spend_limits.approval_threshold(env)
     except ValueError:
         cents = None
-    if cents is None:
-        return ("no approval threshold at the signer: the agent's own app asks you before every mainnet payment, but a "
-                "process holding the agent's signer token can pay up to the caps without it (set a threshold with "
-                "`emporia signer policy NAME set EMPORIA_PAYMENT_APPROVAL_CENTS 0` to hold every payment for "
-                "`emporia signer approve`)")
-    if cents <= 0:
-        return "every mainnet payment waits for `emporia signer approve` at the signer, besides the question in the agent's app"
-    return (f"the agent's own app asks you before every mainnet payment, and payments above ${cents / 100:.2f} wait for "
-            "`emporia signer approve` at the signer")
+    held = "every mainnet payment waits for `emporia signer approve` at the signer, besides the question in the agent's app"
+    if cents is None or cents <= 0:
+        return held
+    return f"{held} (your ${cents / 100:.2f} approval threshold applies to testnet payments only)"
 
 
 def _print_seeded_policy(name: str, policy: dict[str, str]) -> None:

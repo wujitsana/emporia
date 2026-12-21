@@ -654,10 +654,17 @@ def _approve_before_signer(agent_id: str, amount_atomic: int, what: str, terms: 
 def require_approval(agent_id: str, amount_atomic: int, what: str, terms: dict | None = None) -> None:
     """Ask the operator before a payment above EMPORIA_PAYMENT_APPROVAL_CENTS — and, with mainnet
     unlocked (EMPORIA_X402_MAINNET, real money), before every payment: the threshold is 0 there,
-    whether or not it is set, and with no way to ask the payment is refused.
+    whether or not it is set, and with no way to ask the payment is refused. Inside the signer the same
+    holds for every payment on a network that is not a testnet, whatever threshold its policy stores.
     Runs after the caps, so nothing above a cap is ever put to them."""
     scope = _SCOPE.get()
     real_money = mainnet_on()
+    if scope is not None:
+        # Inside the signer `mainnet_on` says nothing (its policy decides): the payment's own network does. Any network
+        # that is not a known testnet (`networks.is_testnet`, the one place that says so; a payment that names none
+        # included) is real money, and no threshold stored in the policy applies to it: the limit is 0.
+        from emporia.networks import is_testnet
+        real_money = not is_testnet(str((terms or {}).get("network") or ""))
     if real_money and scope is None:
         from emporia import autonomy_spend
         if why := autonomy_spend.mainnet_refusal():     # a turn nobody can approve in (the agent's own jobs): not even asked
