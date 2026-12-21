@@ -4,6 +4,9 @@ H1: a path is judged where it leads. `link/../name` is beside the link's target 
 led), and `/proc/<process>/cwd/name` is `name` in the folder the call runs in. The guard read both by their spelling, so
 with `work/s -> <home>/skills` (a link the guard allows) `rm s/../ESTOP`, `cat s/../.env` and `rm /proc/$$/cwd/ESTOP`
 from the profile home were allowed unattended at 597552a2.
+
+M1: a `workdir` through a link and then `..` is read both ways. The 12-20 fix joined a relative workdir and then normalized
+it by name, so `workdir: "s/../logs"` was read as `<work>/logs` while the command ran in `<home>/logs`.
 """
 from __future__ import annotations
 
@@ -16,7 +19,9 @@ from tests import test_key_guard_shape as rows
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     w = rows.make_world(tmp_path)
-    home, work = tmp_path / "profiles" / "alpha", tmp_path / "work"
+    home, work = tmp_path / "profiles" / "alpha", tmp_path / "work" / "deep" / "er"       # (well below the tree's root profile)
+    work.mkdir(parents=True)
+    w.W = str(work)
     for name in ("skills", "logs"):
         (home / name).mkdir()
     (home / "ESTOP").write_text("")
@@ -171,3 +176,53 @@ EVERYDAY_PATHS = (
 @pytest.mark.parametrize("tool,args", EVERYDAY_PATHS)
 def test_everyday_paths_stay_free(guard, world, tool, args):
     assert guard.pre_tool_call(tool, dict(args)) is None, args
+
+
+# -- M1: a workdir through a link -----------------------------------------------------------------------------------
+WORKDIR_THROUGH_A_LINK = (
+    ("terminal", {"command": "rm ../ESTOP", "workdir": "s/../logs"}),
+    ("terminal", {"command": "rm ../config.yaml", "workdir": "s/../logs"}),
+    ("terminal", {"command": "echo off > ../config.yaml", "workdir": "s/../logs"}),
+    ("terminal", {"command": "rm jobs.json", "workdir": "s/../cron"}),
+    ("terminal", {"command": "rm ESTOP", "workdir": "s/.."}),
+    ("write_file", {"path": "../ESTOP", "content": "", "workdir": "s/../logs"}),
+)
+
+
+@pytest.mark.parametrize("tool,args", WORKDIR_THROUGH_A_LINK)
+def test_a_workdir_through_a_link_then_dotdot_is_read_where_it_leads(guard, world, tool, args):
+    assert blocked(guard, tool, args), args
+    absolute = {**args, "workdir": os.path.join(world.W, args["workdir"])}
+    assert blocked(guard, tool, absolute), absolute
+
+
+def test_a_workdir_is_read_by_its_names_too_when_that_folder_exists(guard, world, tmp_path):
+    """Bash's `cd` takes `..` back by name when the folder the names spell is there: both folders are judged."""
+    (tmp_path / "work" / "deep" / "er" / "logs").mkdir()                      # <work>/s/../logs by name; <home>/logs where the link leads
+    assert blocked(guard, "terminal", {"command": "rm ../ESTOP", "workdir": "s/../logs"})
+    out = tmp_path / "profiles" / "alpha" / "logs" / "out"
+    out.symlink_to(tmp_path / "project")                      # <home>/logs/out/../.. is <home> by name, the tree's root as it leads
+    assert blocked(guard, "terminal", {"command": "rm ESTOP", "workdir": str(out) + "/../.."})
+
+
+def test_the_folder_of_a_call_is_the_one_the_kernel_leads_to(world):
+    from hermes_plugin.emporia import _common
+    home = os.path.realpath(world.H)
+    assert _common.call_folder("s/../logs") == os.path.join(home, "logs")
+    assert _common.call_folder(os.path.join(world.W, "s", "..", "logs")) == os.path.join(home, "logs")
+    assert _common.call_folders("s/../logs") == [os.path.join(home, "logs"), os.path.realpath(world.W)]
+    assert _common.call_folders("build/..") == [os.path.realpath(world.W)]          # no link on the way: one folder
+
+
+EVERYDAY_WORKDIRS = (
+    {"command": "ls -la", "workdir": "build/.."},
+    {"command": "rm -f build.log", "workdir": "./build/.."},
+    {"command": "cat notes.txt", "workdir": "plink"},
+    {"command": "rm -f old.log", "workdir": "plink/build/.."},
+    {"command": "ls", "workdir": "plink/build/../build"},
+)
+
+
+@pytest.mark.parametrize("args", EVERYDAY_WORKDIRS)
+def test_everyday_workdirs_stay_free(guard, world, args):
+    assert guard.pre_tool_call("terminal", dict(args)) is None, args

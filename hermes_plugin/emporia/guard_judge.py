@@ -256,9 +256,14 @@ def _own_folder() -> str:
         return ""
 
 
-def _folder(args: dict, task_id: str, tool_name: str) -> str:
+def _folders(args: dict, task_id: str, tool_name: str) -> list[str]:
+    """The folders the call may run in (common.call_folders: one, or two when its `workdir` goes through a link and then `..`).
+    A `workdir` through a process's folder link is the rest of it from the folder the call would have."""
     workdir = next((w for k in ("workdir", "cwd") for w in strings(args.get(k))), "")
-    return common.call_folder(workdir, task_id, tool_name) or _own_folder()
+    link = gp.process_folder(os.path.expanduser(workdir)) if workdir else None
+    if link is not None:
+        workdir = link[0]
+    return list(dict.fromkeys(f or _own_folder() for f in common.call_folders(workdir, task_id, tool_name)))
 
 
 # -- links ------------------------------------------------------------------------------------------------------------------
@@ -283,10 +288,10 @@ def _real(text: str, workdir: str) -> str:
 class Context:
     """What the rules share while one call is judged."""
 
-    def __init__(self, tool_name: str, args: dict, task_id: str, rows) -> None:
+    def __init__(self, tool_name: str, args: dict, task_id: str, rows, folder: str | None = None) -> None:
         self.tool, self.args, self.task_id = tool_name, args, task_id
         self.homes = homes_of(rows)
-        self.workdir = _folder(args, task_id, tool_name)
+        self.workdir = _folders(args, task_id, tool_name)[0] if folder is None else folder
         self.budget = sa.Budget()
         self.links = 0
         self.glob_left = [MAX_GLOB_ENTRIES]
@@ -1468,8 +1473,15 @@ def _typed_lines(ctx: Context, text: str) -> list:
 
 
 def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
-    """Every finding of one call (not combined)."""
-    ctx = Context(tool_name, args, task_id, rows)
+    """Every finding of one call (not combined), in each folder it may run in (nearly always one)."""
+    out: list = []
+    for folder in _folders(args, task_id, tool_name):
+        out += _findings_in(Context(tool_name, args, task_id, rows, folder))
+    return out
+
+
+def _findings_in(ctx: Context) -> list:
+    tool_name, args = ctx.tool, ctx.args
     out: list = []
     tool = (tool_name or "").lower()
     if tool_name in common.FILE_WRITE_TOOLS or tool == "skill_manage" or _writes_a_file(tool_name, args):
