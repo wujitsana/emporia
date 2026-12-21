@@ -56,7 +56,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 
 from emporia.console.agents import LocalAgent, discover, load_encryption_keys
-from emporia.console.relay import RelayClient, SignInRefused, response_headers
+from emporia.console.relay import BadRelayPath, RelayClient, SignInRefused, relay_path, response_headers, socket_query
 
 COOKIE = "emporia_console"
 _MAX_MESSAGES = 200
@@ -214,19 +214,25 @@ def _same_origin(origin: str | None, host: str) -> bool:
     return origin is None or origin.lower() == f"http://{host}".lower()
 
 
+def _same_secret(given: str, kept: str) -> bool:
+    """Constant-time equality of two secrets as bytes: `compare_digest` raises on a `str` that is not ASCII, and a
+    cookie, a header or a link key from a browser may be any text (review 12-20: a 500 where the answer is no)."""
+    return secrets.compare_digest(given.encode("utf-8", "backslashreplace"), kept.encode("utf-8", "backslashreplace"))
+
+
 def _authorized(console: Console, cookies: dict[str, str], host: str, secret: str = "", *,
                 page_file: bool = False, origin: str | None = None) -> bool:
     if console.session_token is None:
         # Socket mode: the 0700 folder, and the secret its plugin was given at this start.
-        return console.socket_secret is None or secrets.compare_digest(secret, console.socket_secret)
+        return console.socket_secret is None or _same_secret(secret, console.socket_secret)
     name = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0]
     if name not in _LOCAL_HOSTS or not _same_origin(origin, host):
         return False
-    if not secrets.compare_digest(cookies.get(console.cookie_name, ""), console.cookie_secret):
+    if not _same_secret(cookies.get(console.cookie_name, ""), console.cookie_secret):
         return False
     # The cookie reaches every port of 127.0.0.1; the page secret only this console's own page. Everything but the
     # page's own (public) files needs both.
-    return page_file or secrets.compare_digest(secret, console.page_secret)
+    return page_file or _same_secret(secret, console.page_secret)
 
 
 def _ws_offered(socket: WebSocket) -> list[str]:
@@ -283,6 +289,17 @@ def _link_needed(request: Request, why: str = "This browser has not opened the c
     return JSONResponse({"detail": "open the console with the link it printed"}, status_code=401)
 
 
+async def _object_body(request: Request) -> dict:
+    """A local open's JSON body: an object, else 400 (a list, a number or text that is not JSON answered 500; review 12-20)."""
+    try:
+        body = await request.json()
+    except (ValueError, RecursionError):      # text that is not JSON, or brackets nested past the parser's depth
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "the body must be a JSON object")
+    return body
+
+
 def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -300,6 +317,10 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
             return JSONResponse({"detail": "this agent is not registered on this relay"}, status_code=401)
         return JSONResponse({"detail": f"the relay refused this agent's sign-in ({exc.status})"},
                             status_code=502 if exc.status >= 500 else exc.status)
+
+    @app.exception_handler(BadRelayPath)
+    async def bad_relay_path(_request: Request, exc: BadRelayPath):
+        return JSONResponse({"detail": str(exc)}, status_code=400)
 
     index = ui_dir / "index.html" if ui_dir is not None else None
     # The page's own files (the public bundle, no secret in it): the cookie opens them; every other route also needs
@@ -337,7 +358,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
 
     @app.get("/session")
     async def session(request: Request, key: str = ""):
-        if console.link_key is None or not secrets.compare_digest(key, console.link_key):
+        if console.link_key is None or not _same_secret(key, console.link_key):
             return _link_needed(request, "That link was already used or is not valid.")
         console.link_key = None
         # The page secret rides in the fragment: a browser never sends a fragment to any server, and the page moves
@@ -403,7 +424,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
     @app.post("/dm/{agent_id}/open")
     async def dm_open(agent_id: str, request: Request):
         agent = console.agent(agent_id)
-        body = await request.json()
+        body = await _object_body(request)
         thread_id, messages = str(body.get("thread_id", "")), body.get("messages")
         if not thread_id or not isinstance(messages, list):
             raise HTTPException(400, "thread_id and messages are required")
@@ -414,7 +435,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
     async def room_open(agent_id: str, request: Request):
         """P238: an encrypted room's messages, opened on this machine, as DMs are."""
         agent = console.agent(agent_id)
-        body = await request.json()
+        body = await _object_body(request)
         room_id, messages = str(body.get("room_id", "")), body.get("messages")
         if not room_id or not isinstance(messages, list):
             raise HTTPException(400, "room_id and messages are required")
@@ -426,7 +447,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         """An encrypted topic's sealed posts, opened on this machine with the agent's own key, as DMs and rooms are. Read-only
         toward the relay: the posts come from the page, which read them; nothing is sent anywhere."""
         agent = console.agent(agent_id)
-        posts = (await request.json()).get("posts")
+        posts = (await _object_body(request)).get("posts")
         if not isinstance(posts, list):
             raise HTTPException(400, "posts is required")
         flags: dict[str, list[str]] = {}
@@ -435,7 +456,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
     @app.post("/session/{agent_id}/{session_id}/open")
     async def session_open(agent_id: str, session_id: str, request: Request):
         agent = console.agent(agent_id)
-        items = (await request.json()).get("items")
+        items = (await _object_body(request)).get("items")
         if not isinstance(items, list):
             raise HTTPException(400, "items is required")
         flags: dict[str, list[str]] = {}
@@ -636,11 +657,14 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
             await socket.close(code=1008)
             return
         agent = console.agents().get(agent_id)
+        try:
+            relay_path(path)
+        except BadRelayPath:
+            agent = None
         if agent is None:
             await socket.close(code=1008)
             return
-        query = {k: v for k, v in socket.query_params.items() if k not in ("token", "agent_id")}
-        query.update({"agent_id": agent.agent_id})
+        query = socket_query(dict(socket.query_params), agent.agent_id)
         from emporia.agent_sdk import ws_subprotocols
         try:
             subprotocols = ws_subprotocols(await console.relay.token(agent))

@@ -26,7 +26,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import attempt_store, beacon, turn_witness, wire
+from emporia import attempt_store, beacon, rand, turn_witness, wire
 from emporia import public_records
 from emporia import agent_registry
 from emporia import relay_auth
@@ -113,6 +113,62 @@ async def _take_one_at_a_time(session_id: str, caller: str, stable: str, req: Ro
     return await _one_move_at_a_time(run)(session_id)
 
 
+NOT_DRANDS = "that is not drand's signature of that round (checked against the chain's key)"
+#: Pairing checks this route runs relay-wide per minute, and wrong signatures one agent may send in ten minutes
+#: before it waits: the check is pure Python, and one process serves every table.
+VERIFIES_PER_MINUTE = 30
+WRONG_PER_AGENT = 3
+WRONG_WINDOW_S = 600.0
+_verifies: list[float] = []
+_wrong: dict[str, list[float]] = {}
+
+
+def _answered_without_checking(s: dict[str, Any], caller: str, req: RoundProofRequest) -> str:
+    """What the stored table already answers, before any signature of drand's is checked: `"known"` for an act this
+    player made of this round, "" to go on; a refusal for a round the table is not held for (the relay says which
+    round it cannot read, `metadata.beacon_hold`; that round or a later one that is published shows the chain was
+    in reach), for a signature that is not 48 bytes of hex, and for a table that keeps no more proofs."""
+    if not rand.is_hex(req.beacon_signature, 48):
+        raise HTTPException(400, NOT_DRANDS)
+    meta = (s.get("state") or {}).get("metadata") or {}
+    proofs = [p for p in (meta.get(PROOFS_KEY) or []) if isinstance(p, dict)]
+    if any(p.get("agent_id") == caller and p.get("round") == req.round for p in proofs):
+        return "known"
+    hold = meta.get("beacon_hold")
+    held = hold.get("round") if isinstance(hold, dict) else None
+    if isinstance(held, bool) or not isinstance(held, int) or req.round < held:
+        raise HTTPException(409, "this table is not waiting on that round: a round is handed over while the relay "
+                                 "holds the table for one it cannot read (state.metadata.beacon_hold), that round "
+                                 "or a later one")
+    if not beacon.available(req.round):
+        raise HTTPException(400, "that round is not published yet")
+    if len(proofs) >= MAX_PROOFS or sum(p.get("agent_id") == caller for p in proofs) >= MAX_PROOFS_PER_PLAYER:
+        raise HTTPException(409, "this table keeps no more proofs of rounds")
+    return ""
+
+
+async def _is_drands(caller: str, round_no: int, sig: str) -> bool:
+    """Whether `sig` is drand's signature of `round_no`. A round the relay holds is compared as text (a round has one
+    signature); any other costs a pairing check, within the relay-wide budget and the agent's own count of wrong ones
+    (429 past either)."""
+    kept = await run_in_threadpool(beacon_route.cached, round_no)
+    if kept:
+        return kept.lower() == sig.lower()
+    now = time.monotonic()
+    mine = [t for t in _wrong.get(caller, ()) if now - t < WRONG_WINDOW_S]
+    _verifies[:] = [t for t in _verifies if now - t < 60]
+    if len(mine) >= WRONG_PER_AGENT or len(_verifies) >= VERIFIES_PER_MINUTE:
+        raise HTTPException(429, "this relay is checking rounds as fast as it allows; retry shortly",
+                            headers={"Retry-After": "60"})
+    _verifies.append(now)
+    if await run_in_threadpool(beacon.verify, round_no, sig):
+        return True
+    if len(_wrong) > 4096:
+        _wrong.clear()
+    _wrong[caller] = [*mine, now]
+    return False
+
+
 @router.post("/sessions/{session_id}/round")
 async def hand_over_round(session_id: str, req: RoundProofRequest, request: Request):
     """A player of a running game hands the relay the signature of a drand round it holds (B-LOST-4)."""
@@ -134,8 +190,12 @@ async def hand_over_round(session_id: str, req: RoundProofRequest, request: Requ
             caller, wire.signed_round_proof_payload(session_id, stable, req.round, req.beacon_signature, req.witness),
             req.signature):
         raise HTTPException(403, "the proof's signature does not verify against this agent's key")
-    if not await run_in_threadpool(beacon.verify, req.round, req.beacon_signature):
-        raise HTTPException(400, "that is not drand's signature of that round (checked against the chain's key)")
+    # Review 12-20 (integrity M1): everything cheap is answered before the pairing check, which costs about a third
+    # of a second of this process: a round the table is not held for, an act kept already, a full table of proofs.
+    if early := _answered_without_checking(s, caller, req):
+        return {"status": early, "session_id": session_id, "round": req.round}
+    if not await _is_drands(caller, req.round, req.beacon_signature):
+        raise HTTPException(400, NOT_DRANDS)
     done = await _take_one_at_a_time(session_id, caller, stable, req)
     if done not in ("stored", "known"):
         raise HTTPException(409, done)

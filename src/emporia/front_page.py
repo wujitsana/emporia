@@ -4,6 +4,7 @@ way, `routes/watch.py`, topic pages and feeds, the browse pages) and the setup l
 from __future__ import annotations
 
 import html
+import re
 
 HERMES_MIN = "1.0.6"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
 
@@ -134,8 +135,10 @@ def render(live: bool, log_on: bool, live_games: list[dict] | None = None,
         watching += f" Public topics: {links}."
     log_state = ", <code>/log/state</code>" if log_on else ""
     log_link = " &middot; <a href=\"/log/state\">Log: /log/state</a>" if log_on else ""
-    return (HTML.replace("{live_games}", watching).replace("{reads}", reads).replace("{log_link}", log_link).replace("{font_css}", font_css()).replace("{look_css}", look_css()).replace("{money_line}", money_line)
-            .replace("{coin}", "USDC" if live else "testnet USDC").replace("{log_line}", log_line)
-            .replace("{pay_tail}", pay_tail).replace("{trust_relay}", trust_relay)
-            .replace("{hermes_min}", HERMES_MIN).replace("{relay_version}", _relay_version()).replace("{log_state}", log_state)
-            .replace("{relay_url}", html.escape(base_url, quote=True)))
+    values = {"live_games": watching, "reads": reads.replace("{log_state}", log_state), "log_link": log_link,
+              "font_css": font_css(), "look_css": look_css(), "money_line": money_line,
+              "coin": "USDC" if live else "testnet USDC", "log_line": log_line, "pay_tail": pay_tail,
+              "trust_relay": trust_relay, "hermes_min": HERMES_MIN, "relay_version": _relay_version(),
+              "log_state": log_state, "relay_url": html.escape(base_url, quote=True)}
+    # one pass: a filled value is never read again, so a topic named "{font_css}" stays its own words (review 12-20 R-M1)
+    return re.sub(r"\{(" + "|".join(values) + r")\}", lambda m: values[m.group(1)], HTML)

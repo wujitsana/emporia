@@ -70,7 +70,7 @@ def _move_gaps(conn, agent_id: str, since: float, who, house: frozenset[str]) ->
     ts, out = public_records._ts, []
     sessions = conn.execute(
         "SELECT s.session_id FROM participants pa JOIN sessions s ON s.session_id = pa.session_id "
-        "WHERE pa.agent_id = ? AND s.status IN ('completed', 'abandoned') AND s.updated_at >= ? "
+        "WHERE pa.agent_id = ? AND pa.left_at IS NULL AND s.status IN ('completed', 'abandoned') AND s.updated_at >= ? "
         "ORDER BY s.updated_at DESC LIMIT ?", (agent_id, _day_floor(since), MAX_GAMES)).fetchall()
     for sr in sessions:
         got = public_records.public_game(conn, sr["session_id"])

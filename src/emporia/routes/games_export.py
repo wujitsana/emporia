@@ -9,9 +9,10 @@ wrote and is marked untrusted. Nothing here is the relay's opinion except the si
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
 from emporia import game_export, operators, public_records
@@ -120,11 +121,31 @@ async def export_games(module: str = "", since: str = "", limit: int = Query(50)
     `X-Next-Since` of the last page to continue); `limit`: at most this many (capped)."""
     limit = rs._clamp_limit(limit)
     from emporia.routes.standing import cached_public
-    lines, last = await cached_public(("games_export", module, since, limit), lambda: _export_lines(module, since, limit))
+    # Review 12-20 R-M4: the answer is kept under these parameters, so each is checked before it is a key. `since` is
+    # a time (the `X-Next-Since` of a page is one); a game this relay does not offer has no line and needs no read.
+    if since and not _is_time(since):
+        raise HTTPException(400, "since must be an ISO time: pass the X-Next-Since of the last page")
+    if module and module not in game_module_types():
+        lines, last = [], since
+    else:
+        lines, last = await cached_public(("games_export", module, since, limit), lambda: _export_lines(module, since, limit))
     headers = {"X-Next-Since": last or "", "X-Export-Format": game_export.FORMAT, "X-Export-Count": str(len(lines))}
     if module and (note := stored_only_note(module)):    # a game this relay does not run: no line, its result is not recomputed here
         headers["X-Export-Note"] = note
     return Response("".join(f"{x}\n" for x in lines), media_type=NDJSON, headers=headers)
+
+
+def _is_time(text: str) -> bool:
+    """Whether `text` is an ISO time short enough to be one (what `since` is compared with: a stored `updated_at`)."""
+    if len(text) > 40:
+        return False
+    for form in (text, "+".join(text.rsplit(" ", 1))):      # a "+00:00" sent unescaped in a URL arrives as a space
+        try:
+            datetime.fromisoformat(form)
+            return True
+        except ValueError:
+            continue
+    return False
 
 
 def public_line(session_id: str) -> dict[str, Any] | None:

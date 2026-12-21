@@ -220,6 +220,11 @@ def test_a_change_to_what_counts_reads_everything_again(client, monkeypatch):
     assert sid not in {g["session_id"] for g in ST._craft_games()}, "a house game is practice: it counts nothing"
 
 
+#: A room linked after its game ended narrows nothing (review 12-20 R-M3, tests/test_review_1220_relay_b.py); this one
+#: is a row linked while the game ran.
+_BEFORE_THE_END = "2020-01-01T00:00:00+00:00"
+
+
 def test_a_room_linked_to_a_finished_game_reads_that_game_again(client, monkeypatch):
     monkeypatch.setattr(ST, "_SETTLE_S", 0.0)
     sid, a, _ = _walked(client)
@@ -228,9 +233,9 @@ def test_a_room_linked_to_a_finished_game_reads_that_game_again(client, monkeypa
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO rooms (room_id, name, room_type, creator_id, linked_session_id, created_at, "
                      "updated_at) VALUES (?, ?, 'private', ?, ?, ?, ?)",
-                     (f"room_{uuid.uuid4().hex[:10]}", "side room", a, sid, _now(), _now()))
+                     (f"room_{uuid.uuid4().hex[:10]}", "side room", a, sid, _BEFORE_THE_END, _BEFORE_THE_END))
     assert sid not in {g["session_id"] for g in ST._craft_games()}, \
-        "its player linked a members-only room: a private game counts nothing"
+        "its player linked a members-only room while it ran: a private game counts nothing"
     assert ST._craft_table() is not table, "and the Craft table is rebuilt for it"
 
 

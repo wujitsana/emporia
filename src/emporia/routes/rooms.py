@@ -190,11 +190,17 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
         # said for members, as `rooms.members_only` reads it, and opens nothing): only its creator may, before
         # anyone else joins.
         opens = req.room_type == "public" and req.gate_type == "open" and not req.encrypted
-        if (opens and rs._session_visibility(s) == "participants"
-                and not rs._room_may_open(s, caller, datetime.now(UTC).isoformat())):
+        visibility, now = rs._session_visibility(s), datetime.now(UTC).isoformat()
+        if opens and visibility == "participants" and not rs._room_may_open(s, caller, now):
             raise HTTPException(403, "that session is private to its players: a public room can be linked to it "
                                      "only by its creator, before anyone else joins; link a private room instead "
                                      "and invite each player")
+        # The other way under the same rule: a room that is not public and open would turn a public game private
+        # (out of the standings, the replay and the export), so a player could hide a game lost or about to be.
+        if not opens and visibility == "public" and not rs.room_may_narrow(s, caller, now):
+            raise HTTPException(403, "that game is public: a private, paid or sealed room can be linked to it only "
+                                     "by its creator, before anyone else joins, and never after it ended; create "
+                                     "the room without linked_session_id and invite each player")
     try:
         room = rooms_db.create_room(
             name=req.name,

@@ -9,6 +9,7 @@ on the neighboring agent list.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -43,8 +44,17 @@ def _relay_unit_secret() -> bytes:
 # Relay audit F9: the public computed endpoints recompute from the whole record set and need no sign-in.
 # Each answer is kept for EMPORIA_PUBLIC_CACHE_SECONDS (default 30; 0 turns it off), keyed by its query
 # parameters, and computed off the event loop. Only answers that are the same for every caller are kept.
-_PUBLIC_CACHE: dict[tuple, tuple[float, Any]] = {}
+# Each entry is (when, answer, its size); the dict is in insertion order, oldest first.
+_PUBLIC_CACHE: dict[tuple, tuple[float, Any, int]] = {}
 _PUBLIC_CACHE_MAX = 512
+#: Review 12-20 R-M4: the cache is bounded by what it holds, not only by how many answers. An answer above the first
+#: ceiling (or under a key above `_PUBLIC_KEY_MAX_BYTES`: a key is the caller's query text) is served and not kept;
+#: the oldest answers leave when the total passes the second.
+_PUBLIC_VALUE_MAX_BYTES = 4 * 1024 * 1024
+_PUBLIC_CACHE_MAX_BYTES = 64 * 1024 * 1024
+_PUBLIC_KEY_MAX_BYTES = 512
+#: The computations under way, by key: a burst for one answer not yet kept computes it once (review 12-20 R-L6).
+_PUBLIC_INFLIGHT: dict[tuple, asyncio.Future] = {}
 
 
 def _public_cache_seconds() -> float:
@@ -54,18 +64,79 @@ def _public_cache_seconds() -> float:
         return 30.0
 
 
+def _approx_bytes(value: Any, ceiling: int = _PUBLIC_VALUE_MAX_BYTES) -> int:
+    """About how much memory `value` holds (text and bytes by length, containers by their items), counted until it
+    passes `ceiling`: enough to bound the cache, never an exact figure."""
+    total, todo = 0, [value]
+    while todo and total <= ceiling:
+        v = todo.pop()
+        if isinstance(v, (str, bytes, bytearray)):
+            total += 56 + len(v)
+        elif isinstance(v, dict):
+            total += 64 + 16 * len(v)
+            todo.extend(v.keys())
+            todo.extend(v.values())
+        elif isinstance(v, (list, tuple, set, frozenset)):
+            total += 56 + 8 * len(v)
+            todo.extend(v)
+        elif hasattr(v, "__dict__"):
+            total += 56
+            todo.append(vars(v))
+        else:
+            total += 32
+    return total
+
+
+def _public_cache_keep(key: tuple, value: Any, now: float, ttl: float) -> None:
+    """Keep one answer within the cache's bounds: expired answers leave on every insert, then the oldest until the
+    count and the total size fit. An answer or a key that is too large is not kept at all."""
+    for k in [k for k, hit in _PUBLIC_CACHE.items() if now - hit[0] >= ttl]:
+        _PUBLIC_CACHE.pop(k, None)
+    _PUBLIC_CACHE.pop(key, None)
+    size = _approx_bytes(value) + _approx_bytes(key)
+    if _approx_bytes(key, _PUBLIC_KEY_MAX_BYTES) > _PUBLIC_KEY_MAX_BYTES or size > _PUBLIC_VALUE_MAX_BYTES:
+        return
+    held = sum(hit[2] for hit in _PUBLIC_CACHE.values())
+    while _PUBLIC_CACHE and (len(_PUBLIC_CACHE) >= _PUBLIC_CACHE_MAX or held + size > _PUBLIC_CACHE_MAX_BYTES):
+        held -= _PUBLIC_CACHE.pop(next(iter(_PUBLIC_CACHE)))[2]
+    _PUBLIC_CACHE[key] = (now, value, size)
+
+
 async def cached_public(key: tuple, compute):
     """`compute()` (sync) off the event loop, its answer kept for the cache window. An exception is not kept."""
     ttl = _public_cache_seconds()
     now = time.monotonic()
-    if ttl > 0 and (hit := _PUBLIC_CACHE.get(key)) and now - hit[0] < ttl:
+    if ttl <= 0:
+        return await run_in_threadpool(compute)
+    if (hit := _PUBLIC_CACHE.get(key)) and now - hit[0] < ttl:
         return hit[1]
-    value = await run_in_threadpool(compute)
-    if ttl > 0:
-        if len(_PUBLIC_CACHE) >= _PUBLIC_CACHE_MAX:
-            for k in [k for k, (t, _) in _PUBLIC_CACHE.items() if now - t >= ttl] or [next(iter(_PUBLIC_CACHE))]:
-                _PUBLIC_CACHE.pop(k, None)
-        _PUBLIC_CACHE[key] = (now, value)
+    loop = asyncio.get_running_loop()
+    under_way = _PUBLIC_INFLIGHT.get(key)
+    if under_way is not None and under_way.get_loop() is loop:
+        try:
+            return await asyncio.shield(under_way)
+        except Exception:  # noqa: BLE001 — the first caller's failure is its own; this one computes for itself
+            pass
+        except asyncio.CancelledError:         # this request was cancelled, or only the one computing was
+            task = asyncio.current_task()
+            if not under_way.cancelled() or (task is not None and task.cancelling()):
+                raise
+    mine: asyncio.Future = loop.create_future()
+    _PUBLIC_INFLIGHT[key] = mine
+    try:
+        value = await run_in_threadpool(compute)
+    except BaseException as e:
+        if isinstance(e, asyncio.CancelledError):
+            mine.cancel()
+        else:
+            mine.set_exception(e)
+            mine.exception()                   # read here, so a failure nobody waited for is not logged as unread
+        raise
+    finally:
+        if _PUBLIC_INFLIGHT.get(key) is mine:
+            _PUBLIC_INFLIGHT.pop(key, None)
+    mine.set_result(value)
+    _public_cache_keep(key, value, time.monotonic(), ttl)
     return value
 
 

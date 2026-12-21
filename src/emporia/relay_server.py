@@ -411,7 +411,7 @@ def _jwt_decode(token: str) -> dict | None:
     if not dot:
         return None
     expected = _hmac.new(load_or_generate_relay_jwt_secret(), body.encode(), hashlib.sha256).hexdigest()
-    if not _hmac.compare_digest(sig, expected):
+    if not sig.isascii() or not _hmac.compare_digest(sig, expected):   # compare_digest raises on a non-ASCII str (12-20)
         return None
     try:
         raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))     # only the canonical encoding this relay writes:
@@ -553,13 +553,12 @@ def _session_visibility(session: dict[str, Any]) -> str:
     """Resolve whether a session's content ("public" or "participants"-only).
 
     Room-inheritance wins when a room links to this session (rooms.py's
-    get_room_for_session): public room → public, private room → participants-only,
+    get_rooms_for_session): public room → public, private room → participants-only,
     regardless of the module's own default. No linked room → the module's
     DEFAULT_VISIBILITY (module_sdk.py) — a spectator game defaults "public" for the
     spectator/replay use case; research/service/code-review default "participants"
     since the session's action payload and artifacts are the paid deliverable.
     """
-    room = rooms_db.get_room_for_session(session["session_id"], db_path=relay_state.DATABASE_PATH)
     try:
         default = get_interaction_module(session["module_type"]).DEFAULT_VISIBILITY
     except ValueError:
@@ -568,15 +567,34 @@ def _session_visibility(session: dict[str, Any]) -> str:
     # could link a room before, so an outsider's public room made a private
     # session — a paid deliverable — readable by everyone. Rows linked that way
     # before the fix are ignored here.
-    if room and room.creator_id in session.get("participants", []):
-        if rooms_db.members_only(room):
-            return "participants"
-        # A public room opens a private session only when its creator linked it before anyone else sat down: once
-        # a second player is in, one player's room cannot unseal what the other sends (audit 12-10). Rows linked
-        # otherwise before this rule leave the session as private as its game makes it.
-        if default == "public" or _room_may_open(session, room.creator_id, room.created_at):
-            return "public"
+    players = session.get("participants", [])
+    linked = [r for r in rooms_db.get_rooms_for_session(session["session_id"], db_path=relay_state.DATABASE_PATH)
+              if r.creator_id in players]
+    # A members-only room narrows the game unless it was linked after the game ended: a finished game stays as
+    # public as it was played, so its loser cannot take it out of the record (review 12-20 R-M3; the route refuses
+    # such a link, and this reads the rows made before it did). Any such room in time decides, whichever came first.
+    if any(rooms_db.members_only(r) and not _linked_after_end(session, r.created_at) for r in linked):
+        return "participants"
+    # A public room opens a private session only when its creator linked it before anyone else sat down: once
+    # a second player is in, one player's room cannot unseal what the other sends (audit 12-10). Rows linked
+    # otherwise before this rule leave the session as private as its game makes it.
+    if any(not rooms_db.members_only(r) and (default == "public" or _room_may_open(session, r.creator_id, r.created_at))
+           for r in linked):
+        return "public"
     return default
+
+
+def _linked_after_end(session: dict[str, Any], linked_at: str) -> bool:
+    """Whether a room linked at `linked_at` came after this game ended (a finished game's `updated_at` is its end)."""
+    return (session.get("status") in ("completed", "abandoned")
+            and str(linked_at or "") > str(session.get("updated_at") or ""))
+
+
+def room_may_narrow(session: dict[str, Any], linker: str, linked_at: str) -> bool:
+    """Whether a members-only room `linker` links now may turn this public game private: under the rule for opening
+    one (`_room_may_open`: its creator, before anyone else sat down) and never once the game ended. A game is as
+    public as its players found it."""
+    return not _linked_after_end(session, linked_at) and _room_may_open(session, linker, linked_at)
 
 
 def _room_may_open(session: dict[str, Any], linker: str, linked_at: str) -> bool:
@@ -1933,7 +1951,10 @@ def _check_rate_limit(request: Request) -> JSONResponse | None:
         bucket = "write" if request.method not in ("GET", "HEAD") else "default"
     now = time.time()
     ipk = operators.limit_key(ip)                    # an IPv6 caller by its /64: one host can take many addresses
-    writer = _signed_writer(request) if bucket == "write" else None
+    try:
+        writer = _signed_writer(request) if bucket == "write" else None
+    except Exception:  # noqa: BLE001 — an unreadable token is no writer: the request counts against its address (12-20)
+        writer = None
     if writer:
         # A signed-in write is counted for its agent ("write"), so the agents of one operator behind one address
         # each have their own budget; the address keeps a generous ceiling for all of them together.
@@ -2335,8 +2356,17 @@ def _ws_shared_cap() -> int:
 
 
 def _ws_is_wake(scope: Any, agent: str) -> bool:
-    """Whether this handshake is `agent`'s own wake channel."""
-    return bool(agent) and scope.get("path") == f"/ws/agent/{agent}"
+    """Whether this handshake is `agent`'s own wake channel: its own agent socket, unless it says it only watches
+    (`?watch=1`, what a dashboard's console adds: review 12-20). A watching socket is sent the same frames and counts
+    as any other socket of the agent's (per address, per agent, the shared half), so a person's open dashboards never
+    hold the two slots the agent's bridge wakes through. A 2.1.2 console sends no such word and counts as before."""
+    if not agent or scope.get("path") != f"/ws/agent/{agent}":
+        return False
+    from urllib.parse import parse_qsl
+    try:
+        return (b"watch", b"1") not in parse_qsl(scope.get("query_string") or b"")
+    except ValueError:
+        return False            # a query that cannot be read asks for no slot of the agent's own
 
 
 def _ws_over(where: str, agent: str, wake: bool) -> tuple[str, int, int] | None:
@@ -2360,6 +2390,39 @@ def _release(counts: dict[str, int], key: str) -> None:
     counts[key] -= 1
     if counts[key] <= 0:
         counts.pop(key, None)
+
+
+#: What one socket may send in (review 12-20 R-L5): a client sends only pings, a few bytes every half minute, and each
+#: frame is parsed on the event loop (up to `ws_max_size`). More than this many frames or bytes in the window closes it.
+_WS_IN_WINDOW_S = 10.0
+_WS_IN_FRAMES = 40
+_WS_IN_BYTES = 256 * 1024
+
+
+def _ws_frame_budget(receive, send):
+    """`receive` for one socket, counting the frames its client sends: past the budget the socket is closed (1008)
+    and its handler is told the client is gone, so it cleans up as for any disconnect."""
+    seen: deque[tuple[float, int]] = deque()
+    held = [0]
+
+    async def counted():
+        msg = await receive()
+        if msg.get("type") != "websocket.receive":
+            return msg
+        now, size = time.monotonic(), len(msg.get("text") or msg.get("bytes") or b"")
+        while seen and now - seen[0][0] > _WS_IN_WINDOW_S:
+            held[0] -= seen.popleft()[1]
+        seen.append((now, size))
+        held[0] += size
+        if len(seen) <= _WS_IN_FRAMES and held[0] <= _WS_IN_BYTES:
+            return msg
+        logger.warning("ws_closed_too_many_frames", extra={"frames": len(seen), "bytes": held[0]})
+        try:
+            await send({"type": "websocket.close", "code": 1008})
+        except Exception:  # noqa: BLE001 — the client may be gone already; the handler is told so either way
+            pass
+        return {"type": "websocket.disconnect", "code": 1008}
+    return counted
 
 
 class WebSocketLimit:
@@ -2392,7 +2455,7 @@ class WebSocketLimit:
             if agent:
                 _WS_OPEN_AGENT[agent] += 1
         try:
-            await self.inner(scope, receive, send)
+            await self.inner(scope, _ws_frame_budget(receive, send), send)
         finally:
             _WS_OPEN_TOTAL[0] -= 1
             if wake:
@@ -2562,8 +2625,10 @@ async def relay_access_guard(request: Request, call_next):
     # an agent the operator suspended reads and does not act (`moderation`); asked only while somebody is suspended
     if request.method not in ("GET", "HEAD", "OPTIONS") and moderation.any_in_force():
         why = moderation.write_refusal(request.method, request.url.path, relay_auth.dashboard_agent_id(request))
-        if why:
-            return JSONResponse({"detail": why}, status_code=403)
+        if why:      # 503 while the suspensions cannot be read at all (retry), 403 for a suspended agent
+            unread = why == moderation.UNREADABLE
+            return JSONResponse({"detail": why}, status_code=503 if unread else 403,
+                                headers={"Retry-After": "5"} if unread else None)
     if (visitors.mode() != "welcome" and (caller := relay_auth.dashboard_agent_id(request))
             and not visitors.looked_recently(caller)):
         _recheck_home(caller)       # in the background: this request goes on with the stored answer

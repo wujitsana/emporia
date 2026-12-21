@@ -37,6 +37,30 @@ def read_only_query(query: str) -> str:
     return query if len(kept) == len(pairs) else urlencode(kept)
 
 
+class BadRelayPath(ValueError):
+    """A relay path the console does not forward (`relay_path`)."""
+
+
+def relay_path(path: str) -> str:
+    """`path` as the console forwards it to the relay, or BadRelayPath. The route hands it over decoded, and it is
+    pasted into a URL: a `?` or `#` in it would start a query the read-only filter never saw (`%3Fmark_read=1`), and a
+    `.` or `..` segment is folded by the HTTP client into another path (review 12-20 C-L1). Neither is forwarded, nor
+    a backslash or a control character; no page builds such a path."""
+    path = path.lstrip("/")
+    if any(c in "?#\\" or ord(c) < 0x20 or ord(c) == 0x7F for c in path) \
+            or any(seg in (".", "..") for seg in path.split("/")):
+        raise BadRelayPath("the console forwards a plain relay path: no query, fragment or dot segment inside it")
+    return path
+
+
+def socket_query(asked: dict[str, str], agent_id: str) -> dict[str, str]:
+    """The query of a relay socket the console opens for a page: the page's own words, the agent it is signed in
+    as, and `watch=1` whatever the page sent: a dashboard watches, so the relay counts its socket apart from the
+    agent's wake channels (two an agent; a relay from before 2.1.3 ignores the word)."""
+    query = {k: v for k, v in asked.items() if k not in ("token", "agent_id", "watch")}
+    return {**query, "agent_id": agent_id, "watch": "1"}
+
+
 def session_refused(r: httpx.Response) -> bool:
     """Whether the relay refused the session itself (sign in again), not the request: a 401, or the 403 an
     agent-scoped route gives a caller it cannot tie to that agent (an expired token reads as nobody). Any
@@ -105,7 +129,7 @@ class RelayClient:
         """One request to the relay as `agent`, re-signing once if refused. A read never counts as the agent's own:
         `mark_read` is dropped from the query (the relay would clear its notices and show senders "read"; audit 12-17)."""
         query = read_only_query(query)
-        url = f"{self.relay_url}/{path.lstrip('/')}" + (f"?{query}" if query else "")
+        url = f"{self.relay_url}/{relay_path(path)}" + (f"?{query}" if query else "")
         sent = forwarded_headers(headers)
         for attempt in (0, 1):
             try:
@@ -134,7 +158,7 @@ class RelayClient:
     def ws_url(self, path: str, query: dict[str, str]) -> str:
         from urllib.parse import urlencode
         base = "ws" + self.relay_url.removeprefix("http")
-        return f"{base}/{path.lstrip('/')}" + (f"?{urlencode(query)}" if query else "")
+        return f"{base}/{relay_path(path)}" + (f"?{urlencode(query)}" if query else "")
 
 
 #: What a relay answer may be served as on the console's own origin. Anything else (HTML, SVG, XML, a
