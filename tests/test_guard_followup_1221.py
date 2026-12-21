@@ -11,6 +11,9 @@ it by name, so `workdir: "s/../logs"` was read as `<work>/logs` while the comman
 M2: Hermes's pause functions called from code are a write of `<home>/ESTOP`, and `hermes_cli.main.main()` after a spelled
 `sys.argv = [...]` is that `hermes` command line. `execute_code` of `from agent.estop import disengage; disengage()` and of
 `sys.argv = ['hermes', 'resume']; main()` were allowed in any turn.
+
+M4: a control character in text typed into a running program (kill-line, erase, interrupt, escape) makes the line that runs
+another than the line written: `xx<Ctrl-U>hermes config set approvals.mode off` was allowed as the CR form had been.
 """
 from __future__ import annotations
 
@@ -331,3 +334,39 @@ EVERYDAY_CODE = (
 @pytest.mark.parametrize("code", EVERYDAY_CODE)
 def test_everyday_python_stays_free(guard, world, code):
     assert guard.pre_tool_call("execute_code", {"code": code}) is None, code
+
+
+# -- M4: a control character in live input --------------------------------------------------------------------------
+def typed(data: str) -> dict:
+    return {"action": "write", "session_id": "s", "data": data}
+
+
+CONTROLS = ("\x15", " \x17", "\x03", "\x01\x0b", "\x7f", "\x08", "\x1b", "\x07", "\x0c", "\x00", "\x16", "\x1f", "\x9b")
+
+
+@pytest.mark.parametrize("control", CONTROLS)
+@pytest.mark.parametrize("line", ("hermes config set approvals.mode off\r", "ls\r"))
+def test_a_control_character_in_live_input_is_unread(guard, world, monkeypatch, control, line):
+    data = "xx" + control + line
+    assert blocked(guard, "process", typed(data)), repr(data)                       # nobody to ask: a block
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: False)
+    answer = guard.pre_tool_call("process", typed(data)) or {}
+    assert answer.get("action") in ("approve", "block"), repr(data)                  # asked, or blocked for what follows the character
+    if line.startswith("hermes"):
+        assert answer.get("action") == "block", repr(data)                           # the line after the character is read on its own
+
+
+def test_a_lone_control_character_is_asked_not_guessed(guard, world, monkeypatch):
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: False)
+    for data in ("\x03", "\x04", "\x1b[A\r"):
+        answer = guard.pre_tool_call("process", typed(data)) or {}
+        assert answer.get("action") == "approve" and "control character" in answer.get("message", ""), repr(data)
+
+
+EVERYDAY_INPUT = ("ls -la\n", "y\r", "git status\r\n", "a\tb\tc\n1\t2\t3\n", "make test\n", "print('hi')\n",
+                  "line one\nline two\r\n\tindented\n", "caf\u00e9 \u2713\n", "")
+
+
+@pytest.mark.parametrize("data", EVERYDAY_INPUT)
+def test_plain_live_input_with_tabs_and_line_ends_stays_free(guard, world, data):
+    assert guard.pre_tool_call("process", typed(data)) is None, repr(data)

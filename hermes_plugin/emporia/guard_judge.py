@@ -1441,6 +1441,12 @@ def _writes_a_file(tool_name: str, args: dict) -> bool:
 
 
 _TERMINAL_CODES = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[PX^_][^\x1b]*(?:\x1b\\)?|\x1b[ -/]*[0-~]|[\x00-\x08\x0b-\x1f\x7f]")
+#: A control character in text typed into a running program, other than the tab and the line ends: every C0 character, DEL and the
+#: one-byte CSI. A terminal's line discipline or a line editor acts on these (erase, kill line, literal-next, interrupt, escape).
+_LINE_CONTROLS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x9b]")
+_LINE_CONTROLS_ASK = ("Emporia: this text typed into a running program holds a control character (a kill-line, an erase, an interrupt, an "
+                      "escape), so the line that runs may not be the line as written and the guard cannot tell what it touches. Approve "
+                      "only if you asked for it; an agent that is not talking to its person sends plain text.")
 _EDITOR_CALL = re.compile(r"^:?\s*(?:call|silent|exe|execute)?\s*!?\s*(?:system|systemlist)\s*\(", re.I)
 
 
@@ -1495,6 +1501,13 @@ def _findings_in(ctx: Context) -> list:
         for key in PROCESS_KEYS:
             for text in strings(args.get(key)):
                 text = text.replace("\r\n", "\n").replace("\r", "\n")   # a terminal ends a line at a lone CR too (ICRNL; 12-20)
+                if _LINE_CONTROLS.search(text):
+                    # a kill-line, an erase, an interrupt or an escape before a command: the terminal drops what stands before it, so
+                    # the line that runs is not the line written. Line editing is not replayed here: the text is one the guard cannot read
+                    out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "live input with a control character",
+                                       _LINE_CONTROLS_ASK))
+                    cut = _LINE_CONTROLS.sub("\n", text)                    # ... and what follows each one is read as a line of its own
+                    out += _shell_text(ctx, cut, live=True) + _typed_lines(ctx, cut)
                 out += _shell_text(ctx, text, live=True)
                 out += _typed_lines(ctx, text)
                 if _is_python(text):
