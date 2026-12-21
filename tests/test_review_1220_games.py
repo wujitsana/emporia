@@ -536,3 +536,62 @@ def test_l6_only_a_person_loosens_the_signers_policy(tmp_path, monkeypatch, caps
     assert signer_add._policy_loosens("EMPORIA_PAYMENT_APPROVAL_CENTS", "", start) is True, "clearing it asks never"
     assert signer_add._policy_loosens("EMPORIA_X402_MAX_DAILY_CENTS", "2000", start) is False
     assert signer_add._policy_loosens("EMPORIA_X402_PAY_NETWORKS", "eip155:84532", start) is False
+
+
+# ── integrity L8: two money records fail closed when they cannot be read ─────────────────────────────────────────────
+
+def test_l8_a_damaged_day_record_stops_unattended_spending_and_is_not_replaced(monkeypatch, tmp_path):
+    """`autonomy-day.json` holds what unattended turns spent today. Unparsable, it read as empty: the allowance began
+    again, and the next write replaced it."""
+    import json
+
+    from emporia import autonomy, autonomy_spend
+    monkeypatch.setattr(autonomy, "store_dir", lambda: tmp_path)
+    monkeypatch.setattr(autonomy, "data_dir", lambda: tmp_path)
+    monkeypatch.delenv("EMPORIA_UNTRACKED_TURNS", raising=False)
+    monkeypatch.setenv("EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", "500")
+    entry = {"origin": "rounds", "sender": "", "at": time.time(), "writes": 0, "new_dms": []}
+    (tmp_path / "autonomy.json").write_text(json.dumps({"turns": {"t": entry}}))
+    day = tmp_path / autonomy.DAY_FILE
+    assert autonomy.gate_spend(1_000_000) == "" and autonomy.spent_today_atomic() == 1_000_000     # no record yet: made
+    for damaged in ("{not json", "", "[]", "7"):
+        day.write_text(damaged)
+        why = autonomy.gate_spend(1_000_000)
+        assert why.startswith("Blocked by Emporia") and "cannot be read" in why, damaged
+        autonomy_spend.refund_spend(1_000_000)             # a refund leaves it alone too
+        assert day.read_text() == damaged, "the damaged record is still there for a person to look at"
+    # opening a new room in an unattended turn writes the same record: it must not replace a damaged one either
+    day.write_text("{not json")
+    refused = autonomy._count_write(autonomy.current(), "create_room", {})
+    assert refused.startswith("Blocked by Emporia") and day.read_text() == "{not json"
+    day.unlink()
+    assert autonomy.gate_spend(1_000_000) == "", "with the file moved away by its person, spending is counted afresh"
+
+
+def test_l8_a_damaged_in_flight_record_pays_nothing(monkeypatch, tmp_path):
+    """`paid_inflight` notes a payment that was sent and not yet answered. Unreadable, it read as empty: the open
+    payment was forgotten and the route could be paid a second time."""
+    import json
+
+    import pytest
+
+    from emporia import paid_inflight
+    path = tmp_path / "keys" / "me.inflight.json"
+    monkeypatch.setattr(paid_inflight, "inflight_path", lambda aid: path)
+    key = paid_inflight.route_key("POST", "https://relay.example/rooms/r/join")
+    paid_inflight.guard("me", key, "x")                                        # no record yet: nothing is open
+    assert paid_inflight.pending("me") == []
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for damaged in ("{not json", "", "[]", json.dumps({key: "not an entry"})):
+        path.write_text(damaged)
+        with pytest.raises(paid_inflight.PaymentInFlight, match="cannot be read"):
+            paid_inflight.guard("me", key, "x")
+        with pytest.raises(paid_inflight.PaymentInFlight, match="cannot be read"):
+            paid_inflight.begin("me", key, payee="0x" + "ab" * 20, amount=1000)
+        monkeypatch.setattr("emporia.autonomy.unattended_live", lambda: "")       # its person, at the keyboard
+        with pytest.raises(paid_inflight.PaymentInFlight):
+            paid_inflight.release("me", key)
+        assert path.read_text() == damaged, "nothing replaced it"
+        assert paid_inflight.pending("me") == [], "a listing reads it as empty and refuses nothing by itself"
+    path.write_text(json.dumps({}))
+    paid_inflight.guard("me", key, "x")

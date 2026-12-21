@@ -97,12 +97,26 @@ def route_key(method: str, url: Any) -> str:
     return f"{method.upper()} {u.copy_with(query=None, fragment=None)}".rstrip("/")
 
 
-def _read(aid: str) -> dict[str, dict[str, Any]]:
+def _read(aid: str, strict: bool = True) -> dict[str, dict[str, Any]]:
+    """The payments in flight; none when there is no record yet. A record that exists and cannot be read (damaged,
+    not an object of entries) fails closed: `PaymentInFlight`, so nothing is paid until a person has looked, because
+    reading it as empty would forget a payment that was sent and never answered and pay it a second time. `strict`
+    False (a listing, the words of a refusal): such a record reads as empty and refuses nothing by itself."""
+    path = inflight_path(aid)
     try:
-        data = json.loads(inflight_path(aid).read_text())
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+        if not path.exists():
+            return {}
+        data = json.loads(path.read_text())
+        if not isinstance(data, dict) or not all(isinstance(v, dict) for v in data.values()):
+            raise ValueError("not an object of entries")
+    except (OSError, ValueError) as e:
+        if not strict:
+            return {}
+        raise PaymentInFlight(
+            f"not paid: the record of payments in flight ({path}) cannot be read ({type(e).__name__}). A payment that "
+            "was sent and never answered may be noted there, so nothing is paid until your operator has checked it: "
+            "in their own terminal, look at the file and move it away once no payment is open") from None
+    return data
 
 
 def _write(aid: str, entries: dict[str, dict[str, Any]]) -> None:
@@ -427,7 +441,7 @@ def held_x402(aid: str, key: str, tag: str = "", now: float | None = None) -> di
 
 def pending(aid: str) -> list[dict[str, Any]]:
     """The records an agent has in flight (route, payee, amount, memo or authorization, when), oldest first."""
-    return sorted(_read(aid).values(), key=lambda e: float(e.get("at") or 0))
+    return sorted(_read(aid, strict=False).values(), key=lambda e: float(e.get("at") or 0))
 
 
 def release(aid: str, route: str) -> bool:
@@ -661,7 +675,7 @@ class sending:
             raise PaymentInFlight(f"{self._words()} (The relay answered {resp.status_code} to it just now.)")
 
     def _words(self) -> str:
-        entry = _read(self.aid).get(self.key) or {"route": self.key, "payee": "", "amount": "?", "ref": "",
+        entry = _read(self.aid, strict=False).get(self.key) or {"route": self.key, "payee": "", "amount": "?", "ref": "",
                                                     "expires": time.time() + WINDOW_S}
         return _words(entry, self.check)
 

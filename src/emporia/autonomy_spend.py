@@ -18,6 +18,7 @@ Split from `autonomy.py`, which re-exports these names.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from pathlib import Path
@@ -99,6 +100,28 @@ def _today(day: dict, key: str, now: float) -> list[list[float]]:
             and isinstance(a, (int, float)) and a > 0]
 
 
+class DayRecordUnreadable(OSError):
+    """The day's record exists and cannot be read: nothing unattended is spent (or counted against a daily budget)
+    until a person has looked at it."""
+
+
+def read_day(folder: Path) -> dict:
+    """The day's record (`autonomy-day.json`: the unattended spending and the day's new rooms); {} when there is none
+    yet. A file that exists and does not parse to an object raises `DayRecordUnreadable` (an OSError, which every writer
+    of the record already answers with a refusal): reading it as empty would start the day's allowance over. The ONE
+    read of the record by anything that then writes it."""
+    path = folder / _a().DAY_FILE
+    try:
+        if not path.exists():
+            return {}
+        data = json.loads(path.read_text())
+    except ValueError:
+        raise DayRecordUnreadable(f"{path} does not parse") from None
+    if not isinstance(data, dict):
+        raise DayRecordUnreadable(f"{path} is not an object")
+    return data
+
+
 def spent_today_atomic(now: float | None = None, turn=None) -> int:
     """Atomic units spent today from this turn's ledger."""
     folder = _a().store_dir()
@@ -131,7 +154,7 @@ def gate_spend(amount_atomic: int) -> str:
 
     def apply(folder: Path) -> str:
         now = time.time()
-        day = au._read_json(folder / au.DAY_FILE, {})
+        day = read_day(folder)
         spend = _today(day, key, now)
         spent = int(sum(a for _, a in spend))
         if spent + amount_atomic > cap_cents * ATOMIC_PER_CENT:
@@ -144,6 +167,10 @@ def gate_spend(amount_atomic: int) -> str:
         return ""
     try:
         return au._locked(apply) or ""
+    except DayRecordUnreadable:
+        return ("Blocked by Emporia: the record of today's unattended spending cannot be read (it is damaged), so "
+                "nothing is paid in a turn nobody started at the keyboard until your operator has looked at "
+                "autonomy-day.json in this agent's Emporia folder; reading it as empty would start the daily allowance over.")
     except OSError:
         return "Blocked by Emporia: the unattended-spending record could not be written."
 
@@ -163,7 +190,7 @@ def refund_spend(amount_atomic: int) -> None:
         return                                          # it was a person's payment: nothing was counted
 
     def apply(folder: Path) -> None:
-        day = au._read_json(folder / au.DAY_FILE, {})
+        day = read_day(folder)          # (a damaged record is left as it is: nothing was counted in it)
         spend = day.get(key, [])
         for i in range(len(spend) - 1, -1, -1):
             if spend[i][1] == amount_atomic:
