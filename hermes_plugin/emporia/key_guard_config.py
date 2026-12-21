@@ -205,6 +205,8 @@ def terminal_edit(args: dict, split, spell) -> str:
 #: Reads a word that goes through a process's folder link as the rest of it from the call's folder, else None
 #: (`guard_paths.process_folder`, set by the guard that loads both: this module imports no path code of its own).
 folder_link = None
+#: Where another process's folder link in a path leads now, else '' (`guard_paths.folder_link_target`, set the same way).
+link_target = None
 
 
 def _reals(path: str, workdir: str) -> list[str]:
@@ -213,8 +215,9 @@ def _reals(path: str, workdir: str) -> list[str]:
     base = os.path.expanduser(workdir) if workdir else os.getcwd()
     path = os.path.expanduser(path.strip().replace("\0", ""))
     link = folder_link(path) if folder_link is not None else None
+    target = link_target(path) if link is not None and link_target is not None else ""
     full = os.path.join(base, link if link is not None else path)
-    return list(dict.fromkeys((os.path.realpath(full), os.path.realpath(os.path.normpath(full)))))
+    return list(dict.fromkeys(([target] if target else []) + [os.path.realpath(full), os.path.realpath(os.path.normpath(full))]))
 
 
 def _real(path: str, workdir: str) -> str:

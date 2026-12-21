@@ -196,6 +196,22 @@ def process_folder(text: str) -> tuple[str, bool] | None:
     return None
 
 
+def folder_link_target(text: str) -> str:
+    """Where another process's folder link in an absolute word leads now, or ''. The rest of such a word is read from the call's
+    folder (`process_folder`), but a numbered process's link leads to that process's folder, which can be anywhere, the Hermes
+    home among them (12-21 audit: a `workdir` of such a link, then reading a secrets file by its bare name). Judge both. The
+    caller's own link (`self`) is the call's folder; a process that does not exist, or a link this process may not read,
+    gives ''."""
+    link = process_folder(text)
+    if link is None or link[1]:
+        return ""
+    try:
+        real = os.path.realpath(text)
+    except (OSError, ValueError):
+        return ""
+    return real if real != os.path.normpath(text) else ""
+
+
 def _fn(name: str, pattern: str) -> bool:
     """fnmatch of one name, counted against the call's work bound. A pattern longer than sw.MAX_WORD is not matched: turning
     one into a matcher costs its length squared (a word of thirty thousand stars took seconds), and no path is that long, so

@@ -64,6 +64,7 @@ except ImportError:                                           # loaded as bare f
 
 BLOCK, ASK = v.BLOCK, v.ASK
 config.folder_link = lambda path: (gp.process_folder(path) or (None,))[0]      # the config reader reads a process's folder link as the path rule does
+config.link_target = gp.folder_link_target                                     # and where another process's leads, as the path rule does
 FILE_WRITE_TOOLS, PROCESS_TOOLS = common.FILE_WRITE_TOOLS, common.PROCESS_TOOLS
 SHELL_KEYS = frozenset({"command", "cmd", "argv"})
 CODE_KEYS = frozenset({"code", "script"})
@@ -260,10 +261,12 @@ def _folders(args: dict, task_id: str, tool_name: str) -> list[str]:
     """The folders the call may run in (common.call_folders: one, or two when its `workdir` goes through a link and then `..`).
     A `workdir` through a process's folder link is the rest of it from the folder the call would have."""
     workdir = next((w for k in ("workdir", "cwd") for w in strings(args.get(k))), "")
-    link = gp.process_folder(os.path.expanduser(workdir)) if workdir else None
+    full = os.path.expanduser(workdir) if workdir else ""
+    link = gp.process_folder(full) if workdir else None
     if link is not None:
         workdir = link[0]
-    return list(dict.fromkeys(f or _own_folder() for f in common.call_folders(workdir, task_id, tool_name)))
+    target = gp.folder_link_target(full) if link is not None else ""      # another process's folder: where its link leads, first
+    return list(dict.fromkeys(([target] if target else []) + [f or _own_folder() for f in common.call_folders(workdir, task_id, tool_name)]))
 
 
 # -- links ------------------------------------------------------------------------------------------------------------------
@@ -274,6 +277,9 @@ def _real(text: str, workdir: str) -> str:
         full = os.path.expanduser(text)
         link = gp.process_folder(full)
         if link is not None:
+            target = gp.folder_link_target(full)
+            if target:
+                return target                                # another process's folder link: where it leads now
             full = link[0]
         if not os.path.isabs(full):
             full = os.path.join(os.path.expanduser(workdir) if workdir else os.getcwd(), full)
