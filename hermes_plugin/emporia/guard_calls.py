@@ -1407,6 +1407,12 @@ class Resolver:
             call.kind = "unknown"
             self._unknown(call, scope, depth, stdin_text, data)
             return
+        removed = _git_removes(sub, sub_argv, given)
+        if removed is not None:
+            # git clean -fdx, git stash -u: every untracked (or ignored) file below the folder goes, as by a removal of it
+            words = (sw.spelled("-rf"), *(sw.spelled(w) if sw.WILD not in w else sw.unspelled(w) for w in removed))
+            gone = Call("", "", words, words, {}, (), base.context, base.origin, depth, base.shown, tuple(scope.cwd))
+            self._run("rm", gone, scope, depth, None, False, 0, via + (name,))
         strings: list[str] = []
         for k in range(0, len(given) - 1, 2):
             if given[k] == "-c" and given[k + 1] is not None:
@@ -1763,6 +1769,42 @@ def _alias_words(value: str) -> list[str]:
         return sa.posix_split(value)
     except ValueError:
         return []
+
+
+def _short_flag(word: str | None, letters: str) -> bool:
+    """Whether a word is a cluster of short options with one of the letters (-fdx)."""
+    return word is not None and word.startswith("-") and not word.startswith("--") and any(c in word[1:] for c in letters)
+
+
+def _git_removes(sub: str | None, sub_argv: list, given: list) -> list[str] | None:
+    """The folders or files whose untracked content a git command removes: `git clean` that is no dry run, and `git stash`
+    with -u / -a (the untracked files leave the tree). Its path words, else the folder it runs in (-C DIR, else `.`); an
+    unspelled word is WILD. None for any other command."""
+    if sub == "clean":
+        if any(t == "--dry-run" or _short_flag(t, "n") for t in sub_argv):
+            return None
+    elif sub == "stash":
+        first = next((t for t in sub_argv if t is None or not t.startswith("-")), "push")
+        if first not in ("push", "save") or not any(t in ("--include-untracked", "--all") or _short_flag(t, "ua") for t in sub_argv):
+            return None
+    else:
+        return None
+    paths: list[str] = []
+    rest, skip = False, sub == "stash"                     # (stash: path words stand only after --)
+    for i, t in enumerate(sub_argv):
+        if t == "--" and not rest:
+            rest, skip = True, False
+        elif t is None:
+            paths.append(sw.WILD)
+        elif rest or not (t.startswith("-") or skip or (i and sub_argv[i - 1] in ("-e", "--exclude", "-m", "--message"))):
+            paths.append(t)
+    folders = [given[k + 1] for k in range(0, len(given) - 1, 2) if given[k] == "-C"]
+    folder = folders[-1] if folders else "."
+    if folder is None:
+        return [sw.WILD]
+    if not paths:
+        return [folder]
+    return [p if p.startswith("/") or not folders or sw.WILD in p else folder.rstrip("/") + "/" + p for p in paths]
 
 
 def _git_runs(key: str, value: str) -> bool:

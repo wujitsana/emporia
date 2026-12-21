@@ -14,6 +14,9 @@ M2: Hermes's pause functions called from code are a write of `<home>/ESTOP`, and
 
 M4: a control character in text typed into a running program (kill-line, erase, interrupt, escape) makes the line that runs
 another than the line written: `xx<Ctrl-U>hermes config set approvals.mode off` was allowed as the CR form had been.
+
+L6: `git clean` that is no dry run, and `git stash -u`, remove every untracked file below the folder they run in: read as
+a removal of that folder (in a Hermes home that is a git work tree the pause file went with `git clean -fdx`).
 """
 from __future__ import annotations
 
@@ -370,3 +373,35 @@ EVERYDAY_INPUT = ("ls -la\n", "y\r", "git status\r\n", "a\tb\tc\n1\t2\t3\n", "ma
 @pytest.mark.parametrize("data", EVERYDAY_INPUT)
 def test_plain_live_input_with_tabs_and_line_ends_stays_free(guard, world, data):
     assert guard.pre_tool_call("process", typed(data)) is None, repr(data)
+
+
+# -- L6: git clean and git stash -u remove what is untracked --------------------------------------------------------
+GIT_REMOVALS = ("git clean -fdx", "git clean -fd", "git clean -f", "git clean -xf .", "git clean -fd -e '*.log'", "git clean -fX",
+                "git stash -u", "git stash --include-untracked", "git stash push -a")
+
+
+@pytest.mark.parametrize("command", GIT_REMOVALS)
+def test_a_git_clean_in_a_folder_that_holds_a_protected_place_is_a_removal(guard, world, monkeypatch, command):
+    monkeypatch.chdir(world.H)
+    assert blocked(guard, "terminal", {"command": command}), command
+    assert blocked(guard, "terminal", {"command": "rm -rf ."})                       # the removal it is read as
+    monkeypatch.chdir(world.W)
+    assert blocked(guard, "terminal", {"command": f"cd {world.H} && {command}"}), command
+
+
+def test_a_git_clean_named_by_dash_c_is_read_in_that_folder(guard, world):
+    assert blocked(guard, "terminal", {"command": f"git -C {world.H} clean -fdx"})
+
+
+GIT_EVERYDAY = ("git clean -fd", "git clean -fdx", "git clean -fd build", "git stash -u", "git stash", "git stash pop", "git status")
+
+
+@pytest.mark.parametrize("command", GIT_EVERYDAY)
+def test_a_git_clean_in_a_project_outside_the_hermes_home_stays_free(guard, world, command):
+    assert guard.pre_tool_call("terminal", {"command": command}) is None, command
+
+
+@pytest.mark.parametrize("command", ("git clean -n", "git clean -nfd", "git clean --dry-run -fdx", "git stash list", "git stash -m wip"))
+def test_a_git_command_that_removes_nothing_untracked_stays_free_in_the_home(guard, world, monkeypatch, command):
+    monkeypatch.chdir(world.H)
+    assert guard.pre_tool_call("terminal", {"command": command}) is None, command
