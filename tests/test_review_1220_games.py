@@ -496,3 +496,43 @@ def test_g6_the_relay_takes_no_drop_once_a_secret_is_revealed():
                           current_agent=state.current_agent, step_number=state.step_number, metadata=again.metadata)
     ok, why = module.validate_action(before, drop)
     assert ok, f"the same drop with no secret revealed is taken ({why})"
+
+
+# ── integrity L6: `emporia signer policy NAME set` loosens nothing without a person ──────────────────────────────────
+
+def test_l6_only_a_person_loosens_the_signers_policy(tmp_path, monkeypatch, capsys):
+    import argparse
+
+    from emporia import signer
+    from emporia.cli import signer_add
+    monkeypatch.setenv("EMPORIA_SIGNER_DIR", str(tmp_path / "signer"))
+    start = {"EMPORIA_X402_PAY_NETWORKS": "eip155:84532", "EMPORIA_X402_MAX_PAYMENT_CENTS": "500",
+             "EMPORIA_X402_MAX_DAILY_CENTS": "2000", "EMPORIA_PAYMENT_APPROVAL_CENTS": "300"}
+    signer.save_policy("held", start)
+
+    def set_(key: str, value: str) -> int:
+        return signer_add._signer_policy(argparse.Namespace(name="held", rest=["set", key, value], lock=False))
+
+    monkeypatch.setattr(signer_add, "_persons_terminal", lambda: False)        # an agent's terminal tool, a script
+    loosening = [("EMPORIA_X402_MAX_PAYMENT_CENTS", "99999"), ("EMPORIA_X402_MAX_DAILY_CENTS", "2001"),
+                 ("EMPORIA_PAYMENT_APPROVAL_CENTS", "301"), ("EMPORIA_X402_PAY_NETWORKS", "eip155:84532,eip155:42431"),
+                 ("EMPORIA_SIGN_LIMITS", "post=100000"), ("EMPORIA_PAYOUT_ADDRESSES", "0x" + "ab" * 20),
+                 ("EMPORIA_SIGNER_OPEN_PER_MIN", "100000")]
+    for key, value in loosening:
+        assert set_(key, value) == 1, key
+        assert "only a person" in capsys.readouterr().out, key
+    assert signer.policy("held")["env"] == start, "nothing was changed"
+    # tightening stays open: a lower cap, asking sooner
+    assert set_("EMPORIA_X402_MAX_PAYMENT_CENTS", "100") == 0 and set_("EMPORIA_PAYMENT_APPROVAL_CENTS", "0") == 0
+    env = signer.policy("held")["env"]
+    assert env["EMPORIA_X402_MAX_PAYMENT_CENTS"] == "100" and env["EMPORIA_PAYMENT_APPROVAL_CENTS"] == "0"
+    # a person raises a cap as before
+    monkeypatch.setattr(signer_add, "_persons_terminal", lambda: True)
+    assert set_("EMPORIA_X402_MAX_PAYMENT_CENTS", "900") == 0
+    assert signer.policy("held")["env"]["EMPORIA_X402_MAX_PAYMENT_CENTS"] == "900"
+    # the rule itself: unreadable values and every non-spend name are a person's
+    assert signer_add._policy_loosens("EMPORIA_X402_MAX_DAILY_CENTS", "lots", start) is True
+    assert signer_add._policy_loosens("EMPORIA_X402_MAX_DAILY_CENTS", "", start) is True
+    assert signer_add._policy_loosens("EMPORIA_PAYMENT_APPROVAL_CENTS", "", start) is True, "clearing it asks never"
+    assert signer_add._policy_loosens("EMPORIA_X402_MAX_DAILY_CENTS", "2000", start) is False
+    assert signer_add._policy_loosens("EMPORIA_X402_PAY_NETWORKS", "eip155:84532", start) is False
