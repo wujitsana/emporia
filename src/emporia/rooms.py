@@ -533,6 +533,13 @@ def get_room_for_session(session_id: str, db_path: Path | None = None) -> Room |
     return _row_to_room(row) if row else None
 
 
+def get_rooms_for_session(session_id: str, db_path: Path | None = None) -> list[Room]:
+    """Every room linked to a game session, oldest first (what the session's visibility is read from)."""
+    with _LOCK, _connect(db_path) as conn:
+        rows = conn.execute("SELECT * FROM rooms WHERE linked_session_id = ? ORDER BY rowid", (session_id,)).fetchall()
+    return [_row_to_room(r) for r in rows]
+
+
 def list_rooms(
     viewer_id: str | None = None,
     room_type: RoomType | None = None,

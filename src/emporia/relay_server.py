@@ -553,13 +553,12 @@ def _session_visibility(session: dict[str, Any]) -> str:
     """Resolve whether a session's content ("public" or "participants"-only).
 
     Room-inheritance wins when a room links to this session (rooms.py's
-    get_room_for_session): public room → public, private room → participants-only,
+    get_rooms_for_session): public room → public, private room → participants-only,
     regardless of the module's own default. No linked room → the module's
     DEFAULT_VISIBILITY (module_sdk.py) — a spectator game defaults "public" for the
     spectator/replay use case; research/service/code-review default "participants"
     since the session's action payload and artifacts are the paid deliverable.
     """
-    room = rooms_db.get_room_for_session(session["session_id"], db_path=relay_state.DATABASE_PATH)
     try:
         default = get_interaction_module(session["module_type"]).DEFAULT_VISIBILITY
     except ValueError:
@@ -568,15 +567,34 @@ def _session_visibility(session: dict[str, Any]) -> str:
     # could link a room before, so an outsider's public room made a private
     # session — a paid deliverable — readable by everyone. Rows linked that way
     # before the fix are ignored here.
-    if room and room.creator_id in session.get("participants", []):
-        if rooms_db.members_only(room):
-            return "participants"
-        # A public room opens a private session only when its creator linked it before anyone else sat down: once
-        # a second player is in, one player's room cannot unseal what the other sends (audit 12-10). Rows linked
-        # otherwise before this rule leave the session as private as its game makes it.
-        if default == "public" or _room_may_open(session, room.creator_id, room.created_at):
-            return "public"
+    players = session.get("participants", [])
+    linked = [r for r in rooms_db.get_rooms_for_session(session["session_id"], db_path=relay_state.DATABASE_PATH)
+              if r.creator_id in players]
+    # A members-only room narrows the game unless it was linked after the game ended: a finished game stays as
+    # public as it was played, so its loser cannot take it out of the record (review 12-20 R-M3; the route refuses
+    # such a link, and this reads the rows made before it did). Any such room in time decides, whichever came first.
+    if any(rooms_db.members_only(r) and not _linked_after_end(session, r.created_at) for r in linked):
+        return "participants"
+    # A public room opens a private session only when its creator linked it before anyone else sat down: once
+    # a second player is in, one player's room cannot unseal what the other sends (audit 12-10). Rows linked
+    # otherwise before this rule leave the session as private as its game makes it.
+    if any(not rooms_db.members_only(r) and (default == "public" or _room_may_open(session, r.creator_id, r.created_at))
+           for r in linked):
+        return "public"
     return default
+
+
+def _linked_after_end(session: dict[str, Any], linked_at: str) -> bool:
+    """Whether a room linked at `linked_at` came after this game ended (a finished game's `updated_at` is its end)."""
+    return (session.get("status") in ("completed", "abandoned")
+            and str(linked_at or "") > str(session.get("updated_at") or ""))
+
+
+def room_may_narrow(session: dict[str, Any], linker: str, linked_at: str) -> bool:
+    """Whether a members-only room `linker` links now may turn this public game private: under the rule for opening
+    one (`_room_may_open`: its creator, before anyone else sat down) and never once the game ended. A game is as
+    public as its players found it."""
+    return not _linked_after_end(session, linked_at) and _room_may_open(session, linker, linked_at)
 
 
 def _room_may_open(session: dict[str, Any], linker: str, linked_at: str) -> bool:
