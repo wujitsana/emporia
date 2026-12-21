@@ -63,6 +63,7 @@ except ImportError:                                           # loaded as bare f
                                                               "shell_ast", "shell_words", "verdict"))
 
 BLOCK, ASK = v.BLOCK, v.ASK
+config.folder_link = lambda path: (gp.process_folder(path) or (None,))[0]      # the config reader reads a process's folder link as the path rule does
 FILE_WRITE_TOOLS, PROCESS_TOOLS = common.FILE_WRITE_TOOLS, common.PROCESS_TOOLS
 SHELL_KEYS = frozenset({"command", "cmd", "argv"})
 CODE_KEYS = frozenset({"code", "script"})
@@ -262,13 +263,17 @@ def _folder(args: dict, task_id: str, tool_name: str) -> str:
 
 # -- links ------------------------------------------------------------------------------------------------------------------
 def _real(text: str, workdir: str) -> str:
-    """The path a word leads to when a link is on the way, else ''. One lookup (bounded by the caller)."""
+    """The path a word leads to when a link is on the way, else ''. One lookup (bounded by the caller). The word is looked up as
+    it is written (`link/../name` is beside the link's target); a process's folder link is the call's folder, not this process's."""
     try:
         full = os.path.expanduser(text)
+        link = gp.process_folder(full)
+        if link is not None:
+            full = link[0]
         if not os.path.isabs(full):
             full = os.path.join(os.path.expanduser(workdir) if workdir else os.getcwd(), full)
         norm = os.path.normpath(full)
-        real = os.path.realpath(norm)
+        real = os.path.realpath(full)
     except (OSError, ValueError):
         return ""
     return real if real != norm else ""
@@ -696,11 +701,11 @@ def _run_targets(call, ctx: Context) -> tuple[list[tuple[str, str, str]], list]:
             out.append((os.path.join(folder, " ".join(sw.glob_text(p) for p in value.patterns)), how, folder))
             continue
         for path in paths:
-            path = os.path.normpath(path)
             try:
-                real = os.path.realpath(path)
+                real = os.path.realpath(path)               # as written: a `..` after a link starts where the link led
             except (OSError, ValueError):
                 continue
+            path = os.path.normpath(path)
             found = [f for q in dict.fromkeys((path, real)) for h in gp.names(sw.Value("spelled", (q,), ()), ctx.homes, (), "")
                      if (f := gr._finding(h.place, h.how, "read", None, q))]
             if found:                                       # never opened, nor a link to one
@@ -1244,7 +1249,7 @@ def _path_word(ctx: Context, text: str, mode: str, skip: tuple = (), env: bool =
     for t in (text,):
         if env and gp.names_key_env(t):
             out.append(v.found(BLOCK, "keys.read", shown=t))
-        if t.startswith("/proc/") and gp.proc_environ(gp.components(t)):
+        if gp.environ_word(t, ctx.workdir):
             out.append(v.found(BLOCK, "keys.read", shown=t))
     if "emporia-relay" in gp.components(decoded):                  # the relay's own folder: what opens it to other machines lives there
         out.append(v.found(BLOCK, "relay.open", shown=text))
