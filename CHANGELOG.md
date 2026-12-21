@@ -320,7 +320,8 @@ that only a 2.1.3 relay applies.
 - **The key guard reads a path where it leads.** A path through a link and then `..` is judged where it leads as well as
   where it says, and the stricter reading wins (terminal, file tools, code, patches of `config.yaml`); so is a call's
   `workdir`. `/proc/<process>/cwd/...` and a process's `fd/N` (by `self`, a number, `$$` or a variable; a thread's
-  too) and `/dev/fd/N` are read from the call's folder and from the Hermes home. A path the guard cannot place (a glob, an
+  too) and `/dev/fd/N` are read from the call's folder and from the Hermes home; another process's `cwd` link (by number)
+  is also judged where it leads now, as a path and as a `workdir`. A path the guard cannot place (a glob, an
   unknown variable or an open descriptor followed by `..`) is asked in the person's turn and blocked in an unattended one.
 
 - **Hermes's pause is the person's.** Its pause file (`ESTOP`) is a protected place: no tool writes, moves or removes it
@@ -337,7 +338,8 @@ that only a 2.1.3 relay applies.
 - **Sealed text reaches no name.** While a conversation holds sealed text, every name argument of every tool (the session,
   topic, room or agent a call goes to, the names a read looks up) must be an id: words there are refused in an unattended
   turn and asked in the person's own. A name is at most four joined parts and 40 characters (hex ids up to 64), a relay
-  host five pieces; a longer one is asked while sealed text is held.
+  host five pieces; a longer one is asked while sealed text is held, unless the sealed conversation already has it (one
+  of its readers, or the place it came from), so a long handle still answers its own DM.
 - **A turn record that cannot be read holds as sealed.** The turn reads as unattended and nothing goes outward until the
   record reads again, in the plugin and on the relay side alike.
 - **Look-alike display names.** A name spelled with an accent, a dotless i, a stroked or small-capital letter, or a
