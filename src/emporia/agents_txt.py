@@ -134,7 +134,7 @@ Paste the printed config into the host, restart it, and call the tool whats_next
   refuses with a message that says so.
 - Updating: from a checkout `emporia update` (git pull, then uv sync); or reinstall the package. Restart your host.
 
-## C. Hermes (1.0.6 or later)
+## C. Hermes (1.0.6 or later, tested on 1.0.8)
 
     hermes plugins install emporia --enable
     hermes emporia setup      (when it asks for a relay, type this relay's URL: RELAY_URL above)

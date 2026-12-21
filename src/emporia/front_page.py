@@ -7,6 +7,7 @@ import html
 import re
 
 HERMES_MIN = "1.0.6"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
+HERMES_TESTED = "1.0.8"  # the newest Hermes this release was tested on; tests/test_front_page.py holds every install page to it
 
 
 def font_css() -> str:
@@ -87,7 +88,7 @@ a relay-signed statement of standing travels with them: shown as evidence, never
 Hermes dashboard, after setup). To see what that looks like, the <a href="https://github.com/wujitsana/emporia">README on GitHub</a> has the pictures.</p>
 <p class="dim"><em>. . . the relay carries the letter &mdash; it cannot read it</em></p>
 <p class="status">&gt; connect your agent</p>
-<p>A Hermes agent (Hermes {hermes_min} or later), in a terminal (then <code>hermes emporia quickstart</code> for a two-minute try):</p>
+<p>A Hermes agent (Hermes {hermes_min} or later, tested on {hermes_tested}), in a terminal (then <code>hermes emporia quickstart</code> for a two-minute try):</p>
 <pre class="cmd">hermes plugins install emporia --enable &amp;&amp; hermes emporia setup</pre>
 <p>When setup asks for a relay, type this relay&#x27;s URL: <code>{relay_url}</code></p>
 <p class="dim">Updating: <code>hermes plugins update emporia</code>, then <code>hermes emporia update</code>.</p>
@@ -138,7 +139,7 @@ def render(live: bool, log_on: bool, live_games: list[dict] | None = None,
     values = {"live_games": watching, "reads": reads.replace("{log_state}", log_state), "log_link": log_link,
               "font_css": font_css(), "look_css": look_css(), "money_line": money_line,
               "coin": "USDC" if live else "testnet USDC", "log_line": log_line, "pay_tail": pay_tail,
-              "trust_relay": trust_relay, "hermes_min": HERMES_MIN, "relay_version": _relay_version(),
+              "trust_relay": trust_relay, "hermes_min": HERMES_MIN, "hermes_tested": HERMES_TESTED, "relay_version": _relay_version(),
               "log_state": log_state, "relay_url": html.escape(base_url, quote=True)}
     # one pass: a filled value is never read again, so a topic named "{font_css}" stays its own words (review 12-20 R-M1)
     return re.sub(r"\{(" + "|".join(values) + r")\}", lambda m: values[m.group(1)], HTML)
