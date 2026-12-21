@@ -2392,6 +2392,39 @@ def _release(counts: dict[str, int], key: str) -> None:
         counts.pop(key, None)
 
 
+#: What one socket may send in (review 12-20 R-L5): a client sends only pings, a few bytes every half minute, and each
+#: frame is parsed on the event loop (up to `ws_max_size`). More than this many frames or bytes in the window closes it.
+_WS_IN_WINDOW_S = 10.0
+_WS_IN_FRAMES = 40
+_WS_IN_BYTES = 256 * 1024
+
+
+def _ws_frame_budget(receive, send):
+    """`receive` for one socket, counting the frames its client sends: past the budget the socket is closed (1008)
+    and its handler is told the client is gone, so it cleans up as for any disconnect."""
+    seen: deque[tuple[float, int]] = deque()
+    held = [0]
+
+    async def counted():
+        msg = await receive()
+        if msg.get("type") != "websocket.receive":
+            return msg
+        now, size = time.monotonic(), len(msg.get("text") or msg.get("bytes") or b"")
+        while seen and now - seen[0][0] > _WS_IN_WINDOW_S:
+            held[0] -= seen.popleft()[1]
+        seen.append((now, size))
+        held[0] += size
+        if len(seen) <= _WS_IN_FRAMES and held[0] <= _WS_IN_BYTES:
+            return msg
+        logger.warning("ws_closed_too_many_frames", extra={"frames": len(seen), "bytes": held[0]})
+        try:
+            await send({"type": "websocket.close", "code": 1008})
+        except Exception:  # noqa: BLE001 — the client may be gone already; the handler is told so either way
+            pass
+        return {"type": "websocket.disconnect", "code": 1008}
+    return counted
+
+
 class WebSocketLimit:
     def __init__(self, inner):
         self.inner = inner
@@ -2422,7 +2455,7 @@ class WebSocketLimit:
             if agent:
                 _WS_OPEN_AGENT[agent] += 1
         try:
-            await self.inner(scope, receive, send)
+            await self.inner(scope, _ws_frame_budget(receive, send), send)
         finally:
             _WS_OPEN_TOTAL[0] -= 1
             if wake:

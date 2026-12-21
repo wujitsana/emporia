@@ -395,3 +395,35 @@ def test_reply_time_reads_no_game_the_agent_left(monkeypatch):
             for table in ("participants", "sessions"):
                 conn.execute(f"DELETE FROM {table} WHERE session_id IN (?, ?)", (kept, left))
     assert asked == [kept]
+
+
+# R-L5: a socket could send frames in without limit, each parsed on the event loop.
+
+def test_a_socket_that_floods_frames_is_closed(monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+    monkeypatch.setattr(rs, "_WS_IN_FRAMES", 5)
+    far = TestClient(rs.app, client=("198.51.100.90", 9600))
+    with far.websocket_connect("/ws/events") as ws:
+        assert ws.receive_json()["type"] == "connected"
+        for _ in range(5):
+            ws.send_text('{"type":"ping"}')
+            assert ws.receive_json()["type"] == "pong"
+        ws.send_text('{"type":"ping"}')
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+        assert closed.value.code == 1008
+    assert rs._WS_OPEN_TOTAL[0] == 0 and "198.51.100.90" not in rs._WS_OPEN, "and its place is given back"
+
+
+def test_a_socket_that_sends_too_many_bytes_is_closed(monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+    monkeypatch.setattr(rs, "_WS_IN_BYTES", 1000)
+    far = TestClient(rs.app, client=("198.51.100.91", 9601))
+    with far.websocket_connect("/ws/events") as ws:
+        assert ws.receive_json()["type"] == "connected"
+        ws.send_text('{"type":"ping"}')
+        assert ws.receive_json()["type"] == "pong", "a ping every half minute is nowhere near the budget"
+        ws.send_text("x" * 2000)
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+        assert closed.value.code == 1008
