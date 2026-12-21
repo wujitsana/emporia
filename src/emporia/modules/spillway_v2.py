@@ -45,7 +45,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from emporia import clock_rounds, due_rounds, game_settings, rand, rand_game, round_gate
+from emporia import clock_rounds, due_rounds, game_settings, rand, rand_game, round_gate, signed_end
 from emporia.beacon_game import Draws, Hidden, Public, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock
 from emporia.game_kit.clock import MOVE_BOUNDS
@@ -178,12 +178,16 @@ def _time_up(data: dict[str, Any]) -> bool:
     return out
 
 
-def signed_timeout_problem(signed: Any, last_round: Any, now_ts: float | None = None) -> str:
+def signed_timeout_problem(signed: Any, last_round: Any, seen_round: Any = None, now_ts: float | None = None) -> str:
     """A player's client, before its secret leaves on a move not made in time: why the move clock is not shown run out, or
     "". Only what the players signed and this machine's own beacon clock decide it: the drop after the last signed one is
     due before the round that drop named plus the rounds of the signed `move_time_limit_s` (`clock_rounds.chained_due`),
     and that round is published by this machine's clock (`rand_game.beacon_now`). `signed`: the settings this client
-    signed (`game_settings.kept_settings`), None when it holds none; `last_round`: the round the last signed drop names.
+    signed (`game_settings.kept_settings`), None when it holds none; `last_round`: the round the last signed drop names;
+    `seen_round`: the round this machine first saw that drop at (`signed_end.seen_entries`). The limit counts from the
+    later of the two: a relay working with the other seat can take a drop that names an old round, and the seat that
+    answers it still has its whole limit from when it could see it. A drop this machine has no first sight of counts as
+    seen now (the clock has not run out).
     Nothing a relay serves (a turn's start, a limit, a hold) is read: a relay's word can add a wait elsewhere, and can
     never make this say the clock ran out."""
     if not isinstance(signed, dict):
@@ -194,8 +198,11 @@ def signed_timeout_problem(signed: Any, last_round: Any, now_ts: float | None = 
         return "the signed settings hold no move limit a table can have"
     if not clock_rounds.is_round(last_round):
         return "the last signed drop names no drand round to count from"
-    due = clock_rounds.chained_due(last_round, limit)
-    if round_gate.due_open(due, rand_game.beacon_now(now_ts)):
+    now = rand_game.beacon_now(now_ts)
+    if not clock_rounds.is_round(seen_round):
+        seen_round = rand.round_at(now)
+    due = clock_rounds.chained_due(max(last_round, seen_round), limit)
+    if round_gate.due_open(due, now):
         return (f"the next drop is due before drand round {due}, which this machine's clock does not read as published: "
                 "the move clock has not run out")
     return ""
@@ -619,7 +626,8 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
             if not played:
                 return "the signed log's drops do not end the play: nothing shows it is over"
             last = drops[-1].get("payload") if isinstance(drops[-1].get("payload"), dict) else {}
-            if why := signed_timeout_problem(data.get(game_settings.SIGNED_SETTINGS_KEY), last.get("round")):
+            if why := signed_timeout_problem(data.get(game_settings.SIGNED_SETTINGS_KEY), last.get("round"),
+                                             drops[-1].get(signed_end.SEEN_KEY)):
                 return "the signed log's drops do not end the play, and " + why
             try:        # the relay's own word that the reveals are owed can only make this later, never earlier
                 owed = timed_out({**data, "moves": data.get("moves") or [], "seats": seats})

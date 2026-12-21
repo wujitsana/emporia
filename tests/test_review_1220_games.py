@@ -71,12 +71,14 @@ def _served_as_timed_out(state: SessionState, started: str | None = None) -> dic
     return {**state.data, "turn_started_at": old}
 
 
-def _entries(state: SessionState, last_round: int | None = None) -> list[dict]:
-    """The signed drops of the log. `last_round`: the round the last one names (as signed), in place of the played one."""
+def _entries(state: SessionState, last_round: int | None = None, seen: int | None = None) -> list[dict]:
+    """The signed drops of the log. `last_round`: the round the last one names (as signed), in place of the played one;
+    `seen`: the round this machine first saw that last drop at (default: when the round it names was published)."""
     out = [{"action": "drop", "sender": m["by"], "payload": {"channel": m["channel"], "round": m["round"], "gate": m["gate"]}}
            for m in state.data["moves"]]
     if last_round is not None:
         out[-1]["payload"]["round"] = last_round
+        out[-1][signed_end.SEEN_KEY] = last_round if seen is None else seen
     return out
 
 
@@ -98,7 +100,7 @@ def test_h1_a_served_limit_does_not_shorten_the_signed_one():
     # the last signed drop named a round 100 s ago: past a served 30 s, well inside the signed 600 s
     recent = NOW_ROUND - 33
     assert module.signed_end_problem({**data, KEY: SIGNED}, _entries(state, recent), data["seats"]) != ""
-    assert V.signed_timeout_problem({"move_time_limit_s": 30}, recent) == "", "(the same round under a signed 30 s is late)"
+    assert V.signed_timeout_problem({"move_time_limit_s": 30}, recent, recent) == "", "(the same round under a signed 30 s is late)"
 
 
 def test_h1_no_signed_settings_no_timeout_reveal():
@@ -110,9 +112,9 @@ def test_h1_no_signed_settings_no_timeout_reveal():
     assert module.signed_end_problem(data, _entries(state, long_ago), data["seats"]) != ""
     for bad in (None, {}, {"move_time_limit_s": 5}, {"move_time_limit_s": True}, {"move_time_limit_s": "600"}):
         want_ok = bad == {}        # no limit in the signed settings: the game's default applies
-        assert (V.signed_timeout_problem(bad, long_ago) == "") is want_ok, bad
+        assert (V.signed_timeout_problem(bad, long_ago, long_ago) == "") is want_ok, bad
     for bad_round in (None, 0, -4, True, "9", 1.5):
-        assert V.signed_timeout_problem(SIGNED, bad_round) != ""
+        assert V.signed_timeout_problem(SIGNED, bad_round, long_ago) != ""
 
 
 def test_h1_a_timeout_shown_by_signed_data_and_this_machines_clock_releases_the_reveal():
@@ -151,6 +153,39 @@ def test_h1_a_play_ended_by_signed_drops_needs_no_clock():
             agent_id=who, action_type="drop", payload=pl)).new_state, rnd, _sig(rnd).hex())
     assert module.signed_end_problem(state.data, _entries(state), state.data["seats"]) == ""
     assert module.signed_end_problem(state.data, _entries(state)[:-1], state.data["seats"]) != ""
+
+
+def test_h1_a_drop_that_names_an_old_round_gives_the_seat_its_whole_limit_from_when_it_saw_it():
+    """A relay working with the other seat takes its drop naming a round long past: by that round alone the answering
+    seat's clock would have run out the moment it first saw the drop. The limit counts from this machine's first sight."""
+    module, state = _midway()
+    data = _served_as_timed_out(state)
+    k = -(-LIMIT // rand.PERIOD_S)
+    old = NOW_ROUND - 5000
+    just_now = _entries(state, old, seen=NOW_ROUND)
+    assert "has not run out" in module.signed_end_problem({**data, KEY: SIGNED}, just_now, data["seats"])
+    never = _entries(state, old)
+    del never[-1][signed_end.SEEN_KEY]                      # no first sight on this machine: counted as seen now
+    assert "has not run out" in module.signed_end_problem({**data, KEY: SIGNED}, never, data["seats"])
+    for odd in (True, "5", 0, -3, 2.5):                     # a sight that is no round is no sight
+        assert V.signed_timeout_problem(SIGNED, old, odd) != ""
+    short = _entries(state, old, seen=NOW_ROUND - k + 3)
+    assert module.signed_end_problem({**data, KEY: SIGNED}, short, data["seats"]) != "", "three rounds short of the limit"
+    seen_long_ago = _entries(state, old, seen=NOW_ROUND - k - 3)
+    assert module.signed_end_problem({**data, KEY: SIGNED}, seen_long_ago, data["seats"]) == "", \
+        "the whole signed limit has passed since this machine saw the drop: the reveal goes"
+
+
+def test_h1_first_sight_is_this_machines_own_note_of_a_head_at_or_after_the_entry():
+    log = [{"genesis": True, "block_hash": "g" * 64}, {"action": "drop", "block_hash": "1" * 64},
+           {"action": "drop", "block_hash": "2" * 64}, {"action": "drop", "block_hash": "3" * 64}]
+    rec = {"head_seen": {"2" * 64: 900, "3" * 64: 950, "f" * 64: 5, "1" * 64: "soon"}}
+    got = signed_end.seen_entries([dict(e) for e in log[1:]], log, rec)
+    assert [e.get(signed_end.SEEN_KEY) for e in got] == [900, 900, 950], \
+        "the first drop was visible in the head noted at 900; a head not in this log, or no round, says nothing"
+    assert signed_end.seen_entries(log[1:], log, {}) == log[1:] and signed_end.seen_entries(log[1:], None, rec) == log[1:]
+    assert signed_end.SEEN_KEY not in signed_end.seen_entries(log[3:], log, {"head_seen": {"2" * 64: 900}})[0], \
+        "a head from before the entry is no sight of it"
 
 
 # ── integrity H1: the settings a client signed are what a hook reads ────────────────────────────────────────────────

@@ -267,5 +267,33 @@ def end_problem(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, agen
     data[game_settings.SIGNED_SETTINGS_KEY] = game_settings.kept_settings(rec, sess.get("config"))
     if rec.get("beacon_sig"):               # the round's signature this machine checked, never the one served
         data["rand"] = {**(data.get("rand") or {}), "beacon_sig": rec["beacon_sig"]}
-    why = hook(data, entries, seats)
+    why = hook(data, seen_entries(entries, log, rec), seats)
     return refusal(why) if why else ""
+
+
+#: On a signed entry handed to a hook: the drand round at which THIS machine first read a log head at or after that entry
+#: (its own record, `turn_witness.note_head`), absent when it never noted one.
+SEEN_KEY = "_seen"
+
+
+def seen_entries(entries: list[dict[str, Any]], log: list[dict[str, Any]] | None,
+                 rec: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """`entries` (the signed moves), each with `SEEN_KEY` when this machine can say when it first saw it: the earliest
+    round its own record (`head_seen`, written on every read of the game by this machine's beacon clock) holds for the
+    block of that entry or any block after it in the hash chain. A head is a hash over everything before it, so a relay
+    cannot have shown one before the entry existed. What a clock counted for this seat starts from (a move's limit runs
+    from when the seat could see the move it answers, never from a round the other seat named)."""
+    kept = (rec or {}).get("head_seen")
+    if not isinstance(kept, dict) or not log:
+        return entries
+    earliest: dict[str, int] = {}
+    best: int | None = None
+    for e in reversed(log):
+        h = e.get("block_hash") if isinstance(e, dict) else None
+        r = kept.get(h) if isinstance(h, str) else None
+        if isinstance(r, int) and not isinstance(r, bool) and r >= 1:
+            best = r if best is None else min(best, r)
+        if isinstance(h, str) and best is not None:
+            earliest[h] = best
+    return [{**e, SEEN_KEY: earliest[e["block_hash"]]} if isinstance(e.get("block_hash"), str) and e["block_hash"] in earliest
+            else e for e in entries]
