@@ -1,6 +1,7 @@
 """Fixes from the guard follow-up review of 12-21 (L1, M3, L7): while a conversation holds sealed text, a name argument is one
 id and nothing else, on every tool; and a turn record that cannot be read holds as sealed. Each test of a fix fails on
 597552a2 and passes on its fix; the controls (real ids, a conversation that holds nothing) pass on both."""
+# beacon-rules: names a beacon game as text only (tool arguments; no game is played)
 
 from __future__ import annotations
 

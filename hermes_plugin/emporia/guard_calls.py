@@ -1777,8 +1777,8 @@ def _short_flag(word: str | None, letters: str) -> bool:
 
 
 def _git_removes(sub: str | None, sub_argv: list, given: list) -> list[str] | None:
-    """The folders or files whose untracked content a git command removes: `git clean` that is no dry run, and `git stash`
-    with -u / -a (the untracked files leave the tree). Its path words, else the folder it runs in (-C DIR, else `.`); an
+    """The folders or files whose untracked content a git command removes: git clean that is no dry run, and git stash
+    with -u / -a (the untracked files leave the tree). Its path words, else the folder it runs in (-C DIR, else the current folder); an
     unspelled word is WILD. None for any other command."""
     if sub == "clean":
         if any(t == "--dry-run" or _short_flag(t, "n") for t in sub_argv):

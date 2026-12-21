@@ -503,6 +503,7 @@
     "src/emporia/guard/hosts.py",
     "src/emporia/guard/turn.py",
     "src/emporia/guard/wiring.py",
+    "src/emporia/hermes_pause.py",
     "src/emporia/lessons.py",
     "src/emporia/limits.py",
     "src/emporia/loosening.py",
