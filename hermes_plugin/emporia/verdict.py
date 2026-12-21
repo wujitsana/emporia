@@ -62,6 +62,10 @@ MESSAGES = {
         "Blocked by Emporia: Hermes's saved machines (`gateway-connections.json`) say which other computers the agent may "
         'run commands on. An agent\'s tools do not change them; only your person adds, allows or removes a machine, with '
         '`hermes machines` in their own terminal. Tell your operator.'),
+    "place.pause": (
+        "Blocked by Emporia: Hermes's pause file (`ESTOP`) is your person's stop: while it is there no new work starts. An "
+        "agent's tools do not write, move or remove it; only your person pauses and resumes, with `hermes pause` and "
+        '`hermes resume` in their own terminal. Tell your operator.'),
     "place.jobs_file": (
         "Blocked by Emporia: Hermes's own jobs file (`cron/jobs.json`) holds every scheduled job, "
         "with the scripts and prompts they run later with nobody watching. An agent's file tools do "
@@ -338,6 +342,7 @@ def found(level: str, rule_id: str, key: str = "", shown: str = "", message: str
 BLOCK_ORDER = (
     "keys.read", "relay.open", "relay.home", "plugin.off", "hermes.own_server", "hermes.config_door", "hermes.config_editor",
     "setting.person", "setting.rounds", "emporia.person_only", "setting.turn_tools", "setting.wake", "place.jobs_file", "place.machines",
+    "place.pause",
     "config.unchecked", "place.data", "plugin.files", "cron.scripts", "secrets.read", "hermes.yolo", "hermes.person_command",
     "host.person_command", "hermes.unknown_call", "hermes.unclassified_command", "unattended.config", "guard.opaque", "guard.unread", "guard.made", "startup.glob",
 )

@@ -908,6 +908,8 @@ is the door); and a delegated sub-agent whose parent turn is unknown is blocked 
 So are Hermes 1.0.6's saved machines: `hermes machines add` and `allow` give the agent another computer's shell
 (the terminal's `device=`), so they are refused to its tools; `remove`, `deny` and `test` ask, `list` is free, a write to
 `gateway-connections.json` is refused, and `gateway-connection-tokens.json` is a secret like `.env`.
+Hermes 1.0.8's pause is the person's too: `hermes resume` is refused, and so is a write to, a move of or a removal of the
+pause file (`ESTOP` in a Hermes home); reading it stays free.
 
 ## 8b. Taking part in labs
 
