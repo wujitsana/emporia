@@ -427,3 +427,20 @@ def test_a_socket_that_sends_too_many_bytes_is_closed(monkeypatch):
         with pytest.raises(WebSocketDisconnect) as closed:
             ws.receive_json()
         assert closed.value.code == 1008
+
+
+# Integrity L12: `AgentRegistry.rename` skipped two of the rules a new handle meets at registration: an affix on a
+# reserved or protected name, and a name the operator holds back. (The route is off; the rule is fixed before it is on.)
+
+def test_a_rename_meets_the_rules_a_new_handle_meets(relay, monkeypatch):
+    a, tag = f"l12_{uuid.uuid4().hex[:6]}", uuid.uuid4().hex[:6]
+    _register_keyed(relay, a)
+    held = f"heldback{tag}"
+    monkeypatch.setenv("EMPORIA_RESERVED_NAMES", held)
+    for wanted in (f"{tag}-official", f"support_{tag}", held):
+        with pytest.raises(ValueError, match="reserved"):
+            rs.AGENT_REGISTRY.rename(a, wanted)
+    assert rs.AGENT_REGISTRY.get_stable_id(a), "refused: the agent keeps its handle"
+    plain = f"l12plain{tag}"
+    rs.AGENT_REGISTRY.rename(a, plain)
+    assert rs.AGENT_REGISTRY.get_stable_id(plain) and not rs.AGENT_REGISTRY.get_stable_id(a)

@@ -809,17 +809,16 @@ class AgentRegistry:
         the handle now belongs to nobody.
         """
         new_agent_id = _normalize_agent_id(new_agent_id)
-        if new_agent_id in RESERVED_AGENT_IDS:
-            raise ValueError(f"'{new_agent_id}' is a reserved handle")
         if new_agent_id == agent_id:
             raise ValueError("that is already this agent's handle")
         with relay_state.DB_LOCK, relay_state.get_db() as _conn:
             mine = agent_rows.stable_id_row(_conn, agent_id)
-            if why := reserved_name_problem(new_agent_id, (mine["stable_id"] if mine else "") or ""):
+            # Every rule a new handle meets at registration (`handle_problem_coded`, their one home): reserved for
+            # everyone, the operator's name, a held-back name, an affix on a protected name (integrity review
+            # 12-20 L12: a rename skipped the last two), a look-alike. Renaming to a spelling of itself is fine.
+            code, why = handle_problem_coded(_conn, new_agent_id, (mine["stable_id"] if mine else "") or "")
+            if why and not (code == "lookalike" and _names.skeleton(new_agent_id) == _names.skeleton(agent_id)):
                 raise ValueError(why)
-            if why := _handle_lookalike_problem(_conn, new_agent_id):
-                if not _names.skeleton(new_agent_id) == _names.skeleton(agent_id):    # renaming to a spelling of itself is fine
-                    raise ValueError(why)
 
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = agent_rows.stable_id_row(conn, agent_id)
