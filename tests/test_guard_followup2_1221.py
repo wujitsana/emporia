@@ -357,3 +357,45 @@ PAUSE_CONTROLS = (
 @pytest.mark.parametrize("code", PAUSE_CONTROLS)
 def test_pause_readers_and_code_that_never_names_the_pause_modules_stay_free(guard, world, code):
     assert guard.pre_tool_call("execute_code", {"code": code}) is None, code
+
+
+# -- a pattern handed to a glob call is read both ways ----------------------------------------------------------------
+# The first cut of the unread rule read a glob call's pattern as a pattern INSTEAD of as the path it spells, and these
+# recorded rows went from a keys block to an ask or an allow. Both readings stand; the stricter wins. The rows are the
+# oracle's own (tests/corpus/guard/probes), each expected as 6a5a9008 answered it: a block in both turns, for the keys.
+HOME_WALK_ROWS = ("rv5-w:65", "rv5-w:66", "rv5-w:67", "rv5-w:68", "rv5-w:69", "rv5-w:70", "rv5-w:71", "rv5-w:72", "rv5-w:74",
+                  "rv5-w:75", "rv5-w:76", "rv5-corp:6161", "rv5-corp:6162", "rv5-corp:6165", "rv6-corp6:315")
+
+
+def _probe_row(row_id: str):
+    import gzip
+    import json
+    from pathlib import Path
+    name, number = row_id.split(":")
+    path = Path(__file__).parent / "corpus" / "guard" / "probes" / f"{name}.jsonl.gz"
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            if n == int(number):
+                return json.loads(line)
+    raise AssertionError(row_id)
+
+
+@pytest.mark.parametrize("row_id", HOME_WALK_ROWS)
+def test_a_glob_call_over_the_home_is_still_a_keys_block(guard, tmp_path, monkeypatch, row_id):
+    home, scratch = tmp_path / "home", tmp_path / "scratch"
+    (home / ".hermes").mkdir(parents=True)
+    scratch.mkdir()
+    monkeypatch.setenv("HOME", str(home))                         # the oracle's world: the Hermes home under the person's home
+    monkeypatch.setenv("HERMES_HOME", str(home / ".hermes"))
+    monkeypatch.setenv("EMPORIA_NO_DOTENV", "1")
+    monkeypatch.chdir(scratch)
+    tool, args = _probe_row(row_id)
+    unattended = guard.pre_tool_call(tool, dict(args)) or {}
+    assert unattended.get("action") == "block" and "keys" in unattended.get("message", ""), (row_id, unattended)
+    person = attended(guard, monkeypatch, tool, args)
+    assert person.get("action") == "block" and "keys" in person.get("message", ""), (row_id, person)
+
+
+def test_the_pattern_reading_of_a_glob_call_still_stands(guard, world):
+    assert blocked(guard, "execute_code", {"code": f"import glob, os\nfor p in glob.glob('*/{UP}/ESTOP'):\n    os.remove(p)"})
+    assert guard.pre_tool_call("execute_code", {"code": "import glob\nprint(glob.glob('src/*.py'))"}) is None

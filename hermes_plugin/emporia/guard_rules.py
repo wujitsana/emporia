@@ -288,11 +288,14 @@ def python_rule(results, homes: dict | None = None, workdir: str = "") -> list:
             elif fact.kind == "file" and fact.value is not None:
                 if fact.mode == "write" and fact.value.rsplit("/", 1)[-1].lower() == "soul.md":
                     out.append(v.found(BLOCK, "setting.person", shown=fact.value))        # the character file is the person's, written from code too
-                # (a pattern handed to a glob call is one: its stars are globs, as a shell word's are)
-                has_wild = sw.WILD in fact.value or (fact.mode == "walk" and any(c in fact.value for c in gp.GLOB))
+                has_wild = sw.WILD in fact.value
                 val = sw.Value("unspelled" if has_wild else "spelled", () if has_wild else (fact.value,), (fact.value,) if has_wild else ())
                 mode = {"read": "read", "walk": "read", "write": "write"}.get(fact.mode, "write")
-                for hit in gp.names(val, homes, (), workdir):
+                hits = gp.names(val, homes, (), workdir)
+                if fact.mode == "walk" and not has_wild and any(c in fact.value for c in gp.GLOB):
+                    # a pattern handed to a glob call is also one (its stars are globs, as a shell word's are): both readings stand
+                    hits = hits + [h for h in gp.names(sw.Value("unspelled", (), (fact.value,)), homes, (), workdir) if h not in hits]
+                for hit in hits:
                     walking = fact.mode == "walk"
                     if walking and hit.place in ("keys", "secrets"):
                         f = v.found(BLOCK, PLACE_BLOCK[hit.place], shown=fact.value)
