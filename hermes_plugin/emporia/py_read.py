@@ -108,6 +108,8 @@ _PAUSE_FILE = "ESTOP"
 _PAUSE_WRITERS = frozenset(("disengage", "pause_command", "cmd_resume", "cmd_pause"))
 _PAUSE_MODULES = ("agent.estop.", "hermes_cli.subcommands.pause.")
 _PAUSE_READS = frozenset(("is_engaged", "get_state", "paused_reply", "check_paused", "sentinel_path", "build_pause_parser"))
+#: The modules where getattr with a name nobody spelled may be any of their functions (the pause's, Hermes's command line).
+_UNREAD_GETATTR = ("agent.estop.", "hermes_cli.")
 #: The packages whose `main()` is a command line: `main([...])` is that line, `main()` reads `sys.argv`.
 _CLI_MAINS = {"emporia": "emporia", "hermes_cli": "hermes"}
 _PATH_READS = {"read_text", "read_bytes", "open", "iterdir", "glob", "rglob", "exists", "stat", "is_file", "is_dir"}
@@ -145,6 +147,35 @@ def _emporia_code_dir(path: str) -> bool:
     """A folder that holds Emporia's modules: the plugin's folder (.../emporia) or a source folder with the package (.../src)."""
     parts = [p for p in path.replace("\\", "/").split("/") if p]
     return bool(parts) and (parts[-1] == "emporia" or (parts[-1] == "src" and "emporia" in parts) or "emporia" in parts[-2:])
+
+
+def _is_getattr(node: ast.AST) -> bool:
+    """A call of the builtin getattr with an object and a name (a default may follow)."""
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr" and len(node.args) >= 2 \
+        and not node.keywords
+
+
+def _spelled_attributes(tree: ast.AST) -> None:
+    """Rewrite getattr(x, "name") as x.name, in place, before anything reads the tree: one spelling of an attribute for every
+    rule (a pause call, a config writer, a runner, a file's method). A name the code does not spell as a constant stays a call
+    (`_Reader._getattr`). No recursion; one pass."""
+    stack, count = [tree], 0
+    while stack:
+        node = stack.pop()
+        count += 1
+        if count > MAX_NODES:
+            return
+        for field, old in ast.iter_fields(node):
+            items = old if isinstance(old, list) else [old]
+            for i, child in enumerate(items):
+                if _is_getattr(child) and isinstance(child.args[1], ast.Constant) and isinstance(child.args[1].value, str):
+                    child = ast.copy_location(ast.Attribute(value=child.args[0], attr=child.args[1].value, ctx=ast.Load()), child)
+                    if isinstance(old, list):
+                        old[i] = child
+                    else:
+                        setattr(node, field, child)
+                if isinstance(child, ast.AST):
+                    stack.append(child)
 
 
 def _dotted(node: ast.AST, aliases: dict) -> str | None:
@@ -392,6 +423,48 @@ class _Reader:
                 return left + right
         return None
 
+    # -- names reached another way than by spelling them
+    def _module_of(self, node: ast.AST) -> str:
+        """The module an expression names: an imported name, or importlib.import_module / __import__ of a spelled one ("" else)."""
+        if isinstance(node, ast.Call):
+            if (_dotted(node.func, self.aliases) or "") in _MODULE_RUN and node.args:
+                v = self.value(node.args[0])
+                return v if v and WILD not in v else ""
+            return ""
+        return _dotted(node, self.aliases) or ""
+
+    def _getattr(self, node: ast.AST) -> tuple[str, str | None] | None:
+        """(the object's dotted name or "", the attribute's name or None when the code does not spell it) of a getattr call
+        that `_spelled_attributes` left (its name is not a constant: a variable, a sum, anything)."""
+        if not _is_getattr(node):
+            return None
+        attr = self.value(node.args[1])
+        return self._module_of(node.args[0]), (attr if attr and WILD not in attr else None)
+
+    def _bound_names(self, tree: ast.AST) -> None:
+        """`f = os.remove`, `m = importlib.import_module("agent.estop")`, `d = estop.disengage`: a name assigned once, at any
+        depth, to an imported module's name (or to a module loaded by name) stands for it where it is used."""
+        seen: dict[str, str | None] = {}
+        for count, node in enumerate(ast.walk(tree)):
+            if count > MAX_NODES:
+                break
+            if not (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):
+                continue
+            target, value = node.targets[0].id, node.value
+            dotted = None
+            if isinstance(value, ast.Call):
+                dotted = self._module_of(value) or None
+            elif isinstance(value, (ast.Attribute, ast.Name)):
+                root = value
+                while isinstance(root, ast.Attribute):
+                    root = root.value
+                if isinstance(root, ast.Name) and root.id in self.aliases and root.id != target:
+                    dotted = _dotted(value, self.aliases)
+            seen[target] = dotted if target not in seen else None
+        for target, dotted in seen.items():
+            if dotted and target not in self.aliases:
+                self.aliases[target] = dotted
+
     # -- the walk
     def run(self, tree: ast.AST) -> None:
         count = 0
@@ -399,6 +472,7 @@ class _Reader:
         # pass 1: imports and module constants
         for node in getattr(tree, "body", []):
             self._declare(node)
+        self._bound_names(tree)
         stack = [tree]
         called: set[int] = set()
         while stack:
@@ -601,6 +675,16 @@ class _Reader:
         last = (name or "").rsplit(".", 1)[-1]
         if isinstance(node.func, ast.Attribute) and name is None:
             last = node.func.attr
+        if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call) and self._module_of(node.func.value):
+            name = f"{self._module_of(node.func.value)}.{last}"        # import_module("a.b").f(...) is a.b.f(...)
+        named = self._getattr(node)
+        if named is not None and named[1] is None and (named[0] + ".").startswith(_UNREAD_GETATTR):
+            # getattr(module, <a name nobody spelled>) on Hermes's pause module or its command line: any of their functions
+            self.out.runners.append(Runner("argv", None, ("hermes", WILD), False, line))
+        reached = self._getattr(node.func)
+        if reached is not None and reached[1]:                  # getattr(x, "na" + "me")(...): a call of x.name, as if spelled
+            last = reached[1]
+            name = f"{reached[0]}.{last}" if reached[0] else None
         runner = self._runner(node, name, last)
         if runner is not None:
             self.out.runners.append(runner)
@@ -741,7 +825,8 @@ class _Reader:
         line = node.lineno
         args = node.args
         full = name or ""
-        last = full.rsplit(".", 1)[-1] if full else (node.func.attr if isinstance(node.func, ast.Attribute) else "")
+        last = full.rsplit(".", 1)[-1] if full else (node.func.attr if isinstance(node.func, ast.Attribute) else
+                                                     line_or_last if isinstance(line_or_last, str) else "")
         if full in _READ_FILE and args:
             mode = self.value(args[1]) if len(args) > 1 else next((self.value(k.value) for k in node.keywords if k.arg == "mode"), "r")
             writes = mode is not None and any(c in mode for c in "wax+")
@@ -825,6 +910,7 @@ def read(code: str, homes: dict | None = None) -> PyRead:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             tree = ast.parse(code)
+            _spelled_attributes(tree)
     except (SyntaxError, RecursionError, MemoryError, ValueError):
         out.flags.add("syntax")
         return out
