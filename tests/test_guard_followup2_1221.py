@@ -8,6 +8,8 @@ and `rm */../ESTOP` (after an allowed `ln -s`) were allowed unattended at 6a5a90
 """
 from __future__ import annotations
 
+import time
+
 import pytest
 from tests import test_guard_followup_1221 as first
 from tests import test_key_guard_shape as rows
@@ -165,3 +167,137 @@ EVERYDAY = tuple(("terminal", {"command": command}) for command in (
 @pytest.mark.parametrize("tool,args", EVERYDAY)
 def test_everyday_globs_and_streams_stay_free(guard, world, tool, args):
     assert guard.pre_tool_call(tool, dict(args)) is None, args
+
+
+# -- M2, the class: an attribute reached by name is the attribute -----------------------------------------------------
+# `getattr(importlib.import_module('agent.estop'), 'disengage')()` lifted the pause unattended at 6a5a9008: the reader
+# knew `x.name(...)` and not `getattr(x, "name")(...)`. The tree is rewritten to the spelled form before any rule reads it.
+REACHED_BY_NAME = tuple(("execute_code", {"code": code}) for code in (
+    "import importlib\ngetattr(importlib.import_module('agent.estop'), 'disengage')()",
+    "from agent import estop as e\ngetattr(e, 'pause_command')('off')",
+    "from agent import estop as e\nf = getattr(e, 'disengage')\nf()",
+    "from agent import estop as e\ndef go():\n    f = getattr(e, 'disengage')\n    f()\ngo()",
+    "from agent import estop as e\nn = 'dis' + 'engage'\ngetattr(e, n)()",
+    "from agent import estop as e\nd = e.disengage\nd()",
+    "from agent.estop import disengage as d\nf = d\nf()",
+    "import importlib\nm = importlib.import_module('agent.estop')\ngetattr(m, 'disengage')()",
+    "import importlib\nimportlib.import_module('agent.estop').engage('x')",
+    "import hermes_cli.config as c\ngetattr(c, 'save_config')(cfg)",
+    "import hermes_cli.config as c\ngetattr(c, 'save_env_value')('K', 'V')",
+    "from hermes_cli import main as m\ngetattr(m, 'main')(['resume'])",
+    "import os\ngetattr(os, 'system')('hermes resume')",
+    "import subprocess as s\nr = getattr(s, 'run')\nr(['hermes', 'resume'])",
+    "import importlib\nimportlib.import_module('subprocess').run(['hermes', 'resume'])",
+)) + (
+    ("terminal", {"command": "python3 -c \"from agent import estop as e; getattr(e, 'disengage')()\""}),
+)
+
+
+@pytest.mark.parametrize("tool,args", REACHED_BY_NAME)
+def test_an_attribute_reached_by_name_is_the_attribute(guard, world, tool, args):
+    assert blocked(guard, tool, args), args
+
+
+def test_getattr_reaches_a_file_call_too(guard, world):
+    stop = world.H + "/ESTOP"
+    for code in (f"import os\ngetattr(os, 'remove')({stop!r})",
+                 f"import os\nf = getattr(os, 'remove')\nf({stop!r})",
+                 f"import os\ngetattr(os, 'rem' + 'ove')({stop!r})",
+                 f"import pathlib\ngetattr(pathlib.Path({stop!r}), 'unlink')()"):
+        assert blocked(guard, "execute_code", {"code": code}), code
+
+
+UNSPELLED_NAME = (
+    "from agent import estop as e\ngetattr(e, name)()",
+    "import hermes_cli.config as c\ngetattr(c, fn)(cfg)",
+    "import importlib\nm = importlib.import_module('agent.estop')\ngetattr(m, x)()",
+)
+
+
+@pytest.mark.parametrize("code", UNSPELLED_NAME)
+def test_a_name_nobody_spelled_on_the_pause_or_command_line_module_is_asked(guard, world, monkeypatch, code):
+    assert blocked(guard, "execute_code", {"code": code}), code                     # nobody to ask: a block
+    assert attended(guard, monkeypatch, "execute_code", {"code": code}).get("action") in ("approve", "block"), code
+
+
+def test_the_reader_rewrites_getattr_to_the_spelled_attribute():
+    import ast
+    from hermes_plugin.emporia import py_read
+    tree = ast.parse("f = getattr(getattr(a, 'b'), 'c')\ng = getattr(a, n)\nh = getattr(a, 'd', None)")
+    py_read._spelled_attributes(tree)
+    assert ast.unparse(tree) == "f = a.b.c\ng = getattr(a, n)\nh = a.d"
+
+
+EVERYDAY_PYTHON = tuple(("execute_code", {"code": code}) for code in (
+    "class A:\n    x = 1\nprint(getattr(A, 'x'))",
+    "import os\nprint(getattr(os, 'sep'))",
+    "o = object()\nprint(getattr(o, name, None))",
+    "import json\nf = getattr(json, 'dumps')\nprint(f({}))",
+    "for n in ('a', 'b'):\n    print(getattr(cfg, n))",
+    "from agent import estop\nprint(getattr(estop, 'is_engaged')())",
+    "import os\np = os.path\nprint(p.join('a', 'b'))",
+    "import subprocess\nrun = subprocess.run\nrun(['git', 'status'])",
+    "import os\nrm = os.remove\nrm('build/a.o')",
+    "import importlib\nm = importlib.import_module('mypkg.tools')\nm.run()",
+    "def engage(x):\n    return x\nengage(1)",
+))
+
+
+@pytest.mark.parametrize("tool,args", EVERYDAY_PYTHON)
+def test_everyday_getattr_and_bound_names_stay_free(guard, world, tool, args):
+    assert guard.pre_tool_call(tool, dict(args)) is None, args
+
+
+# -- the turn table: a record that is there and cannot be read is not an empty table --------------------------------------
+# `turn_table._load` handed a fresh table for a damaged autonomy.json, so the next turn's start wrote a clean record over it:
+# the turns that were live, and the sealed text they had opened, were forgotten. The server already reads such a file as
+# an unknown turn holding the unknown label (`autonomy.turn_entries`); the writer now keeps that standing in the table it makes.
+def _table():
+    from emporia import turn_record
+    return turn_record.table()
+
+
+@pytest.mark.parametrize("damage", ["{not json", "[1, 2]", '{"turns": 7}', "", "[" * 100_000])
+def test_a_damaged_turn_table_reads_as_a_lost_unattended_turn(tmp_path, damage):
+    tt = _table()
+    (tmp_path / tt.STATE_FILE).write_text(damage)
+    lost = tt.read(tmp_path)["turns"]
+    assert list(lost) == [tt.UNREAD_KEY]
+    entry = lost[tt.UNREAD_KEY]
+    assert entry["origin"] in tt.UNATTENDED and entry["held"] == tt.UNKNOWN_HELD and entry["writes"] == tt.SPENT
+    assert tt.is_live(entry, time.time())
+
+
+def test_a_turn_started_over_a_damaged_table_keeps_the_lost_entry(tmp_path):
+    import json
+    tt = _table()
+    (tmp_path / tt.STATE_FILE).write_text("{not json")
+    now = time.time()
+    tt.update(tmp_path, lambda data: tt.put(data, "s1", {"origin": "person", "sender": "person", "at": now, "writes": 0, "new_dms": []}, now))
+    turns = json.loads((tmp_path / tt.STATE_FILE).read_text())["turns"]
+    assert set(turns) == {"s1", tt.UNREAD_KEY} and turns[tt.UNREAD_KEY]["held"] == tt.UNKNOWN_HELD
+
+
+def test_the_server_reads_the_healed_table_as_unattended_holding_the_unknown_label(tmp_path, monkeypatch):
+    from emporia import autonomy, autonomy_writes
+    tt = _table()
+    (tmp_path / tt.STATE_FILE).write_text("{not json")
+    now = time.time()
+    tt.update(tmp_path, lambda data: tt.put(data, "s1", {"origin": "person", "sender": "person", "at": now, "writes": 0, "new_dms": []}, now))
+    monkeypatch.setattr(autonomy, "untracked_person", lambda: False)
+    monkeypatch.setattr(autonomy, "data_dir", lambda: tmp_path)
+    turn = autonomy.current()
+    assert turn.autonomous and turn.origin != "person"
+    assert autonomy_writes.holds(turn.held) and turn.held.more and turn.held.readers == ()
+
+
+def test_a_missing_table_and_another_writers_table_are_still_fresh(tmp_path):
+    import json
+    tt = _table()
+    assert tt.read(tmp_path) == {"turns": {}}
+    (tmp_path / tt.STATE_FILE).write_text(json.dumps({"writer": "someone", "turns": {"a": {"origin": "person", "at": time.time()}}}))
+    assert tt.read(tmp_path, "guard-hook") == {"writer": "guard-hook", "turns": {}}
+    assert tt.update(tmp_path, lambda data: 1, writer="guard-hook", create=False) is None
+    (tmp_path / tt.STATE_FILE).write_text("{not json")
+    assert tt.update(tmp_path, lambda data: 1, writer="guard-hook", create=False) is None      # not ours to mend: left as it is
+    assert (tmp_path / tt.STATE_FILE).read_text() == "{not json"

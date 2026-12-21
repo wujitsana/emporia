@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable
@@ -33,6 +34,8 @@ SPENT = 1_000_000
 #: The unattended origins (an entry of these may be made again, spent, when it was pruned during a long silence).
 UNATTENDED = ("relay", "rounds", "guest")
 UNKNOWN_HELD = {"readers": [], "places": [], "more": True, "n": 1}
+#: The key of the entry that stands for a table that was there and could not be read (`_load`).
+UNREAD_KEY = "?unread"
 
 _lock = threading.Lock()
 
@@ -53,20 +56,38 @@ def is_live(entry: Any, now: float) -> bool:
         return False
 
 
+def lost_entry(origin: str, now: float, narrow: str = "") -> dict:
+    """The entry of an unattended turn whose record was lost: its budget spent and the unknown sealed-text label held (what it
+    wrote and what it opened cannot be known, so nothing more goes outward on its count)."""
+    return {"origin": origin, "sender": origin, "at": now, "writes": SPENT, "joins": SPENT, "new_dms": [],
+            "read_foreign": True, "held": dict(UNKNOWN_HELD), **({"kind": narrow} if narrow else {})}
+
+
 def _load(folder: Path, writer: str = "") -> tuple[dict, bool]:
-    """(the table in `folder`, whether it was a table of that writer). Anything else is a fresh one."""
+    """(the table in `folder`, whether it was a table of that writer). No file, or a table of another writer: a fresh one.
+    A file that is there and cannot be read (damaged, not a table, its `turns` not a mapping) is not an empty table: whose
+    turns were live and what they opened of sealed text went with it, so the table starts with one lost unattended entry
+    (`UNREAD_KEY`), the way the server reads such a file (`emporia.autonomy.turn_entries`). It lapses like any other entry."""
+    fresh: dict = {"writer": writer, "turns": {}} if writer else {"turns": {}}
     try:
-        data = json.loads((folder / STATE_FILE).read_text())
-        if isinstance(data, dict) and isinstance(data.get("turns"), dict) and (not writer or data.get("writer") == writer):
-            return data, True
+        text = (folder / STATE_FILE).read_text()
+    except FileNotFoundError:
+        return fresh, False
     except (OSError, ValueError):
-        pass
-    return ({"writer": writer, "turns": {}} if writer else {"turns": {}}), False
+        text = None
+    try:
+        data = json.loads(text) if text is not None else None
+    except (ValueError, RecursionError):
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("turns"), dict):
+        return (data, True) if not writer or data.get("writer") == writer else (fresh, False)
+    fresh["turns"][UNREAD_KEY] = lost_entry("relay", time.time())
+    return fresh, False
 
 
 def read(folder: Path, writer: str = "") -> dict:
-    """The table in `folder`: {"turns": {...}} (plus `writer` when given). Missing, unreadable, or (with `writer`) not that
-    writer's: a fresh one."""
+    """The table in `folder`: {"turns": {...}} (plus `writer` when given). Missing, or (with `writer`) not that writer's: a
+    fresh one; there and unreadable: one holding the lost entry (`_load`)."""
     return _load(Path(folder), writer)[0]
 
 
@@ -126,8 +147,7 @@ def stamp(data: dict, key: str, now: float, remake: tuple[str, str] | None = Non
     if remake is None:
         return False
     origin, narrow = remake
-    data["turns"][key] = {"origin": origin, "sender": origin, "at": now, "writes": SPENT, "joins": SPENT, "new_dms": [],
-                          "read_foreign": True, "held": dict(UNKNOWN_HELD), **({"kind": narrow} if narrow else {})}
+    data["turns"][key] = lost_entry(origin, now, narrow)
     return True
 
 
