@@ -524,12 +524,14 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
     if tool == "submit_action" and isinstance(kind, str) and kind in DELIVERY_ANSWERS \
             and _SESSION_KIND.get((current().key, str(args.get("session_id") or "")), SERVICE) == SERVICE:
         tool = DELIVERY_ANSWERS[kind]       # a session not read this turn is taken for a service: the closed way
-    if tool in autonomy_reads.READ_TOOLS:
-        return _guard_read(tool, args, agent_id)
-    if tool not in LOGGED_TOOLS and tool not in OUTBOUND_TEXT_TOOLS:
-        return None
-    if tool == "block_dm_sender" and args.get("list") is True:
-        return None           # listing who is blocked reads; only blocking is a write
+    # A read, a tool with no other rule, a listing: each still sends its arguments to the relay, so the sealed-text rule
+    # is asked first (`_sealed_names`). Every tool past this point meets the whole rule below.
+    reads = tool in autonomy_reads.READ_TOOLS
+    if (reads or (tool not in LOGGED_TOOLS and tool not in OUTBOUND_TEXT_TOOLS)
+            or (tool == "block_dm_sender" and args.get("list") is True)):   # listing who is blocked reads; only blocking is a write
+        if (held := _sealed_names(tool, args)) is not None:
+            return held
+        return _guard_read(tool, args, agent_id) if reads else None
     # Every origin: the agent's own secrets never leave in text.
     if tool in OUTBOUND_TEXT_TOOLS:
         text_only = OUTBOUND_TEXT_ONLY.get(tool)
@@ -578,6 +580,26 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
         return _refused(turn, tool, args, refusal)
     log_action(turn, tool, _target(args), "allowed")
     return None
+
+
+def _sealed_names(tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
+    """The sealed-text rule for a call that is otherwise free (a read, a tool no other rule names): while the conversation
+    holds sealed text, words in one of its name arguments would reach the relay in the request. Refused in an unattended
+    turn, asked in the person's own; None when the call may go. A tool with no row in the table is not judged here (the
+    structure test keeps every registered tool in it)."""
+    if tool not in autonomy_writes.SINKS:
+        return None
+    try:
+        turn = current()
+        if not autonomy_writes.holds(turn.held):
+            return None
+        if not turn.autonomous:
+            return _ask_person(turn, tool, args)
+        why = autonomy_writes.refusal(turn, tool, args)
+    except Exception:  # noqa: BLE001 - what cannot be judged holds
+        return {"success": False, "refused_by": "emporia-autonomy",
+                "error": "Blocked by Emporia: this turn's sealed text could not be checked, so nothing is sent from it."}
+    return _refused(turn, tool, args, why) if why else None
 
 
 def _ask_person(turn: Turn, tool: str, args: dict[str, Any]) -> dict[str, Any] | None:

@@ -632,10 +632,10 @@ def _guarded(name: str, fn):
     """Run `emporia.autonomy.guard` before the tool: an unattended turn's money, budget and settings
     limits, and (every origin) the agent's own secrets kept out of outbound text. A refusal is the
     tool's answer; the tool never runs."""
-    from emporia import autonomy, autonomy_reads
-    if (name not in autonomy.LOGGED_TOOLS and name not in autonomy.OUTBOUND_TEXT_TOOLS
+    from emporia import autonomy, autonomy_reads, autonomy_writes
+    if (name not in autonomy.LOGGED_TOOLS and name not in autonomy_writes.SINKS
             and name not in autonomy_reads.READ_TOOLS):
-        return fn
+        return fn           # no rule names it (every registered tool has a row in SINKS: the structure test)
     sig = inspect.signature(fn)
 
     def check(args: tuple, kwargs: dict) -> dict[str, Any] | None:

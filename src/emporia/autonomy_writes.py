@@ -583,12 +583,11 @@ def outward(turn: Any, tool: str, args: dict[str, Any]) -> str:
     sink = SINKS.get(tool)
     if sink is None or not holds(held) or outflow_open():
         return ""
-    if sink.kind == NONE:
-        # No free text by design, but a name parameter is a string: a sealed conversation's words put there reach the relay.
+    if sink.kind in (NONE, GAME):
+        # No free text by design (a game move's is kept back by `game_plan`), but a name parameter is a string: a sealed
+        # conversation's words put there reach the relay.
         names = _free_names(args, sink)
         return _name_what(names) if names else ""
-    if sink.kind == GAME:
-        return ""
     url = relay_url()
     if sink.kind == WIDEN:
         raw = str(args.get(sink.arg) or "").strip()
