@@ -436,3 +436,63 @@ def test_g5_a_leavers_standing_claim_takes_no_point_when_everyone_revealed():
     assert out["winner"] is None and out["outcome_type"] == "draw" and out["termination"] == "bid_held"
     assert out["points"]["b"] == 0, "nobody takes the point of a seat that left"
     assert out["points"]["c"] == -1 and sorted(out["tied"]) == ["a", "d"]
+
+
+# ── agent-games G4: Tesseract takes only a whole-number round ────────────────────────────────────────────────────────
+
+def test_g4_a_float_epoch_is_refused_and_a_stored_one_never_breaks_a_leave(monkeypatch):
+    from emporia.modules import tesseract as T
+    r0 = rand.round_at(datetime(2026, 1, 1, tzinfo=UTC).timestamp())
+    now = datetime.fromtimestamp(rand.round_time(r0) + 60, UTC)
+    monkeypatch.setattr(T.clock, "now", lambda: now)
+    monkeypatch.setattr(rand_game, "now", lambda: now)
+    monkeypatch.setattr(T, "_sig", lambda data, rnd: b"\x01")
+    seats = ["a", "b", "c"]
+    data = {"game": T.GAME_ID_V2, "seats": seats, "move_time_limit_s": 600, "reveal_window_s": 600,
+            "phase_started_at": datetime.fromtimestamp(rand.round_time(r0), UTC).isoformat(), "seals": {}, "opens": {},
+            "rand": {"round": r0, "scope": "s", "beacon_sig": "00", "beacons": {}, "reveals": {}, "commits": {}}}
+    state = SessionState(data=data, current_agent="a", step_number=3, metadata={"participants": seats})
+    module = MODULE_REGISTRY[T.GAME_ID_V2]()
+
+    def seal(epoch):
+        return module.validate_action(state, SessionAction(agent_id="a", action_type="seal",
+                                                           payload={"commitment": "a" * 64, "epoch": epoch}))
+    assert seal(1) == (True, "")
+    for odd in (1.0, True, "1", None, [1]):
+        ok, why = seal(odd)
+        assert ok is False and "name epoch 1" in why, odd
+    # a table that stored such a key before this check: a leave still gets its mark (it was a 500 for every seat)
+    held = {**data, "seals": {"1.0": {"a": {"commitment": "x"}}, "1": {"b": {"commitment": "y"}}},
+            "opens": {"1": {"b": {"move": {"push": {}}, "nonce": "n"}}}}
+    assert T.leave_epoch(held, "c") == 1 and T.leave_epoch(held, "b") == 2
+    assert module.seat_left(SessionState(data=held, current_agent="a", step_number=3,
+                                         metadata={"participants": seats}), "c") == {"epoch": 1}
+
+
+# ── agent-games G6: no drop after a revealed secret ──────────────────────────────────────────────────────────────────
+
+def test_g6_the_relay_takes_no_drop_once_a_secret_is_revealed():
+    """A reveal taken on a move timeout stays: if the clock then reads as running again (a hold, a restart's spare), the
+    table does not play on with a secret public."""
+    module, state = _midway()
+    stalled = SessionState(data=_served_as_timed_out(state), current_agent=state.current_agent,
+                           step_number=state.step_number, metadata={"participants": list(state.data["seats"])})
+    late = V._view(stalled.data)["to_move"]
+    other = next(p for p in stalled.data["seats"] if p != late)
+    revealed = module.apply_action(stalled, SessionAction(agent_id=other, action_type="reveal", payload={
+        "s": SECRETS[other].hex(), "nonce": NONCE.hex()})).new_state
+    # the clock is read as running again
+    again = SessionState(data={**revealed.data, "turn_started_at": datetime.now(UTC).isoformat()},
+                         current_agent=revealed.current_agent, step_number=revealed.step_number, metadata=revealed.metadata)
+    assert not V.timed_out(again.data)
+    who, gate, free = _gate_of(again)
+    assert who == late
+    drop = SessionAction(agent_id=late, action_type="drop",
+                         payload={"channel": [c for c in free if c != gate][0],
+                                  "round": state.data["moves"][-1]["round"] + 4, "gate": gate})
+    ok, why = module.validate_action(again, drop)
+    assert ok is False and "secret has been revealed" in why
+    before = SessionState(data={**state.data, "turn_started_at": datetime.now(UTC).isoformat()},
+                          current_agent=state.current_agent, step_number=state.step_number, metadata=again.metadata)
+    ok, why = module.validate_action(before, drop)
+    assert ok, f"the same drop with no secret revealed is taken ({why})"

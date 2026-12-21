@@ -504,6 +504,10 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
             return (False, why) if why else (True, "")
         if data.get("ended"):
             return False, "The play is over: it only awaits the reveals"
+        if (data.get("rand") or {}).get("reveals"):
+            # a secret is public (it was revealed when a move had not been made in time): whatever the clock reads now
+            # (a hold, a restart's spare), no drop follows it, or its gates would be played with that secret known
+            return False, "A secret has been revealed at this table: no drop follows it, it only awaits the reveals"
         if action.action_type != "drop":
             return False, 'Send "drop" (payload {"channel": 1-6}) or, before the round is published, "void"'
         if why := self.not_dealt_problem(data):

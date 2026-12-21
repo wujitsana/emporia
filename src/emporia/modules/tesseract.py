@@ -137,7 +137,8 @@ def leave_epoch(data: dict[str, Any], who: str) -> int:
     later round has closed; 6 (the secrets phase) when the seat opened every round and every round has closed. The
     one rule of the leave mark: it reads the log's order, never a time."""
     opens, seals = data.get("opens") or {}, data.get("seals") or {}
-    latest = max((int(e) for e in {**seals, **opens} if (seals.get(e) or opens.get(e))), default=0)
+    # (a key that is no round number, as a table that took an `epoch` of 1.0 stored it, is no round: it is not read)
+    latest = max((int(e) for e in {**seals, **opens} if str(e).isdecimal() and (seals.get(e) or opens.get(e))), default=0)
     for e in range(1, EPOCHS + 1):
         if who in (opens.get(str(e)) or {}) or e < latest:
             continue
@@ -750,7 +751,7 @@ Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200): a r
         keys = PAYLOAD_KEYS_V2[ph] if is_v2(data) else PAYLOAD_KEYS[ph]
         if set(payload) != keys:
             return False, f"a {ph} is {{{', '.join(sorted(keys))}}}"
-        if isinstance(payload["epoch"], bool) or payload["epoch"] != e:
+        if type(payload["epoch"]) is not int or payload["epoch"] != e:      # a whole number: 1.0 would be stored as "1.0"
             return False, f"this is round {e}: name epoch {e}"
         if ph == "seal":
             held = {seat: s.get("commitment") for seat, s in ((data.get("seals") or {}).get(str(e)) or {}).items()}
