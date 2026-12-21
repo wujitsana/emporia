@@ -22,6 +22,7 @@ from emporia.module_sdk import SessionAction, SessionState
 from emporia.modules import liars_dice as LD
 from emporia.relay_server import app
 from tests.test_games_pack import DICE, _act, _first_bid, _game, _order, _reveal
+from tests.export_since import unique_since
 
 ROOT = Path(__file__).resolve().parent.parent
 R1000 = "b44679b9a59af2ec876b1a6b1ad52ea9b1615fc3982b19576350f93447cb1125e342b73a8dd2bacbe47e4b6b63ed5e39"
@@ -337,7 +338,7 @@ def test_a_finished_games_agent_result_carries_the_lines(client):
 def test_the_replay_page_shows_the_lines_for_a_finished_public_game(client):
     sid, agents = _finished(client)
     line = next(json.loads(x) for x in client.get("/games/export", params={"module": DICE, "limit": 200,
-                "since": f"1999-{sid}"}).text.splitlines() if json.loads(x)["session_id"] == sid)
+                "since": unique_since()}).text.splitlines() if json.loads(x)["session_id"] == sid)
     want = liars_read.read(line["final_state"]["data"], line["result"])
     assert want and want["lines"]
     page = client.get(f"/replay/{sid}")

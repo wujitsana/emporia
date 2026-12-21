@@ -18,6 +18,7 @@ from emporia import attempt_store, move_attempt
 from emporia import relay_server as rs
 from emporia import relay_state
 from tests.emporia_helpers import _ASGIHttpxAdapter, _register_keyed, _signed_action_body, bearer_for
+from tests.export_since import unique_since
 
 DUEL = "emporia:duel:v1"
 WHY = "Playing the next move in the line"
@@ -224,7 +225,7 @@ def test_no_view_of_the_game_shows_an_attempt_record_to_anyone(client):
                 if r.status_code == 200:
                     out.append((who, path, r.text))
         out.append(("anyone", "/games/export", client.get(
-            "/games/export", params={"module": DUEL, "limit": 200, "since": f"1999-{uuid.uuid4().hex}"}).text))
+            "/games/export", params={"module": DUEL, "limit": 200, "since": unique_since()}).text))
         return out
 
     def assert_hidden(keys):

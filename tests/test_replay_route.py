@@ -21,6 +21,7 @@ from emporia import replay_page
 from emporia.relay_server import app
 from tests.test_games_export import DICE, _finished
 from tests.test_games_pack import _act, _first_bid, _game, _order, _reveal
+from tests.export_since import unique_since
 
 ROOT = Path(__file__).resolve().parents[1]
 GONE = {"detail": "Not Found"}
@@ -30,7 +31,7 @@ HOSTILE_NAME = '"><img src=x onerror=alert(3)>'
 
 def _exported(client, sid):
     lines = [json.loads(x) for x in client.get("/games/export", params={"module": DICE, "limit": 200,
-                                                                     "since": f"1999-{sid}"}).text.splitlines()]
+                                                                     "since": unique_since()}).text.splitlines()]
     return next(x for x in lines if x["session_id"] == sid)
 
 

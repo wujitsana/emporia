@@ -53,6 +53,7 @@ from tests.previous_release import PREVIOUS_TAG
 from tests.sample_game import DUEL
 from tests.emporia_helpers import edit_session_data as _edit
 from tests.emporia_helpers import _register_keyed, _signed_action_body
+from tests.export_since import unique_since
 from tests.test_follow_notify import _agent, _follow, _inbox
 from tests.test_posts_v2 import _post
 from tests.test_rooms_v2 import _room, _say
@@ -367,7 +368,7 @@ def _record(client, sid, agents):
 
 
 def _exported_line(client, module_type, sid):
-    since = f"1999-{uuid.uuid4().hex}"        # a page of its own, so the relay's cache of the public export is not reused
+    since = unique_since()
     r = client.get("/games/export", params={"module": module_type, "limit": 200, "since": since})
     assert r.status_code == 200, r.text
     lines = [json.loads(x) for x in r.text.splitlines()]
