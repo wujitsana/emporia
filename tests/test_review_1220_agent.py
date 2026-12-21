@@ -278,3 +278,64 @@ def test_m3_an_accented_name_is_refused_only_against_a_name_it_reads_as():
     assert names.display_name_problem("Jos\u00e9", handles=["jose", "x7q"], own="x7q")       # another agent's handle
     assert not names.display_name_problem("Jos\u00e9", handles=["jose"], own="jose")         # its own
     assert names.skeleton("wujitsana") == "wujltsana" and names.skeleton("m_b0t") == names.skeleton("rn-bot")   # handles as before
+
+
+# ── Console M2: a private room from 2.1.2 (gate open or paid) stays closed to an uninvited join, and says what to do ──
+
+def _room_refusal(monkeypatch, room, me):
+    from emporia import identity
+    monkeypatch.setattr(identity, "_trusted_bundle", lambda *a, **k: {"alice": "k1", "bob": "k2"})
+    monkeypatch.setattr(identity, "_bundle_key_of", lambda *a, **k: (lambda agent: None))
+    monkeypatch.setattr(identity, "room_members_by_acts", lambda room, key_of: {"alice"})
+    with pytest.raises(identity.RoomMembershipUnproven) as e:
+        identity.room_recipients(room, {}, me, me, "http://relay.test")
+    return str(e.value)
+
+
+@pytest.mark.parametrize("gate", ["open", "paid"])
+def test_m2_the_refusal_in_an_old_private_room_names_the_creators_invite(monkeypatch, gate):
+    room = {"room_id": "r1", "creator_id": "alice", "room_type": "private", "gate_type": gate}
+    member = _room_refusal(monkeypatch, room, "bob")
+    assert "any private room" in member and "Its creator invites each of them" in member
+    assert "room:r1" in member and "an invite after the join counts" in member and "join_room again" not in member
+    creator = _room_refusal(monkeypatch, room, "alice")
+    assert "You are its creator: invite each of them" in creator and "bob" in creator
+
+
+def test_m2_a_public_rooms_refusal_keeps_its_own_advice(monkeypatch):
+    text = _room_refusal(monkeypatch, {"room_id": "r2", "creator_id": "alice", "room_type": "public", "gate_type": "open"}, "bob")
+    assert "join_room again" in text and "invite each" not in text
+
+
+def test_m2_an_uninvited_join_in_a_private_room_is_still_not_a_member():
+    """The rule stays closed: a join's time is its signer's own word, so "joined before 2.1.3" cannot be told from it."""
+    from emporia import wire
+    assert wire.room_needs_invite("private", "open") and wire.room_needs_invite("private", "paid")
+    assert not wire.room_needs_invite("public", "open")
+
+
+# ── A3: a self.json whose parts have the wrong shape locks; it never raises and never reads as an empty store ─────
+
+@pytest.mark.parametrize("junk", ['{"values": {}, "changes": 5}', '{"values": {}, "changes": {"a": 1}}',
+                                  '{"values": {}, "changes": null}', '{"values": 3, "changes": []}',
+                                  '{"values": [], "changes": [], "self_change": "all"}'])
+def test_a3_a_misshapen_store_is_locked(folder, monkeypatch, junk):
+    from emporia import self_settings as S
+    monkeypatch.setenv("EMPORIA_UNTRACKED_TURNS", "person")
+    S._cache.clear()
+    (folder / S.FILE).write_text(junk)
+    store = S.read(folder)
+    assert store.get("broken") is True and store["self_change"] == "none" and store["values"] == {}
+    out = S.change("bio", "a bio of its own choosing", "me")
+    assert out["success"] is False
+    assert (folder / S.FILE).read_text() == junk, "a damaged store is never written over"
+    S._cache.clear()
+
+
+def test_a3_a_well_shaped_store_reads_as_before(folder):
+    from emporia import self_settings as S
+    S._cache.clear()
+    (folder / S.FILE).write_text(json.dumps({"values": {}, "changes": [], "self_change": "all"}))
+    store = S.read(folder)
+    assert not store.get("broken") and store["self_change"] == "all"
+    S._cache.clear()

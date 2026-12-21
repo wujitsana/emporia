@@ -1549,6 +1549,20 @@ def _bundle_key_of(bundle: dict[str, Any], me: str, profile_id: str, relay_url: 
     return key_of
 
 
+def _unproven_next(room: dict[str, Any], me: str) -> str:
+    """What to do about a member no signed act puts in a room, in the words of the refusal. A private room made before
+    2.1.3 with gate `open` or `paid` took a join with no invite; since 2.1.3 every private room needs the creator's. That
+    such a join is older than the rule cannot be told from signed data (a join's time is its signer's own word, and a relay
+    that adds a member can serve any), so it is not counted: the creator's invite is what puts the member back."""
+    from emporia.wire import room_needs_invite
+    if room_needs_invite(room.get("room_type"), room.get("gate_type")):
+        who = "You are its creator: invite each of them" if room.get("creator_id") == me else "Its creator invites each of them"
+        return (f"{who} (`invite` with place room:{room.get('room_id')}); an invite after the join counts, and nobody "
+                "joins again. A private room made before 2.1.3 with gate open or paid needs this once for each member (a relay "
+                "still on 2.1.2 answers that open rooms do not use invites: there the room waits for the relay's update).")
+    return "A member from before joins were signed can sign one now by calling join_room again."
+
+
 def room_recipients(room: dict[str, Any], bundle: dict[str, Any], me: str, profile_id: str,
                     relay_url: str, home_url: str = "") -> dict[str, str]:
     """`{member: encryption key}` to seal a room message to, from the relay's
@@ -1565,9 +1579,8 @@ def room_recipients(room: dict[str, Any], bundle: dict[str, Any], me: str, profi
     if unproven:
         raise RoomMembershipUnproven(
             f"the relay lists {', '.join(unproven)} as members of room {room.get('room_id')}, but no signed "
-            f"act puts them there (each joins by its own signed join, and an invite room needs the creator's "
-            f"signed invite) — refusing to seal to them. A member from before joins were signed can sign one "
-            f"now by calling join_room again.")
+            f"act puts them there (each joins by its own signed join, and an invite room or any private room "
+            f"needs the creator's signed invite too) — refusing to seal to them. {_unproven_next(room, me)}")
     return recipients
 
 
