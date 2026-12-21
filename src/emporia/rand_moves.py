@@ -346,6 +346,8 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
     * A move whose payload holds what only this player's secret gives (Spillway v2: the gate of its own turn,
       `fill_private`) is filled from its private view (`view_of`, which the caller shares with `check`: ask `once`),
       for the actions the module lists in `FILLS_FROM_PRIVATE`. The agent states nothing of it.
+    * Once the secret has been put into a reveal, no other act of the game is sent (`rand_client.after_secret_problem`):
+      a relay that took the secret and plays on gets no move made with this seat's hidden draws known.
     * Every other move is sent only when `check()` answers "": the caller's `rand_client.may_move` over this
       player's private view (void it, a STOP, or nothing is dealt yet). It is called at most once, after the
       fill."""
@@ -367,6 +369,8 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
                     return Refusal(why)
             if kept and turn_witness.owed(saved, session, me) and not (head and turn_witness.witness_for(saved, session, head=head)):
                 return Refusal(turn_witness.NOT_MADE.format(why="the head of the log you checked for the end could not be named"))
+            if kept:
+                rand_client.note_secret_sent(saved)       # from here on this seat sends no other act of this game
             if kept and head:
                 w = turn_witness.witness_for(saved, session, head=head)
                 return Move({**kept, **({turn_witness.KEY: w} if w else {})})
@@ -377,4 +381,8 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
         return Refusal(why)
     if why := check():
         return Refusal(why)
+    if getattr(cls, "USES_RAND", False) and action not in rand_client.AFTER_SECRET_ACTIONS:
+        with store() as saved:        # (asked last: a move refused above reads nothing from the secret record)
+            if why := rand_client.after_secret_problem(dict(saved), action):
+                return Refusal(why)
     return Move(payload)

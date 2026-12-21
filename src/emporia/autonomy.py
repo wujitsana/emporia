@@ -644,7 +644,10 @@ def _count_write(turn: Turn, tool: str, args: dict[str, Any]) -> str:
                 if len(entry.get("new_dms", [])) >= MAX_NEW_DMS_PER_TURN and peer not in entry.get("new_dms", []):
                     return (f"Blocked by Emporia: an unattended turn may DM at most {MAX_NEW_DMS_PER_TURN} agents it "
                             "has never DMed before. Unsolicited messages to strangers wait for a person.")
-        day = _read_json(folder / DAY_FILE, {})
+        # (read strictly only when it is written: a damaged record is never replaced by a fresh one, which would start
+        # the day's unattended spending over; the OSError it raises is the refusal below)
+        from emporia.autonomy_spend import read_day
+        day = read_day(folder) if tool in NEW_SPACE_TOOLS else {}
         if tool in NEW_SPACE_TOOLS:
             rooms = [t for t in day.get("rooms", []) if isinstance(t, (int, float)) and now - t < DAY]
             if len(rooms) >= MAX_NEW_ROOMS_PER_DAY:

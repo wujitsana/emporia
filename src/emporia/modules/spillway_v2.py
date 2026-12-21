@@ -23,7 +23,8 @@ gate is not the one its secret gives LOSES: the result is a forfeit (`terminatio
 `false_gate_by` naming it as a liar), the other seat wins. A seat that did not reveal forfeits the same way. Both
 seats forfeiting is a draw (nobody revealed: `unrevealed`). Gates are therefore checked at the end, not live. The reveals are owed after a play that ended and also after a move
 not made in time (`timed_out`): the clock's end waits for them like any end, so a gate stated before it is still checked,
-and a false gate beats a timeout win. `reveal_window_s` is never shorter than `move_time_limit_s`. A leave is the
+and a false gate beats a timeout win. `reveal_window_s` is never shorter than `move_time_limit_s`, nor than
+`REVEAL_FLOOR_S` (the waiting seat hears of a timeout from the relay's sweep). A leave is the
 leaver's forfeit at once (the relay stores it): the leaver loses, which a false gate or a refusal would have cost it too,
 so leaving never beats revealing, and its gates are the relay's word (nobody else holds its secret).
 
@@ -44,7 +45,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from emporia import due_rounds, rand, rand_game, round_gate
+from emporia import clock_rounds, due_rounds, game_settings, rand, rand_game, round_gate, signed_end
 from emporia.beacon_game import Draws, Hidden, Public, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock
 from emporia.game_kit.clock import MOVE_BOUNDS
@@ -60,6 +61,11 @@ from emporia.modules import spillway as S
 GAME_ID = "emporia:spillway:v2"
 DEFAULTS = {**S.DEFAULTS, "reveal_window_s": 600}     # the window is the larger of this and the move limit
 BOUNDS = {**S.BOUNDS, "reveal_window_s": MOVE_BOUNDS}
+#: The shortest reveal window a table has, whatever it asks for. After a move not made in time no move lands to tell the
+#: waiting seat that its reveal is owed: it hears it from the relay's session sweep (every 300 s unless the operator set
+#: another interval), so a shorter window could close before the seat was ever told, and the seat that missed its move
+#: would win by the other's "refused" reveal. The sweep's interval plus two minutes for the seat's bridge to answer.
+REVEAL_FLOOR_S = 420
 #: The actions of the game a client replays and signs: a drop, the end reveal and a void.
 DROP_KEYS = frozenset({"channel", "round", "gate"})
 #: The terminations the rules alone decide (a seat's reveal or its absence, the board), not a clock or a leave.
@@ -170,6 +176,36 @@ def _time_up(data: dict[str, Any]) -> bool:
         due = due_rounds.due_round(due_rounds.CHAINED, data)
         return due is not None and not round_gate.due_open(due, rand_game.beacon_now()) and out
     return out
+
+
+def signed_timeout_problem(signed: Any, last_round: Any, seen_round: Any = None, now_ts: float | None = None) -> str:
+    """A player's client, before its secret leaves on a move not made in time: why the move clock is not shown run out, or
+    "". Only what the players signed and this machine's own beacon clock decide it: the drop after the last signed one is
+    due before the round that drop named plus the rounds of the signed `move_time_limit_s` (`clock_rounds.chained_due`),
+    and that round is published by this machine's clock (`rand_game.beacon_now`). `signed`: the settings this client
+    signed (`game_settings.kept_settings`), None when it holds none; `last_round`: the round the last signed drop names;
+    `seen_round`: the round this machine first saw that drop at (`signed_end.seen_entries`). The limit counts from the
+    later of the two: a relay working with the other seat can take a drop that names an old round, and the seat that
+    answers it still has its whole limit from when it could see it. A drop this machine has no first sight of counts as
+    seen now (the clock has not run out).
+    Nothing a relay serves (a turn's start, a limit, a hold) is read: a relay's word can add a wait elsewhere, and can
+    never make this say the clock ran out."""
+    if not isinstance(signed, dict):
+        return "this machine holds no settings it signed for this table, so no move limit to count from"
+    limit = signed.get("move_time_limit_s", DEFAULTS["move_time_limit_s"])
+    low, high = BOUNDS["move_time_limit_s"]
+    if isinstance(limit, bool) or not isinstance(limit, int) or not low <= limit <= high:
+        return "the signed settings hold no move limit a table can have"
+    if not clock_rounds.is_round(last_round):
+        return "the last signed drop names no drand round to count from"
+    now = rand_game.beacon_now(now_ts)
+    if not clock_rounds.is_round(seen_round):
+        seen_round = rand.round_at(now)
+    due = clock_rounds.chained_due(max(last_round, seen_round), limit)
+    if round_gate.due_open(due, now):
+        return (f"the next drop is due before drand round {due}, which this machine's clock does not read as published: "
+                "the move clock has not run out")
+    return ""
 
 
 def reveal_due(data: dict[str, Any]) -> bool:
@@ -359,7 +395,7 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
     def initial_state(self, participants: list[str], config: dict[str, Any]) -> SessionState:
         state = super().initial_state(participants, config)
         data = {**state.data, "reveal_window_s": max(int(config.get("reveal_window_s", DEFAULTS["reveal_window_s"])),
-                                      int(state.data["move_time_limit_s"])),
+                                      int(state.data["move_time_limit_s"]), REVEAL_FLOOR_S),
                 "reveal_by": None}
         return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
                             metadata=state.metadata)
@@ -475,6 +511,10 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
             return (False, why) if why else (True, "")
         if data.get("ended"):
             return False, "The play is over: it only awaits the reveals"
+        if (data.get("rand") or {}).get("reveals"):
+            # a secret is public (it was revealed when a move had not been made in time): whatever the clock reads now
+            # (a hold, a restart's spare), no drop follows it, or its gates would be played with that secret known
+            return False, "A secret has been revealed at this table: no drop follows it, it only awaits the reveals"
         if action.action_type != "drop":
             return False, 'Send "drop" (payload {"channel": 1-6}) or, before the round is published, "void"'
         if why := self.not_dealt_problem(data):
@@ -558,7 +598,9 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
         players signed, or "". `entries` are the log's moves whose signatures the client checked, `seats` the signed
         seats in order. The opening is drawn here from the round's signature the client checked (`data.rand`), never
         read from what the relay served; the drops must be made in turn, into channels that are not full, and end
-        the play with the last one (a gate is the mover's secret, so it is not checked here: the reveals settle it)."""
+        the play with the last one (a gate is the mover's secret, so it is not checked here: the reveals settle it).
+        A play the drops do not end is shown over only by a move not made in time, counted from signed data on this
+        machine's own beacon clock (`signed_timeout_problem`); the served turn start is never what releases the secret."""
         data = {**data, "seats": seats}
         sig = rand_game.sig_bytes(data)
         if len(seats) != 2 or not sig:
@@ -581,9 +623,17 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
             grid, _ = S.place(grid, ch, marks[e["sender"]])
             played.append({"by": e["sender"], "channel": ch})
         if not S.verdict({**data, "opening": opening, "moves": played}):
-            if played and timed_out({**data, "moves": data.get("moves") or [], "seats": seats}):
-                return ""       # the move clock ran out on this machine's clock, and the drops so far are legal and signed
-            return "the signed log's drops do not end the play: nothing shows it is over"
+            if not played:
+                return "the signed log's drops do not end the play: nothing shows it is over"
+            last = drops[-1].get("payload") if isinstance(drops[-1].get("payload"), dict) else {}
+            if why := signed_timeout_problem(data.get(game_settings.SIGNED_SETTINGS_KEY), last.get("round"),
+                                             drops[-1].get(signed_end.SEEN_KEY)):
+                return "the signed log's drops do not end the play, and " + why
+            try:        # the relay's own word that the reveals are owed can only make this later, never earlier
+                owed = timed_out({**data, "moves": data.get("moves") or [], "seats": seats})
+            except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+                owed = False
+            return "" if owed else "the signed log's drops do not end the play: nothing shows it is over"
         return ""
 
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:

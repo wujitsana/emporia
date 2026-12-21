@@ -81,6 +81,18 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
 LEFT_REFUSED = "refused"
 
 
+def _was_to_move(module, state: SessionState, leaver: str) -> bool:
+    """Whether `leaver` is the seat the table's move clock runs for (the game's own `to_move`, read with the seats that
+    left before it): its leave passes the turn on. False for a game that names no seat to move, or cannot say."""
+    to_move = getattr(module, "to_move", None)
+    if to_move is None:
+        return False
+    try:
+        return to_move(rand_game.ruled(state.data, state.metadata)) == leaver
+    except Exception:  # noqa: BLE001 - a table whose mover cannot be read gets no stamp: its clock runs as before
+        return False
+
+
 async def _leave_running(session_id: str, leaver: str, at: str | None, signature: str,
                          witness: dict[str, Any] | None = None, unsigned: bool = False) -> dict[str, Any] | None:
     """One seat leaves a table that has started (decision MP-D4: one throwaway key can no longer cancel a table).
@@ -122,7 +134,8 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
     check_witness(module, s, witness, present=witness is not None)
     plays_on = len(in_play) >= 3 and module.PLAYS_ON_WITHOUT_A_SEAT
     mark = {"step": step, **(module.seat_left(state, leaver) if plays_on else {})}
-    mark = leavers.stamped(mark, rand_game.now().timestamp())      # (a phase this leave opened: when, by this clock)
+    # (a phase this leave opened: when, by this clock; and when the turn passed on, if the leaver was the seat to move)
+    mark = leavers.stamped(mark, rand_game.now().timestamp(), turn_passed=plays_on and _was_to_move(module, state, leaver))
     marked = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                           metadata=leavers.with_left(state.metadata, leaver, mark))
     stable = agent_registry.AGENT_REGISTRY.get_stable_id(leaver) or ""

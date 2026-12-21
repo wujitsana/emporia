@@ -247,6 +247,14 @@ and scores -1. Not revealing forfeits (-1). No bridge to wake you? Join only tab
         sig = rand_game.sig_bytes(data)
         return turn_order(data["rand"]["scope"], sig, participants) if sig else []
 
+    @staticmethod
+    def _clocked(state: SessionState) -> SessionState:
+        """`state` as the move clock reads it: when the seat that was to bid left, the next seat's clock counts from that
+        leave, not from the start of the turn the leaver spent (`leavers.started_after_leave`)."""
+        data = leavers.started_after_leave(state.data, state.metadata, "turn_started_at")
+        return state if data is state.data else SessionState(data=data, current_agent=state.current_agent,
+                                                             step_number=state.step_number, metadata=state.metadata)
+
     def to_move(self, data: dict[str, Any]) -> str | None:
         """The beacon picks the first bidder (the stored current agent is only the first seat until someone bids),
         so only that player is told it is their turn (`first_to_move`): who bids now, None until the draw is stored
@@ -369,7 +377,7 @@ and scores -1. Not revealing forfeits (-1). No bridge to wake you? Join only tab
         mover = _next_bidder(order, data["bids"], leavers.left_of(state.metadata))
         if action.agent_id != mover:
             return False, f"Not your turn: waiting for {mover}"
-        if self.move_time_up(state, "turn_started_at"):
+        if self.move_time_up(self._clocked(state), "turn_started_at"):
             return False, "Your time for this move ran out"
         if action.action_type == "bid":
             why = self.move_problem(data, action.payload)
@@ -585,6 +593,14 @@ and scores -1. Not revealing forfeits (-1). No bridge to wake you? Join only tab
                 elif third:
                     for p in {challenger, bidder} & set(participants):
                         points[p], rating[p] = -1, 0.0
+            if winner in gone:
+                # the seat the forfeit would name left the table: nobody takes its point or its rating, as in the count
+                # below; the penalties stand, and the seats still in the game that owe nothing draw
+                points[winner], rating[winner] = 0, 0.5
+                if winner not in participants:
+                    del points[winner], rating[winner]
+                tied = [p for p in participants if p not in gone and p not in refusers and points.get(p, 0) == 0]
+                return True, final_outcome(None, "draw", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", refused_by=refusers, no_win=True, tied=tied, points=points, rating_scores=rating, bid={k: bid[k] for k in ("n", "by", "quantity", "face")}, challenger=challenger, **base)
             return True, final_outcome(winner, "won", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", refused_by=refusers, no_win=not decided, points=points, rating_scores=rating, bid={k: bid[k] for k in ("n", "by", "quantity", "face")}, challenger=challenger, **base)
         count = count_face(dice, bid["face"], data["ones_wild"])
         held = count >= bid["quantity"]
@@ -595,6 +611,7 @@ and scores -1. Not revealing forfeits (-1). No bridge to wake you? Join only tab
         if winner in gone:
             # the claim that stood is a seat that left: nobody takes its point, the seats still in the game draw
             # (the loser, if it is one of them, does not share it), and the seat that left is ranked last
+            points[winner] = 0
             return True, final_outcome(None, "draw", how, tied=[p for p in participants if p != loser], bid=shown, challenger=challenger, count=count, ones_wild=data["ones_wild"], points=points, **base)
         return True, final_outcome(winner, "won", how, bid=shown, challenger=challenger, count=count, ones_wild=data["ones_wild"], points=points, dice_after={p: data["dice"] - (1 if p == loser else 0) for p in everyone}, rating_scores={p: 1.0 if p == winner else 0.0 if p == loser else 0.5 for p in participants}, **base)
 
@@ -618,7 +635,7 @@ and scores -1. Not revealing forfeits (-1). No bridge to wake you? Join only tab
             # the round is not read: nobody can be on the clock for a turn nobody can see (the relay holds the clock
             # meanwhile), and only a round lost for good ends the game, with no result
             return self.lost_round_end(rnd, clock.now().timestamp(), **self._record(data, {}))
-        if not self.move_time_up(state, "turn_started_at"):
+        if not self.move_time_up(self._clocked(state), "turn_started_at"):
             return False, {}
         if not order:          # no round at all: nothing can deal the table, so its move clock ends it
             return True, final_outcome(None, "draw", "timeout", reason="the game never started: the beacon round was not read", **self._record(data, {}))

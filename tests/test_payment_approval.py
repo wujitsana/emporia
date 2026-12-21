@@ -217,7 +217,8 @@ def test_a_signer_that_says_nothing_of_mainnet_counts_as_mainnet(monkeypatch):
 
 def test_inside_the_signer_its_own_policy_decides_and_the_agent_side_asks_on_mainnet(monkeypatch):
     """S3: threshold 0 is the agent side's (it asked through Hermes). In the signer's scope the signer follows its
-    policy: no threshold means no question there (the texts say "no approval threshold at the signer")."""
+    policy on a testnet: no threshold means no question there. A payment on any other network is held whatever the
+    policy stores (review 12-20, integrity M2; `tests/test_review_1220_games.py`)."""
     monkeypatch.delenv("EMPORIA_PAYMENT_APPROVAL_CENTS", raising=False)
     monkeypatch.setenv("EMPORIA_X402_MAINNET", "1")
     asked = []
@@ -226,7 +227,7 @@ def test_inside_the_signer_its_own_policy_decides_and_the_agent_side_asks_on_mai
     assert len(asked) == 1
     scope = agent_wallet.Scope(env={"EMPORIA_X402_MAINNET": "1"}, key_dir=Path("."), approver=lambda m: asked.append(m) or True)
     with agent_wallet.scope(scope):
-        agent_wallet.require_approval("agent_a", 1_000, "USDC")                   # signer side: its policy has no threshold
+        agent_wallet.require_approval("agent_a", 1_000, "USDC", {"network": "eip155:84532"})   # a testnet: no threshold, no question
         assert agent_wallet.approval_threshold_cents() is None
     assert len(asked) == 1
 

@@ -204,14 +204,12 @@ def _signer_policy(args: argparse.Namespace) -> int:
             return 1
         env["EMPORIA_X402_MAINNET"] = "1"
         env["EMPORIA_X402_PAY_NETWORKS"] = ",".join(final)
-        # Every mainnet payment waits for the person unless they chose a threshold before (audit 12-17, F2): the signer
-        # holds a payment for `emporia signer approve` only when its policy names one, and an unset one asked nothing.
-        asks = str(env.get("EMPORIA_PAYMENT_APPROVAL_CENTS", "")).strip() == ""
-        if asks:
-            env["EMPORIA_PAYMENT_APPROVAL_CENTS"] = "0"
+        # Every mainnet payment waits for the person: the signer holds any payment on a network that is not a testnet for
+        # `emporia signer approve`, whatever threshold the policy stores (`agent_wallet.require_approval`). A threshold
+        # the person chose stays as it is and applies to testnets only.
         signer.save_policy(name, env)
         print(f"{name}: mainnet unlocked in the signer — {env['EMPORIA_X402_PAY_NETWORKS']}."
-              + (f" Every payment waits for `emporia signer approve {name}`." if asks else ""))
+              f" Every payment waits for `emporia signer approve {name}` on a mainnet network.")
         return 0
     if rest[0] == "fee-address":
         return _signer_fee_address(name, rest[1:])
@@ -224,6 +222,11 @@ def _signer_policy(args: argparse.Namespace) -> int:
             and not _persons_terminal():
         print(f"signer policy: {key} decides which relays the signer reads and pays a fee to: only a person sets "
               "it, in their own terminal.")
+        return 1
+    if _policy_loosens(key, value, env) and not _persons_terminal():
+        print(f"signer policy: {key}={value} loosens what the signer signs for {name} (a cap raised, a network or an "
+              "address added, a limit on signatures changed): only a person does that, in their own terminal. "
+              "Nothing was changed. Lowering a cap, dropping a network or asking sooner stays open.")
         return 1
     if key in signer.SIGNING_POLICY:
         from emporia import signing
@@ -270,6 +273,23 @@ def _signer_policy(args: argparse.Namespace) -> int:
     signer.save_policy(name, env)
     print(f"  {name}: {key}={value} (applies to its next payment)")
     return 0
+
+
+def _policy_loosens(key: str, value: str, env: dict) -> bool:
+    """Whether `signer policy NAME set key value` loosens the signer's rules for an agent, so only a person makes it.
+    The spend settings follow the one rule `wallet limits` has (`wallet_cmd._widening`: a cap raised, a network added,
+    "ask me above" raised); every other policy name (what its signatures may say, the payout addresses, the cap on
+    openings) is a person's whatever the value, and so is a value that cannot be read."""
+    from emporia import spend_limits
+    from emporia.cli.wallet_cmd import _widening
+    spend = (spend_limits.MAX_PAYMENT_SETTING, spend_limits.MAX_DAILY_SETTING, spend_limits.APPROVAL_SETTING,
+             "EMPORIA_X402_PAY_NETWORKS")
+    if key not in spend:
+        return True
+    try:
+        return bool(_widening({key: value}, env))
+    except (KeyError, ValueError, TypeError):
+        return True
 
 
 def _confirm_signer_settings(name: str, dotenv: dict) -> int | None:

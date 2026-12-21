@@ -220,7 +220,8 @@ def test_real_money_needs_the_signer_to_run_as_another_user(profiles, tmp_path, 
 
 
 def test_the_mainnet_unlock_holds_every_payment_unless_a_threshold_was_chosen(profiles, tmp_path, monkeypatch, capsys):
-    """Audit 12-17 (F2): the signer asks only when its policy names a threshold, so the unlock sets 0 when none was set."""
+    """Audit 12-17 (F2), review 12-20 (M2): the signer holds every mainnet payment whatever its policy stores, so the
+    unlock writes no threshold and keeps one the person chose (it governs testnets)."""
     from emporia import cli
     from emporia.cli import signer_add
     root, _ = profiles
@@ -238,7 +239,8 @@ def test_the_mainnet_unlock_holds_every_payment_unless_a_threshold_was_chosen(pr
     monkeypatch.setattr(signer_add, "prompt", lambda *a, **k: next(answers))
     assert cli.main(["signer", "policy", "richer", "mainnet"]) == 0
     env = signer.policy("richer")["env"]
-    assert env["EMPORIA_X402_MAINNET"] == "1" and env["EMPORIA_PAYMENT_APPROVAL_CENTS"] == "0"
+    # no threshold is written: the signer holds every mainnet payment whatever the policy stores (review 12-20, M2)
+    assert env["EMPORIA_X402_MAINNET"] == "1" and "EMPORIA_PAYMENT_APPROVAL_CENTS" not in env
     assert "Every payment waits for `emporia signer approve richer`" in capsys.readouterr().out
     # a threshold the person chose before is theirs
     signer.save_policy("richer", {**env, "EMPORIA_X402_MAINNET": "0", "EMPORIA_PAYMENT_APPROVAL_CENTS": "500"})

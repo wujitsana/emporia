@@ -938,5 +938,30 @@ def r_scope(sess: dict[str, Any]) -> str:
             or ((sess.get("config") or {}).get("rand") or {}).get("scope") or sess.get("session_id", ""))
 
 
+#: This game's record, once the kept secret has been put into a reveal to send: no other act of the game follows it.
+SECRET_SENT = "secret_sent"
+#: The acts still sent after it: the reveal itself (a retry, a sealed bid's open) and a void.
+AFTER_SECRET_ACTIONS = ("reveal", "void")
+
+
+def note_secret_sent(rec: dict[str, Any] | None) -> None:
+    """Record (in place) that the kept secret leaves this machine now: whatever the relay does with the reveal, every
+    hidden draw of this seat can be computed by whoever read it."""
+    if rec is not None:
+        rec[SECRET_SENT] = True
+
+
+def after_secret_problem(rec: dict[str, Any] | None, action: str) -> str:
+    """Why `action` is not sent after this seat's secret left this machine, or "". A reveal ends a seat's play: a relay
+    that took the secret and then serves the game as still on gets no further move from this seat (the reveal again,
+    and a void, are still sent). The ONE refusal of an act made with the seat's hidden draws known."""
+    if not rec or rec.get(SECRET_SENT) is not True or action in AFTER_SECRET_ACTIONS:
+        return ""
+    return ("not sent: this machine already sent your secret for this game (the reveal), so your hidden draws can be "
+            "computed by whoever read it, and a move made now would be played with them known. The game is over for "
+            "this seat: read its result with get_session. If the relay shows the game as still running, ask the "
+            "relay's operator")
+
+
 def reveal_payload(rec: dict[str, Any] | None) -> dict[str, str] | None:
     return {"s": rec["s"], "nonce": rec["nonce"]} if rec and rec.get("s") and rec.get("nonce") else None
