@@ -260,7 +260,11 @@ def end_problem(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, agen
     entries, seats, why = signed_moves(sess, rec, agent_id, log, agents)
     if why:
         return refusal(why)
+    from emporia import game_settings
     data = {**(((sess.get("state") or {}).get("data")) or {}), "seats": seats}
+    # The settings this client signed, or None: a hook that rests an end on a limit or a count reads it here, never from
+    # the served data (a relay that serves another limit, or another start of a clock, must not make a secret leave).
+    data[game_settings.SIGNED_SETTINGS_KEY] = game_settings.kept_settings(rec, sess.get("config"))
     if rec.get("beacon_sig"):               # the round's signature this machine checked, never the one served
         data["rand"] = {**(data.get("rand") or {}), "beacon_sig": rec["beacon_sig"]}
     why = hook(data, entries, seats)

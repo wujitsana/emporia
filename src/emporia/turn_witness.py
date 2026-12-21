@@ -539,11 +539,16 @@ def owed(rec: Any, sess: Any = None, me: str = "") -> bool:
 
 
 def note_claim(store: Callable[[], Any], claim: Any, on: bool = True) -> None:
-    """Record in this game's record (`store()`) that the settings `claim` this client signs carries the `witness` guard
-    (`on` False: the claim was not taken, so it is not owed). Called before the create or join is sent, never from what the
+    """Record in this game's record (`store()`) the settings `claim` this client signs (its hash, `game_settings.note_signed`)
+    and that it carries the `witness` guard (`on` False: the claim was not taken, so nothing is kept or owed). Called before the create or join is sent, never from what the
     relay serves: the client's own signed claim decides whether it signs a witness on every act (B-WITNESS-8)."""
-    if isinstance(claim, dict) and "witness" in (claim.get("guards") or []):
-        with store() as saved:
+    if not isinstance(claim, dict):
+        return
+    from emporia import game_settings
+    with store() as saved:
+        if saved.get("s") or not on:        # a game with a kept secret: the settings a signed end reads a limit from
+            game_settings.note_signed(saved, claim, on)
+        if "witness" in (claim.get("guards") or []):
             owe(saved, on)
 
 

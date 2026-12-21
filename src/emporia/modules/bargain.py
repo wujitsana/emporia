@@ -441,6 +441,15 @@ tables whose limit outlasts the gap between your turns.
         `entries` are the log's moves whose signatures this client checked. The end is a signed accept of an offer
         on the table, or a signed decline of the last one (the offers the rules allow, `max_offers`): nothing else
         ends it before the reveals."""
+        from emporia import game_settings
+        signed = data.get(game_settings.SIGNED_SETTINGS_KEY)
+        if isinstance(signed, dict):     # the count this client signed: a served one must not make a decline the last
+            most = signed.get("max_offers", DEFAULTS["max_offers"])
+        else:                            # no signed settings on this machine (a 2.1.2 relay takes none): the served count
+            most = data.get("max_offers")
+        low, high = BOUNDS["max_offers"]
+        if isinstance(most, bool) or not isinstance(most, int) or not low <= most <= high:
+            most = None                  # no count a table can have: only an accept ends it
         offers = 0
         for e in entries:
             if e.get("sender") not in seats:
@@ -448,7 +457,7 @@ tables whose limit outlasts the gap between your turns.
             if e.get("action") == "offer":
                 offers += 1
             elif offers and (e.get("action") == "accept" or (
-                    e.get("action") == "decline" and offers >= int(data.get("max_offers", offers + 1)))):
+                    e.get("action") == "decline" and most is not None and offers >= most)):
                 return ""
         return "the signed log holds no accept, and no decline of the last offer: nothing shows the bargain has ended"
 

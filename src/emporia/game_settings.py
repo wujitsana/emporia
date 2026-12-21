@@ -79,6 +79,37 @@ def settings_sha256(config: Mapping[str, Any] | None) -> str:
     return hashlib.sha256(canonical(settings_of(config)).encode()).hexdigest()
 
 
+#: Where a client keeps, in its own record of a game (the file its secret is in), the hash of the settings it signed at its
+#: create or join (`note_signed`), and the transient key a signed-end hook reads those settings under (`kept_settings`).
+KEPT_KEY = "settings_sha256"
+SIGNED_SETTINGS_KEY = "_signed_settings"
+
+
+def note_signed(saved: dict[str, Any] | None, claim: Any, on: bool = True) -> None:
+    """Record in this game's record (`saved`, in place) the hash of the settings this client signed (`claim`, as made or
+    as signed), or, `on` False, that the claim was not taken. Written from the client's own claim, never from what a
+    relay serves."""
+    if saved is None or not isinstance(claim, Mapping) or not isinstance(claim.get("sha256"), str):
+        return
+    if on:
+        saved[KEPT_KEY] = claim["sha256"]
+    else:
+        saved.pop(KEPT_KEY, None)
+
+
+def kept_settings(rec: Mapping[str, Any] | None, config: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The settings of `config` (as a relay serves it) when they are the ones this client signed (`rec`, its own record:
+    `note_signed`), else None: a served limit or count decides nothing a secret depends on unless its hash is the signed
+    one. The ONE place a client reads a setting as signed."""
+    kept = (rec or {}).get(KEPT_KEY)
+    if not isinstance(kept, str) or not kept or not isinstance(config, Mapping):
+        return None
+    try:
+        return settings_of(config) if settings_sha256(config) == kept else None
+    except (TypeError, ValueError):
+        return None
+
+
 def guards_for(*, commits: bool, creation: bool, withhold: bool = False, witness: bool = False,
                clock_rounds: bool = False) -> list[str]:
     """The guards of a game that commits (`commit`, `seen`) and/or names a round at creation, sorted, the
