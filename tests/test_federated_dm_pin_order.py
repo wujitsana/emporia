@@ -74,14 +74,15 @@ def test_a_sender_its_relay_cannot_speak_for_pins_nothing(client, monkeypatch):
     assert _pins(rec["address"]) == 0
 
 
-def test_a_dm_the_receiver_takes_still_pins_the_sender(client, monkeypatch):
+def test_a_dm_the_receiver_would_take_but_that_is_not_sealed_pins_nothing(client, monkeypatch):
+    """Review 12-20 (L10): the message is checked before the pin too. The DM that is taken, and pins, is in
+    tests/test_review_1220_agent_relay.py."""
     rec = _record("pin_ok")
     monkeypatch.setattr(rs.AGENT_REGISTRY, "is_authorized", lambda _a: True)
     monkeypatch.setattr(fd, "accepts", lambda _a: True)
     r = _post(client, monkeypatch, rec)
-    assert r.status_code not in (404, 429), r.text        # it fails later (the fake envelope), after the pin
-    assert _pins(rec["address"]) == 1
-    assert fd.remote(rec["address"])["public_key_hex"] == rec["public_key_hex"]
+    assert r.status_code == 400, r.text                   # the fake envelope
+    assert _pins(rec["address"]) == 0
 
 
 def _block(receiver: str, blocked: str, stable_id: str = "") -> None:
