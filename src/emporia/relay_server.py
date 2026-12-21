@@ -2356,8 +2356,17 @@ def _ws_shared_cap() -> int:
 
 
 def _ws_is_wake(scope: Any, agent: str) -> bool:
-    """Whether this handshake is `agent`'s own wake channel."""
-    return bool(agent) and scope.get("path") == f"/ws/agent/{agent}"
+    """Whether this handshake is `agent`'s own wake channel: its own agent socket, unless it says it only watches
+    (`?watch=1`, what a dashboard's console adds: review 12-20). A watching socket is sent the same frames and counts
+    as any other socket of the agent's (per address, per agent, the shared half), so a person's open dashboards never
+    hold the two slots the agent's bridge wakes through. A 2.1.2 console sends no such word and counts as before."""
+    if not agent or scope.get("path") != f"/ws/agent/{agent}":
+        return False
+    from urllib.parse import parse_qsl
+    try:
+        return (b"watch", b"1") not in parse_qsl(scope.get("query_string") or b"")
+    except ValueError:
+        return False            # a query that cannot be read asks for no slot of the agent's own
 
 
 def _ws_over(where: str, agent: str, wake: bool) -> tuple[str, int, int] | None:

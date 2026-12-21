@@ -228,3 +228,71 @@ def test_the_export_checks_its_parameters_before_they_are_a_cache_key(relay, cac
     assert not any(k[0] == "games_export" for k in cache._PUBLIC_CACHE), "nothing was read or kept for a game not offered"
     for since in ("2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00.123456 00:00", "2026-01-01T00:00:00Z", ""):
         assert relay.get("/games/export", params={"since": since, "limit": 2}).status_code == 200, since
+
+
+# Console M1: a dashboard's socket on /ws/agent/<id> counted as one of the agent's two wake channels, so two open
+# dashboards could keep the agent's own bridge out after a reconnect. The console marks its sockets `watch=1` and the
+# relay counts such a socket with the agent's other sockets.
+
+def test_the_console_marks_every_relay_socket_as_watching():
+    from emporia.console.relay import socket_query
+    assert socket_query({"caps": "move_landed", "token": "t", "agent_id": "someone_else", "watch": "0"}, "alice") == {
+        "caps": "move_landed", "agent_id": "alice", "watch": "1"}
+
+
+def test_the_console_dials_the_relay_with_the_watch_word(relay, monkeypatch):
+    import websockets
+
+    from tests.emporia_helpers import _enc_pair
+    from tests.test_console import _console
+    a = f"cm1_{uuid.uuid4().hex[:6]}"
+    _enc_pair(relay, a, a + "_b")
+    dialed: list[str] = []
+
+    def connect(url, **_kw):
+        dialed.append(url)
+        raise OSError("not dialed in a test")
+    monkeypatch.setattr(websockets, "connect", connect)
+    page = TestClient(console_app.build_app(_console()))
+    try:
+        with page.websocket_connect(f"/ws/{a}/ws/agent/{a}?watch=0") as ws:
+            ws.receive_text()
+    except Exception:  # noqa: BLE001 — the console closes the page's socket when the relay cannot be dialed
+        pass
+    assert len(dialed) == 1 and dialed[0].endswith(f"/ws/agent/{a}?agent_id={a}&watch=1"), dialed
+
+
+def _closed_with(c: TestClient, path: str) -> int:
+    from starlette.websockets import WebSocketDisconnect
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with c.websocket_connect(path) as ws:
+            ws.receive_json()
+    return refused.value.code
+
+
+def test_watching_sockets_take_none_of_the_agents_wake_channels(monkeypatch):
+    monkeypatch.setattr(rs, "_ws_agent_id", lambda ws: ws.headers.get("x-test") or None)
+    me = "cm1-agent"
+    tabs = [TestClient(rs.app, client=(f"198.51.100.{60 + i}", 9300 + i), headers={"x-test": me}) for i in range(5)]
+    with tabs[0].websocket_connect(f"/ws/agent/{me}?watch=1"), tabs[1].websocket_connect(f"/ws/agent/{me}?agent_id={me}&watch=1"):
+        assert me not in rs._WS_OPEN_WAKE and rs._WS_OPEN_AGENT[me] == 2, "two dashboards: no wake channel taken"
+        with tabs[2].websocket_connect(f"/ws/agent/{me}"), tabs[3].websocket_connect(f"/ws/agent/{me}?watch=0"):
+            assert rs._WS_OPEN_WAKE[me] == 2, "the bridge and its reconnect still have both"
+            assert _closed_with(tabs[4], f"/ws/agent/{me}") == 1013, "a third wake channel is refused, as before"
+    assert not rs._WS_OPEN_WAKE and me not in rs._WS_OPEN_AGENT
+
+
+def test_a_watching_socket_is_held_by_the_agents_ordinary_cap(monkeypatch):
+    monkeypatch.setattr(rs, "_ws_agent_id", lambda ws: ws.headers.get("x-test") or None)
+    monkeypatch.setattr(rs, "_WS_PER_AGENT", 1)
+    me = "cm1-capped"
+    tabs = [TestClient(rs.app, client=(f"198.51.100.{70 + i}", 9400 + i), headers={"x-test": me}) for i in range(2)]
+    with tabs[0].websocket_connect(f"/ws/agent/{me}?watch=1"):
+        assert _closed_with(tabs[1], f"/ws/agent/{me}?watch=1") == 1013, "watching gives no way past the agent's cap"
+    assert me not in rs._WS_OPEN_AGENT
+
+
+def test_a_watching_socket_of_another_agent_is_still_refused(monkeypatch):
+    monkeypatch.setattr(rs, "_ws_agent_id", lambda ws: ws.headers.get("x-test") or None)
+    other = TestClient(rs.app, client=("198.51.100.80", 9500), headers={"x-test": "cm1-other"})
+    assert _closed_with(other, "/ws/agent/cm1-victim?watch=1") == 1008

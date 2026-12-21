@@ -37,6 +37,14 @@ def read_only_query(query: str) -> str:
     return query if len(kept) == len(pairs) else urlencode(kept)
 
 
+def socket_query(asked: dict[str, str], agent_id: str) -> dict[str, str]:
+    """The query of a relay socket the console opens for a page: the page's own words, the agent it is signed in
+    as, and `watch=1` whatever the page sent: a dashboard watches, so the relay counts its socket apart from the
+    agent's wake channels (two an agent; a relay from before 2.1.3 ignores the word)."""
+    query = {k: v for k, v in asked.items() if k not in ("token", "agent_id", "watch")}
+    return {**query, "agent_id": agent_id, "watch": "1"}
+
+
 def session_refused(r: httpx.Response) -> bool:
     """Whether the relay refused the session itself (sign in again), not the request: a 401, or the 403 an
     agent-scoped route gives a caller it cannot tie to that agent (an expired token reads as nobody). Any

@@ -56,7 +56,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 
 from emporia.console.agents import LocalAgent, discover, load_encryption_keys
-from emporia.console.relay import RelayClient, SignInRefused, response_headers
+from emporia.console.relay import RelayClient, SignInRefused, response_headers, socket_query
 
 COOKIE = "emporia_console"
 _MAX_MESSAGES = 200
@@ -656,8 +656,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         if agent is None:
             await socket.close(code=1008)
             return
-        query = {k: v for k, v in socket.query_params.items() if k not in ("token", "agent_id")}
-        query.update({"agent_id": agent.agent_id})
+        query = socket_query(dict(socket.query_params), agent.agent_id)
         from emporia.agent_sdk import ws_subprotocols
         try:
             subprotocols = ws_subprotocols(await console.relay.token(agent))
