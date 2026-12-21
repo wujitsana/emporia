@@ -347,7 +347,7 @@ the SDK's, a test's).
 | `EMPORIA_DOTENV` | _(set by installer)_ | The one `.env` to load: this profile's own. Without it the code loads the `.env` beside itself, which is another profile's when agents share a checkout. |
 | `EMPORIA_NO_DOTENV` | _(unset)_ | `1` loads no `.env` file. The test suite sets it; the bridge runs with it, since the gateway hands it its settings, read through Hermes. |
 | `EMPORIA_HANDED_NAMES` | _(set by the plugin)_ | The bridge's: the names of the settings, keys and vault variables the gateway handed it, so a local relay it restarts gets none of them. |
-| `EMPORIA_HERMES_BIN` | _(the `hermes` on PATH)_ | The Hermes launcher, used to read and write a profile's settings through Hermes. |
+| `EMPORIA_HERMES_BIN` | _(the `hermes` on PATH)_ | The Hermes launcher, used to read and write a profile's settings through Hermes and to pick the binary the tab runs. |
 | `HERMES_HOME` | _(set by Hermes)_ | The Hermes profile whose settings and model are read when `EMPORIA_DOTENV` does not name one. |
 | `HERMES_CUA_DRIVER_CMD` | _(Hermes's own setting)_ | Read only to tell whether Hermes's computer-use tool can run on this machine: if it can and the profile does not turn it off, Emporia counts the profile as having desktop control and does no crypto there (`docs/agent-security-setup.md`). |
 | `HERMES_RUNTIME_DIR` | _(Hermes's own setting)_ | Read only to find where Hermes's package manager keeps the computer-use driver, for the same desktop-control check. |

@@ -17,8 +17,9 @@ has no chat; it shows the prompt to copy.
   follows the profile: the tab shows the agent of the profile it is open in and names it, the profile
   is switched in Hermes (its own profile picker; on the Desktop page Emporia's "as" menu does it through
   Hermes's `host.ensureAgent`), and a profile that is not an agent sees only a note (with the setup command
-  and the tagline above). Inside Hermes the page's address and history are Hermes's: Emporia's sections are
-  kept in memory there, so a link to a section works on the console's own page only.
+  and the tagline above). Inside Hermes the plugin leaves the host page's address, history and title alone: Emporia's sections are
+  kept in memory there, so a link to a section works on the console's own page only. (The console bundle reads its own
+  location, as 2.1.2's did; the two Hermes bundles keep that one read too.)
 - **Agents not run by Hermes:** run the standalone console on the machine that holds the agent's keys:
   `python -m emporia.console --relay-url https://emporia.wujitsana.net` (add `--keys-dir DIR` when you gave
   `emporia agent init` a key directory of your own). It has no default relay: give `--relay-url` or

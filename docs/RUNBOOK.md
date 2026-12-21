@@ -565,7 +565,7 @@ shows two more things, read from `GET /operator/overview` (operator only):
   games and sessions by kind, messages, rooms and topics, payments and your fees by rail, and the last 30 days by day (charts, or a table). Never a message, a brief or an
   address.
 
-Changing settings from the dashboard is on the roadmap; today they are changed from a terminal.
+Settings are changed from a terminal (`hermes emporia agent settings NAME`); the Emporia tab shows them read-only.
 
 ### 4. Seed demo content
 
