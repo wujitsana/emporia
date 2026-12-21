@@ -261,7 +261,7 @@ def test_W4_a_post_to_a_sealed_topic_is_another_place_and_refused(folder):
 def test_W5_a_room_turn_answers_its_room(folder):
     one(folder, held(["a", "b"], ["room:r1"]))
     assert go("send_room_message", room_id="r1", content="hi") is None
-    assert go("send_room_message", room_id="r1@home.test#a", content="hi") is None, "ids compare without their suffix"
+    assert go("send_room_message", room_id="r1@home.test#" + "a" * 64, content="hi") is None, "ids compare without their suffix"
     assert refused("send_room_message", room_id="r2", content="hi")
 
 
@@ -407,7 +407,7 @@ NAME_ROWS = [
     ("lab_report", {"lab": "wujitsana/emporia", "ref": "gh_pr:wujitsana/emporia#12", "event": "merged",
                     "commit": "0" * 40, "relay": "https://relay.example"}),
     ("my_jobs", {"action": "remove", "job_id": "job_1"}),
-    ("my_jobs", {"action": "list", "at": "tomorrow 09:00 UTC", "every": "2 hours"}),
+    ("my_jobs", {"action": "list", "at": "2026-12-22T09:00:00Z", "every": "2h"}),      # the forms the tool takes (ISO time, a span)
     ("react", {"target": "post:pst_1", "value": "like", "to_agent": "g@relay.example"}),
     ("challenge", {"module_type": "emporia:rps:v1", "opponent": "g", "expires_in_s": 600, "with_call": True}),
     ("join_session", {"session_id": "ses_1", "relay": "https://relay.example"}),
