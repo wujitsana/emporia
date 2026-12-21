@@ -108,6 +108,9 @@ _PAUSE_FILE = "ESTOP"
 _PAUSE_WRITERS = frozenset(("disengage", "pause_command", "cmd_resume", "cmd_pause"))
 _PAUSE_MODULES = ("agent.estop.", "hermes_cli.subcommands.pause.")
 _PAUSE_READS = frozenset(("is_engaged", "get_state", "paused_reply", "check_paused", "sentinel_path", "build_pause_parser"))
+#: The modules a reference to which is read whole or not at all (`_Reader._pause_refs`): Hermes's pause, and the command
+#: line's entry that can lift it. (Not the rest of hermes_cli: its constants are everyday reading.)
+_HELD_MODULES = ("agent.estop.", "hermes_cli.subcommands.pause.", "hermes_cli.main.")
 #: The modules where getattr with a name nobody spelled may be any of their functions (the pause's, Hermes's command line).
 _UNREAD_GETATTR = ("agent.estop.", "hermes_cli.")
 #: The packages whose `main()` is a command line: `main([...])` is that line, `main()` reads `sys.argv`.
@@ -465,6 +468,77 @@ class _Reader:
             if dotted and target not in self.aliases:
                 self.aliases[target] = dotted
 
+    def _pause_refs(self, tree: ast.AST) -> None:
+        """Hermes's pause module (and the command line's entry) is used in two ways the reader can follow: imported, and
+        called by a name it spells (`estop.is_engaged()`, `check_paused(...)`: the call rules judge which). Any other
+        reference hands the module or one of its functions to code the reader cannot follow (its `__dict__`, `vars()`, an
+        attrgetter, `sys.modules[...]`, a reload, an argument, a loop over `dir()`), so the code is unread: asked about,
+        a block with nobody to ask. A name bound to such a reference (`m = estop`) is one too."""
+        aliases = dict(self.aliases)
+
+        def held(dotted: str | None) -> bool:
+            return bool(dotted) and (dotted + ".").startswith(_HELD_MODULES)
+
+        modules = {m[:-1] for m in _HELD_MODULES}
+
+        def names_one(node: ast.AST) -> bool:
+            root = node
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            if isinstance(root, ast.Name) and root.id in names:
+                return True
+            if isinstance(root, ast.Call) and root is not node or isinstance(node, ast.Call):
+                call = root
+                if (_dotted(call.func, aliases) or "") in _MODULE_RUN and call.args and isinstance(call.args[0], ast.Constant):
+                    return call.args[0].value in modules
+                return False
+            if isinstance(node, ast.Constant):
+                return isinstance(node.value, str) and node.value in modules
+            if isinstance(root, ast.Subscript) and _dotted(root.value, aliases) == "sys.modules":
+                return self.value(root.slice) in modules                # sys.modules["agent." + "estop"]
+            return isinstance(node, (ast.Attribute, ast.Name)) and held(_dotted(node, aliases))
+
+        def walk(flag: bool) -> int | None:
+            stack: list[tuple[ast.AST, str]] = [(tree, "")]
+            count = 0
+            while stack:
+                node, how = stack.pop()
+                count += 1
+                if count > MAX_NODES:
+                    return None
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    mine, self.aliases = self.aliases, aliases          # (an import inside a function counts too)
+                    try:
+                        self._declare(node)
+                    finally:
+                        self.aliases = mine
+                    names.update(n for n, d in aliases.items() if held(d))
+                    continue
+                if isinstance(node, ast.expr) and not (isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load)) \
+                        and names_one(node):
+                    if how.startswith("bind:"):
+                        names.add(how[5:])
+                    elif how != "call" and flag:
+                        return getattr(node, "lineno", 1)
+                    continue
+                bound = node.targets[0].id if isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                    and isinstance(node.targets[0], ast.Name) else ""
+                for field, value in ast.iter_fields(node):
+                    for child in (value if isinstance(value, list) else [value]):
+                        if isinstance(child, ast.AST):
+                            stack.append((child, "call" if isinstance(node, ast.Call) and field == "func"
+                                          else "bind:" + bound if bound and field == "value" else ""))
+            return 0
+
+        names: set[str] = {n for n, d in aliases.items() if held(d)}
+        for _ in range(3):                                           # names bound to names: a short chain settles
+            before = len(names)
+            if walk(False) is None or len(names) == before:
+                break
+        line = walk(True)
+        if line:
+            self.out.runners.append(Runner("argv", None, ("hermes", WILD), False, line))
+
     # -- the walk
     def run(self, tree: ast.AST) -> None:
         count = 0
@@ -473,6 +547,7 @@ class _Reader:
         for node in getattr(tree, "body", []):
             self._declare(node)
         self._bound_names(tree)
+        self._pause_refs(tree)
         stack = [tree]
         called: set[int] = set()
         while stack:

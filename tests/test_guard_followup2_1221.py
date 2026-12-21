@@ -301,3 +301,59 @@ def test_a_missing_table_and_another_writers_table_are_still_fresh(tmp_path):
     (tmp_path / tt.STATE_FILE).write_text("{not json")
     assert tt.update(tmp_path, lambda data: 1, writer="guard-hook", create=False) is None      # not ours to mend: left as it is
     assert (tmp_path / tt.STATE_FILE).read_text() == "{not json"
+
+
+# -- the pause modules: imported and called by name, or unread ----------------------------------------------------------
+# After the getattr fix the same function was still reached through the module's `__dict__`, `vars()`, an attrgetter,
+# `sys.modules`, a reload or the module handed on as a value. The rule is on the reference, not on each spelling: Hermes's
+# pause module and the command line's entry are imported, and called by a name the code spells; anything else is unread.
+_E = "from agent import estop as e\n"
+PAUSE_REFERENCES = (
+    _E + "e.__dict__['disengage']()",
+    _E + "vars(e)['disengage']()",
+    "import operator\n" + _E + "operator.attrgetter('disengage')(e)()",
+    "import sys\nimport agent.estop\nvars(sys.modules['agent.estop'])['disengage']()",
+    "import sys\nimport agent.estop\nvars(sys.modules['agent.' + 'estop'])['disengage']()",
+    "import importlib\n" + _E + "importlib.reload(e)",
+    "import inspect\n" + _E + "dict(inspect.getmembers(e))['disengage']()",
+    _E + "for n in dir(e):\n    print(n)",
+    _E + "m = e\nvars(m)['disengage']()",
+    _E + "d = e.__dict__\nd['disengage']()",
+    _E + "def f(m):\n    return m\nf(e)",
+    "def go():\n    from agent import estop as q\n    return vars(q)\ngo()['disengage']()",
+    "from agent.estop import disengage\nfs = [disengage]\nfs[0]()",
+    "import agent\nvars(agent.estop)",
+    "import importlib\nvars(importlib.import_module('agent.estop'))['disengage']()",
+    "import hermes_cli.subcommands.pause as p\nvars(p)['cmd_resume'](a)",
+    "from hermes_cli import main as m\nvars(m)['main'](['resume'])",
+    "from hermes_cli.main import main\nimport threading\nthreading.Thread(target=main).start()",
+)
+
+
+@pytest.mark.parametrize("code", PAUSE_REFERENCES)
+def test_a_reference_to_the_pause_modules_that_is_not_an_import_or_a_spelled_call_is_unread(guard, world, monkeypatch, code):
+    assert blocked(guard, "execute_code", {"code": code}), code                     # nobody to ask: a block
+    assert attended(guard, monkeypatch, "execute_code", {"code": code}).get("action") in ("approve", "block"), code
+
+
+def test_the_pause_reference_rule_reads_a_script_run_from_the_shell_too(guard, world):
+    assert blocked(guard, "terminal", {"command": "python3 -c \"from agent import estop as e; vars(e)['disengage']()\""})
+
+
+PAUSE_CONTROLS = (
+    "import logging\nlog = logging.getLogger('x')\nfrom agent.estop import check_paused\ncheck_paused('x', log)",
+    "from agent import estop\nif estop.is_engaged():\n    print(estop.get_state())",
+    "import agent.estop\nprint(agent.estop.paused_reply())",
+    "import agent.estop",
+    "import importlib\nm = importlib.import_module('agent.estop')\nprint(m.is_engaged())",
+    "import importlib\nprint(importlib.import_module('agent.estop').is_engaged())",
+    "import sys, json\nprint(vars(json)['dumps']({}))\nprint(sys.modules['os'])",
+    "import hermes_cli.config as c\nprint(c.DEFAULT_CONFIG)\nprint(sorted(vars(c)))",
+    "print('agent.estop is the pause module')",
+    "import operator\nrows = sorted(rows, key=operator.attrgetter('name'))\nfor n in dir(rows):\n    print(n)",
+)
+
+
+@pytest.mark.parametrize("code", PAUSE_CONTROLS)
+def test_pause_readers_and_code_that_never_names_the_pause_modules_stay_free(guard, world, code):
+    assert guard.pre_tool_call("execute_code", {"code": code}) is None, code
