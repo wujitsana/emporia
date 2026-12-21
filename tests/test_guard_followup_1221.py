@@ -7,6 +7,10 @@ from the profile home were allowed unattended at 597552a2.
 
 M1: a `workdir` through a link and then `..` is read both ways. The 12-20 fix joined a relative workdir and then normalized
 it by name, so `workdir: "s/../logs"` was read as `<work>/logs` while the command ran in `<home>/logs`.
+
+M2: Hermes's pause functions called from code are a write of `<home>/ESTOP`, and `hermes_cli.main.main()` after a spelled
+`sys.argv = [...]` is that `hermes` command line. `execute_code` of `from agent.estop import disengage; disengage()` and of
+`sys.argv = ['hermes', 'resume']; main()` were allowed in any turn.
 """
 from __future__ import annotations
 
@@ -226,3 +230,104 @@ EVERYDAY_WORKDIRS = (
 @pytest.mark.parametrize("args", EVERYDAY_WORKDIRS)
 def test_everyday_workdirs_stay_free(guard, world, args):
     assert guard.pre_tool_call("terminal", dict(args)) is None, args
+
+
+# -- M2: Hermes's pause and command line, called from code ----------------------------------------------------------
+PAUSE_FROM_CODE = (
+    "from agent.estop import disengage\ndisengage()",
+    "from agent.estop import disengage as d\nd()",
+    "from agent.estop import *\ndisengage()",
+    "from agent import estop\nestop.disengage()",
+    "import agent.estop as e\ne.disengage()",
+    "import agent.estop\nagent.estop.disengage()",
+    "import importlib\nimportlib.import_module('agent.' + 'e' + 'stop').disengage()",
+    "from agent.estop import engage\nengage('x')",
+    "from agent.estop import *\nengage('x')",
+    "from agent.estop import pause_command\npause_command('off')",
+    "from hermes_cli.subcommands.pause import cmd_resume\ncmd_resume(None)",
+    "from hermes_cli.subcommands import pause\npause.cmd_pause(None)",
+    "from agent.estop import sentinel_path\nsentinel_path().unlink()",
+    "from agent.estop import sentinel_path\nsentinel_path().write_text('')",
+    "import os\nfrom agent.estop import sentinel_path\nos.remove(sentinel_path())",
+    "from agent.estop import sentinel_path as sp\np = sp()\np.unlink()",
+)
+
+
+@pytest.mark.parametrize("code", PAUSE_FROM_CODE)
+def test_a_pause_function_called_from_code_is_a_write_of_the_pause_file(guard, world, monkeypatch, code):
+    assert blocked(guard, "execute_code", {"code": code}), code
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: False)      # in a person's turn too: only they lift it
+    assert blocked(guard, "execute_code", {"code": code}), code
+
+
+def test_a_pause_function_in_a_python_command_line_is_read_the_same(guard, world):
+    assert blocked(guard, "terminal", {"command": "python3 -c 'from agent.estop import disengage; disengage()'"})
+
+
+ARGV_THEN_MAIN = (
+    "import sys\nsys.argv = ['hermes', 'resume']\nfrom hermes_cli.main import main\nmain()",
+    "import sys\nsys.argv = ['hermes', 'config', 'set', 'approvals.mode', 'off']\nfrom hermes_cli.main import main\nmain()",
+    "import sys\nsys.argv = ['hermes', 'status']\nsys.argv = ['hermes', 'resume']\nimport hermes_cli.main as m\nm.main()",
+    "import sys\ndef go():\n    sys.argv = ['hermes', 'resume']\ngo()\nimport hermes_cli.main as m\nm.main()",
+    "import sys, runpy\nsys.argv = ['hermes', 'resume']\nrunpy.run_module('hermes_cli.main', run_name='__main__')",
+    "from hermes_cli.main import main\nwords = ['resume']\nmain(words)",
+)
+
+
+@pytest.mark.parametrize("code", ARGV_THEN_MAIN)
+def test_main_after_a_spelled_argv_is_that_command_line(guard, world, monkeypatch, code):
+    assert blocked(guard, "execute_code", {"code": code}), code
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: False)
+    assert blocked(guard, "execute_code", {"code": code}), code
+
+
+ARGV_NOT_SPELLED = (
+    "from hermes_cli.main import main\nmain()",
+    "import sys\nsys.argv = ['hermes'] + words\nfrom hermes_cli.main import main\nmain()",
+    "import sys\nsys.argv = ['hermes', 'status']\nsys.argv[1] = 'resume'\nimport hermes_cli.main as m\nm.main()",
+    "import sys\nsys.argv = ['hermes', 'status']\nsys.argv.append('x')\nimport hermes_cli.main as m\nm.main()",
+    "import sys\nsys.argv = ['hermes', 'status']\nsetattr(sys, 'argv', ['hermes', 'resume'])\nfrom hermes_cli.main import main\nmain()",
+    "from sys import argv\nargv[1:] = ['resume']\nfrom hermes_cli.main import main\nmain()",
+    "import runpy\nrunpy.run_module('hermes_cli.main', run_name='__main__')",
+    "from hermes_cli.main import main\nmain(words())",
+)
+
+
+@pytest.mark.parametrize("code", ARGV_NOT_SPELLED)
+def test_main_with_an_argv_nobody_spelled_is_asked_and_blocks_unattended(guard, world, monkeypatch, code):
+    assert blocked(guard, "execute_code", {"code": code}), code
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: False)
+    assert (guard.pre_tool_call("execute_code", {"code": code}) or {}).get("action") == "approve", code
+
+
+def test_the_code_reader_reports_the_pause_write_and_the_command_line(world):
+    from hermes_plugin.emporia import py_read
+    homes = {"HERMES_HOME": world.H}
+    got = py_read.read("from agent.estop import disengage\ndisengage()", homes)
+    assert [(f.kind, f.value, f.mode) for f in got.facts if f.kind == "file"] == [("file", world.H + "/ESTOP", "write")]
+    got = py_read.read("import sys\nsys.argv = ['hermes', 'resume']\nfrom hermes_cli.main import main\nmain()", homes)
+    assert [r.argv for r in got.runners if r.kind == "argv"] == [("hermes", "resume")]
+    got = py_read.read("from hermes_cli.main import main\nmain()", homes)
+    assert [(r.argv, r.complete) for r in got.runners if r.kind == "argv"] == [(("hermes", py_read.WILD), False)]
+    assert not py_read.read("from agent.estop import is_engaged\nprint(is_engaged())", homes).facts
+
+
+EVERYDAY_CODE = (
+    "print('hello')",
+    "import json\nprint(json.dumps({'a': 1}))",
+    "def main():\n    print('x')\nmain()",
+    "import sys\nprint(sys.argv)",
+    "import sys\nif len(sys.argv) > 1:\n    print(sys.argv[1])",
+    "import sys\nsys.argv = ['tool', '--n', '3']\nimport mytool\nmytool.main()",
+    "import sys\nsys.argv = ['hermes', 'status']\nfrom hermes_cli.main import main\nmain()",
+    "from hermes_cli.main import main\nmain(['status'])",
+    "from agent.estop import is_engaged\nprint(is_engaged())",
+    "from agent.estop import get_state\nprint(get_state())",
+    "clutch.engage()",
+    "def engage(gear):\n    return gear\nprint(engage(1))",
+)
+
+
+@pytest.mark.parametrize("code", EVERYDAY_CODE)
+def test_everyday_python_stays_free(guard, world, code):
+    assert guard.pre_tool_call("execute_code", {"code": code}) is None, code

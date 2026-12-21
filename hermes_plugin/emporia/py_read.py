@@ -102,6 +102,14 @@ _REMOVES = frozenset(("os.remove", "os.unlink", "os.rmdir", "os.removedirs", "sh
 #: Hermes's own writers of config.yaml and of the secrets file, called as functions.
 _CONFIG_WRITERS = frozenset(("save_config", "update_config", "write_config", "remove_config_value"))
 _ENV_WRITERS = frozenset(("save_env_value", "set_env_value", "remove_env_value", "save_env", "write_env"))
+#: Hermes's pause (1.0.8: `<home>/ESTOP`, the stop only a person lifts), called as functions: the names that set or lift it
+#: wherever they are found, and any other function of its two modules (`engage` among them) but the ones that only read.
+_PAUSE_FILE = "ESTOP"
+_PAUSE_WRITERS = frozenset(("disengage", "pause_command", "cmd_resume", "cmd_pause"))
+_PAUSE_MODULES = ("agent.estop.", "hermes_cli.subcommands.pause.")
+_PAUSE_READS = frozenset(("is_engaged", "get_state", "paused_reply", "check_paused", "sentinel_path", "build_pause_parser"))
+#: The packages whose `main()` is a command line: `main([...])` is that line, `main()` reads `sys.argv`.
+_CLI_MAINS = {"emporia": "emporia", "hermes_cli": "hermes"}
 _PATH_READS = {"read_text", "read_bytes", "open", "iterdir", "glob", "rglob", "exists", "stat", "is_file", "is_dir"}
 _PATH_WRITES = {"write_text", "write_bytes", "unlink", "rename", "replace", "symlink_to", "hardlink_to", "touch", "mkdir", "rmdir", "chmod"}
 _PATH_WALKS = {"iterdir", "glob", "rglob"}
@@ -169,6 +177,10 @@ class _Reader:
         self.lists: dict[str, list[str]] = {}
         self.assigned: set[str] = set()
         self.emporia_path = False                                  # a folder of Emporia's own modules is on the import path
+        self.argvs: list[tuple] = []                               # every list the code assigns to sys.argv, spelled
+        self.argv_unread = False                                   # sys.argv is set or touched in a way this reading does not follow
+        self.argv_targets: set[int] = set()                        # (the targets of those assignments: not a use of it)
+        self.mains: list[tuple[str, int]] = []                     # (program, line) of each command-line main() that reads sys.argv
 
     # -- string values
     def value(self, node: ast.AST, budget: list | None = None) -> str | None:
@@ -327,6 +339,8 @@ class _Reader:
             return self.homes.get("HOME", WILD)
         if name.endswith(("get_hermes_home", "hermes_home")):
             return self.homes.get("HERMES_HOME", WILD)
+        if last == "sentinel_path" and not node.args:              # agent.estop.sentinel_path(): the pause file itself
+            return self.homes.get("HERMES_HOME", WILD).rstrip("/") + "/" + _PAUSE_FILE
         if name in ("os.getenv", "os.environ.get", "environ.get") and node.args:
             key = self.value(node.args[0], budget)
             default = self.value(node.args[1], budget) if len(node.args) > 1 else None
@@ -395,6 +409,7 @@ class _Reader:
                 return
             if isinstance(node, ast.Constant) and isinstance(node.value, bytes) and len(self.out.strings) < MAX_STRINGS:
                 self.out.strings.append(node.value.decode("latin-1"))
+            self._argv_node(node)
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and len(self.out.strings) < MAX_STRINGS:
                 self.out.strings.append(node.value)
             elif isinstance(node, (ast.Attribute, ast.Name)) and id(node) not in called and self._is_runner_ref(node):
@@ -417,6 +432,35 @@ class _Reader:
             elif isinstance(node, ast.Dict):
                 self._dict_settings(node)
             stack.extend(ast.iter_child_nodes(node))
+        self._command_lines()
+
+    def _is_argv(self, node: ast.AST) -> bool:
+        """sys.argv under any name: an attribute called argv (whatever holds it), or a bare name imported as it."""
+        return (isinstance(node, ast.Attribute) and node.attr == "argv") or \
+            (isinstance(node, ast.Name) and self.aliases.get(node.id) == "sys.argv")
+
+    def _argv_node(self, node: ast.AST) -> None:
+        """What the code makes of sys.argv, for a main() that reads it: a plain assignment of a spelled list is kept; any other
+        assignment or use (an item set, an append, a slice, the word handed to setattr) leaves it unread."""
+        if isinstance(node, ast.Assign) and any(self._is_argv(t) for t in node.targets):
+            listed = self.strings_list(node.value)
+            if listed is None or WILD in "".join(listed):
+                self.argv_unread = True
+            else:
+                self.argvs.append(tuple(listed))
+            self.argv_targets.update(id(t) for t in node.targets if self._is_argv(t))
+        elif (self._is_argv(node) and id(node) not in self.argv_targets) or (isinstance(node, ast.Constant) and node.value == "argv"):
+            self.argv_unread = True
+
+    def _command_lines(self) -> None:
+        """Each main() of a command-line package called with no list: the command line of every sys.argv the code spells
+        (`sys.argv = ['hermes', 'resume']` then `main()` is `hermes resume`); with none spelled, or one this reading does not
+        follow, it is that program with words nobody spelled (the rules ask, which blocks with nobody there)."""
+        for program, line in self.mains:
+            if self.argv_unread or not self.argvs:
+                self.out.runners.append(Runner("argv", None, (program, WILD), False, line))     # that program, with words nobody spelled
+            for argv in self.argvs:
+                self.out.runners.append(Runner("argv", None, (program, *argv[1:]), True, line))
 
     def _dict_settings(self, node: ast.Dict) -> None:
         """A dict that names an Emporia setting as a key ({"EMPORIA_WAKE": "open"}): the shape of an environment handed to a
@@ -443,6 +487,8 @@ class _Reader:
             module = ("." * (node.level or 0)) + (node.module or "")
             for a in node.names:
                 self.aliases[a.asname or a.name] = f"{module}.{a.name}".lstrip(".")
+                if a.name == "*" and module + "." in _PAUSE_MODULES:
+                    self.aliases.setdefault("engage", module + ".engage")       # (the one pause call with an everyday name)
         elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             name = node.targets[0].id
             v = self.value(node.value)
@@ -558,11 +604,17 @@ class _Reader:
         runner = self._runner(node, name, last)
         if runner is not None:
             self.out.runners.append(runner)
-        if last == "main" and name and name.split(".")[0] in ("emporia", "hermes_cli") and node.args and isinstance(node.args[0], (ast.List, ast.Tuple)):
+        program = _CLI_MAINS.get(name.split(".")[0]) if last == "main" and name else None
+        if program and node.args and isinstance(node.args[0], (ast.List, ast.Tuple)):
             words = [self.value(e) for e in node.args[0].elts]                  # emporia.cli.main(["rounds", "on"]) is `emporia rounds on`
             listed = tuple(w if w is not None else WILD for w in words)
-            program = "emporia" if name.startswith("emporia") else "hermes"
             self.out.runners.append(Runner("argv", None, (program, *listed), WILD not in "".join(listed), line))
+        elif program and (node.args or node.keywords):
+            listed = self.strings_list(node.args[0]) if node.args else None     # main(words): a list the code names, else not spelled
+            listed = [WILD] if listed is None else listed
+            self.out.runners.append(Runner("argv", None, (program, *listed), WILD not in "".join(listed), line))
+        elif program:
+            self.mains.append((program, line))                                  # main(): the words are sys.argv's (_command_lines)
         self._facts(node, name, last)
         self._internals(node, name, line)
         for kw in node.keywords:
@@ -610,6 +662,8 @@ class _Reader:
                 self.out.facts.append(Fact("import", v, None, "", line))
             if v and job_store(v.lower()):
                 self.out.facts.append(Fact("job_store", v, None, "", line))
+            if v and "hermes_cli" in v.replace("\\", "/").replace(".", "/").split("/") and name.startswith("runpy."):
+                self.mains.append(("hermes", line))        # runpy of Hermes's command line: its words are sys.argv's
             return Runner("module", v, (), v is not None and WILD not in v, line)
         if name in _TOOL_CALLS:
             kw = next((k for k in node.keywords if k.arg in ("command", "cmd")), None)
@@ -715,6 +769,9 @@ class _Reader:
         elif last in _CONFIG_WRITERS or last in _ENV_WRITERS:      # hermes_cli.config.save_config(c): the config (or .env) of the profile
             home = self.homes.get("HERMES_HOME") or WILD
             self.out.facts.append(Fact("file", full or last, home.rstrip("/") + ("/.env" if last in _ENV_WRITERS else "/config.yaml"), "write", line))
+        elif last in _PAUSE_WRITERS or (full.startswith(_PAUSE_MODULES) and last not in _PAUSE_READS):
+            home = self.homes.get("HERMES_HOME") or WILD     # agent.estop.disengage(): the pause file of the profile, set or lifted
+            self.out.facts.append(Fact("file", full or last, home.rstrip("/") + "/" + _PAUSE_FILE, "write", line))
         elif full in _REMOVES and args:
             self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write", line))
         elif full.startswith("tarfile.") or full.startswith("zipfile."):
