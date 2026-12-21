@@ -54,8 +54,14 @@ class Waker:
 
 class NonceMemory:
     """The waking nonces already used, kept per sender in a small file of the bridge's own (None: in memory only). A nonce
-    that woke the agent once never proves again, so the relay cannot replay one genuine message as a fresh wake. It cannot
-    see a genuine message that is only delayed.
+    that woke the agent once does not prove again while it is remembered, so the relay cannot replay one genuine message
+    as a fresh wake. It cannot see a genuine message that is only delayed.
+
+    The bound, stated plainly: a message's signature covers its thread, text and nonce and no time or count, so this
+    memory is all that tells a replay from a new message. Once a sender has woken the agent with `PER_SENDER` newer
+    messages (or the memory was lost with its file), the relay can replay an older genuine message of that sender as one
+    more wake. That turn opens only that sender's own thread and answers only that sender; nothing forged proves. Ending
+    it takes a count the sender signs with each message (a wire addition, for a later release), not a larger memory.
 
     Each sender has a bucket of its own (`PER_SENDER`), and the whole is bounded (`MEMORY`): past that the *fullest* bucket
     gives up its oldest nonce, so a relay that sends many frames signed by agents of its own pays out of its own buckets
