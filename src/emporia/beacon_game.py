@@ -863,6 +863,16 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
     `receipts`: the relay's signed receipts of moves the caller holds (the tools keep them, `mcp_tools/turns.py`), and
     `relay_key` the key (or keys) pinned for the relay: a receipt whose move the signed `log` does not hold is a FAIL, as in
     `verify_game` (`receipt_findings`: a relay that took a move and hid it). Given none, the check reads as it always did."""
+    try:        # one answer for a record of any shape: a state or metadata that is a list or a number is a FAIL, never a traceback
+        return _check_record(module, session, keys, published, log, receipts, relay_key)
+    except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
+        return FAIL, f"the record is malformed and cannot be checked ({type(exc).__name__}: {exc})"
+
+
+def _check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | None, published: dict[str, Any] | None,
+                  log: list[dict[str, Any]] | None, receipts: list[dict[str, Any]] | None,
+                  relay_key: str | list[str] | None) -> tuple[str, str] | None:
+    """`check_record`'s body (its own `try` blocks name which part could not be read)."""
     from emporia.game_kit import leavers
     log = leavers.with_side_acts(session, log)       # a leave or round proof kept beside the chain, in its place
     try:        # a table held to due rounds: its end on time names the round the signed data fixes and carries its signature (B-DUE-2)
@@ -990,6 +1000,14 @@ def void_agreed_by_all(session: dict[str, Any], keys: dict[str, str] | None, log
         return False
 
 
+#: The most round signatures one check of a record verifies against a declared lost round (the record's own and the
+#: round proofs in its log: a relay keeps at most 16 proofs for a table), and the most stored beacons a record of a game
+#: with a draw per turn may hold (the longest game names a few dozen rounds). Each is a pairing check of about a third
+#: of a second in pure Python: without a bound, a relay could stall a client's `verify` for as long as it liked.
+MAX_PROOFS_CHECKED = 48
+MAX_STORED_BEACONS = 128
+
+
 def lost_round_disproof(module: Any, session: dict[str, Any], published: dict[str, Any] | None = None,
                         log: list[dict[str, Any]] | None = None) -> str:
     """Why a lost-round void is disproved, or "" (B-LOST-3). A relay that ended the game because it "could not read"
@@ -1018,10 +1036,19 @@ def lost_round_disproof(module: Any, session: dict[str, Any], published: dict[st
         if isinstance(pl.get("round"), int) and isinstance(pl.get("beacon_signature"), str):
             held.append((f"a round proof of {pl.get('agent_id') or 'a player'} in the signed log", pl["round"],
                          pl["beacon_signature"]))
+    held = list(dict.fromkeys(held))        # one check of a signature, however often the log repeats it
+    checked = 0
     for lost in lost_rounds:
         for where, rnd, sig in held:
             if (where == "the record" and rnd != lost) or (where != "the record" and rnd < lost):
                 continue
+            checked += 1
+            if checked > MAX_PROOFS_CHECKED:
+                # each check is a third of a second of pairing: a log stuffed with them must not stall a verifier, and
+                # no honest relay keeps this many for one table
+                return (f"the relay ended this game as a void because it could not read drand round {lost}, and its "
+                        f"record carries more than {MAX_PROOFS_CHECKED} round signatures to check against that, more "
+                        "than a relay keeps for one table: it is not read as an honest void")
             if beacon.verify(rnd, sig):
                 what = f"drand round {rnd}" if rnd == lost else f"drand round {rnd}, newer than round {lost},"
                 return (f"the relay ended this game as a void because it could not read drand round {lost}, and "
@@ -1166,6 +1193,9 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     sig = r.get("beacon_sig")
     if (sig or r.get("beacons")) and not beacon.bls_available():
         return UNCHECKED, beacon.BLS_MISSING             # not a forged signature: the check cannot run
+    if len(r.get("beacons") or {}) > MAX_STORED_BEACONS:
+        return FAIL, (f"the record stores {len(r['beacons'])} beacons, more than any game draws from "
+                      f"({MAX_STORED_BEACONS}): it is not checked signature by signature")
     for b_round, b_sig in (r.get("beacons") or {}).items():       # a draw per turn: every round it used
         if not str(b_round).isdigit() or int(b_round) < 1:
             return FAIL, f"the stored beacons name {b_round!r}, which is not a drand round"

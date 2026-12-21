@@ -595,3 +595,43 @@ def test_l8_a_damaged_in_flight_record_pays_nothing(monkeypatch, tmp_path):
         assert paid_inflight.pending("me") == [], "a listing reads it as empty and refuses nothing by itself"
     path.write_text(json.dumps({}))
     paid_inflight.guard("me", key, "x")
+
+
+# ── integrity L1, L5: a record of any shape gets an answer, and a verify does a bounded amount of pairing ────────────
+
+def test_l1_a_record_with_a_state_of_the_wrong_shape_is_a_fail_not_a_traceback():
+    from emporia import beacon_game
+    module = V.SpillwayModuleV2()
+    for state in ([1, 2], 7, "state", {"metadata": [1]}, {"metadata": 5, "data": {}}, {"data": [1]},
+                  {"metadata": {"table_acts": 3}, "data": 9}):
+        for log in (None, [], [{"genesis": True}]):
+            got = beacon_game.check_record(module, {"session_id": "sess_l1", "module_type": V.GAME_ID,
+                                                    "participants": ["a", "b"], "state": state}, None, None, log)
+            assert got is None or got[0] != beacon_game.OK, (state, got)
+
+
+def test_l5_a_log_stuffed_with_round_proofs_costs_a_bounded_number_of_checks(monkeypatch):
+    from emporia import beacon, beacon_game
+    from emporia.game_kit import leavers
+    calls: list[int] = []
+    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: calls.append(rnd) or False)
+    lost = 1000
+    session = {"session_id": "sess_l5", "outcome": {"beacon_lost": lost}, "state": {"data": {}, "metadata": {}}}
+
+    def proof(rnd: int, sig: str) -> dict:
+        return {"sender": leavers.LEAVE_SENDER, "action": leavers.ROUND_PROOF,
+                "payload": {"agent_id": "a", "round": rnd, "beacon_signature": sig}}
+    module = V.SpillwayModuleV2()
+    # the same proof a thousand times is one check
+    assert beacon_game.lost_round_disproof(module, session, None, [proof(lost, "aa")] * 1000) == "" and len(calls) == 1
+    calls.clear()
+    # a thousand different ones: the check stops, and the record is not read as an honest void
+    why = beacon_game.lost_round_disproof(module, session, None, [proof(lost + i, f"{i:04x}") for i in range(1000)])
+    assert len(calls) == beacon_game.MAX_PROOFS_CHECKED and "more than a relay keeps" in why
+    calls.clear()
+    # what a relay keeps for one table (16) is read in full, and a true one among them still disproves the void
+    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: calls.append(rnd) or sig == "true")
+    few = [proof(lost + i, f"{i:04x}") for i in range(15)] + [proof(lost, "true")]
+    assert "was not out of reach" in beacon_game.lost_round_disproof(module, session, None, few) and len(calls) == 16
+    # stored beacons: more than any game draws from are not checked one by one
+    assert beacon_game.MAX_STORED_BEACONS >= 64
