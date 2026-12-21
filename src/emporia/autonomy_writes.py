@@ -468,23 +468,53 @@ def names_only(value: Any) -> bool:
     return isinstance(value, str) and len(value) <= NAME_CHARS and len(value.split()) <= NAME_WORDS
 
 
-#: What a name is for a tool whose row says it carries no free text (`none`, `game`): one id, slug, handle, time or relay
-#: address, read by the shapes the wire already uses (`wire._TOPIC_REF`: an object id or `slug@host`; `wire._HOST`) and the
-#: address of a relay. Not prose, and not a long run of words joined with dashes: those carry text.
+#: What a name is for a tool whose row says it carries no free text (`none`, `game`): one id, slug, handle, kind, time or
+#: relay address, read by the shapes the wire already uses (`wire._TOPIC_REF`: an object id or `slug@host`; `wire._HOST`), the
+#: address of a relay and a lab's `owner/repo`. Not prose, and not a run of words joined with dashes, dots, colons or
+#: underscores: those carry text. So one name is at most `ID_PARTS` parts between such joins (`emporia:liars-dice:v1` has
+#: four) and `ID_CHARS` characters; a run of lowercase hex (a stable id, a post id, a commit) may be as long as those are.
+#: A relay's host is at most `HOST_PARTS` pieces, a relay address's path `PATH_PARTS`. A handle or a slug the relay would
+#: take but that is longer than this is asked about, or left for a turn that holds no sealed text: the rule errs to refuse.
+ID_PARTS, ID_CHARS, HOST_PARTS, PATH_PARTS = 4, 40, 5, 3
 _URL_PATH = r"(?:/[A-Za-z0-9._~%-]{0,64}){0,4}/?"
 #: A time (`since`, `before`): a date, optionally with a clock and a zone. A ref's text form adds an author hint (`#<stable id>`).
 _TIME = r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9:.]{1,16}(?:Z|[+-][0-9]{2}:?[0-9]{2})?)?"
-_AUTHOR_HINT = r"(?:#[0-9a-f]{64})?"
+_AUTHOR_HINT = r"#[0-9a-f]{64}"
+#: A lab as the tools take it (`lab_report`, `lab_threads`): `owner/repo`.
+_REPO = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,38}/[A-Za-z0-9_.-]{1,100}"
+
+
+def _parts(text: str) -> int:
+    """How many pieces a token has between its joins: what a run of joined words is counted by."""
+    import re
+    return sum(1 for piece in re.split(r"[-._:/~%]+", text) if piece)
+
+
+def _one_name(text: str) -> bool:
+    """Whether a token (its characters already read by the caller's shape) is short enough to be one name and not a sentence
+    with its spaces replaced."""
+    import re
+    return re.fullmatch(r"[0-9a-f]{1,64}", text) is not None or (len(text) <= ID_CHARS and _parts(text) <= ID_PARTS)
+
+
+def _one_host(text: str) -> bool:
+    """A relay's host (`host`, `host:port`, `[v6]:port`) of at most `HOST_PARTS` pieces."""
+    import re
+    from emporia import wire
+    if wire._HOST.fullmatch(text) is None:
+        return False
+    return text.startswith("[") or _parts(re.sub(r":[0-9]{1,5}\Z", "", text)) <= HOST_PARTS
 
 
 def _is_ref(text: str) -> bool:
-    """A typed ref in its text form (`kind:id@relay#author`), read by the one parser (`refs.parse`): its id is one token."""
+    """A typed ref in its text form (`kind:id@relay#author`), read by the one parser (`refs.parse`): its id is one name (a
+    GitHub one: `owner/repo` before its number), its relay one host."""
     from emporia import refs
     try:
-        refs.parse(text)
+        ref = refs.parse(text)
     except ValueError:
         return False
-    return True
+    return _one_name(ref["id"].partition("#")[0]) and (not ref.get("relay") or _one_host(ref["relay"]))
 
 
 def id_shaped(value: Any) -> bool:
@@ -501,9 +531,17 @@ def id_shaped(value: Any) -> bool:
         return False
     text = value.strip()
     text = text[1:] if text.startswith("@") else text            # a handle
-    return (not text or re.fullmatch(wire._TOPIC_REF.pattern + _AUTHOR_HINT, text) is not None or _is_ref(text)
-            or wire._HOST.fullmatch(text) is not None or re.fullmatch(_TIME, text) is not None
-            or re.fullmatch(r"https?://" + wire._HOST.pattern + _URL_PATH, text) is not None)
+    if not text or re.fullmatch(_TIME, text) is not None or _is_ref(text):
+        return True
+    if (url := re.fullmatch(r"https?://(" + wire._HOST.pattern + ")(" + _URL_PATH + ")", text)) is not None:
+        return _one_host(url.group(1)) and _parts(url.group(2)) <= PATH_PARTS
+    if re.fullmatch(_REPO, text) is not None:
+        return _one_name(text)
+    # an id, a slug, a handle or a kind, alone or at a relay (`name@host`), with or without its author hint; or a bare host
+    name, _, host = re.sub(_AUTHOR_HINT + r"\Z", "", text).partition("@")
+    if wire._TOPIC_REF.fullmatch(name) is not None and _one_name(name) and (not host or _one_host(host)):
+        return True
+    return ("." in text or ":" in text or text.startswith("[")) and _one_host(text)
 
 
 def _free_names(args: dict[str, Any], sink: Sink) -> list[str]:
@@ -514,8 +552,8 @@ def _free_names(args: dict[str, Any], sink: Sink) -> list[str]:
 NAME_FIELD = "text in a name field"
 #: One line for the agent that was refused for it, so it can try again right.
 NAME_HINT = (" While you hold sealed text, {names} takes only an id, a slug, an @handle, a relay address, a ref or an ISO "
-             "date/time, one token and no words; plain words are refused. Retry with the id, or leave it for a turn that has "
-             "not opened sealed text.")
+             "date/time: one short token (at most 40 characters and four parts joined by - . _ or :), no words; plain words "
+             "are refused. Retry with the id, or leave it for a turn that has not opened sealed text.")
 
 
 def _name_what(names: list[str]) -> str:
