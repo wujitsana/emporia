@@ -3319,6 +3319,7 @@
 {"text":"/config.yaml"}
 {"text":" && ls"}
 {"text":"machines"}
+{"text":"pause"}
 {"text":"place"}
 {"text":" /tmp/k"}
 {"text":"python3 -c \"print(open('"}
