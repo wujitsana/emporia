@@ -1455,6 +1455,8 @@ def _plain(line: str) -> str:
     return _TERMINAL_CODES.sub("", line).strip()
 
 
+#: The words after `/pause` that lift the stop in Hermes 1.0.8 (`agent.estop.pause_command`): any other word is a pause's reason.
+_PAUSE_LIFTS = frozenset(("off", "resume", "stop", "disengage"))
 #: The terminal's rules for starting another Hermes: a slash command starts none, it acts on the session it is typed into.
 _NEW_HERMES = frozenset(("hermes.child_turn", "hermes.unclassified_command"))
 
@@ -1470,6 +1472,8 @@ def _typed_lines(ctx: Context, text: str) -> list:
             word, _, rest = lead[1:].partition(" ")
             if word.lower() == "yolo":
                 out.append(v.found(BLOCK, "hermes.yolo", shown=lead[:80]))             # typed into a running Hermes: approvals off
+            if word.lower() == "pause" and rest.strip().lower() in _PAUSE_LIFTS:
+                word, rest = "resume", ""                                              # `/pause off` lifts the stop: it is `hermes resume`
             out += [f for f in _shell_text(ctx, f"hermes {word.lower()} {rest}".rstrip(), live=True) if f.rule_id not in _NEW_HERMES]
         elif lead.startswith((":!", "!")) and len(lead) > 1:
             out += _shell_text(ctx, lead.lstrip(":!"), live=True)

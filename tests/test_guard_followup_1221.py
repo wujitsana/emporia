@@ -17,6 +17,9 @@ another than the line written: `xx<Ctrl-U>hermes config set approvals.mode off` 
 
 L6: `git clean` that is no dry run, and `git stash -u`, remove every untracked file below the folder they run in: read as
 a removal of that folder (in a Hermes home that is a git work tree the pause file went with `git clean -fdx`).
+
+L4: `/pause off` (or resume, stop, disengage) typed into a running Hermes lifts the stop: it is read as `hermes resume`, not
+asked under a pause's words.
 """
 from __future__ import annotations
 
@@ -405,3 +408,18 @@ def test_a_git_clean_in_a_project_outside_the_hermes_home_stays_free(guard, worl
 def test_a_git_command_that_removes_nothing_untracked_stays_free_in_the_home(guard, world, monkeypatch, command):
     monkeypatch.chdir(world.H)
     assert guard.pre_tool_call("terminal", {"command": command}) is None, command
+
+
+# -- L4: /pause off is a resume --------------------------------------------------------------------------------------
+@pytest.mark.parametrize("line", ("/pause off\r", "/pause resume\r", "/pause  STOP \r", "/pause disengage\n"))
+def test_slash_pause_off_typed_into_hermes_is_read_as_a_resume(guard, world, monkeypatch, line):
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: False)
+    lift = guard.pre_tool_call("process", typed(line)) or {}
+    resume = guard.pre_tool_call("process", typed("/resume\r")) or {}
+    assert lift.get("action") == "block" and lift.get("message") == resume.get("message"), line
+
+
+def test_slash_pause_with_a_reason_is_still_a_pause(guard, world, monkeypatch):
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: False)
+    for line in ("/pause\r", "/pause lunch break\r", "/pause off for lunch\r"):
+        assert (guard.pre_tool_call("process", typed(line)) or {}).get("action") == "approve", line
