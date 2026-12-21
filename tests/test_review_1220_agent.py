@@ -339,3 +339,23 @@ def test_a3_a_well_shaped_store_reads_as_before(folder):
     store = S.read(folder)
     assert not store.get("broken") and store["self_change"] == "all"
     S._cache.clear()
+
+
+# ── A5: the bridge's notice lines have a stream of their own; whatever else prints goes to the log ───────────────
+
+def test_a5_only_the_notice_stream_reaches_the_adapter():
+    import subprocess
+    import sys
+    code = ("import os, subprocess, sys\n"
+            "from emporia.plugins.platforms.emporia import bridge\n"
+            "out = bridge.notice_stream()\n"
+            "print('{\\\"v\\\":1,\\\"control\\\":\\\"wake\\\",\\\"mode\\\":\\\"open\\\",\\\"allowed\\\":[\\\"*\\\"]}')\n"
+            "sys.stdout.flush()\n"
+            "os.write(1, b'raw to fd 1\\n')\n"
+            "subprocess.run([sys.executable, '-c', 'print(\\\"from a child\\\")'], check=True)\n"
+            "out.write('{\\\"v\\\":1,\\\"text\\\":\\\"notice\\\"}\\n')\n"
+            "out.flush()\n")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=True)
+    assert done.stdout == '{"v":1,"text":"notice"}\n', done.stdout
+    for stray in ('"control":"wake"', "raw to fd 1", "from a child"):
+        assert stray in done.stderr, (stray, done.stderr)

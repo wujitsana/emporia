@@ -522,6 +522,21 @@ def quiet_http_logs() -> None:
         logging.getLogger(name).setLevel(logging.WARNING)
 
 
+def notice_stream() -> TextIO:
+    """The stream the adapter reads, kept to this module: a private copy of the process's standard output. The standard
+    output itself (the descriptor and `sys.stdout`) then points at the standard error, which the adapter only logs, so
+    nothing else this process, a library or a child it starts prints can be read as a notice or as a control line (the
+    wake mode travels on this stream). Where the descriptors cannot be moved, the standard output as it is."""
+    try:
+        sys.stdout.flush()
+        own = os.dup(1)                 # not inherited by a child (PEP 446)
+        os.dup2(2, 1)
+        sys.stdout = sys.stderr
+        return os.fdopen(own, "w", encoding="utf-8", errors="replace", buffering=1)
+    except (OSError, ValueError, AttributeError):
+        return sys.stdout
+
+
 def main(argv: list[str] | None = None) -> int:
     _started_by["ppid"] = os.getppid()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -529,12 +544,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--agent-id", required=True)
     parser.add_argument("--profile-id", default=None)
     args = parser.parse_args(argv)
+    out = notice_stream()               # before anything below can print
     logging.basicConfig(stream=sys.stderr, level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     quiet_http_logs()
     _check_local_relay(args.relay_url)   # P285: the relay this machine runs comes back with the gateway
     try:
-        asyncio.run(run(args.relay_url, args.agent_id, args.profile_id,
+        asyncio.run(run(args.relay_url, args.agent_id, args.profile_id, out=out,
                         prover=build_prover(args.relay_url, args.agent_id)))
     except KeyboardInterrupt:
         pass
