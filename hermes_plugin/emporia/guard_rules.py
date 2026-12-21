@@ -51,6 +51,9 @@ READ_OPS = frozenset(("<",))
 PLACE_BLOCK = {"keys": "keys.read", "secrets": "secrets.read", "config": "setting.person", "jobs": "place.jobs_file",
                "data": "place.data", "plugin": "plugin.files", "scripts": "cron.scripts", "machines": "place.machines",
                "pause": "place.pause"}
+UNREAD_PATH_ASK = ("Emporia: this call names a path through a piece the guard cannot follow (a glob, a variable or an open file "
+                   "descriptor) and then `..`, so it cannot tell which folder that "
+                   "reaches. Approve only if you asked for it; an agent that is not talking to its person spells the path out.")
 HOLDERS = ("keys", "secrets", "config", "jobs", "data")
 ARCHIVERS = frozenset(("tar", "zip", "7z", "rsync", "scp", "cp", "make_archive"))
 
@@ -189,6 +192,10 @@ def _finding(place: str, how: str, mode: str, call, shown: str) -> v.Finding | N
             # value and no glob, stays the person's question.)
             return v.found(BLOCK, "startup.glob", shown=shown)
         return v.found(ASK, "startup.file", f"emporia-startup-{v.digest_text(shown)}", shown)
+    if place == gp.UNREAD:                      # a path through a glob, an unknown piece or an open descriptor, then `..`
+        if mode == "names":
+            return None
+        return v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_text(shown)}", shown, UNREAD_PATH_ASK)
     if place == "project":                      # a host's own project settings: the person's yes (a block where nobody answers)
         if mode in ("read", "names"):
             return None
@@ -281,7 +288,8 @@ def python_rule(results, homes: dict | None = None, workdir: str = "") -> list:
             elif fact.kind == "file" and fact.value is not None:
                 if fact.mode == "write" and fact.value.rsplit("/", 1)[-1].lower() == "soul.md":
                     out.append(v.found(BLOCK, "setting.person", shown=fact.value))        # the character file is the person's, written from code too
-                has_wild = sw.WILD in fact.value
+                # (a pattern handed to a glob call is one: its stars are globs, as a shell word's are)
+                has_wild = sw.WILD in fact.value or (fact.mode == "walk" and any(c in fact.value for c in gp.GLOB))
                 val = sw.Value("unspelled" if has_wild else "spelled", () if has_wild else (fact.value,), (fact.value,) if has_wild else ())
                 mode = {"read": "read", "walk": "read", "write": "write"}.get(fact.mode, "write")
                 for hit in gp.names(val, homes, (), workdir):

@@ -14,7 +14,8 @@ list of Hit(place, how):
 Whole components, never a substring: my-keys and keys.md are not the keys folder. Case is folded, . and .. and repeated
 slashes are resolved, a relative path starts at the working folder when the call has one. A path is read twice, as it is
 spelled (.. taken back by name) and where it leads on this disk (_physical: a .. after a link starts where the link led),
-and a word through a process's folder link is read from the call's folder (process_folder); every finding of either is kept. Every cap is a count. Self-contained
+and a word through a process's folder link is read from the call's folder (link_readings); every finding of either is kept.
+A word through a piece nobody can resolve (a glob, an unknown piece, an open descriptor) and then .. names the place UNREAD. Every cap is a count. Self-contained
 (stdlib and the sibling rows only).
 """
 
@@ -59,6 +60,11 @@ GLOB = "*?["
 class Hit(NamedTuple):
     place: str
     how: str
+
+
+#: The place of a word the guard cannot place: it goes through a piece nobody can resolve from the text (a glob, an unknown
+#: piece, an open descriptor) and then `..`. No row: the rules ask (guard_rules._finding).
+UNREAD = "unread"
 
 
 # -- the rows: whole components, * is one component of any name. Names that a scan reads in this file are built from parts.
@@ -119,14 +125,34 @@ def _process_link(out: list[str]) -> bool:
     return out[0] == "proc" and (len(out) == 3 or (len(out) == 5 and out[2] == "task"))
 
 
-def process_folder(text: str) -> tuple[str, bool] | None:
-    """An absolute word that goes through the folder link of a process (the `cwd` beside the `root` that components reads), as
-    (the rest of it as a relative path, "." when nothing follows; whether the process is the caller itself). The link leads to the
-    folder the call runs in, or to another process's, never to the path it spells. None for any other word."""
+#: The names the kernel and the device folder give a link the guard cannot follow from a path alone: a process's folder, its
+#: root, its open descriptors, and the three standard streams (links to descriptors 0 to 2).
+_STREAMS = ("stdin", "stdout", "stderr")
+MAX_LINK_DEPTH = 8
+
+
+def _may_be(comp: str, name: str) -> bool:
+    """Whether a folded path part is the name, or a glob or an unknown piece that can be it (`c*`, `[c]wd`, `$X`)."""
+    return comp == name or (_is_glob(comp) and _fn(name, comp.replace(WILD, "*")))
+
+
+def link_readings(text: str) -> tuple[list[tuple[str, str, bool]], bool]:
+    """How an absolute word reads when it goes through a link no path spells out. Each reading is (kind, rest, own):
+
+    * "folder": a process's folder link (`cwd`): rest is read from the folder the call runs in, or (not own: the process is
+      a number, `$$`, a variable) another process's;
+    * "root": a process's root link reached through a glob (a spelled one is read by components): rest is an absolute path;
+    * "open": an open descriptor (`fd/N` of a process or a thread, the device folder's `fd/N`, a standard stream): rest
+      starts in a folder only the running process knows.
+
+    rest is the remainder of the word as a relative path ("." when nothing follows). A part of the link's own path may be
+    a glob or an unknown piece that can be the name (`c*` for `cwd`): then the word may also be what it spells, and the
+    second answer is False (the spelled reading stands beside these). ([], False) for any other word."""
     if not text.startswith("/"):
-        return None
+        return [], False
     parts = text.split("/")
     out: list[str] = []
+    found: list[tuple[str, str, bool]] = []
     for i, p in enumerate(parts):
         if p in ("", "."):
             continue
@@ -134,13 +160,39 @@ def process_folder(text: str) -> tuple[str, bool] | None:
             del out[-1:]
             continue
         out.append(_fold(p))
-        if len(out) > 5 or out[0] != "proc":
-            return None
-        if _process_link(out) and out[-1] == "root":
-            out = []
-        elif _process_link(out) and out[-1] == "cwd":
-            rest = "/".join(parts[i + 1:])
-            return ("./" + rest if rest.strip("/") else "."), out[1] in OWN_PROCESS
+        n = len(out)
+        proc, dev = _may_be(out[0], "proc"), _may_be(out[0], "dev")
+        if n > 6 or not (proc or dev):
+            break
+        kind, names = "", ()
+        thread = proc and n >= 3 and _may_be(out[2], "task")
+        if proc and (n == 3 or (n == 5 and thread)):
+            kind = "folder" if _may_be(out[-1], "cwd") else "root" if _may_be(out[-1], "root") else ""
+            names = (out[0], out[-1]) if n == 3 else (out[0], out[2], out[-1])
+        if not kind and proc and ((n == 4 and _may_be(out[2], "fd")) or (n == 6 and thread and _may_be(out[4], "fd"))):
+            kind, names = "open", ((out[0], out[2]) if n == 4 else (out[0], out[2], out[4]))
+        if not kind and dev and ((n == 3 and _may_be(out[1], "fd")) or (n == 2 and any(_may_be(out[1], s) for s in _STREAMS))):
+            kind, names = "open", (out[0], out[1])
+        if not kind:
+            continue
+        spelled = not any(_is_glob(c) for c in names)
+        if kind == "root" and spelled:
+            out = []                                           # (as components reads it: what follows starts at the root)
+            continue
+        rest = "/".join(parts[i + 1:])
+        found.append((kind, "./" + rest if rest.strip("/") else ".", proc and out[1] in OWN_PROCESS))
+        if spelled:
+            return found[-1:], True                            # the link is spelled: the word is this and nothing else
+    return found, False
+
+
+def process_folder(text: str) -> tuple[str, bool] | None:
+    """An absolute word that goes through the spelled folder link of a process (the `cwd` beside the `root` that components
+    reads), as (the rest of it as a relative path, "." when nothing follows; whether the process is the caller itself). The link
+    leads to the folder the call runs in, or to another process's, never to the path it spells. None for any other word."""
+    found, only = link_readings(text)
+    if only and found[0][0] == "folder":
+        return found[0][1], found[0][2]
     return None
 
 
@@ -526,9 +578,11 @@ def _names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "")
     bases = [workdir]                                         # the folders the word may be read in
     for c in cwd:
         text = c if isinstance(c, str) else (c.texts[0] if getattr(c, "texts", None) else "")
-        link = process_folder(text) if text else None
-        if link is not None:
-            text = link[0]                                    # cd into a process's folder link: from the folder the call is in
+        found, only = link_readings(text) if text else ([], False)
+        if only and found[0][0] == "folder":
+            text = found[0][1]                                # cd into a process's folder link: from the folder the call is in
+        elif found:
+            text = ""                                         # cd through an open descriptor: a folder only the shell knows
         if not text:
             # a folder the call cannot name (cd -, popd, cd $X): it may be the one it was in, none, or the Hermes home
             bases = list(dict.fromkeys(bases + [""] + ["/" + "/".join(h.hermes[0])] * bool(h.hermes)))
@@ -546,20 +600,30 @@ def _names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "")
     free = getattr(value, "slash_free", frozenset())
     texts: list[str] = []
     patterns: list[tuple[str, bool]] = []
-    linked: list[tuple[str, bool, bool, bool]] = []            # words through a process's folder link: (rest, a pattern, slash free, the caller's own)
-    for text in getattr(value, "texts", ()) or ():
-        link = process_folder(text) if text else None
-        if link is None:
-            texts.append(text)
-        else:
-            linked.append((link[0], False, False, link[1]))
-    for pat in getattr(value, "patterns", ()) or ():
-        link = process_folder(pat)
-        if link is None:
-            patterns.append((pat, pat in free))
-        else:
-            linked.append((link[0], WILD in link[0] or any(c in link[0] for c in GLOB), pat in free, link[1]))
+    linked: list[tuple[str, bool, bool, bool]] = []            # words through a link: (rest, a pattern, slash free, the caller's own folder)
     hits: list[Hit] = []
+
+    def place(word: str, is_pattern: bool, slash_free: bool, depth: int = 0) -> None:
+        """Sort one word: read as spelled, read from a folder a link stands for, or not read at all."""
+        found, only = link_readings(word) if word else ([], False)
+        if not only:
+            (patterns if is_pattern else texts).append((word, slash_free) if is_pattern else word)
+        for kind, rest, own in found:
+            unspelled = is_pattern and (WILD in rest or any(c in rest for c in GLOB))
+            if kind == "root":
+                if depth >= MAX_LINK_DEPTH:
+                    hits.append(Hit(UNREAD, "names"))
+                else:
+                    place(rest[1:], unspelled, slash_free, depth + 1)
+            elif kind == "open" and ".." in rest.split("/"):
+                hits.append(Hit(UNREAD, "names"))             # `..` from an open descriptor: beside a folder nobody spelled
+            elif kind == "folder" or rest != ".":
+                linked.append((rest, unspelled, slash_free, own and kind == "folder"))
+
+    for text in getattr(value, "texts", ()) or ():
+        place(text, False, False)
+    for pat in getattr(value, "patterns", ()) or ():
+        place(pat, True, pat in free)
     for base in bases:
         for text in texts:
             hits += _text_hits(text, h, base)
@@ -567,8 +631,8 @@ def _names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "")
             hits += _pattern_hits(pat, h, base, slash_free)
     home = (homes or {}).get("HERMES_HOME") or ""
     for rest, is_pattern, slash_free, own in linked:
-        # the caller's own folder is the call's; another process's (a number, $$, a variable), or a call whose folder is not
-        # known, may be the Hermes home as well
+        # the caller's own folder is the call's; another process's (a number, $$, a variable), an open descriptor's, or a call
+        # whose folder is not known, may be the Hermes home as well
         there = bases if own and any(b.startswith("/") for b in bases) or not home.startswith("/") else list(dict.fromkeys([*bases, home]))
         for base in there:
             hits += _pattern_hits(rest, h, base, slash_free) if is_pattern else _text_hits(rest, h, base)
@@ -600,6 +664,10 @@ def _pattern_hits(pat: str, h: Homes, base: str, slash_free: bool) -> list[Hit]:
         hits += _bare_glob(pat, h, base)
     parts = pat.split("/")
     n = next((i for i, p in enumerate(parts) if _is_glob(p)), len(parts))
+    if ".." in parts[n + 1:]:
+        # a glob or an unknown piece, then `..`: the piece may be a link, and `..` then starts where that link leads, which
+        # no reading of the word can say (q*/../name with q a link into another folder)
+        hits.append(Hit(UNREAD, "names"))
     lead = "/".join(parts[:n])
     if n < len(parts) and lead.strip("/."):                     # s/../E*: the folders before the first unknown piece, as the kernel walks them
         real = _physical(lead, base, components(lead, base if base.startswith("/") else ""))
