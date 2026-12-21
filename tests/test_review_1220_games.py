@@ -3,7 +3,10 @@
 Integrity H1: a relay-served clock field (`turn_started_at`), limit or count must never make a client send its kept
 secret. A Spillway v2 timeout is shown to a client only by what the players signed (the round the last signed drop named,
 the move limit in the settings this client signed) on this machine's own beacon clock; Bargain's "decline of the last
-offer" reads the signed count; and once a secret has been put into a reveal, the seat sends no other act of the game."""
+offer" reads the signed count; and once a secret has been put into a reveal, the seat sends no other act of the game.
+
+Every test plays under the real round rules (the `beacon_chain` fixture, tests/beacon_chain.py): true signatures, and one
+clock that stands still until a test moves it, so the timing tests are exact."""
 
 from __future__ import annotations
 
@@ -12,22 +15,35 @@ import hashlib
 import time
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from emporia import game_settings, rand, rand_client, rand_game, rand_moves, signed_end, turn_witness
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, SessionState, load_bundled_modules
 from emporia.modules import bargain as BG
 from emporia.modules import spillway_v2 as V
+from tests import beacon_chain as chains
 
 load_bundled_modules()
 NONCE = bytes([9]) * 32
 SECRETS = {"a": bytes([1]) * 32, "b": bytes([2]) * 32}
-NOW_ROUND = rand.round_at(time.time())
-FIRST = NOW_ROUND - 50              # the table's own round, long published
-AHEAD = NOW_ROUND + 8               # a round a move may name now
+FIRST_BACK = 50                     # the table's own round is this many rounds back: long published
+AHEAD_BY = 8                        # a round a move may name now is this many rounds ahead
+
+# every test plays on the test beacon: the real round rules, true signatures, one clock the test moves
+pytestmark = pytest.mark.usefixtures("beacon_chain")
 
 
 def _now() -> int:
-    """The round now, read when a test compares with it (NOW_ROUND is read once, at import: minutes old in a long run)."""
-    return rand.round_at(time.time())
+    """The round now by the chain's clock (it stands still until a test moves it with `advance` / `to_round`)."""
+    return chains.active().round()
+
+
+def _first() -> int:
+    return _now() - FIRST_BACK
+
+
+def _ahead() -> int:
+    return _now() + AHEAD_BY
 
 
 LIMIT = 600
@@ -35,8 +51,9 @@ SIGNED = {"move_time_limit_s": LIMIT}
 KEY = game_settings.SIGNED_SETTINGS_KEY
 
 
-def _sig(round_no: int) -> bytes:
-    return hashlib.sha256(b"sig%d" % round_no).digest()
+def _sig(round_no: int) -> str:
+    """The chain's true signature of a round, as hex."""
+    return chains.active().sig(round_no)
 
 
 def _gate_of(state: SessionState) -> tuple[str, int | None, list[int]]:
@@ -53,12 +70,12 @@ def _midway() -> tuple[V.SpillwayModuleV2, SessionState]:
     """Three drops in, the play still on (a table round whose opening is won that early is passed over)."""
     for shift in range(60):
         module = V.SpillwayModuleV2()
-        first = FIRST + shift
+        first = _first() + shift
         commits = {p: {"hash": rand.commit_hash(s, NONCE), "beacon_round": first, "seat": i}
                    for i, (p, s) in enumerate(SECRETS.items())}
         state = module.initial_state(list(SECRETS), {"rand": {"scope": "sess_x", "commits": commits}})
-        state = module.with_beacon(state, first, _sig(first).hex())
-        rnd = AHEAD + shift
+        state = module.with_beacon(state, first, _sig(first))
+        rnd = _ahead() + shift
         for _ in range(3):
             if state.data.get("ended"):
                 break
@@ -66,7 +83,7 @@ def _midway() -> tuple[V.SpillwayModuleV2, SessionState]:
             rnd += 1
             pl = {"channel": [c for c in free if c != gate][0], "round": rnd, "gate": gate}
             state = module.with_beacon(module.apply_action(state, SessionAction(
-                agent_id=who, action_type="drop", payload=pl)).new_state, rnd, _sig(rnd).hex())
+                agent_id=who, action_type="drop", payload=pl)).new_state, rnd, _sig(rnd))
         if not state.data.get("ended"):
             return module, state
     raise AssertionError("no round in sixty gives a board that is still open after three moves")
@@ -147,17 +164,17 @@ def test_h1_a_play_ended_by_signed_drops_needs_no_clock():
     import random
     rng = random.Random(11)
     module = V.SpillwayModuleV2()
-    commits = {p: {"hash": rand.commit_hash(s, NONCE), "beacon_round": FIRST, "seat": i}
+    commits = {p: {"hash": rand.commit_hash(s, NONCE), "beacon_round": _first(), "seat": i}
                for i, (p, s) in enumerate(SECRETS.items())}
     state = module.with_beacon(module.initial_state(list(SECRETS), {"rand": {"scope": "sess_x", "commits": commits}}),
-                               FIRST, _sig(FIRST).hex())
-    rnd = AHEAD
+                               _first(), _sig(_first()))
+    rnd = _ahead()
     while not state.data.get("ended"):
         who, gate, free = _gate_of(state)
         rnd += 1
         pl = {"channel": rng.choice([c for c in free if c != gate]), "round": rnd, "gate": gate}
         state = module.with_beacon(module.apply_action(state, SessionAction(
-            agent_id=who, action_type="drop", payload=pl)).new_state, rnd, _sig(rnd).hex())
+            agent_id=who, action_type="drop", payload=pl)).new_state, rnd, _sig(rnd))
     assert module.signed_end_problem(state.data, _entries(state), state.data["seats"]) == ""
     assert module.signed_end_problem(state.data, _entries(state)[:-1], state.data["seats"]) != ""
 
@@ -260,19 +277,20 @@ def test_h1_after_the_secret_left_no_further_drop_is_sent():
     game = MODULE_REGISTRY["emporia:spillway:v2"]
     kept = _Store({"s": "aa" * 32, "nonce": "bb" * 32, "seat": 1, "hash": "h"})
     data = {"rand": {"round": 5}, "moves": []}
-    before = rand_moves.move_plan(_served(game.MODULE_TYPE, data), "drop", {"channel": 3}, time.time(), kept, cls=game,
+    now = chains.active().wall()
+    before = rand_moves.move_plan(_served(game.MODULE_TYPE, data), "drop", {"channel": 3}, now, kept, cls=game,
                                   check=lambda: "")
     assert isinstance(before, rand_moves.Move), "before any reveal a drop goes"
-    refused = rand_moves.move_plan(_served(game.MODULE_TYPE), "reveal", {}, time.time(), kept, cls=game,
+    refused = rand_moves.move_plan(_served(game.MODULE_TYPE), "reveal", {}, now, kept, cls=game,
                                    check=lambda: "", ended=lambda rec: "the end is not signed")
     assert isinstance(refused, rand_moves.Refusal) and rand_client.SECRET_SENT not in kept.rec, "nothing left: nothing noted"
-    sent = rand_moves.move_plan(_served(game.MODULE_TYPE), "reveal", {}, time.time(), kept, cls=game,
+    sent = rand_moves.move_plan(_served(game.MODULE_TYPE), "reveal", {}, now, kept, cls=game,
                                 check=lambda: "", ended=lambda rec: "")
     assert sent == rand_moves.Move({"s": "aa" * 32, "nonce": "bb" * 32}) and kept.rec[rand_client.SECRET_SENT] is True
-    after = rand_moves.move_plan(_served(game.MODULE_TYPE, data), "drop", {"channel": 3}, time.time(), kept, cls=game,
+    after = rand_moves.move_plan(_served(game.MODULE_TYPE, data), "drop", {"channel": 3}, now, kept, cls=game,
                                  check=lambda: "")
     assert isinstance(after, rand_moves.Refusal) and "already sent your secret" in after.why
-    again = rand_moves.move_plan(_served(game.MODULE_TYPE), "reveal", {}, time.time(), kept, cls=game,
+    again = rand_moves.move_plan(_served(game.MODULE_TYPE), "reveal", {}, now, kept, cls=game,
                                  check=lambda: "", ended=lambda rec: "")
     assert isinstance(again, rand_moves.Move), "the reveal itself may be sent again (a retry)"
     assert rand_client.after_secret_problem(kept.rec, "void") == "" and rand_client.after_secret_problem({}, "drop") == ""
