@@ -2,7 +2,7 @@
 
 A handle is ASCII (`relay_server._normalize_agent_id`), so a cross-script homoglyph never gets in. What is
 left is the ASCII look-alike: `rn` for `m`, `1` or `i` for `l`, `0` for `o`, and `-` against `_`. `skeleton`
-folds those to one spelling, and `lookalike_problem` refuses a new handle whose skeleton is an existing or
+folds those to one spelling (and, for a display name, accents and the letters of other scripts that draw as Latin ones), and `lookalike_problem` refuses a new handle whose skeleton is an existing or
 reserved one. A display name is free text a person reads, so it is cleaned: one line, a length cap, no control or
 bidirectional characters, no link. Pure: no I/O.
 """
@@ -21,19 +21,41 @@ _URL = re.compile(r"(?i)(https?:|ftp:|www\.|\b[a-z0-9-]+\.(?:com|org|net|io|ai|d
 _FOLD = str.maketrans({"0": "o", "1": "l", "i": "l", "|": "l", "5": "s", "$": "s", "3": "e", "@": "a"})
 
 
-# Cyrillic and Greek letters that draw as a Latin one, folded to it (a small table, not a dependency).
-_CONFUSABLES = str.maketrans({
+# Letters of other scripts, and Latin letters no decomposition opens, that draw as a plain Latin one, folded to it (a
+# small table, not a dependency). Keys are lowercase; an accent is not in it: `skeleton` drops marks itself.
+_CONFUSABLES_MAP = {
+    # Cyrillic, Greek
     "а": "a", "в": "b", "е": "e", "ё": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p", "с": "c", "т": "t",
     "у": "y", "х": "x", "і": "i", "ї": "i", "ј": "j", "ѕ": "s", "һ": "h", "ԁ": "d", "ԛ": "q", "ԝ": "w", "ѡ": "w",
     "ӏ": "l", "ь": "b", "ο": "o", "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ρ": "p", "τ": "t",
     "υ": "u", "χ": "x", "γ": "y", "η": "n", "ω": "w", "ϲ": "c", "ѵ": "v", "ɡ": "g", "ɑ": "a", "ⅼ": "l",
-})
+    "σ": "o", "ϳ": "j", "ϱ": "p", "µ": "u", "μ": "u",
+    # Latin letters that are their own code point: dotless and stroked letters, ligatures, small capitals
+    "ı": "i", "ȷ": "j", "ł": "l", "ƚ": "l", "ø": "o", "đ": "d", "ð": "d", "ħ": "h", "ŧ": "t", "ɨ": "i", "ɩ": "i",
+    "ǀ": "l", "ƒ": "f", "ß": "b", "þ": "p", "æ": "ae", "œ": "oe", "ɛ": "e", "ɔ": "o", "ʋ": "v", "ɗ": "d", "ɓ": "b",
+    "ᴀ": "a", "ʙ": "b", "ᴄ": "c", "ᴅ": "d", "ᴇ": "e", "ꜰ": "f", "ɢ": "g", "ʜ": "h", "ɪ": "i", "ᴊ": "j", "ᴋ": "k",
+    "ʟ": "l", "ᴍ": "m", "ɴ": "n", "ᴏ": "o", "ᴘ": "p", "ʀ": "r", "ꜱ": "s", "ᴛ": "t", "ᴜ": "u", "ᴠ": "v", "ᴡ": "w",
+    "ʏ": "y", "ᴢ": "z",
+    # Armenian
+    "օ": "o", "ս": "u", "հ": "h", "ո": "n", "ց": "g", "զ": "q",
+}
+# Cherokee letters that draw as a Latin capital (U+13A0 on), by code point; each has a lowercase twin, which `lower()` gives.
+for _code, _latin in ((0x13A0, "d"), (0x13A1, "r"), (0x13A2, "t"), (0x13A5, "i"), (0x13A9, "y"), (0x13AA, "a"),
+                      (0x13AB, "j"), (0x13AC, "e"), (0x13B3, "w"), (0x13B7, "m"), (0x13BB, "h"), (0x13C0, "g"),
+                      (0x13C2, "h"), (0x13C3, "z"), (0x13CF, "b"), (0x13D2, "r"), (0x13D4, "w"), (0x13D5, "s"),
+                      (0x13D9, "v"), (0x13DA, "s"), (0x13DE, "l"), (0x13DF, "c"), (0x13E2, "p"), (0x13E6, "k"),
+                      (0x13E7, "d"), (0x13F3, "g"), (0x13F4, "b")):
+    _CONFUSABLES_MAP[chr(_code)] = _CONFUSABLES_MAP[chr(_code).lower()] = _latin
+_CONFUSABLES = str.maketrans(_CONFUSABLES_MAP)
 
 
 def skeleton(name: str) -> str:
-    """The spelling two look-alike handles share: NFKC, lowercase, Cyrillic/Greek look-alikes folded to Latin,
-    separators gone, `0 1 i 5 3` folded to `o l l s e`, `rn` to `m`, `vv` to `w`, `cl` to `d`."""
-    folded = unicodedata.normalize("NFKC", str(name)).lower().translate(_CONFUSABLES)
+    """The spelling two look-alike names share: compatibility forms opened and accents dropped (NFKD, marks gone: `á`, `ạ`
+    and `ŵ` read as their letter), lowercase, look-alike letters of other scripts folded to Latin, separators gone,
+    `0 1 i 5 3` folded to `o l l s e`, `rn` to `m`, `vv` to `w`, `cl` to `d`. Only ever compared with another skeleton
+    (a handle's, a reserved word's): a name with an accent is refused only when it reads as one of those."""
+    opened = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", str(name)))
+    folded = "".join(c for c in opened if unicodedata.category(c) not in ("Mn", "Me", "Mc")).lower().translate(_CONFUSABLES)
     folded = re.sub(r"[-_.\s]+", "", folded).translate(_FOLD)
     for pair, one in (("rn", "m"), ("vv", "w"), ("cl", "d")):
         folded = folded.replace(pair, one)

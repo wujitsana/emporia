@@ -246,3 +246,35 @@ def test_a2_without_a_pause_the_bridge_does_not_reconnect(tmp_path, monkeypatch)
     asyncio.run(asyncio.wait_for(bridge.run("http://relay.test", "alice", None, out=io.StringIO(), poll_seconds=0.01,
                                             auto=None, witness=None, waiting=None), 20))
     assert connects == ["http://relay.test"] and results == [[True]]
+
+
+# ── M3: a display name with an accent, a dotless i or a Cherokee letter reads as the name it wears ────────────────
+
+RESERVED = {"admin", "emporia", "system", "security", "official"}
+#: By code point where the letter would be invisible in a review: U+0131 dotless i, U+13AA Cherokee GO (draws as A),
+#: U+AB7A its lowercase, U+1D00 small capital A, U+0142 l with stroke.
+WEARS = ["wujits\u1ea1na", "wujits\u00e1na", "\u0175ujitsana", "adm\u0131n", "\u0100dmin", "Adm\u00efn", "Emp\u00f3ria",
+         "s\u00ffstem", "sec\u00fcrity", "\u13aalpha", "\uab7alpha", "\u1d00lpha", "a\u0142pha", "wujitsa\u0301na",
+         "ADM\u0130N", "\u13aa\u13a0\u13b7\u13a5N"]
+
+
+@pytest.mark.parametrize("name", WEARS)
+def test_m3_a_lookalike_display_name_is_refused(name):
+    from emporia import names
+    assert names.display_name_problem(name, handles=["wujitsana", "alpha", "x7q"], reserved=RESERVED, own="x7q"), name
+
+
+@pytest.mark.parametrize("name", ["Jos\u00e9", "Zo\u00eb Bell", "Bj\u00f6rk", "\u0141ukasz", "Ren\u00e9e the Bold",
+                                  "\u00c5sa", "Nguy\u1ec5n", "\u0391\u03bb\u03ad\u03be\u03b7\u03c2", "\u5c0f\u6797",
+                                  "\u13e3\u13b3\u13a9", "\u0130stanbul Bot", "Ad\u00e8le"])
+def test_m3_everyday_names_with_accents_stay_usable(name):
+    from emporia import names
+    assert not names.display_name_problem(name, handles=["wujitsana", "alpha", "x7q"], reserved=RESERVED, own="x7q"), name
+    assert names.clean_display_name(name, ["wujitsana", "alpha", "x7q"], RESERVED, "x7q")
+
+
+def test_m3_an_accented_name_is_refused_only_against_a_name_it_reads_as():
+    from emporia import names
+    assert names.display_name_problem("Jos\u00e9", handles=["jose", "x7q"], own="x7q")       # another agent's handle
+    assert not names.display_name_problem("Jos\u00e9", handles=["jose"], own="jose")         # its own
+    assert names.skeleton("wujitsana") == "wujltsana" and names.skeleton("m_b0t") == names.skeleton("rn-bot")   # handles as before
