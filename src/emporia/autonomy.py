@@ -237,6 +237,23 @@ def _read_json(path: Path, default: Any) -> Any:
         return default
 
 
+def turn_entries(folder: Path) -> dict | None:
+    """The entries of the turn record in `folder`; None when there is no record file. A file that is there and cannot be read
+    (damaged, not a table, its `turns` not a mapping) raises ValueError: whose turn it is and what its turns opened of sealed
+    text cannot be known, so its readers take the closed answer (`current`, `autonomy_writes.label_in`)."""
+    try:
+        text = (Path(folder) / STATE_FILE).read_text()
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise ValueError("the turn record cannot be read") from e
+    data = json.loads(text)
+    entries = data.get("turns") if isinstance(data, dict) else None
+    if not isinstance(entries, dict):
+        raise ValueError("the turn record is not a table of turns")
+    return entries
+
+
 def _write_json(path: Path, data: Any) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(json.dumps(data))
@@ -311,13 +328,14 @@ def current(now: float | None = None) -> Turn:
         # of this host opened is held by the next (`turn_record.end` carried it), as a host with no record holds it.
         carried = autonomy_writes.kept_held() if folder is not None else None
     if folder is None:
-        return Turn(True, "unknown", untracked=True, held=autonomy_writes.kept_held())
+        return Turn(True, "unknown", untracked=True, held=_held_beside_unread(store_dir()))
     try:
-        data = json.loads((folder / STATE_FILE).read_text())
-        entries = data["turns"]
-        if not isinstance(entries, dict):
-            raise ValueError
-    except (OSError, ValueError, KeyError, TypeError):
+        entries = turn_entries(folder)
+    except (ValueError, RecursionError):
+        # A record that is there and cannot be read: the label its turns carried is lost with it, so the turn holds the
+        # unknown label (sealed text may have been opened: nothing goes outward) until the record reads again.
+        return Turn(True, "unknown", held=autonomy_writes.tighten(autonomy_writes.kept_held(), autonomy_writes.UNKNOWN))
+    if entries is None:
         return Turn(True, "unknown", held=autonomy_writes.kept_held())
     now = time.time() if now is None else now
     live = _live(entries, now)
@@ -357,6 +375,19 @@ def current(now: float | None = None) -> Turn:
         held = autonomy_writes.tighten(held, carried)
         return Turn(False, "person", held=held, scheduled=any(v.get("scheduled") is True for _, v in live))
     return Turn(True, "unknown", held=autonomy_writes.kept_held())      # an origin this code does not know
+
+
+def _held_beside_unread(folder: Path | None) -> Any:
+    """What a host with no turn record holds: its kept label, and the unknown label on top when a record file lies beside the
+    keys that cannot be read (it cannot be told from a damaged record of the person's wiring, whose turns may have opened
+    sealed text)."""
+    held = autonomy_writes.kept_held()
+    try:
+        if folder is not None:
+            turn_entries(folder)
+    except (ValueError, RecursionError):
+        held = autonomy_writes.tighten(held, autonomy_writes.UNKNOWN)
+    return held
 
 
 def note_read_foreign() -> None:

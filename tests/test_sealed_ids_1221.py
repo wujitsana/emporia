@@ -282,3 +282,72 @@ def test_m3_answering_where_the_sealed_text_came_from_still_goes(folder):
     # and the text rule is unchanged: a real topic that is not where the text came from is still refused for its text
     out = autonomy.guard("post", {"topic": "ideas", "text": "what the room said"}, "me")
     assert _refused(out) and "name field" not in out["error"]
+
+
+# ── L7: a turn record that is there and cannot be read holds as sealed ──────────────────────────────────────────────
+
+def _damage(folder, how):
+    path = folder / autonomy.STATE_FILE
+    if how == "a folder":
+        path.mkdir()
+    else:
+        path.write_text(how)
+
+
+DAMAGED = ["{not json", "", "[]", '{"turns": []}', '{"turns": "s1"}', '{"writer": "x"}', "a folder"]
+
+
+@pytest.mark.parametrize("how", DAMAGED)
+def test_l7_an_unreadable_turn_record_is_an_unattended_turn_that_holds_sealed_text(folder, how, monkeypatch):
+    monkeypatch.setattr(W, "ASK", lambda message, title: pytest.fail("an unknown turn is refused, not asked"))
+    _damage(folder, how)
+    turn = autonomy.current()
+    assert turn.autonomous and turn.origin == "unknown" and W.holds(turn.held)
+    assert turn.held.more and not turn.held.readers, "the unknown label: nobody is a reader, no place is the one it came from"
+    out = autonomy.guard("read_feed", {"tag": SENTENCE}, "me")
+    assert _refused(out) and "name field" in out["error"], out
+    assert _refused(autonomy.guard("agent_card", {"agent": THREE_WORDS}, "me"))
+    assert "sealed text" in W.refusal(turn, "post", {"topic": TOPIC, "text": "what the room said"})
+    assert "sealed text" in W.refusal(turn, "send_dm", {"to_agent_id": HANDLE, "content": "what the room said"})
+    assert "sealed text" in W.refusal(turn, "send_room_message", {"room_id": ROOM, "content": "x"})
+    assert W.game_plan(turn, "submit_action", {"session_id": SESSION, "action_type": "bid", "say": "x"}).kept == ("say",)
+    assert autonomy.guard("read_feed", {"tag": "game.chess", "author": HANDLE}, "me") is None, "a read of real names still goes"
+
+
+@pytest.mark.parametrize("how", DAMAGED)
+def test_l7_the_hooks_reading_of_an_unreadable_record_holds_too(folder, how):
+    assert W.label_in(folder) is None, "no record: no label"
+    _damage(folder, how)
+    assert W.holds(W.label_in(folder))
+
+
+@pytest.mark.parametrize("how", DAMAGED)
+def test_l7_an_unreadable_record_beside_the_keys_of_a_host_with_no_profile_holds(folder, how, monkeypatch):
+    monkeypatch.setattr(autonomy, "data_dir", lambda: None)
+    assert autonomy.current().untracked and not W.holds(autonomy.current().held)
+    _damage(folder, how)
+    turn = autonomy.current()
+    assert turn.autonomous and turn.untracked and W.holds(turn.held)
+    assert _refused(autonomy.guard("read_feed", {"tag": SENTENCE}, "me"))
+
+
+def test_l7_no_record_and_a_readable_record_are_as_before(folder):
+    turn = autonomy.current()                                   # no file at all: unknown, and nothing held
+    assert turn.autonomous and turn.origin == "unknown" and not W.holds(turn.held)
+    assert not _refused(autonomy.guard("read_feed", {"tag": "game.chess"}, "me"))
+    (folder / autonomy.STATE_FILE).write_text(json.dumps({"turns": {}}))        # a record with no live turn
+    turn = autonomy.current()
+    assert turn.autonomous and turn.origin == "unknown" and not W.holds(turn.held)
+    assert W.label_in(folder) is None
+    _turn(folder, "rounds", label=None)                         # a live turn that opened nothing
+    assert autonomy.current().origin == "rounds" and not W.holds(autonomy.current().held)
+    _turn(folder, "rounds")                                     # and one that did: its own label, not the unknown one
+    assert autonomy.current().held == W.parse(LABEL) and W.label_in(folder) == W.parse(LABEL)
+    assert autonomy.guard("send_dm", {"to_agent_id": "f", "content": "understood"}, "me") is None
+
+
+def test_l7_a_record_that_reads_again_drops_the_unknown_label(folder):
+    _damage(folder, "{not json")
+    assert W.holds(autonomy.current().held)
+    _turn(folder, "rounds", label=None)                         # the plugin's next turn start writes the table again
+    assert not W.holds(autonomy.current().held)

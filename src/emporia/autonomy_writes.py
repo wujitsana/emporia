@@ -400,8 +400,8 @@ def label_in(folder: Any, now: float | None = None) -> Held | None:
     held = _read_kept(now, Path(folder) / HELD_FILE)[0]
     try:
         from emporia import autonomy
-        data = autonomy._read_json(Path(folder) / autonomy.STATE_FILE, {})
-        for _key, entry in autonomy._live(data.get("turns") or {}, now):
+        # a record that is there and cannot be read raises: the labels of its turns are lost with it, so the unknown one holds
+        for _key, entry in autonomy._live(autonomy.turn_entries(Path(folder)) or {}, now):
             if "held" in entry:
                 held = tighten(held, parse(entry.get("held")))
     except Exception:  # noqa: BLE001 - what cannot be read holds
