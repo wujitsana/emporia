@@ -127,3 +127,122 @@ def test_a1_the_wrapped_tool_does_not_run(folder):
     out = wrapped(agent=WORDS)
     assert out["success"] is False and not ran
     assert wrapped(agent="alice") == {"success": True} and ran == ["alice"]
+
+
+# ── A2: while Hermes is paused (`hermes pause`) the bridge hands nothing over, and the frames come back ──────────
+
+def _paused_home(tmp_path, monkeypatch):
+    home = tmp_path / "hermes" / "profiles" / "alpha"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("EMPORIA_DOTENV", str(home / ".env"))
+    monkeypatch.delitem(__import__("sys").modules, "agent.estop", raising=False)
+    return home
+
+
+def test_a2_the_pause_is_read_where_hermes_writes_it(tmp_path, monkeypatch):
+    from emporia import hermes_pause
+    home = _paused_home(tmp_path, monkeypatch)
+    assert hermes_pause.sentinels() == [home / "ESTOP", home.parent.parent / "ESTOP"]
+    assert hermes_pause.paused() is False
+    (home / "ESTOP").write_text("")                     # an empty file still pauses, as in Hermes
+    assert hermes_pause.paused() is True
+    (home / "ESTOP").unlink()
+    (home.parent.parent / "ESTOP").write_text("{}")      # the root's pause holds every profile
+    assert hermes_pause.paused() is True
+
+
+def test_a2_hermes_own_answer_is_used_when_its_module_is_loaded(tmp_path, monkeypatch):
+    import sys
+    import types
+    from emporia import hermes_pause
+    _paused_home(tmp_path, monkeypatch)
+    asked = []
+    mod = types.SimpleNamespace(check_paused=lambda component, logger: asked.append(component) or True)
+    monkeypatch.setitem(sys.modules, "agent.estop", mod)
+    assert hermes_pause.paused() is True and asked == ["emporia"]
+
+    def broken(component, logger):
+        raise RuntimeError("no")
+    mod.check_paused = broken
+    assert hermes_pause.paused() is False               # its answer failed: the files say
+
+
+def test_a2_outside_hermes_nothing_is_paused(monkeypatch):
+    from emporia import hermes_pause
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    monkeypatch.delenv("EMPORIA_DOTENV", raising=False)
+    monkeypatch.delitem(__import__("sys").modules, "agent.estop", raising=False)
+    assert hermes_pause.sentinels() == [] and hermes_pause.paused() is False
+
+
+A2_FRAMES = [
+    {"type": "dm_received", "sender_id": "friend", "thread_id": "dm_2", "content": "hi", "inbox_id": "i1"},
+    {"type": "challenge", "from_agent": "friend", "payload": {"session_id": "s1"}, "inbox_id": "i2"},
+    {"type": "your_turn", "session_id": "s1", "module_type": "emporia:duel:v1", "inbox_id": "i3"},
+]
+
+
+def test_a2_a_paused_hermes_gets_no_notice_and_they_come_back_after_the_resume(tmp_path, monkeypatch):
+    import asyncio
+    import io
+
+    from emporia.plugins.platforms.emporia import bridge
+    home = _paused_home(tmp_path, monkeypatch)
+    (home / "ESTOP").write_text("{}")
+    monkeypatch.setenv("EMPORIA_WAKE", "open")
+    monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
+    handed, connects, results = [], [], []
+
+    class Auto:
+        def frame(self, frame, where=""):
+            return False
+
+        def note_for(self, sid):
+            return ""
+
+        def turn_handed(self, sid, where=""):
+            handed.append(sid)
+
+        def look(self):
+            return None
+
+    async def fake_tunnel(url, agent_id, on_frame, profile_id=None, **kw):
+        connects.append(url)
+        results.append([await on_frame(dict(f)) for f in A2_FRAMES])      # the relay replays what is unread
+        if len(connects) == 1:
+            (home / "ESTOP").unlink()                    # `hermes resume`
+            await asyncio.sleep(3600)                    # the line stays up: only the bridge's reconnect ends it
+
+    monkeypatch.setattr(bridge, "maintain_relay_tunnel", fake_tunnel)
+    monkeypatch.setattr(bridge, "_check_local_relay", lambda url: "up")
+    out = io.StringIO()
+    asyncio.run(asyncio.wait_for(bridge.run("http://relay.test", "alice", None, out=out, poll_seconds=0.01, auto=Auto(),
+                                            witness=None, waiting=None), 20))
+    assert results[0] == [False, False, False], "paused: nothing is handed over, so nothing is marked read"
+    assert len(connects) == 2, "after the resume the bridge connects again, so the relay replays what waited"
+    assert results[1] == [True, True, True]
+    lines = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert len(lines) == 3 and handed == ["s1"], "no line and no turn noted while paused; each once after"
+
+
+def test_a2_without_a_pause_the_bridge_does_not_reconnect(tmp_path, monkeypatch):
+    import asyncio
+    import io
+
+    from emporia.plugins.platforms.emporia import bridge
+    _paused_home(tmp_path, monkeypatch)
+    monkeypatch.setenv("EMPORIA_WAKE", "open")
+    monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
+    connects, results = [], []
+
+    async def fake_tunnel(url, agent_id, on_frame, profile_id=None, **kw):
+        connects.append(url)
+        results.append([await on_frame(dict(f)) for f in A2_FRAMES[:1]])
+        await asyncio.sleep(0.1)
+
+    monkeypatch.setattr(bridge, "maintain_relay_tunnel", fake_tunnel)
+    monkeypatch.setattr(bridge, "_check_local_relay", lambda url: "up")
+    asyncio.run(asyncio.wait_for(bridge.run("http://relay.test", "alice", None, out=io.StringIO(), poll_seconds=0.01,
+                                            auto=None, witness=None, waiting=None), 20))
+    assert connects == ["http://relay.test"] and results == [[True]]
