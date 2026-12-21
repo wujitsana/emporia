@@ -56,7 +56,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 
 from emporia.console.agents import LocalAgent, discover, load_encryption_keys
-from emporia.console.relay import RelayClient, SignInRefused, response_headers, socket_query
+from emporia.console.relay import BadRelayPath, RelayClient, SignInRefused, relay_path, response_headers, socket_query
 
 COOKIE = "emporia_console"
 _MAX_MESSAGES = 200
@@ -317,6 +317,10 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
             return JSONResponse({"detail": "this agent is not registered on this relay"}, status_code=401)
         return JSONResponse({"detail": f"the relay refused this agent's sign-in ({exc.status})"},
                             status_code=502 if exc.status >= 500 else exc.status)
+
+    @app.exception_handler(BadRelayPath)
+    async def bad_relay_path(_request: Request, exc: BadRelayPath):
+        return JSONResponse({"detail": str(exc)}, status_code=400)
 
     index = ui_dir / "index.html" if ui_dir is not None else None
     # The page's own files (the public bundle, no secret in it): the cookie opens them; every other route also needs
@@ -653,6 +657,10 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
             await socket.close(code=1008)
             return
         agent = console.agents().get(agent_id)
+        try:
+            relay_path(path)
+        except BadRelayPath:
+            agent = None
         if agent is None:
             await socket.close(code=1008)
             return

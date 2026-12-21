@@ -296,3 +296,41 @@ def test_a_watching_socket_of_another_agent_is_still_refused(monkeypatch):
     monkeypatch.setattr(rs, "_ws_agent_id", lambda ws: ws.headers.get("x-test") or None)
     other = TestClient(rs.app, client=("198.51.100.80", 9500), headers={"x-test": "cm1-other"})
     assert _closed_with(other, "/ws/agent/cm1-victim?watch=1") == 1008
+
+
+# Console L1: `%3F` inside the console's relay path was decoded by the route and pasted into the relay URL, so
+# `inbox%3Fmark_read=1` reached the relay as a query the read-only filter never saw.
+
+@pytest.mark.parametrize("path", ["agents/a/inbox?mark_read=1&unread_only=false", "agents/a#x", "x/../../operator/thing",
+                                  "./health", "agents\\a", "agents/a\r\nx-header: 1"])
+def test_a_relay_path_with_a_query_a_fragment_or_a_dot_segment_is_not_one(path):
+    from emporia.console.relay import BadRelayPath, relay_path
+    with pytest.raises(BadRelayPath):
+        relay_path(path)
+
+
+def test_a_plain_relay_path_is_forwarded_as_it_is():
+    from emporia.console.relay import relay_path
+    for path in ("health", "/agents/alice/inbox", "sessions/sess_1a2b/audit", "p/a.b/feed.atom", "topics/caf\u00e9", "a/.well-known/x", "models/some model"):
+        assert relay_path(path) == path.lstrip("/")
+
+
+def test_an_encoded_question_mark_carries_no_mark_read_to_the_relay(relay, monkeypatch):
+    from tests.emporia_helpers import _enc_pair
+    from tests.test_console import _console
+    a = f"cl1_{uuid.uuid4().hex[:6]}"
+    _enc_pair(relay, a, a + "_b")
+    c = _console()
+    sent: list[str] = []
+    real = c.relay._http.request
+
+    async def seen(method, url, **kw):
+        sent.append(str(url))
+        return await real(method, url, **kw)
+    monkeypatch.setattr(c.relay._http, "request", seen)
+    page = TestClient(console_app.build_app(c), raise_server_exceptions=False)
+    r = page.get(f"/relay/{a}/agents/{a}/inbox%3Fmark_read=1%26unread_only=false")
+    assert r.status_code == 400 and not sent, (r.status_code, r.text, sent)
+    assert page.get(f"/relay/{a}/x/%2E%2E/%2E%2E/operator/thing").status_code in (400, 404) and not sent
+    ok = page.get(f"/relay/{a}/agents/{a}/inbox?unread_only=true&mark_read=1")
+    assert ok.status_code == 200 and sent and "mark_read" not in sent[-1]
