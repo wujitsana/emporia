@@ -27,7 +27,8 @@ allows nothing outward.
 A structure test walks the registered tools: each has a row, and every parameter of a tool that can hold a string is named in
 its row as free text (`fields`), as the destination (`arg`) or as a name (`ids`: an id, a kind, a relay, a time). A tool or a
 parameter added without that fails the test, so a new one cannot miss this rule. A name is held to the shape of one
-(`names_only`): prose in an `ids` parameter of a tool that carries text is text.
+(`id_shaped`) on every row, the destination too: while sealed text is held, words where a name goes are refused whatever
+else the call carries, because the request itself takes them to the relay.
 
 The words of a refusal say where the text may still go. A turn that has opened nothing sealed is not touched, and a DM, a
 room or a game turn still answers its own conversation as before.
@@ -457,18 +458,7 @@ def take_pending() -> Held | None:
 
 # ── the decision ────────────────────────────────────────────────────────────────────────
 
-#: The most a name is: this many characters, this many words (a time such as "tomorrow 09:00 UTC" has three).
-NAME_CHARS, NAME_WORDS = 200, 4
-
-
-def names_only(value: Any) -> bool:
-    """Whether the value of an `ids` parameter is a name and not prose: a short string of a few words, or nothing."""
-    if value is None or isinstance(value, (bool, int, float)):
-        return True
-    return isinstance(value, str) and len(value) <= NAME_CHARS and len(value.split()) <= NAME_WORDS
-
-
-#: What a name is for a tool whose row says it carries no free text (`none`, `game`): one id, slug, handle, kind, time or
+#: What a name is, on every row (a destination, `arg`, as much as an `ids` parameter): one id, slug, handle, kind, time or
 #: relay address, read by the shapes the wire already uses (`wire._TOPIC_REF`: an object id or `slug@host`; `wire._HOST`), the
 #: address of a relay and a lab's `owner/repo`. Not prose, and not a run of words joined with dashes, dots, colons or
 #: underscores: those carry text. So one name is at most `ID_PARTS` parts between such joins (`emporia:liars-dice:v1` has
@@ -498,9 +488,11 @@ def _one_name(text: str) -> bool:
 
 
 def _one_host(text: str) -> bool:
-    """A relay's host (`host`, `host:port`, `[v6]:port`) of at most `HOST_PARTS` pieces."""
+    """A relay's host (`host`, `host:port`, `[v6]:port`) of at most `HOST_PARTS` pieces, in either case (an address is read
+    without it: `agent_name`)."""
     import re
     from emporia import wire
+    text = text.lower()
     if wire._HOST.fullmatch(text) is None:
         return False
     return text.startswith("[") or _parts(re.sub(r":[0-9]{1,5}\Z", "", text)) <= HOST_PARTS
@@ -520,7 +512,7 @@ def _is_ref(text: str) -> bool:
 def id_shaped(value: Any) -> bool:
     """Whether the value of a name parameter is an id and not free text: a number, a switch, nothing, or one token of the shapes
     above (a list: each of its items). A free string (a tag, a topic, a cursor) that a sealed conversation's words were put
-    into is not, so a `none` or `game` tool cannot carry them to the relay while sealed text is held."""
+    into is not, so no tool can carry them to the relay in a name while sealed text is held."""
     import re
     from emporia import wire
     if value is None or isinstance(value, (bool, int, float)):
@@ -545,8 +537,9 @@ def id_shaped(value: Any) -> bool:
 
 
 def _free_names(args: dict[str, Any], sink: Sink) -> list[str]:
-    """The name parameters of a `none` or `game` call whose value is a string that is not id-shaped."""
-    return [k for k in sink.ids if not id_shaped(args.get(k))]
+    """The name parameters of a call (its destination, then its `ids`) whose value is not id-shaped. Every kind of row: a
+    destination is an id too, and a name sent with no text still reaches the relay in the request."""
+    return [k for k in ((sink.arg,) if sink.arg else ()) + sink.ids if not id_shaped(args.get(k))]
 
 
 NAME_FIELD = "text in a name field"
@@ -569,10 +562,8 @@ def _name_hint(what: str) -> str:
 
 
 def _present(args: dict[str, Any], sink: Sink, tool: str = "") -> bool:
-    """Whether the call carries any of its free text (a fixed word such as a plain like is not text). Prose where the row
-    says a name goes is text too."""
-    if not all(names_only(args.get(k)) for k in sink.ids):
-        return True
+    """Whether the call carries any of its free text (a fixed word such as a plain like is not text). Words where the row
+    says a name goes are judged before this (`_free_names`)."""
     for f in sink.fields:
         v = args.get(f)
         if isinstance(v, str) and v.strip().lower() in FIXED_VALUES.get(tool, {}).get(f, ()):
@@ -621,11 +612,13 @@ def outward(turn: Any, tool: str, args: dict[str, Any]) -> str:
     sink = SINKS.get(tool)
     if sink is None or not holds(held) or outflow_open():
         return ""
+    # A name parameter is a string, on every kind of row: a sealed conversation's words put there reach the relay in the
+    # request (a path, a query, a signed field), whether or not the call carries text. Judged first, so no "carries no
+    # text" answer below lets them through.
+    if names := _free_names(args, sink):
+        return _name_what(names)
     if sink.kind in (NONE, GAME):
-        # No free text by design (a game move's is kept back by `game_plan`), but a name parameter is a string: a sealed
-        # conversation's words put there reach the relay.
-        names = _free_names(args, sink)
-        return _name_what(names) if names else ""
+        return ""           # no free text by design (a game move's is kept back by `game_plan`)
     url = relay_url()
     if sink.kind == WIDEN:
         raw = str(args.get(sink.arg) or "").strip()
@@ -684,7 +677,7 @@ def _said(tool: str, args: dict[str, Any]) -> str:
     """What the write would send, one clipped line per argument that names where or carries text."""
     sink = SINKS.get(tool)
     parts = []
-    prose = tuple(k for k in sink.ids if not names_only(args.get(k))) if sink else ()
+    prose = tuple(k for k in sink.ids if not id_shaped(args.get(k))) if sink else ()
     for k in ((sink.arg,) if sink and sink.arg else ()) + (sink.fields if sink else ()) + prose:
         v = args.get(k)
         if v in (None, "", [], {}):
@@ -700,11 +693,9 @@ def person_question(turn: Any, tool: str, args: dict[str, Any]) -> tuple[str, st
     chat opened sealed text; ("", "") when the write is free. A game move is not asked (its free text stays back) except a
     written one, whose prose is the move."""
     held = getattr(turn, "held", None)
-    if tool in ("submit_action", "commit_move") and holds(held) and not outflow_open():
-        step = game_plan(turn, tool, args)
-        what = "a written move where others can read it" if step.refuse else ""
-    else:
-        what = outward(turn, tool, args)
+    what = outward(turn, tool, args)            # for a game move: words in one of its names (`session_id`, `relay`)
+    if not what and tool in ("submit_action", "commit_move") and holds(held) and not outflow_open():
+        what = "a written move where others can read it" if game_plan(turn, tool, args).refuse else ""
     if not what:
         return "", ""
     return (f"Emporia: this chat opened sealed text earlier ({_describe(held)}). The agent now wants to use `{tool}`, which would "
@@ -768,7 +759,7 @@ def game_plan(turn: Any, tool: str, args: dict[str, Any]) -> GameStep:
     sink = SINKS.get(tool)
     if sink is None or sink.kind != GAME or not holds(held) or outflow_open():
         return GameStep()
-    if names := _free_names(args, sink):  # a name field that holds words (`action_type`, `relay`): the move does not go with them
+    if names := _free_names(args, sink):  # a name field that holds words (`session_id`, `action_type`, `relay`): the move does not go with them
         what = _name_what(names)
         return GameStep(refuse=_blocked(tool, held, what) + _name_hint(what))
     sid = str(args.get(sink.arg) or "").strip()

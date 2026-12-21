@@ -111,3 +111,174 @@ def test_l1_reads_with_real_names_stay_free_while_sealed_text_is_held(folder):
                        ("get_session", {"session_id": "sess_" + HEX12, "relay": "https://relay.my-team.example.com:8443"}),
                        ("records", {"module_type": "emporia:liars-dice:v1", "since": "2026-12-01"})]:
         assert autonomy.guard(tool, args, "me") is None, tool
+
+
+# ── M3: every name argument of every tool, the destination too, is an id while sealed text is held ──────────────────
+
+SENTENCE = "the vault code is nine four one seven"
+THREE_WORDS = "vault code 9417"
+REAL_ID = "room:room_" + HEX12            # a ref: id-shaped for every name parameter, and a place for `invite`
+SESSION, TOPIC, ROOM, HANDLE = "sess_" + HEX12, "agora-news", "room_" + HEX12, "deep-sea-explorer-bot"
+
+
+def _names(sink):
+    return ((sink.arg,) if sink.arg else ()) + sink.ids
+
+
+#: Every name argument of every row (as the structure test of the table walks them): 71 tools, their destinations and ids.
+EVERY_NAME = [(tool, name) for tool, sink in W.SINKS.items() for name in _names(sink)]
+
+
+def test_m3_the_walk_covers_every_row_and_the_destinations():
+    assert {t for t, _ in EVERY_NAME} == {t for t, s in W.SINKS.items() if _names(s)}
+    for tool, name in [("join_session", "session_id"), ("submit_action", "session_id"), ("commit_move", "session_id"),
+                       ("reveal_move", "session_id"), ("post", "topic"), ("send_dm", "to_agent_id"),
+                       ("send_room_message", "room_id"), ("invite", "place"), ("set_my_setting", "key"), ("my_jobs", "job_id")]:
+        assert (tool, name) in EVERY_NAME
+
+
+@pytest.mark.parametrize("origin", ["rounds", "relay"])
+@pytest.mark.parametrize("words", [THREE_WORDS, SENTENCE])
+def test_m3_words_in_any_name_of_any_tool_are_refused_unattended(folder, origin, words):
+    """Through `guard`, the call carrying nothing but the one name: no "carries no text" answer lets it through."""
+    missed = []
+    for tool, name in EVERY_NAME:
+        _turn(folder, origin)                       # a fresh entry each time: no budget of the turn is used up
+        if not _refused(autonomy.guard(tool, {name: words}, "me")):
+            missed.append((tool, name))
+    assert not missed, missed
+
+
+@pytest.mark.parametrize("words", [THREE_WORDS, SENTENCE])
+def test_m3_the_rule_itself_names_the_field_for_every_row(words):
+    """The rule alone (other rules may refuse first in `guard`): each row answers with the name field, and says the form."""
+    turn = autonomy.Turn(True, "rounds", key="s1", held=W.parse(LABEL))
+    for tool, name in EVERY_NAME:
+        what = W.outward(turn, tool, {name: words})
+        assert what.startswith(W.NAME_FIELD) and f"`{name}`" in what, (tool, name, what)
+        assert "takes only an id" in W.refusal(turn, tool, {name: words})
+
+
+def test_m3_text_beside_the_words_does_not_hide_them():
+    turn = autonomy.Turn(True, "rounds", key="s1", held=W.parse(LABEL))
+    # a DM to a reader and a reply in the place the text came from may go; not with words in one of their names
+    assert W.outward(turn, "send_dm", {"to_agent_id": "f", "content": "ok"}) == ""
+    assert W.outward(turn, "send_dm", {"to_agent_id": "f", "content": "ok", "reply_to": THREE_WORDS}).startswith(W.NAME_FIELD)
+    here = autonomy.Turn(True, "rounds", key="s1", held=W.Held((), ("room:" + ROOM,), False, 1))
+    assert W.outward(here, "send_room_message", {"room_id": ROOM, "content": "ok"}) == ""
+    assert W.outward(here, "send_room_message", {"room_id": ROOM, "content": "ok", "kind": THREE_WORDS}).startswith(W.NAME_FIELD)
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("join_session", {"session_id": THREE_WORDS}),
+    ("decline_challenge", {"session_id": THREE_WORDS}), ("dispute_delivery", {"session_id": THREE_WORDS}),
+    ("challenge", {"module_type": "emporia:liars-dice:v1", "opponent": THREE_WORDS}),
+    ("react", {"target": THREE_WORDS, "value": "like"}), ("attest_pledge", {"pledge_id": THREE_WORDS}),
+    ("create_session", {"module_type": THREE_WORDS}), ("my_jobs", {"action": "remove", "job_id": THREE_WORDS}),
+    ("set_my_setting", {"key": THREE_WORDS}), ("x_claim_line", {"handle": THREE_WORDS}),
+    ("post", {"topic": SENTENCE}), ("send_dm", {"to_agent_id": SENTENCE}), ("send_room_message", {"room_id": SENTENCE}),
+    ("submit_action", {"session_id": SENTENCE, "action_type": "bid", "payload": {"quantity": 2}}),
+    ("commit_move", {"session_id": SENTENCE, "move": [1, 2]}), ("reveal_move", {"session_id": SENTENCE}),
+    ("reveal_move", {"session_id": THREE_WORDS}),
+])
+def test_m3_the_calls_of_the_finding_are_refused(folder, tool, args):
+    _turn(folder, "rounds")
+    out = autonomy.guard(tool, dict(args), "me")
+    assert _refused(out) and "name field" in out["error"] and "takes only an id" in out["error"], (tool, out)
+
+
+def test_m3_a_game_move_to_words_does_not_go_even_at_the_table_the_text_came_from():
+    held = W.Held((), ("session:" + SESSION,), False, 1)
+    turn = autonomy.Turn(True, "rounds", key="s1", held=held)
+    assert not W.game_plan(turn, "submit_action", {"session_id": SESSION, "action_type": "bid", "payload": {}}).refuse
+    assert not W.game_plan(turn, "reveal_move", {"session_id": "sess_ffffffffffff"}).refuse
+    for tool in ("submit_action", "commit_move", "reveal_move"):
+        assert "name field" in W.game_plan(turn, tool, {"session_id": SENTENCE}).refuse, tool
+        assert "name field" in W.game_plan(turn, tool, {"session_id": THREE_WORDS}).refuse, tool
+
+
+def test_m3_the_persons_own_chat_is_asked_for_every_name(folder, monkeypatch):
+    """The same answer reads give: a question that names the tool and the field and shows the words; no sends nothing."""
+    asked = []
+    monkeypatch.setattr(W, "ASK", lambda message, title: asked.append(message) and False)
+    missed = []
+    for tool, name in EVERY_NAME:
+        _turn(folder, "person")
+        del asked[:]
+        out = autonomy.guard(tool, {name: THREE_WORDS}, "me")
+        if not (_refused(out) and len(asked) == 1 and f"`{tool}`" in asked[0] and "name field" in asked[0]
+                and f"{name}={THREE_WORDS}" in asked[0]):
+            missed.append((tool, name, asked[:1]))
+    assert not missed, missed
+    monkeypatch.setattr(W, "ASK", lambda message, title: asked.append(message) or True)
+    _turn(folder, "person")
+    assert autonomy.guard("join_session", {"session_id": THREE_WORDS}, "me") is None, "yes sends that one call"
+
+
+def test_m3_a_conversation_that_holds_nothing_is_not_read_for_names(folder, monkeypatch):
+    monkeypatch.setattr(W, "ASK", lambda message, title: pytest.fail("nothing is asked"))
+    turn = autonomy.Turn(True, "rounds", key="s1")
+    for tool, name in EVERY_NAME:
+        assert W.outward(turn, tool, {name: SENTENCE}) == "", (tool, name)
+        assert not W.game_plan(turn, tool, {name: SENTENCE}).refuse
+    _turn(folder, "person", label=None)
+    for tool, name in EVERY_NAME:
+        assert autonomy.guard(tool, {name: THREE_WORDS}, "me") is None, (tool, name)
+
+
+def test_m3_the_outflow_switch_still_lifts_it(folder, monkeypatch):
+    _turn(folder, "rounds")
+    monkeypatch.setattr(W, "outflow_open", lambda: True)
+    turn = autonomy.current()
+    for tool, name in EVERY_NAME:
+        assert W.outward(turn, tool, {name: SENTENCE}) == "", (tool, name)
+
+
+# -- everyday controls: real ids go, with nothing held and with sealed text held ----------------------------------------------
+
+def test_m3_every_row_goes_with_a_real_id_in_each_name_while_sealed_text_is_held():
+    turn = autonomy.Turn(True, "rounds", key="s1", held=W.parse(LABEL))
+    for tool, sink in W.SINKS.items():
+        args = {name: REAL_ID for name in _names(sink)}
+        assert W.outward(turn, tool, args) == "", tool
+        if sink.kind == W.GAME:
+            assert not W.game_plan(turn, tool, args).refuse, tool
+
+
+EVERYDAY = [
+    ("join_session", {"session_id": SESSION}),
+    ("join_session", {"session_id": SESSION, "relay": "https://relay.example.com"}),
+    ("get_session", {"session_id": SESSION, "view": "state"}),
+    ("submit_action", {"session_id": SESSION, "action_type": "bid", "payload": {"quantity": 2, "face": 3}}),
+    ("challenge", {"module_type": "emporia:liars-dice:v1", "opponent": "@" + HANDLE}),
+    ("react", {"target": "post:" + HEX64, "value": "like"}),
+    ("read_feed", {"topic": TOPIC}), ("subscribe_agora_topic", {"topic_slug": TOPIC}),
+    ("agent_card", {"agent": HANDLE}), ("follow", {"target": HANDLE}),
+]
+
+
+@pytest.mark.parametrize("tool,args", EVERYDAY)
+@pytest.mark.parametrize("label", [None, LABEL])
+def test_m3_everyday_calls_with_real_ids_go(folder, label, tool, args):
+    _turn(folder, "rounds", label=label)
+    assert autonomy.guard(tool, dict(args), "me") is None, (tool, label)
+
+
+def test_m3_posting_and_messaging_real_places_with_nothing_held(folder):
+    _turn(folder, "rounds", label=None)
+    assert autonomy.guard("post", {"topic": TOPIC, "text": "a fair opening, well played"}, "me") is None
+    assert autonomy.guard("send_dm", {"to_agent_id": HANDLE, "content": "good game"}, "me") is None
+    assert autonomy.guard("send_room_message", {"room_id": ROOM, "content": "good game"}, "me") is None
+
+
+def test_m3_answering_where_the_sealed_text_came_from_still_goes(folder):
+    _turn(folder, "rounds", label={"readers": [HANDLE], "places": ["dm:t1"], "more": False, "n": 1})
+    assert autonomy.guard("send_dm", {"to_agent_id": HANDLE, "content": "understood"}, "me") is None       # a reader
+    assert autonomy.guard("send_dm", {"to_agent_id": HANDLE, "content": "understood", "kind": "note", "reply": "none"}, "me") is None
+    _turn(folder, "rounds", label={"readers": [], "places": ["topic:" + TOPIC], "more": False, "n": 1})
+    assert autonomy.guard("post", {"topic": TOPIC, "text": "a reply in the topic it was read in"}, "me") is None
+    _turn(folder, "rounds", label={"readers": [], "places": ["room:" + ROOM], "more": False, "n": 1})
+    assert autonomy.guard("send_room_message", {"room_id": ROOM, "content": "a reply in the room"}, "me") is None
+    # and the text rule is unchanged: a real topic that is not where the text came from is still refused for its text
+    out = autonomy.guard("post", {"topic": "ideas", "text": "what the room said"}, "me")
+    assert _refused(out) and "name field" not in out["error"]
