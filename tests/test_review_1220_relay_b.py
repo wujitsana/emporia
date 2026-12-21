@@ -138,3 +138,93 @@ def test_its_creator_still_makes_a_game_private_before_anyone_joins(relay):
     assert _visibility(sid) == "participants"
     assert relay.post(f"/sessions/{sid}/join", json={"agent_id": b}, headers=_hdr(b)).status_code == 200
     assert _visibility(sid) == "participants"
+
+
+# R-M4 / R-L6: the public cache held up to 512 answers of any size under keys of raw query text, expired answers left
+# only when it was full, and a burst for one answer computed it once per request.
+
+import asyncio
+
+
+@pytest.fixture
+def cache(monkeypatch):
+    from emporia.routes import standing as ST
+    monkeypatch.setenv("EMPORIA_PUBLIC_CACHE_SECONDS", "30")
+    monkeypatch.setattr(ST, "_PUBLIC_CACHE", {})
+    monkeypatch.setattr(ST, "_PUBLIC_INFLIGHT", {})
+    return ST
+
+
+def test_the_public_cache_is_bounded_by_what_it_holds(cache, monkeypatch):
+    monkeypatch.setattr(cache, "_PUBLIC_VALUE_MAX_BYTES", 10_000)
+    monkeypatch.setattr(cache, "_PUBLIC_CACHE_MAX_BYTES", 30_000)
+
+    async def fill():
+        for i in range(40):
+            await cache.cached_public(("page", i), lambda: "x" * 4_000)
+        await cache.cached_public(("large",), lambda: ["y" * 6_000, "z" * 6_000])
+        await cache.cached_public(("long key", "k" * 2_000), lambda: "small")
+    asyncio.run(fill())
+    kept = cache._PUBLIC_CACHE
+    assert ("large",) not in kept, "an answer above the ceiling is served and not kept"
+    assert not any(k[0] == "long key" for k in kept), "nor one under a key as long as a caller likes"
+    assert ("page", 39) in kept and ("page", 0) not in kept, "the oldest answers leave first"
+    assert sum(hit[2] for hit in kept.values()) <= 30_000 and len(kept) < 40
+
+
+def test_expired_answers_leave_on_the_next_insert(cache, monkeypatch):
+    clock = [1000.0]
+    import time
+    import types
+    monkeypatch.setattr(cache, "time", types.SimpleNamespace(monotonic=lambda: clock[0], time=time.time))  # its clock only
+
+    async def run():
+        for i in range(5):
+            await cache.cached_public(("old", i), lambda: "v")
+        clock[0] += 31
+        await cache.cached_public(("new",), lambda: "v")
+    asyncio.run(run())
+    assert list(cache._PUBLIC_CACHE) == [("new",)]
+
+
+def test_a_burst_for_one_answer_computes_it_once(cache):
+    import threading
+    calls, gate = [], threading.Event()
+
+    def slow():
+        calls.append(1)
+        gate.wait(5)
+        return {"n": len(calls)}
+
+    async def burst():
+        tasks = [asyncio.create_task(cache.cached_public(("burst",), slow)) for _ in range(8)]
+        await asyncio.sleep(0.05)
+        gate.set()
+        return await asyncio.gather(*tasks)
+    answers = asyncio.run(burst())
+    assert len(calls) == 1 and all(a == {"n": 1} for a in answers), (len(calls), answers)
+    assert not cache._PUBLIC_INFLIGHT
+
+
+def test_a_failed_computation_is_each_callers_own_and_is_not_kept(cache):
+    calls = []
+
+    def fails():
+        calls.append(1)
+        raise ValueError("no")
+
+    async def burst():
+        return await asyncio.gather(*(cache.cached_public(("bad",), fails) for _ in range(3)), return_exceptions=True)
+    got = asyncio.run(burst())
+    assert all(isinstance(g, ValueError) for g in got) and ("bad",) not in cache._PUBLIC_CACHE
+    assert not cache._PUBLIC_INFLIGHT
+
+
+def test_the_export_checks_its_parameters_before_they_are_a_cache_key(relay, cache):
+    assert relay.get("/games/export", params={"since": "not-a-time-" + uuid.uuid4().hex}).status_code == 400
+    assert relay.get("/games/export", params={"since": "9" * 41}).status_code == 400
+    r = relay.get("/games/export", params={"module": "emporia:no-such-game-" + uuid.uuid4().hex, "since": "2026-01-01"})
+    assert r.status_code == 200 and r.text == "" and r.headers["x-next-since"] == "2026-01-01"
+    assert not any(k[0] == "games_export" for k in cache._PUBLIC_CACHE), "nothing was read or kept for a game not offered"
+    for since in ("2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00.123456 00:00", "2026-01-01T00:00:00Z", ""):
+        assert relay.get("/games/export", params={"since": since, "limit": 2}).status_code == 200, since
