@@ -536,10 +536,26 @@ def id_shaped(value: Any) -> bool:
     return ("." in text or ":" in text or text.startswith("[")) and _one_host(text)
 
 
-def _free_names(args: dict[str, Any], sink: Sink) -> list[str]:
+def _free_names(args: dict[str, Any], sink: Sink, held: Any = None) -> list[str]:
     """The name parameters of a call (its destination, then its `ids`) whose value is not id-shaped. Every kind of row: a
-    destination is an id too, and a name sent with no text still reaches the relay in the request."""
-    return [k for k in ((sink.arg,) if sink.arg else ()) + sink.ids if not id_shaped(args.get(k))]
+    destination is an id too, and a name sent with no text still reaches the relay in the request. A name the held text
+    already has is its conversation's own address, not words put into a name, whatever its shape (a long handle such as
+    `my-hermes-agent-on-mac` replying in its own sealed DM, 12-21 audit): one of its readers in any name parameter, its one
+    place as the destination. Only an exact match counts, so nothing new rides in it."""
+    return [k for k in ((sink.arg,) if sink.arg else ()) + sink.ids
+            if not id_shaped(args.get(k)) and not _held_name(held, sink, k, args.get(k))]
+
+
+def _held_name(held: Any, sink: Sink, key: str, value: Any) -> bool:
+    if not holds(held) or not isinstance(value, str) or not value.strip():
+        return False
+    if agent_name(value.strip(), relay_url()) in held.readers:
+        return True
+    if key == sink.arg and sink.kind in (PLACE, WIDEN):
+        kind, _, ident = value.strip().partition(":")
+        dest = place_of("room" if sink.arg == "room_id" else "topic", value) if sink.kind == PLACE else place_of(kind, ident)
+        return _is_place(held, dest)
+    return False
 
 
 NAME_FIELD = "text in a name field"
@@ -615,7 +631,7 @@ def outward(turn: Any, tool: str, args: dict[str, Any]) -> str:
     # A name parameter is a string, on every kind of row: a sealed conversation's words put there reach the relay in the
     # request (a path, a query, a signed field), whether or not the call carries text. Judged first, so no "carries no
     # text" answer below lets them through.
-    if names := _free_names(args, sink):
+    if names := _free_names(args, sink, held):
         return _name_what(names)
     if sink.kind in (NONE, GAME):
         return ""           # no free text by design (a game move's is kept back by `game_plan`)

@@ -352,3 +352,28 @@ def test_l7_a_record_that_reads_again_drops_the_unknown_label(folder):
     assert W.holds(autonomy.current().held)
     _turn(folder, "rounds", label=None)                         # the plugin's next turn start writes the table again
     assert not W.holds(autonomy.current().held)
+
+
+# ── 12-21 audit of 22ddc61c: a long handle answers its own sealed DM ─────────────────────────────────────────────────
+LONG_HANDLE, LONG_TOPIC = "my-hermes-agent-on-mac", "notes-from-the-long-night-table"     # five and six dashed parts
+
+
+def test_a_long_handle_that_is_a_reader_answers_its_own_sealed_dm(folder):
+    _turn(folder, "rounds", label={"readers": [LONG_HANDLE], "places": ["dm:t1"], "more": False, "n": 1})
+    assert not W.id_shaped(LONG_HANDLE)                                      # the cap itself is unchanged
+    assert autonomy.guard("send_dm", {"to_agent_id": LONG_HANDLE, "content": "understood"}, "me") is None
+    assert autonomy.guard("agent_card", {"agent": LONG_HANDLE}, "me") is None
+    _turn(folder, "rounds", label={"readers": [], "places": ["topic:" + LONG_TOPIC], "more": False, "n": 1})
+    assert autonomy.guard("post", {"topic": LONG_TOPIC, "text": "a reply in the topic it was read in"}, "me") is None
+
+
+def test_a_long_name_the_held_text_does_not_have_is_still_refused(folder):
+    _turn(folder, "rounds", label={"readers": [LONG_HANDLE], "places": ["dm:t1"], "more": False, "n": 1})
+    for args in ({"to_agent_id": "my-hermes-agent-on-linux", "content": "x"},            # a long handle that is not a reader
+                 {"to_agent_id": LONG_HANDLE, "content": "x", "reply_to": "meet-me-at-the-north-gate"},   # words in another name
+                 {"to_agent_id": LONG_HANDLE + "-and-the-rest-of-the-secret", "content": "x"}):
+        out = autonomy.guard("send_dm", args, "me")
+        assert _refused(out) and W.NAME_FIELD in out["error"], args
+    _turn(folder, "rounds", label={"readers": [], "places": ["topic:" + LONG_TOPIC], "more": False, "n": 1})
+    out = autonomy.guard("post", {"topic": "the-gate-code-is-under-the-mat", "text": "x"}, "me")
+    assert _refused(out) and W.NAME_FIELD in out["error"]
