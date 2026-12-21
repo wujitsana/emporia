@@ -43,9 +43,9 @@ class BadRelayPath(ValueError):
 
 def relay_path(path: str) -> str:
     """`path` as the console forwards it to the relay, or BadRelayPath. The route hands it over decoded, and it is
-    pasted into a URL: a `?` or `#` in it would start a query the read-only filter never saw (`%3Fmark_read=1`), and a
-    `.` or `..` segment is folded by the HTTP client into another path (review 12-20 C-L1). Neither is forwarded, nor
-    a backslash or a control character; no page builds such a path."""
+    pasted into a URL: a `?` or `#` in it would start a query the read-only filter never saw (an encoded `?` then
+    `mark_read=1`), and a `.` or `..` segment is folded by the HTTP client into another path (review 12-20 C-L1).
+    Neither is forwarded, nor a backslash or a control character; no page builds such a path."""
     path = path.lstrip("/")
     if any(c in "?#\\" or ord(c) < 0x20 or ord(c) == 0x7F for c in path) \
             or any(seg in (".", "..") for seg in path.split("/")):
