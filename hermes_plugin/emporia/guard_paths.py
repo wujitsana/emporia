@@ -128,7 +128,7 @@ def _process_link(out: list[str]) -> bool:
 #: The names the kernel and the device folder give a link the guard cannot follow from a path alone: a process's folder, its
 #: root, its open descriptors, and the three standard streams (links to descriptors 0 to 2).
 _STREAMS = ("stdin", "stdout", "stderr")
-MAX_LINK_DEPTH = 8
+MAX_LINK_DEPTH = 3
 
 
 def _may_be(comp: str, name: str) -> bool:
