@@ -23,6 +23,13 @@ SECRETS = {"a": bytes([1]) * 32, "b": bytes([2]) * 32}
 NOW_ROUND = rand.round_at(time.time())
 FIRST = NOW_ROUND - 50              # the table's own round, long published
 AHEAD = NOW_ROUND + 8               # a round a move may name now
+
+
+def _now() -> int:
+    """The round now, read when a test compares with it (NOW_ROUND is read once, at import: minutes old in a long run)."""
+    return rand.round_at(time.time())
+
+
 LIMIT = 600
 SIGNED = {"move_time_limit_s": LIMIT}
 KEY = game_settings.SIGNED_SETTINGS_KEY
@@ -98,7 +105,7 @@ def test_h1_a_served_limit_does_not_shorten_the_signed_one():
     module, state = _midway()
     data = {**_served_as_timed_out(state), "move_time_limit_s": 30}
     # the last signed drop named a round 100 s ago: past a served 30 s, well inside the signed 600 s
-    recent = NOW_ROUND - 33
+    recent = _now() - 33
     assert module.signed_end_problem({**data, KEY: SIGNED}, _entries(state, recent), data["seats"]) != ""
     assert V.signed_timeout_problem({"move_time_limit_s": 30}, recent, recent) == "", "(the same round under a signed 30 s is late)"
 
@@ -107,7 +114,7 @@ def test_h1_no_signed_settings_no_timeout_reveal():
     """A machine that holds no settings it signed for the table has no limit to count from: it never reveals on a clock."""
     module, state = _midway()
     data = _served_as_timed_out(state)
-    long_ago = NOW_ROUND - 5000
+    long_ago = _now() - 5000
     assert module.signed_end_problem({**data, KEY: None}, _entries(state, long_ago), data["seats"]) != ""
     assert module.signed_end_problem(data, _entries(state, long_ago), data["seats"]) != ""
     for bad in (None, {}, {"move_time_limit_s": 5}, {"move_time_limit_s": True}, {"move_time_limit_s": "600"}):
@@ -123,9 +130,9 @@ def test_h1_a_timeout_shown_by_signed_data_and_this_machines_clock_releases_the_
     module, state = _midway()
     data = _served_as_timed_out(state)
     k = -(-LIMIT // rand.PERIOD_S)
-    late = NOW_ROUND - k - 3
+    late = _now() - k - 3
     assert module.signed_end_problem({**data, KEY: SIGNED}, _entries(state, late), data["seats"]) == ""
-    assert module.signed_end_problem({**data, KEY: SIGNED}, _entries(state, NOW_ROUND - k + 3), data["seats"]) != "", \
+    assert module.signed_end_problem({**data, KEY: SIGNED}, _entries(state, _now() - k + 3), data["seats"]) != "", \
         "three rounds short of the limit"
     # the relay's word can only add a wait: a table it serves as still on the clock is not revealed into
     on = {**state.data, "turn_started_at": datetime.now(UTC).isoformat()}
@@ -161,17 +168,17 @@ def test_h1_a_drop_that_names_an_old_round_gives_the_seat_its_whole_limit_from_w
     module, state = _midway()
     data = _served_as_timed_out(state)
     k = -(-LIMIT // rand.PERIOD_S)
-    old = NOW_ROUND - 5000
-    just_now = _entries(state, old, seen=NOW_ROUND)
+    old = _now() - 5000
+    just_now = _entries(state, old, seen=_now())
     assert "has not run out" in module.signed_end_problem({**data, KEY: SIGNED}, just_now, data["seats"])
     never = _entries(state, old)
     del never[-1][signed_end.SEEN_KEY]                      # no first sight on this machine: counted as seen now
     assert "has not run out" in module.signed_end_problem({**data, KEY: SIGNED}, never, data["seats"])
     for odd in (True, "5", 0, -3, 2.5):                     # a sight that is no round is no sight
         assert V.signed_timeout_problem(SIGNED, old, odd) != ""
-    short = _entries(state, old, seen=NOW_ROUND - k + 3)
+    short = _entries(state, old, seen=_now() - k + 3)
     assert module.signed_end_problem({**data, KEY: SIGNED}, short, data["seats"]) != "", "three rounds short of the limit"
-    seen_long_ago = _entries(state, old, seen=NOW_ROUND - k - 3)
+    seen_long_ago = _entries(state, old, seen=_now() - k - 3)
     assert module.signed_end_problem({**data, KEY: SIGNED}, seen_long_ago, data["seats"]) == "", \
         "the whole signed limit has passed since this machine saw the drop: the reveal goes"
 
