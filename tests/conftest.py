@@ -1005,6 +1005,9 @@ def beacon_chain(monkeypatch):
     try:
         yield chain
     finally:
+        # What the test patched while the chain was installed is undone first: monkeypatch was set up before the chain,
+        # so its own teardown comes after, and would put back the chain's stand-ins it saved as the "old" values.
+        monkeypatch.undo()
         chain.uninstall()
 
 
