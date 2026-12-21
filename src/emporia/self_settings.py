@@ -99,8 +99,9 @@ def read(folder: Path | None = None) -> dict[str, Any]:
             parsed = json.loads(path.read_text())
         except (OSError, ValueError):
             return _broken()
-        if not isinstance(parsed, dict):
-            return _broken()
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("values", {}), dict) \
+                or not isinstance(parsed.get("changes", []), list):
+            return _broken()        # a store whose parts have the wrong shape is a damaged one: locked, never read as empty
         _cache.update(stamp=stamp, data=_clean(parsed))
     return _cache["data"]
 

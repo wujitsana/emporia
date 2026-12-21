@@ -231,11 +231,12 @@ def add(label: str, note: str, every: str = "", at: str = "", after: str = "", e
     def apply(where: Path) -> dict[str, Any]:
         data = _read(where)
         adds = [t for t in data["adds"] if now - t < DAY]
-        if why := _count_problem(data["jobs"], adds, label):
+        lost = orphans(folder, data["jobs"])       # jobs Hermes still holds under the own name with no row here: counted, their labels taken
+        if why := _count_problem(data["jobs"], adds, label, lost):
             return _fail(why)
         hermes_id = ""
         if exact:
-            if why := _budget_problem(data["jobs"], len(orphans(folder, data["jobs"])), every_s):
+            if why := _budget_problem(data["jobs"], len(lost), every_s):
                 return _fail(why)
             # The row is written first, marked pending: a job Hermes saves and then fails to report (a timeout, a crash
             # between the two steps) is found again by its name, never lost.
@@ -352,13 +353,17 @@ def _undo(home: Path | None, hermes_id: str) -> None:
         pass
 
 
-def _count_problem(rows: list[dict[str, Any]], adds: list[float], label: str) -> str:
-    if len(rows) >= MAX_OWN_JOBS:
+def _count_problem(rows: list[dict[str, Any]], adds: list[float], label: str, lost: list[dict[str, Any]] = ()) -> str:
+    """`lost`: the untracked jobs (`orphans`). Each counts toward the most there is, and its label is taken: Hermes hands
+    back the job it already holds under a name as stored, so a new row under that label would describe a job that runs
+    on the old one's schedule."""
+    held = [*rows, *lost]
+    if len(held) >= MAX_OWN_JOBS:
         return (f"you hold {MAX_OWN_JOBS} jobs and reminders, the most there is: remove one first "
-                f"({', '.join(r['label'] for r in rows)})")
+                f"({', '.join(r['label'] for r in held)})")
     if len(adds) >= ADDS_PER_DAY:
         return f"at most {ADDS_PER_DAY} new jobs or reminders a day, and those are used"
-    if any(r["label"] == label for r in rows):
+    if any(r["label"] == label for r in held):
         return f"you already hold one called {label}: pick another label, or remove it first"
     return ""
 

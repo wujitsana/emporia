@@ -49,7 +49,8 @@ WRITE_OPS = frozenset((">", ">>", "&>", "&>>", ">|", "<>", ">&"))
 READ_OPS = frozenset(("<",))
 #: The block each protected place gives to a call that is not a reader of it.
 PLACE_BLOCK = {"keys": "keys.read", "secrets": "secrets.read", "config": "setting.person", "jobs": "place.jobs_file",
-               "data": "place.data", "plugin": "plugin.files", "scripts": "cron.scripts", "machines": "place.machines"}
+               "data": "place.data", "plugin": "plugin.files", "scripts": "cron.scripts", "machines": "place.machines",
+               "pause": "place.pause"}
 HOLDERS = ("keys", "secrets", "config", "jobs", "data")
 ARCHIVERS = frozenset(("tar", "zip", "7z", "rsync", "scp", "cp", "make_archive"))
 
@@ -176,7 +177,7 @@ def _finding(place: str, how: str, mode: str, call, shown: str) -> v.Finding | N
         if how == "above" and call is not None and call.kind == "plain" and call.program in ("cd", "pushd", "popd"):
             return None
         return v.found(BLOCK, PLACE_BLOCK[place], shown=shown)
-    if place in ("plugin", "scripts", "machines"):
+    if place in ("plugin", "scripts", "machines", "pause"):
         if mode in ("read", "names") or (mode == "run" and place == "scripts"):
             return None
         return v.found(BLOCK, PLACE_BLOCK[place], shown=shown)

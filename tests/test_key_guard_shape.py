@@ -546,7 +546,7 @@ def test_a_folder_that_holds_every_place_gets_the_folder_rules_message(guard, wo
 
 
 def test_the_places_are_rows_and_each_has_its_message(guard):
-    assert [row["place"] for row in facts.PLACES] == ["keys", "config", "jobs", "machines", "data"]
+    assert [row["place"] for row in facts.PLACES] == ["keys", "config", "jobs", "machines", "pause", "data"]
     assert [row["place"] for row in facts.PLACES if not row["read"]] == ["keys"], "only the keys are closed to readers"
     for row in facts.PLACES:
         assert set(row) == {"place", "at", "folder", "read", "above", "tails", "hints", "code", "why"}, row["place"]

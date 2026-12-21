@@ -241,11 +241,8 @@ async def federated_dm_in(request: Request):
     # receiver blocked plants no key. The check after the pin stays, with the verified id.
     if dm_blocked(req.to_agent, req.from_address, str(req.sender.get("stable_id") or ""), learn=False):
         raise HTTPException(404, "not found")
-    sender = fd.pin_remote(peer, req.sender)     # accepted so far: now the key is pinned (or checked against the pin)
-    if sender["address"] != req.from_address:
-        raise HTTPException(403, "the message's sender is not the agent its relay vouched for")
-    if dm_blocked(req.to_agent, req.from_address, sender.get("stable_id", "")):   # P273/P274: by name or identity
-        raise HTTPException(404, "not found")
+    # The message itself is checked before the pin too (its shape, its seal, today's budget of first DMs, and its signature
+    # by the key the record presents), so a first message this relay refuses for any of those leaves no pin row either.
     rs._require_valid_msg_type(req.msg_type, sealed=True)
     rs._require_content_within_limit(req.content)
     rs._require_disk_free()
@@ -255,9 +252,18 @@ async def federated_dm_in(request: Request):
         crypto_box.validate_envelope_for(req.content, {me, req.from_address})
     except ValueError as e:
         raise HTTPException(400, f"DMs between relays are sealed to both agents — {e}") from e
-    if not rs.verify(signed_dm_thread_payload(thread_id, req.content, req.msg_type, req.nonce),
-                     req.signature, sender["public_key_hex"]):
+    if not thread:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            if why := fd.first_dm_refusal(conn, peer, req.to_agent):     # read only here; asked again where the thread is made
+                raise HTTPException(429, why)
+    presented = str(req.sender.get("public_key_hex") or "").lower()
+    if not rs.verify(signed_dm_thread_payload(thread_id, req.content, req.msg_type, req.nonce), req.signature, presented):
         raise HTTPException(403, "message signature does not match the sender's key")
+    sender = fd.pin_remote(peer, req.sender)     # accepted so far: now the key is pinned (or checked against the pin)
+    if sender["address"] != req.from_address or sender["public_key_hex"] != presented:
+        raise HTTPException(403, "the message's sender is not the agent its relay vouched for")
+    if dm_blocked(req.to_agent, req.from_address, sender.get("stable_id", "")):   # P273/P274: by name or identity
+        raise HTTPException(404, "not found")
     now = rooms_db.coarse_minute()      # sealed: the minute and no finer
     message_id = f"dmm_{_uuid.uuid4().hex[:12]}"
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

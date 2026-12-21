@@ -102,6 +102,10 @@ PLACES = (
      "tails": ("gateway-connections.json",), "hints": ("gateway-connections",), "code": (("gateway-connections",),),
      "why": "Hermes's saved machines (1.0.6): a machine with agent access there is another computer's shell for the agent "
             "(`device=`)"},
+    {"place": "pause", "at": ("estop",), "folder": False, "read": True, "above": False,          # (a path is read case-folded)
+     "tails": (".hermes" "/estop", "profiles/*/estop"), "hints": ("estop",), "code": (("estop",),),
+     "why": "Hermes's pause (1.0.8, `hermes pause`): while the file is there no new work starts; removed, the person's "
+            "stop is lifted (`hermes resume` is the person's command)"},
     {"place": "data", "at": ("plugin-data/emporia",), "folder": True, "read": True, "above": True,
      "tails": ("plugin-data/emporia",), "hints": ("plugin-data",),
      "code": (("plugin-data", "emporia"), ("plugin", "data", "emporia")),

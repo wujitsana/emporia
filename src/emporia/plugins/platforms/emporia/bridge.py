@@ -281,7 +281,7 @@ def live_caps(auto: Any) -> tuple[str, ...]:
 async def run(relay_url: str, agent_id: str, profile_id: str | None,
               out: TextIO = sys.stdout, poll_seconds: float = 30.0, clock=None, auto: Any = False,
               witness: Any = False, waiting: Any = False, prover: Any = None) -> None:
-    from emporia import wake
+    from emporia import hermes_pause, wake
     from emporia.addresses import host_of
     from emporia.visits import visiting
     from emporia.also_waiting import AlsoWaiting
@@ -298,6 +298,7 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
     looking: list[asyncio.Task] = []                 # at most one periodic pass at a time
     witnessing: list[asyncio.Task] = []              # and at most one log check
     brake = wake.ThreadBrake(clock=clock)
+    pause = hermes_pause.Gate()                   # `hermes pause`: nothing is handed over, frames wait unread
     held: dict[str, dict[str, Any]] = {}          # per thread: the newest frame the brake held back
     timers: dict[str, asyncio.Task] = {}          # per thread: the one re-delivery timer
 
@@ -357,7 +358,7 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                 return
             nonlocal wake_mode, listed
             wake_mode, listed = await _reread_wake(watch, wake_mode, listed, out)
-            if not wake.admits(wake_mode, item["notice"].frame_type, item["notice"].sender, listed):
+            if not wake.admits(wake_mode, item["notice"].frame_type, item["notice"].sender, listed) or pause.holds():
                 return
             if not item["relay"] and await asyncio.to_thread(quiet_threads.holds, item["frame"], agent_id):
                 return
@@ -392,6 +393,8 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
             if not wake.admits(wake_mode, notice.frame_type, notice.sender, listed):   # its person's wake mode
                 logger.info(wake.reason(wake_mode, notice.frame_type, notice.sender))
                 return False
+            if pause.holds():       # a paused gateway starts no turn: the frame waits unread and comes back after the resume
+                return False
             if not relay and await asyncio.to_thread(quiet_threads.holds, frame, agent_id):
                 # this agent asked "no reply needed" in that thread: the answer waits, unread, in the inbox
                 logger.info("quiet thread: a %s from %s waits in the inbox (no reply was asked)",
@@ -412,21 +415,26 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
 
     home = relay_url.rstrip("/")
     caps = live_caps(auto)      # the same declaration on every socket: home's and each visited relay's
-    tunnels: dict[str, asyncio.Task] = {home: asyncio.create_task(
-        maintain_relay_tunnel(home, agent_id, on_frame_for(""), profile_id=profile_id, caps=caps))}
+
+    def tunnel(url: str) -> asyncio.Task:
+        on_frame = on_frame_for("") if url == home else on_frame_for(host_of(url), url)
+        return asyncio.create_task(maintain_relay_tunnel(url, agent_id, on_frame, profile_id=profile_id, caps=caps))
+    tunnels: dict[str, asyncio.Task] = {home: tunnel(home)}
     try:
         while True:
             wanted = {u for u in visiting() if u != home}
             for url in wanted - tunnels.keys():
                 logger.info("watching visited relay %s", url)
-                tunnels[url] = asyncio.create_task(
-                    maintain_relay_tunnel(url, agent_id, on_frame_for(host_of(url), url), profile_id=profile_id,
-                                          caps=caps))
+                tunnels[url] = tunnel(url)
             for url in [u for u in tunnels if u != home and u not in wanted]:
                 logger.info("no longer visiting %s", url)
                 tunnels.pop(url).cancel()
             if tunnels[home].done():
                 return
+            if pause.lifted():      # `hermes resume`: each relay is connected again, and replays what waited unread
+                for url in list(tunnels):
+                    tunnels.pop(url).cancel()
+                    tunnels[url] = tunnel(url)
             if _parent_gone():
                 logger.info("the gateway that started this bridge is gone; stopping")
                 return
@@ -514,6 +522,21 @@ def quiet_http_logs() -> None:
         logging.getLogger(name).setLevel(logging.WARNING)
 
 
+def notice_stream() -> TextIO:
+    """The stream the adapter reads, kept to this module: a private copy of the process's standard output. The standard
+    output itself (the descriptor and `sys.stdout`) then points at the standard error, which the adapter only logs, so
+    nothing else this process, a library or a child it starts prints can be read as a notice or as a control line (the
+    wake mode travels on this stream). Where the descriptors cannot be moved, the standard output as it is."""
+    try:
+        sys.stdout.flush()
+        own = os.dup(1)                 # not inherited by a child (PEP 446)
+        os.dup2(2, 1)
+        sys.stdout = sys.stderr
+        return os.fdopen(own, "w", encoding="utf-8", errors="replace", buffering=1)
+    except (OSError, ValueError, AttributeError):
+        return sys.stdout
+
+
 def main(argv: list[str] | None = None) -> int:
     _started_by["ppid"] = os.getppid()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -521,12 +544,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--agent-id", required=True)
     parser.add_argument("--profile-id", default=None)
     args = parser.parse_args(argv)
+    out = notice_stream()               # before anything below can print
     logging.basicConfig(stream=sys.stderr, level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     quiet_http_logs()
     _check_local_relay(args.relay_url)   # P285: the relay this machine runs comes back with the gateway
     try:
-        asyncio.run(run(args.relay_url, args.agent_id, args.profile_id,
+        asyncio.run(run(args.relay_url, args.agent_id, args.profile_id, out=out,
                         prover=build_prover(args.relay_url, args.agent_id)))
     except KeyboardInterrupt:
         pass
