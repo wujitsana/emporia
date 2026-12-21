@@ -214,19 +214,25 @@ def _same_origin(origin: str | None, host: str) -> bool:
     return origin is None or origin.lower() == f"http://{host}".lower()
 
 
+def _same_secret(given: str, kept: str) -> bool:
+    """Constant-time equality of two secrets as bytes: `compare_digest` raises on a `str` that is not ASCII, and a
+    cookie, a header or a link key from a browser may be any text (review 12-20: a 500 where the answer is no)."""
+    return secrets.compare_digest(given.encode("utf-8", "backslashreplace"), kept.encode("utf-8", "backslashreplace"))
+
+
 def _authorized(console: Console, cookies: dict[str, str], host: str, secret: str = "", *,
                 page_file: bool = False, origin: str | None = None) -> bool:
     if console.session_token is None:
         # Socket mode: the 0700 folder, and the secret its plugin was given at this start.
-        return console.socket_secret is None or secrets.compare_digest(secret, console.socket_secret)
+        return console.socket_secret is None or _same_secret(secret, console.socket_secret)
     name = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0]
     if name not in _LOCAL_HOSTS or not _same_origin(origin, host):
         return False
-    if not secrets.compare_digest(cookies.get(console.cookie_name, ""), console.cookie_secret):
+    if not _same_secret(cookies.get(console.cookie_name, ""), console.cookie_secret):
         return False
     # The cookie reaches every port of 127.0.0.1; the page secret only this console's own page. Everything but the
     # page's own (public) files needs both.
-    return page_file or secrets.compare_digest(secret, console.page_secret)
+    return page_file or _same_secret(secret, console.page_secret)
 
 
 def _ws_offered(socket: WebSocket) -> list[str]:
@@ -287,7 +293,7 @@ async def _object_body(request: Request) -> dict:
     """A local open's JSON body: an object, else 400 (a list, a number or text that is not JSON answered 500; review 12-20)."""
     try:
         body = await request.json()
-    except ValueError:
+    except (ValueError, RecursionError):      # text that is not JSON, or brackets nested past the parser's depth
         body = None
     if not isinstance(body, dict):
         raise HTTPException(400, "the body must be a JSON object")
@@ -348,7 +354,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
 
     @app.get("/session")
     async def session(request: Request, key: str = ""):
-        if console.link_key is None or not secrets.compare_digest(key, console.link_key):
+        if console.link_key is None or not _same_secret(key, console.link_key):
             return _link_needed(request, "That link was already used or is not valid.")
         console.link_key = None
         # The page secret rides in the fragment: a browser never sends a fragment to any server, and the page moves
