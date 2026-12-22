@@ -250,8 +250,12 @@ class StandIn:
         self.log.append({"index": len(self.log), "record": {
             **record, "logged_at": datetime.fromtimestamp(at, UTC).isoformat()}})
 
+    def leaves(self, size: int) -> list[bytes]:
+        return [translog.leaf_hash(translog.canonical(e["record"])) for e in self.log[:size]]
+
     def sign_state(self, at: float) -> int:
-        state = {"type": translog.STATE_TYPE, "relay_public_key": self.key, "size": len(self.log), "root": "00" * 32,
+        state = {"type": translog.STATE_TYPE, "relay_public_key": self.key, "size": len(self.log),
+                 "root": translog.root(self.leaves(len(self.log))).hex(),
                  "at": datetime.fromtimestamp(at, UTC).isoformat(), "epoch": 1}
         state["signature"] = self.priv.sign(translog.state_bytes(state)).hex()
         self.states.setdefault(len(self.log), state)          # a real log signs a size once
@@ -309,10 +313,14 @@ class StandIn:
             return {"days": rows[:10], "next": rows[9]["day"] if len(rows) > 10 else None}
         if path.startswith("/log/entries?start="):
             start = int(path.split("start=")[1].split("&")[0])
-            return {"entries": self.log[start:start + 1000]}
+            return {"entries": self.log[start:start + int(path.split("limit=")[1])]}
         if path.startswith("/log/entries?ref="):
             c = path.split("field_commitment:")[1].split("&")[0]
             return {"entries": [e for e in self.log if e["record"].get("commitment") == c]}
+        if path.startswith("/log/proof/inclusion"):
+            index, size = (int(path.split(f"{k}=")[1].split("&")[0]) for k in ("index", "size"))
+            return {"index": index, "size": size,
+                    "proof": [h.hex() for h in translog.inclusion_proof(index, self.leaves(size))]}
         raise AssertionError(path)
 
 
@@ -463,3 +471,24 @@ def test_the_omens_verifier_never_reads_the_fields_tables_and_the_field_never_re
     assert "field" not in text.replace("fields", "")
     for mod in ("omens.py", "omens_db.py"):
         assert "field_" not in (ROOT / "src" / "emporia" / mod).read_text().replace("intention field", "")
+
+
+def test_a_counted_commitment_must_be_in_the_log_the_relay_signed():
+    """The entries are hashed by the verifier and held against the root of the signed state they are counted below:
+    a state with a made-up root, or a record changed after the state was signed, is a disagreement. (Before this the
+    entries were read as served, and a root of zeros passed.)"""
+    relay = StandIn()
+    d = "2026-11-25"
+    row = relay.day(d, sig_of(d), [0, 1, 1])
+    assert run(relay, [d])["ok"]
+    honest = dict(relay.states[row["cut"]])
+    made_up = {**honest, "root": "00" * 32}
+    made_up["signature"] = relay.priv.sign(translog.state_bytes({k: v for k, v in made_up.items() if k != "signature"})).hex()
+    relay.states[row["cut"]] = made_up
+    rep = run(relay, [d])
+    assert not rep["ok"] and sum("is not in the log the relay signed at the cut" in p for p in rep["problems"]) == 3
+    relay.states[row["cut"]] = honest
+    assert run(relay, [d])["ok"]
+    relay.log[0]["record"]["logged_at"] = "2026-11-24T22:59:59+00:00"          # one record, changed after the signing
+    rep = run(relay, [d])
+    assert not rep["ok"] and any("under its signed root" in p for p in rep["problems"])

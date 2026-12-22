@@ -79,7 +79,8 @@ def seal_the_day(w, day):
         translog.fold_all(conn)
         conn.execute("DELETE FROM translog_states WHERE size = ?", (translog.size(conn),))      # a log signs a size once
         state = {"type": translog.STATE_TYPE, "relay_public_key": identity.get_relay_public_key_hex(),
-                 "size": translog.size(conn), "root": "00" * 32, "epoch": translog.epoch(conn),
+                 "size": translog.size(conn), "root": translog.stored_root(conn, translog.size(conn)).hex(),
+                 "epoch": translog.epoch(conn),
                  "at": datetime.fromtimestamp(rand.round_time(omens.day_round(day)) - 120, UTC).isoformat()}
         conn.execute("INSERT INTO translog_states (size, root, at, relay_public_key, signature, epoch) VALUES (?,?,?,?,?,?)",
                      (state["size"], state["root"], state["at"], state["relay_public_key"],
@@ -231,6 +232,8 @@ def test_the_verifier_reads_the_relay_and_catches_a_withheld_opening(world):
 
     def get(path):
         out = w.client.get(path).json()
+        if path.endswith("&limit=1"):                     # the one entry an inclusion proof is checked for: as the log holds it
+            return out
         for e in out.get("entries", []):                  # the log stamps real time and the suite's clock is months back
             e["record"]["logged_at"] = stamp
         return out
@@ -334,6 +337,139 @@ def test_the_intention_field_leaves_the_omens_alone(world):
     field_db.catch_up()
     assert w.client.get("/omens/days").json()["days"][:len(omens_before["days"])] == omens_before["days"]
     assert rand.round_time(omens.day_round(day)) > 0
+
+
+# ── the relay's clock, the batch and the day's timestamp (2.1.3) ─────────────────────────────────────
+
+def test_a_relay_whose_clock_is_slow_goes_by_what_the_beacon_proves(world, monkeypatch):
+    """A relay an hour and a half behind would keep the day open after its round is public. The field reads the
+    relay's clock moved forward by the beacon's proof (`field_db.clock`)."""
+    from emporia import beacon_clock
+    w, n = world
+    day = the_day(w)
+    w.clock.at(field.closes_at(day) - 5400)                      # the relay's own clock: an hour and a half to go
+    assert intend(w, n["alice"], 1)[0].status_code == 201
+    monkeypatch.setattr(beacon_clock, "behind_s", lambda: 5400.0 + 10)        # the truth: the cutoff has just passed
+    assert field_db.clock() == w.clock.t + 5410
+    late = intend(w, n["bob"], 1, day=day)[0]
+    assert late.status_code == 403 and "closed at" in late.json()["detail"]    # no intention for a day that has closed
+    assert field_db.batch_due()                                                # and the batch is due by the true time
+    monkeypatch.setattr(beacon_clock, "behind_s", lambda: 5400.0 + 3700)      # the truth: the round is out
+    assert not field_db.batch_due()                                            # never logged late
+    monkeypatch.setattr(beacon_clock, "behind_s", lambda: 0.0)
+    assert field_db.clock() == w.clock.t                                       # a right clock is left as it is
+
+
+def test_the_batch_is_due_from_the_cutoff_to_the_round_whatever_the_log_state_timer_is(world):
+    w, n = world
+    day = the_day(w)
+    intend(w, n["alice"], 1)
+    w.clock.at(field.closes_at(day) - 1)
+    assert not field_db.batch_due()
+    w.clock.at(field.closes_at(day) + 1)
+    assert field_db.batch_due()                                  # what the log-state loop asks on every pass
+    field_db.log_due()
+    assert not field_db.batch_due()                              # logged: nothing more to do
+
+
+def test_the_log_state_loop_asks_for_the_batch_on_every_pass():
+    """The loop's own condition: a due batch runs the pass even when neither the timer nor the entry count does."""
+    import inspect
+    src = inspect.getsource(rs._log_state_loop)
+    assert "field_db.batch_due" in src and "_field_stamp_soon()" in src
+
+
+def _stamp_posts(w, sent, *, fail=False):
+    sys.path.insert(0, str(ROOT / "tests"))
+    import evidence_standin as S
+
+    def post(url, body):
+        sent.append((url, body))
+        if fail:
+            raise OSError("down")
+        return S.shaped_answer(body, w.clock.t)
+    return post
+
+
+def test_a_day_with_intentions_gets_one_timestamp_after_its_batch_is_signed_and_serves_it(world, monkeypatch):
+    import base64
+
+    from emporia import field_stamp
+    monkeypatch.setenv("EMPORIA_FIELD_TIMESTAMP", "https://tsa.example/tsr")
+    w, n = world
+    sent: list = []
+    post = _stamp_posts(w, sent)
+    day = the_day(w)
+    field_db.stamp_pass(post)
+    assert sent == []                                            # nothing to count: nothing is sent
+    intend(w, n["alice"], 1)
+    intend(w, n["bob"], 0)
+    field_db.stamp_pass(post)
+    assert sent == []                                            # the day is still open
+    seal_the_day(w, day)                                         # the batch is logged and a state signed
+    field_db.stamp_pass(post)
+    assert len(sent) == 1 and sent[0][0] == "https://tsa.example/tsr" and len(sent[0][1]) == 69
+    field_db.stamp_pass(post)
+    assert len(sent) == 1                                        # one a day
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        state = translog.latest_state(conn)
+    after_the_round(w, day)
+    row = next(r for r in w.client.get("/field/days").json()["days"] if r["day"] == day)
+    stamp = row["stamp"]
+    assert stamp["size"] == state["size"] and stamp["root"] == state["root"] and stamp["service"].startswith("https://")
+    got = field_stamp.read(base64.b64decode(stamp["token"]))
+    assert got["digest"] == field_stamp.digest(rs.relay_id(), day, state["size"], state["root"]).hex()
+    assert all(c["log_index"] < stamp["size"] for c in row["commitments"])
+    assert sent[0][1].find(rs.relay_id().encode()) == -1         # the request names nobody
+    field_db.stamp_pass(post)
+    assert len(sent) == 1                                        # and nothing after the round
+
+
+def test_a_service_that_does_not_answer_is_tried_four_times_and_the_day_says_no_timestamp(world, monkeypatch):
+    monkeypatch.setenv("EMPORIA_FIELD_TIMESTAMP", "https://tsa.example/tsr")
+    w, n = world
+    sent: list = []
+    day = the_day(w)
+    intend(w, n["alice"], 1)
+    seal_the_day(w, day)
+    for _ in range(20):
+        field_db.stamp_pass(_stamp_posts(w, sent, fail=True))    # never raises
+        w.clock.at(w.clock.t + 130)
+    assert len(sent) == field_db.STAMP_TRIES
+    field_db.stamp_pass(_stamp_posts(w, sent))
+    assert len(sent) == field_db.STAMP_TRIES                     # the tries are spent: nothing more is sent
+    after_the_round(w, day)
+    row = next(r for r in w.client.get("/field/days").json()["days"] if r["day"] == day)
+    assert row["stamp"]["token"] == "" and row["stamp"]["note"].startswith("no timestamp: ")
+    assert row["tally"]["body"]["n"] == 1                        # and the day is counted as ever
+    rep = VF.verify(lambda p: w.client.get(p).json(), bls=False, scan=False, today=the_day(w))
+    assert any(line.startswith(day) and "no timestamp (" in line for line in rep["outside"])
+    assert not any("timestamp" in p for p in rep["problems"])    # a day without one is no disagreement
+
+
+def test_no_timestamp_is_asked_for_when_the_setting_is_off_or_the_answer_is_not_for_this_request(world, monkeypatch):
+    w, n = world
+    sent: list = []
+    day = the_day(w)
+    intend(w, n["alice"], 1)
+    seal_the_day(w, day)
+    monkeypatch.setenv("EMPORIA_FIELD_TIMESTAMP", "off")
+    field_db.stamp_pass(_stamp_posts(w, sent))
+    assert sent == []
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        assert field_db.stamp_view(conn, day) is None            # a relay that never asked serves no `stamp`
+    monkeypatch.setenv("EMPORIA_FIELD_TIMESTAMP", "https://tsa.example/tsr")
+    sys.path.insert(0, str(ROOT / "tests"))
+    import evidence_standin as S
+    other = S.shaped_answer(bytes(24) + bytes(32) + bytes(2) + bytes(8) + bytes(3), w.clock.t)     # another digest
+    field_db.stamp_pass(lambda url, body: other)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        view = field_db.stamp_view(conn, day)
+    assert view["token"] == "" and "another digest" in view["note"]
+    w.clock.at(w.clock.t + 300)
+    field_db.stamp_pass(lambda url, body: S.shaped_answer(body, w.clock.t + 7200))      # dated after the round
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        assert field_db.stamp_view(conn, day)["token"] == ""
 
 
 def test_days_page_default_is_the_page_cap():
