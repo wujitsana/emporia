@@ -1071,7 +1071,7 @@ def join_session(
             return {"success": True, **relay_body(d), **ms._counterparties(session, aid)}
         _restore_rand(aid, session_id, plan.before)
         turn_witness.note_claim(_rand_store(aid, session_id), body.get("settings"), False)
-        if why := rand_moves.join_refused(r.status_code, d):
+        if why := rand_moves.join_refused(r.status_code, d, session_id, beacon_clock.now()):
             return fail(why)
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises

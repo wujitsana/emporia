@@ -266,6 +266,22 @@ round covers nothing) reads "unverified" too.
   when an owed seat has none 3 s before the round; each confirmation is also in the public log, where `verify` reads
   it as the evidence; `verify` FAILs a confirmation over another set and reads a missing one of a seat that owed it
   (every seat but the last to join) as "unverified", also for a table of 2.1.2 clients or a relay that states no rule)
+- **The join that closes the table (2.1.3, audit 12-22):** whatever round the last joiner names, a seat that declared
+  is never left without its rule and never stopped for it. The relay refuses the join that would start a table whose
+  seats owe a confirmation when the table's round would leave less than `rand_confirm.MIN_WINDOW_S` (60 s) before
+  `confirm_by` by its beacon clock (`rand_confirm.near_round`, the one reading of the window; `rand_commits.refuse_near_round`):
+  400 with the code `round_near`, the least round to name (`name_round`) and the round its clock reads (`relay_round`),
+  before any seat is taken, so the table goes on waiting. The rule is then stated for every table a seat is owed at,
+  whatever time is left (`rand_confirm.rule` reads no clock). A table where nobody is owed (2.1.2 clients, clients that
+  declare nothing) takes any round a commitment may name, as before, and states no rule. The tools and the SDK name 30
+  rounds, a window of 87 s, so an honest join passes with up to 27 s of clock difference or delay; one that is refused
+  is told so in plain words and keeps how far the relay's clock read ahead of its own (`round_gate.relay_ahead`, at most
+  `rand.MAX_RELAY_AHEAD_ROUNDS`, 40; for the process, by game), and its next join of that game names that many rounds
+  more (`round_gate.name`, `rand_moves.join_refused`): a relay's word only ever moves a round later. Before this, a
+  joiner that named a round 11 to 20 ahead at a table that had waited made the relay state no rule, the creator's client
+  answered STOP and the creator lost on the clock. A client that declared and is shown no rule, or a rule over another
+  set (only a relay that does not keep this rule does that), is told to void while the relay takes one, which ends
+  the table with no loser, and STOP only after (`rand_client._void_or_stop`).
 - **Confirmations that race:** every owed seat signs on the same table-full frame, and a confirmation is an act of the
   log: its witness's `prev` must be the head (B-WITNESS-1), and the relay takes one act of a table at a time. Of n seats
   that send at once one is taken and the others get 409 with the code `table_changed`. The client reads the table
@@ -323,10 +339,15 @@ round covers nothing) reads "unverified" too.
 
 ### B-VOID-2
 - **Rule:** A client that first saw the full set inside the last 10 s before the round voids while the relay takes
-  one, stops after that, and marks the draw as advice when it first looked after the round.
+  one, and after that, or when it first looked after the round, marks the draw as advice ("unverified"). When a
+  machine first looked is never a STOP.
 - **Enforced by:** client.
-- **Code:** `round_gate.py:200-238`, `rand_client.py:558-572,609-617`.
-- **Status:** holds
+- **Code:** `round_gate.py` (`sight`, `late`), `rand_client.py` (`private_view`, `_late_set_note`).
+- **Status:** holds (2.1.3, audit 12-22: a set first seen in the last 10 s and not voided before the relay's cutoff was
+  a STOP on every later read, so a seat that reads its table now and then (an SDK agent that does not listen, a tool
+  host with no bridge) lost on the clock for the moment it happened to look, a moment the joiner's timing sets. It
+  showed nothing a look after the round does not show, and that one was advice already: both now read "unverified".
+  What stops a seat is what it saw, a table still open when its round could be known: B-COMMIT-6's `open` sight)
 
 ### B-VOID-3
 - **Rule:** A player's void ends the game with no loser and names who voided.
@@ -1405,13 +1426,13 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-COMMIT-3 | `tests/test_record_integrity.py::test_a_commitment_from_someone_who_did_not_play_fails` |  |
 | B-COMMIT-4 | `tests/test_record_integrity.py::test_a_forged_seat_in_the_states_copy_fails_even_when_the_hands_are_recomputed_to_match` |  |
 | B-COMMIT-5 | `tests/test_rand_late_commit.py::test_verify_fails_a_game_whose_player_signed_another_set_than_the_record_holds` | |
-| B-COMMIT-6 | `tests/test_rand_confirm.py::test_a_relay_that_showed_a_seat_another_last_commitment_fails_every_reader` | |
+| B-COMMIT-6 | `tests/test_rand_confirm.py::test_a_relay_that_showed_a_seat_another_last_commitment_fails_every_reader` | the join that closes the table: `tests/test_near_round_join.py::test_a_join_that_names_a_near_round_costs_the_waiting_creator_nothing` |
 | B-COMMIT-7 | `tests/test_beacon_contract.py::test_3_a_set_changed_after_a_seat_pinned_it_is_a_stop_even_before_the_round` | |
 | B-COMMIT-8 | `tests/test_rand_late_commit.py::test_a_relay_that_kept_the_signed_set_at_the_join_and_drops_it_later_is_refused` | |
 | B-COMMIT-9 | `tests/test_beacon_refusals_seats.py::test_a_join_then_leave_never_leaves_a_seat_the_relay_and_the_player_read_differently` | |
 | B-COMMIT-10 | `tests/test_games_pack.py::test_a_reveal_must_match_the_commitment_and_waits_for_the_call` | |
 | B-VOID-1 | `tests/test_beacon_contract.py::test_2_a_void_is_taken_before_the_cutoff_and_refused_after` | |
-| B-VOID-2 | `tests/test_round_gate.py::test_a_sight_of_the_set_is_void_then_stop_or_advice` | |
+| B-VOID-2 | `tests/test_round_gate.py::test_a_sight_of_the_set_is_void_then_advice_and_never_a_stop` | |
 | B-VOID-3 | `tests/test_games_pack.py::test_a_late_commit_void_before_the_round_is_no_result_and_after_it_is_refused` | |
 | B-DRAW-1 | `tests/test_rand.py::test_the_draws_are_domain_separated_and_private_ones_need_the_beacon_and_the_secret` | |
 | B-DRAW-2 | `tests/test_beacon_spec_draws.py::test_every_draw_point_of_a_game_has_its_own_purpose_and_scope_seat_and_purpose_separate_draws` | the math: `tests/test_rand.py::test_the_draws_are_domain_separated_and_private_ones_need_the_beacon_and_the_secret` |

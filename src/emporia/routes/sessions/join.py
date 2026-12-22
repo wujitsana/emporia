@@ -132,6 +132,8 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
         s["config"] = {**s["config"], "rand": {**r, "commits": {**(r.get("commits") or {}), req.agent_id: rc},
                                                **declared_confirming(r.get("confirming"), req.agent_id,
                                                                      req.rand_confirm)}}
+        if module.ready_to_start(s["participants"] + [req.agent_id], s["config"]):
+            refuse_near_round(s["config"]["rand"], s["participants"] + [req.agent_id])      # B-COMMIT-6: before any seat
 
     payment_rules = s["payment_rules"]
     refuse_priced_join(module, payment_rules)
@@ -186,4 +188,9 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.routes.sessions.clocks import _start
 from emporia.routes.sessions.create import _note_setup, refuse_priced_join
-from emporia.routes.sessions.rand_commits import _record_rand_commits, _take_join_commit, declared_confirming
+from emporia.routes.sessions.rand_commits import (
+    _record_rand_commits,
+    _take_join_commit,
+    declared_confirming,
+    refuse_near_round,
+)

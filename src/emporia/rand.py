@@ -48,6 +48,9 @@ CLIENT_LEAD_ROUNDS = 30
 #: a cap a joiner could name round 10**18: the seat was taken, then the game could not compute its start time (a 500)
 #: and sat full and waiting. A round this far out is refused with a 400 before any seat is taken.
 MAX_LEAD_ROUNDS = 1200
+#: The most a client adds to the round it names because a relay's clock read ahead of its own (`round_gate.relay_ahead`):
+#: 40 rounds, the two minutes a relay tolerates in a signed time. A relay can only push a round later this way.
+MAX_RELAY_AHEAD_ROUNDS = 40
 #: Whether the relay's own clock also gates commitments (always, outside tests; see `relay_clock_problem`).
 RELAY_CLOCK_CHECK = True
 

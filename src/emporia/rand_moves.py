@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from emporia import clock_rounds, rand_client, rand_confirm, rand_game, round_gate, turn_witness
-from emporia.wire import ERR_TABLE_CHANGED, error_code
+from emporia.wire import ERR_ROUND_NEAR, ERR_TABLE_CHANGED, error_code
 
 log = logging.getLogger(__name__)
 
@@ -108,10 +108,17 @@ def creation_round(cls: Any, config: dict[str, Any] | None, now: float) -> int |
 
 # ── a create and a join ──────────────────────────────────────────────────────────────────────────────────────
 
+#: B-COMMIT-6: how many rounds a relay's clock read ahead of this machine's when it refused this agent's join of a game
+#: as closing the table too near its round (`join_refused`), by game. The next join of that game names its round that
+#: much further out (`round_gate.name`), so it passes whichever of the two clocks is off. Kept for the process only.
+_RELAY_AHEAD: dict[str, int] = {}
+
+
 def _commit(saved: dict[str, Any], session_id: str, me: str, seat: int, now: float, sign: Sign) -> dict[str, Any]:
     """A fresh commitment for `seat`, its secret kept in the open record `saved`. The commitment to send."""
     commit, rec = rand_client.make_commit(
-        lambda sid, seat_, h, rnd, at: sign("rand-commit", sid, me, seat_, h, rnd, at), session_id, me, seat, now)
+        lambda sid, seat_, h, rnd, at: sign("rand-commit", sid, me, seat_, h, rnd, at), session_id, me, seat, now,
+        _RELAY_AHEAD.get(session_id, 0))
     saved.update(rec)
     return commit
 
@@ -322,11 +329,24 @@ def join_undone(before: dict[str, Any] | None, store: Store) -> None:
         log.warning("emporia: could not put the earlier secret record of a game back")
 
 
-def join_refused(status_code: int, answer: Any) -> str:
-    """What a join the relay refused says when the refusal is 409 `table_changed` (the signed set was not the
-    table's: join again), else "" and the relay's own answer speaks."""
+def join_refused(status_code: int, answer: Any, session_id: str = "", now: float | None = None) -> str:
+    """What a join the relay refused says when the refusal is one the next join passes, else "" and the relay's own
+    answer speaks: 409 `table_changed` (the signed set was not the table's), or 400 `round_near` (B-COMMIT-6: the round
+    this join named would close the table too near it for the seats that confirm the closed table). For the second,
+    how far the relay's clock read ahead of this machine's at `now` is kept for the game (`_RELAY_AHEAD`), so the next
+    join of `session_id` names a round the relay takes."""
     detail = answer.get("detail") if isinstance(answer, dict) else None
-    return rand_client.TABLE_CHANGED if status_code == 409 and error_code(detail) == ERR_TABLE_CHANGED else ""
+    if status_code == 409 and error_code(detail) == ERR_TABLE_CHANGED:
+        return rand_client.TABLE_CHANGED
+    if status_code == 400 and error_code(detail) == ERR_ROUND_NEAR:
+        if session_id and (ahead := max(round_gate.relay_ahead(detail.get("relay_round"), now), 1)):
+            if len(_RELAY_AHEAD) > 256:
+                _RELAY_AHEAD.clear()
+            _RELAY_AHEAD[session_id] = ahead
+        return ("not joined: the round your join named would close this table too near its drand round for the seats "
+                "that confirm the closed table (this machine's clock may be behind the relay's). Nothing was seated: "
+                "join again, your tools name a later round now")
+    return ""
 
 
 # ── a move ───────────────────────────────────────────────────────────────────────────────────────────────────

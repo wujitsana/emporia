@@ -128,8 +128,9 @@ def _raise_for_status_or_payment(resp: httpx.Response) -> None:
 
 
 class TableChangedError(httpx.HTTPStatusError):
-    """A join the relay refused with 409 `table_changed`: the table's commitments changed between the read and
-    the join. Nothing was seated; joining again reads the table as it is now. (An `httpx.HTTPStatusError`, so
+    """A join the relay refused with 409 `table_changed` (the table's commitments changed between the read and
+    the join) or 400 `round_near` (the round it named would close the table too near it). Nothing was seated;
+    joining again reads the table as it is now and names a round the relay takes. (An `httpx.HTTPStatusError`, so
     a caller that handled the plain 409 still does.)"""
 
 
@@ -1042,7 +1043,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             turn_witness.note_claim(store, body.get("settings"), False)       # this join was not taken: nothing owed
         if plan.committed and resp.status_code != 200:
             rand_moves.join_undone(plan.before, store)       # put back: the relay did not take this join
-            if why := rand_moves.join_refused(resp.status_code, _payment_detail(resp)):
+            if why := rand_moves.join_refused(resp.status_code, _payment_detail(resp), session_id, self._round_clock()):
                 raise TableChangedError(why, request=resp.request, response=resp)
         _raise_for_status_or_payment(resp)
         joined = resp.json()

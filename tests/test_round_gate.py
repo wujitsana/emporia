@@ -174,16 +174,16 @@ def test_the_round_a_client_names():
         assert round_gate.name("turn", T, after=junk, served=junk) == CUR + lead
 
 
-def test_a_sight_of_the_set_is_void_then_stop_or_advice():
+def test_a_sight_of_the_set_is_void_then_advice_and_never_a_stop():
     rnd = CUR + 20
     at = rand.round_time(rnd)
     assert round_gate.sight("set", rnd, None, at - 60).ok and round_gate.sight("set", rnd, at - 60, at + 5).ok
     assert round_gate.sight("set", rnd, at - 8, at - 7).verdict == "void"
     assert round_gate.sight("set", rnd, at - 8, at - 3.01).verdict == "void", "the relay takes a void until the cutoff"
     for now in (at - 3, at - 2, at - 0.5):          # the relay refuses a void from one period before the round
-        assert round_gate.sight("set", rnd, at - 8, now).verdict == "stop", now
-        assert round_gate.sight("set", rnd, now, now).verdict == "stop", "first seen when the void is already closed"
-    assert round_gate.sight("set", rnd, at - 8, at + 1).verdict == "stop", "seen in the margin, not voided in time"
+        assert round_gate.sight("set", rnd, at - 8, now).verdict == "advice", now
+        assert round_gate.sight("set", rnd, now, now).verdict == "advice", "first seen when the void is already closed"
+    assert round_gate.sight("set", rnd, at - 8, at + 1).verdict == "advice", "seen in the margin, not voided: no STOP"
     assert round_gate.sight("set", rnd, at + 4, at + 5).verdict == "advice", "first seen after the round"
 
 

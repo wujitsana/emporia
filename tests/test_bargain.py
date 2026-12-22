@@ -416,12 +416,12 @@ def test_the_client_voids_at_round_time_minus_a_margin_not_after():
     seen_late = dict(sa, seen_all_at=t - 2)          # inside the margin: too late to trust
     assert rand_client.private_view(sess, "a", dict(sa, seen_all_at=t - 8), now=t - 7)["void"] == "late_commit"
     closed = rand_client.private_view(sess, "a", dict(seen_late), now=t - 1)      # the relay refuses a void by now
-    assert "void" not in closed and "STOP" in closed["error"]
+    assert "void" not in closed and "error" not in closed and closed["wait_s"] > 0, "no void is taken now, and no STOP"
     seen_ok = dict(sa, seen_all_at=t - 30)
     assert "void" not in rand_client.private_view(sess, "a", seen_ok, now=t - 1)
     after = rand_client.private_view(sess, "a", dict(seen_late), now=t + 1, fetch=lambda r, base=None: fake_beacon_sig(r))
-    assert "void" not in after and "values" not in after and after["unsafe_draw"], \
-        "after the round a void is refused, so none is offered; a commitment seen in the last seconds is not played on"
+    assert "void" not in after and "values" in after and "unsafe_draw" not in after and after["unverified_draw"], \
+        "a commitment seen in the last seconds reads as one first seen after the round: played, marked unverified"
     seen_after = rand_client.private_view(sess, "a", dict(sa), now=t + 1, fetch=lambda r, base=None: fake_beacon_sig(r))
     assert "values" in seen_after, "a client that first looks after the round cannot tell it was late, and plays"
 

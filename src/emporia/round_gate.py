@@ -243,8 +243,18 @@ def _turn_window(round_no: object, now_ts: float, local: float | None) -> Gate:
 
 # ── what a client names ──────────────────────────────────────────────────────────────────────────────────────
 
-def name(kind: str, now: float | None = None, *, after: object = 0, served: object = None) -> int:
-    """The round a client names at `now`: for a `commit` or `weights` round `rand.CLIENT_LEAD_ROUNDS` ahead; for a
+def relay_ahead(relay_round: object, now: float | None = None) -> int:
+    """How many rounds a relay's clock reads ahead of this machine's at `now`, from the round the relay said its clock
+    reads (`relay_round`, in its refusal of a join as too near: `wire.ERR_ROUND_NEAR`): 0 when it is not ahead or said
+    nothing usable, never more than `rand.MAX_RELAY_AHEAD_ROUNDS`. The relay's word only ever makes a round later."""
+    if not is_round(relay_round):
+        return 0
+    return max(0, min(int(relay_round) - rand.round_at(_now(now)), rand.MAX_RELAY_AHEAD_ROUNDS))
+
+
+def name(kind: str, now: float | None = None, *, after: object = 0, served: object = None, ahead: int = 0) -> int:
+    """The round a client names at `now`: for a `commit` or `weights` round `rand.CLIENT_LEAD_ROUNDS` ahead, and `ahead`
+    rounds more for a commitment when the relay's clock was read that far ahead of this one's (`relay_ahead`); for a
     `turn` `rand.CLIENT_TURN_LEAD_ROUNDS` ahead, later than the round named before it (`after`), and no earlier than the round the
     relay offers (`served`, its `name_round`: the relay's clock decides whether the move is taken, so a machine
     whose own clock is slow names what the relay will take; a relay can only push the round later this way, and
@@ -252,7 +262,7 @@ def name(kind: str, now: float | None = None, *, after: object = 0, served: obje
     check of the game reads is not signed on a relay's word)."""
     now_round = rand.round_at(_now(now))
     if kind != "turn":
-        return now_round + rand.CLIENT_LEAD_ROUNDS
+        return now_round + rand.CLIENT_LEAD_ROUNDS + max(0, min(int(ahead), rand.MAX_RELAY_AHEAD_ROUNDS))
     offered = min(int(served), now_round + rand.MAX_TURN_LEAD_ROUNDS) if is_round(served) else 0
     return max(now_round + rand.CLIENT_TURN_LEAD_ROUNDS, (int(after) if is_round(after) else 0) + 1, offered)
 
@@ -278,9 +288,11 @@ def sight(kind: str, round_no: int, seen_at: float | None, now: float | None = N
           ahead: Callable[[], float | None] | None = None) -> Gate:
     """What a client does about a time it noted (`late`), at `now`. Words are the caller's.
 
-    * `set`: not late: ok. Late and the relay still takes a void (`void_closed`): `void`. Late, seen before the
-      round, and the void is closed: `stop` (it was not voided in time). First seen after the round: `advice`
-      (nothing shows when the last seat came in).
+    * `set`: not late: ok. Late and the relay still takes a void (`void_closed`): `void`. Late and the void is
+      closed: `advice`, whether the set was first seen moments before the round or after it (nothing shows when the
+      last seat came in, and when this machine looked is its own doing or the joiner's timing: never a STOP, which
+      would end as a loss on the clock for a seat that reads its table now and then. What does stop a seat is what it
+      saw: a table still open that late, `open`).
     * `open`: late is a `stop`, unless this machine's clock runs ahead of drand's by more than the margin
       (`ahead()`, asked only then): `advice`, with the seconds.
     * `turn`: late is a `stop` only on what no honest game shows: the round was already published at the sight
@@ -297,7 +309,7 @@ def sight(kind: str, round_no: int, seen_at: float | None, now: float | None = N
     if kind == "set":
         if not void_closed(round_no, _now(now)):     # the relay refuses a void from then on: advising one would
             return Gate("void")                      # send the player into a refusal while the round comes out
-        return Gate("advice") if published(round_no, seen_at) else Gate("stop")
+        return Gate("advice")
     skew = (ahead or beacon_clock.ahead_s)()
     if kind == "open":
         return Gate("stop", ahead=skew) if skew is None or skew <= VOID_MARGIN_S else Gate("advice", ahead=skew)

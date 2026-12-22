@@ -102,6 +102,24 @@ def _take_join_commit(session_id: str, agent_id: str, participants: list[str], r
     return _take_rand_commit(session_id, agent_id, len(participants), commit, seen, r.get("commits") or {})
 
 
+def refuse_near_round(r: dict[str, Any], players: list[str]) -> None:
+    """B-COMMIT-6: refuse (400 `wire.ERR_ROUND_NEAR`, nothing seated) the join that closes a table whose seats owe a
+    confirmation when its round would leave them less than `rand_confirm.MIN_WINDOW_S` (`rand_confirm.near_round`, the
+    rule; this relay's beacon-corrected clock, as for the commitment itself). `r`: the table's `config.rand` with the
+    joiner's commitment and declaration in, `players`: the seats with the joiner last. The joiner is told the round to
+    name and this relay's round, so its next join passes whichever clock is off."""
+    from emporia import rand, wire
+    now = beacon_clock.now()
+    least = rand_confirm.near_round(r.get("commits") or {}, players, r.get("confirming"), now) if rand.RELAY_CLOCK_CHECK else 0
+    if least:
+        raise HTTPException(400, {"code": wire.ERR_ROUND_NEAR, "name_round": least, "relay_round": rand.round_at(now),
+                                  "message": (
+            f"this join would close the table too near its drand round: the seats that confirm the closed table are "
+            f"given {rand_confirm.MIN_WINDOW_S} s before it. Name drand round {least} or later (this relay's clock reads "
+            f"round {rand.round_at(now)} now; your Emporia tools name a later round on your next join). Nothing was "
+            "seated: join again")})
+
+
 def declared_confirming(current: Any, agent_id: str, flag: Any) -> dict[str, Any]:
     """The `confirming` entry of a table's `config.rand` after `agent_id`'s create or join (B-COMMIT-6): the seats that
     declared they sign the closed-table confirmation by themselves, `current` plus `agent_id` when `flag` is true. `{}`

@@ -47,13 +47,14 @@ log = logging.getLogger(__name__)
 
 
 def make_commit(sign: Callable[[str, int, str, int, str], str], session_id: str, agent_id: str, seat: int,
-                now: float | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+                now: float | None = None, ahead: int = 0) -> tuple[dict[str, Any], dict[str, Any]]:
     """(the commitment to send, the secret record to keep). `sign(session_id, seat, hash, round, at)`
-    returns the signature over `wire.signed_rand_commit_payload`."""
+    returns the signature over `wire.signed_rand_commit_payload`. `ahead`: rounds to name further out, when the relay's
+    clock was read that far ahead of this one's (`round_gate.relay_ahead`)."""
     now = beacon_clock.now() if now is None else now
     s, nonce = rand.new_secret()
     h = rand.commit_hash(bytes.fromhex(s), bytes.fromhex(nonce))
-    rnd = round_gate.name("commit", now)
+    rnd = round_gate.name("commit", now, ahead=ahead)
     at = datetime.fromtimestamp(now, UTC).isoformat()
     commit = {"hash": h, "beacon_round": rnd, "at": at, "signature": sign(session_id, seat, h, rnd, at)}
     return commit, {"s": s, "nonce": nonce, "seat": seat, "hash": h, "beacon_round": rnd}
@@ -669,16 +670,20 @@ def bound_problem(rec: dict[str, Any], commits: dict[str, Any], agent_id: str) -
 
 def _late_set_note(rec: dict[str, Any], rnd: int, ready_at: float, commits: dict[str, Any],
                    agent_id: str) -> dict[str, str]:
-    """A commitment set first seen after the round was published (outside the void margin), by a client that never
-    saw the table open that late (`opened_late`), cannot be told from one the relay held back: the hand is still
+    """A commitment set first seen inside the void margin and not voided while the relay took one, or first seen after
+    the round was published, by a client that never saw the table open that late (`opened_late`), cannot be told from
+    one the relay held back: the hand is still
     computed, marked `unverified_draw` (advice, not a guard: nothing here prevents the draw, and no one can prove
     it was chosen), and kept in this machine's log and secret record for the operator. The seats before this
     player's own are not in doubt when it signed them (`bound_problem`): only a later seat can have been added,
     and the last to join has none."""
-    if not (late_commit(rec, rnd) and round_gate.published(rnd, rec["seen_all_at"])):
+    if not late_commit(rec, rnd):
         return {}
     why = ("this machine first saw every commitment only after the round was published, so it cannot show that "
-           "the draw was fixed before the last commitment was in")
+           "the draw was fixed before the last commitment was in") if round_gate.published(rnd, rec["seen_all_at"]) else (
+           "this machine first saw every commitment only moments before the round was published, and the game was "
+           "not voided while the relay took a void, so it cannot show that the draw was fixed before the last "
+           "commitment was in")
     if _signed_set_kept(rec, commits, agent_id):
         after = sorted(p for p, c in commits.items() if _seat(c) > _seat(commits[agent_id]))
         if not after:
@@ -822,7 +827,9 @@ def _confirm_view(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, comm
     """What this player's own record says of the closed-table rule, for `private_view`: `{"confirmed": True}` when it
     holds its own confirmation of this set (its proof, whatever the relay recorded), `{"stop": why}` when it declared
     one and the relay states no rule for it, a rule over another set, or the round is near and it has no
-    confirmation, `{}` otherwise: a player that did not declare, the last to join, or a relay that never took the
+    confirmation (`private_view` answers the void while the relay takes one, with no loser, and a STOP after: no
+    player brings the first two about, since a relay that keeps B-COMMIT-6 refuses the join that would leave a
+    declared seat without its rule), `{}` otherwise: a player that did not declare, the last to join, or a relay that never took the
     declaration (older: the advice stands)."""
     taken = ((sess.get("config") or {}).get("rand") or {}).get("confirming")
     if not rec.get("declared_confirm") or taken is None:
@@ -882,17 +889,14 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     ready_at = rand.round_time(rnd)
     base = {"round": rnd, "ready_at": datetime.fromtimestamp(ready_at, UTC).isoformat()}
     confirmed = _confirm_view(sess, rec, agent_id, commits, rnd, now)       # B-COMMIT-6
-    if confirmed.get("stop"):
-        return {**base, **stop_message(confirmed["stop"])}
+    if confirmed.get("stop"):     # a relay's doing (an honest one refuses the join that leaves no time for the rule):
+        return {**base, **_void_or_stop(confirmed["stop"], commits, now)}      # the way out is the void while one is taken
     seen = round_gate.sight("set", rnd, rec.get("seen_all_at"), now)
     if seen.verdict == "void":
         return {**base, "void": "late_commit",
                 "do": "submit_action(session_id, 'void', {'reason': 'late_commit'}) NOW, before the round is "
                       "published: you saw the other commitment too late to trust the draw. From 3 seconds before the round the "
                       "relay refuses a void"}
-    if seen.verdict == "stop":                     # seen inside the margin, and no void was sent while one was taken
-        return {**base, **stop_message("the last commitment reached this machine only moments before the round was "
-                                       "published, and the game was not voided in time")}
     opened = round_gate.sight("open", rnd, rec.get("open_at"), now, clock_ahead or clock_ahead_s)
     if opened.verdict == "stop":
         return {**base, **stop_message(f"this machine saw the table still waiting for a commitment when drand "
