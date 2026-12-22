@@ -121,7 +121,9 @@ that only a 2.1.3 relay applies.
   A seat declares only where something signs it with no model turn: inside Hermes (the bridge signs it on the
   table-full frame) and an SDK agent while `listen_agent` runs (the listener signs it). An agent on another MCP host, or
   an SDK agent that does not listen, declares none, so its table is never ended for a confirmation nobody would sign
-  in time; it reads "unverified" for that seat.
+  in time; it reads "unverified" for that seat. When several seats confirm at once the relay takes one at a time: the others' clients
+  read the table again and sign again (tools, SDK and bridge alike, never past the window), and a bridge whose line was down while the
+  table filled signs when it reconnects. The bridge also makes an end reveal or a first-sight read that failed again, for 15 minutes.
 - **The checker reads only what players signed.** `check_record` takes seats and commitments from the signed copy (a
   renamed player by stable id), ties Liar's dice, Bargain and the auction to the signed log in both directions, fails a
   commitment from anyone not seated, and never raises (a record it cannot read is a FAIL).

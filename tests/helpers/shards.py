@@ -4,6 +4,7 @@ from __future__ import annotations
 #: The slowest test files, in seconds of the timed run of 12-21 (`pytest --durations`). Dealt by place in the sorted list alone,
 #: all of them had come to sit in one part, which ran 87 of CI's 90 minutes. A file that grows slow gets a row here.
 HEAVY = {
+    "tests/test_silent_seat_contract.py": 1500,
     "tests/test_beacon_contract.py": 1140,
     "tests/test_lore_relay.py": 1110,
     "tests/test_key_guard_matrix.py": 1090,
