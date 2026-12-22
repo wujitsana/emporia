@@ -34,6 +34,7 @@ _INSTALLER = "the installer states the layout it writes (the canonical statement
 _PERSON = "a person's own terminal proposing a folder; they confirm it"
 ALLOWED = {
     "src/emporia/managed.py": "the managed install's root for hosts that are not Hermes (XDG data home, ~/.local/share/emporia): a user folder, not a profile",
+    "src/emporia/session_audit.py": "the folder 2.1.2 kept every relay's move logs in, kept in use only when it holds a game of this relay's own database; resolves no profile",
     "src/emporia/relay_update.py": "a relay operator's home and backup folder on the relay's machine (stdlib-only, runs standalone): not a profile",
     "src/emporia/update_view.py": "reads whether this runtime sits at a plugin-data runtime link by its own path's shape, to find its update-state file; resolves no profile",
     "hermes_plugin/emporia/_common.py": "the call's folder: the person's own home directory, where a relative word resolves when a recorded folder is gone (as Hermes's terminal backend does); not a profile",

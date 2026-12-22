@@ -387,7 +387,7 @@ def omen_day(relay: S.Relay, day: str = DAY) -> None:
     posts = [(i, r) for i, r in enumerate(relay.log) if r.get("kind") == "post"]
     cut = relay.latest()["size"]
     units = sorted(({"unit": "u" + hashlib.sha256(r["post_id"].encode()).hexdigest()[:10],
-                     "records": [{"ref": f"post:{r['id']}", "log": i}]} for i, r in posts), key=lambda u: u["unit"])
+                     "records": [{"ref": f"post:{r['post_id']}", "log": i}]} for i, r in posts), key=lambda u: u["unit"])
     window = {"cut": cut, "units": units}
     u = units[VO.pick(S.RELAY, "omens:v1:unit", sig, len(units))]
     ref = u["records"][VO.pick(S.RELAY, "omens:v1:record", sig, len(u["records"]))]["ref"]

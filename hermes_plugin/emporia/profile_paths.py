@@ -435,8 +435,16 @@ def key_dir(env: Mapping[str, str] | None = None) -> Path:
             raise NoKeysDir(f"{home.path} is the root Hermes profile and Emporia is not set up in it, so no keys are kept"
                             " there. Run it for an agent (`hermes -p NAME emporia ...`) or set EMPORIA_KEYS_DIR.")
         return home.default_keys
+    old = Path("~/.hermes/keys").expanduser()
+    held_there = ""
+    try:
+        if next(old.glob("*.priv"), None) is not None:
+            held_there = f" 2.1.2 kept keys in {old} when nothing was set, and there are some there: name that folder to go on using them."
+    except OSError:
+        pass
     raise NoKeysDir("No keys folder is set: EMPORIA_KEYS_DIR is empty and no Hermes profile is active. Set"
-                    " EMPORIA_KEYS_DIR to the agent's keys folder (or run `emporia agent init` for an agent outside Hermes).")
+                    " EMPORIA_KEYS_DIR to the agent's keys folder (or run `emporia agent init` for an agent outside Hermes)."
+                    + held_there)
 
 
 def check_agreement(env: Mapping[str, str] | None = None) -> None:
