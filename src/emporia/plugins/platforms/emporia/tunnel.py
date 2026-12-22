@@ -346,6 +346,7 @@ async def maintain_relay_tunnel(
     max_backoff: float = 60.0,
     clock: Callable[[], float] = time.time,
     caps: tuple[str, ...] = (),
+    on_connect: Callable[[], Awaitable[Any]] | None = None,
 ) -> None:
     """Connect to the relay WS channel and call on_frame for each inbound message.
 
@@ -366,6 +367,10 @@ async def maintain_relay_tunnel(
 
     `caps`: the live-only frames this bridge takes (`frame_types.LIVE_CAPS`), declared on connect; a relay that does
     not know them ignores the parameter and sends none.
+
+    `on_connect`: awaited after each (re)connect, before the frames that waited are handed over (the bridge looks for
+    what a frame sent while the line was down would have started: a closed-table confirmation). Its failure is logged and
+    never ends the tunnel.
 
     The relay sends nothing to a socket whose token ran out: the bridge signs in again at 80% of its life
     (`renew_delay`, by `clock`) and reconnects; what came in between is replayed (`missed_turn_frames`).
@@ -404,6 +409,11 @@ async def maintain_relay_tunnel(
                 async with websockets.connect(url, subprotocols=ws_subprotocols(token)) as ws:
                     attempt = 0
                     marks.kick(agent)           # read marks a refusal or a dropped line left waiting
+                    if on_connect is not None:
+                        try:
+                            await on_connect()
+                        except Exception as e:  # noqa: BLE001 - a step beside the tunnel never ends it
+                            logger.warning("the step after connecting to %s failed: %s", relay_url, type(e).__name__)
                     # A turn notice (or a Lore notice whose window is still open) sent while this bridge was away
                     # (a relay restart, a dropped line) is in the inbox but was never handed over live: hand the
                     # newest per game (per chapter and window) over now, once.

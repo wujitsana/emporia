@@ -15,6 +15,9 @@ What it does and does not do:
   bridge's own periodic look, which also finishes whatever a restart interrupted. The state decides.
 * One attempt at a time per table (a lock per session), and each (session, round, kind) is done once. A relay's
   "already opened" (409) counts as done. A rate limit (429, `retry_in_s`) is waited out, at most twice.
+* A step a frame starts (a closed-table confirmation, a first-sight read, an end reveal) that failed is made again by
+  the periodic look for a while (`_again`): its frame is sent once, and a relay that was restarting must not leave
+  the step to the model's next turn.
 * `EMPORIA_AUTO_REVEAL=off` turns it off: every open is a model turn again, as in 2.0. A relay without the state
   these checks read (an older one) shows nothing due, so nothing is done.
 
@@ -47,6 +50,10 @@ RATE_RETRIES, RATE_WAIT_MAX = 2, 20.0
 LOOK_BACK_DAYS, LOOK_AT_TABLES, LORE_LOOK_BACK_DAYS = 10, 6, 3
 #: The shortest time between two looks at the agent's held tables (B-LOST-4): one listing of its own running tables.
 HELD_LOOK_EVERY_S = 120.0
+#: How long after its first failure a frame-driven step (a confirmation, a first-sight read, an end reveal) is made again
+#: by the periodic pass: its frame is sent once, so without this a relay that was restarting, a timeout or a rate limit
+#: would leave the step to the model's next turn. Longer than any window such a step has.
+AGAIN_FOR_S = 900.0
 _ID = re.compile(r"[A-Za-z0-9_]{1,64}")
 
 
@@ -177,7 +184,8 @@ class AutoReveal:
                  reveal: Callable[[str], str] | None = None,
                  ended: Callable[[str], str] | None = None,
                  lapse: Callable[[str], str] | None = None,
-                 held: Callable[[], int] | None = None):
+                 held: Callable[[], int] | None = None,
+                 owed: Callable[[], list[str]] | None = None):
         self.agent_id = agent_id
         self._table, self._lore, self._local = table, lore, local
         self._relays, self._local_for, self._scope = relays, local_for, scope
@@ -188,6 +196,7 @@ class AutoReveal:
         self._ended = ended            # `ended(session_id)`: the agent's own tool, `mcp_tools.sessions._note_end`
         self._lapse = lapse            # `lapse(session_id)`: the agent's own tool, `mcp_tools.sessions._sign_lapse`
         self._held = held              # `held()`: the agent's own tool, `mcp_tools.sessions._hand_over_held`
+        self._owed = owed              # `owed()`: the agent's own tool, `mcp_tools.sessions._owed_confirmations`
         self._held_rest = 0.0          # no look at held tables before this time
         self._on, self._sleep, self._log = is_on, sleep, log
         self._clock = clock
@@ -199,6 +208,7 @@ class AutoReveal:
         self._over: set[str] = set()          # tables seen finished: not looked at again
         self._reads: dict[str, list[float]] = {}      # per relay: when the frame-driven reads of the last minute were made
         self._later: dict[tuple[str, str, str], None] = {}      # (kind, relay, session) read over the pace: read once in `look`
+        self._failed: dict[tuple[str, str, str], float] = {}    # (kind, relay, session) that failed: when it first did
 
     # ── what the model is told ────────────────────────────────────────────────────────────────────
     def note_for(self, session_id: str) -> str:
@@ -229,6 +239,21 @@ class AutoReveal:
             if len(self._later) < 400:
                 self._later[(kind, relay, session_id)] = None
             return False
+
+    def _again(self, kind: str, relay: str, session_id: str) -> None:
+        """A frame-driven step that failed is not lost: it is kept like one the pace put off and made by the next `look`,
+        for `AGAIN_FOR_S` from its first failure."""
+        key, now = (kind, relay, session_id), self._clock()
+        with self._guard:
+            if key not in self._failed and len(self._failed) >= 400:
+                return
+            if now - self._failed.setdefault(key, now) < AGAIN_FOR_S and len(self._later) < 400:
+                self._later[key] = None
+
+    def _settled(self, kind: str, relay: str, session_id: str) -> None:
+        """The step got an answer (done, or nothing to do): it is not made again."""
+        with self._guard:
+            self._failed.pop((kind, relay, session_id), None)
 
     def _lock(self, name: str) -> threading.Lock:
         with self._guard:
@@ -342,7 +367,9 @@ class AutoReveal:
     def confirm_table(self, session_id: str, relay: str = "") -> str:
         """B-COMMIT-6: sign and send this agent's confirmation of a table that just filled, with no model turn: the
         agent's own tool (`confirm`) does it, after the checks it makes of the closed set. "sent", "nothing" (it owes
-        none, or the game is not one that confirms) or "failed". Done once per table; the model is woken as usual."""
+        none, or the game is not one that confirms), "refused" (the relay's answer never passes) or "failed" (the tool's
+        own tries were not taken, or no relay answered: made again by the next `look`, `_again`). Done once per table; the
+        model is woken as usual."""
         if not self._on() or self._confirm is None or not _ID.fullmatch(session_id or ""):
             return "nothing"
         tag = f"{relay}#{session_id}" if relay else session_id
@@ -355,12 +382,31 @@ class AutoReveal:
                 done = self._confirm(session_id)
             except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the next read confirms
                 self._log("auto-confirm: table %s could not be confirmed (%s)", session_id, type(e).__name__)
-                return "failed"
-            if done == "sent":
+                done = "failed"
+            if done == "failed":
+                self._again("confirm", relay, session_id)
+                return done
+            self._settled("confirm", relay, session_id)
+            if done in ("sent", "refused"):
                 with self._guard:
                     self._done.add((tag, "confirm", 0))
-                self._log("auto-confirm: table %s confirmed", session_id)
+                self._log("auto-confirm: table %s %s", session_id,
+                          "confirmed" if done == "sent" else "not confirmed: the relay refused it for good")
             return done
+
+    def confirm_owed(self, relay: str = "") -> int:
+        """B-COMMIT-6, after a (re)connect to `relay` (empty: the home relay): the table-full frame is sent once, so a table
+        that filled while the line was down is found by one listing of the agent's running games (its own tool, `owed`)
+        and confirmed as on the frame. Returns the confirmations sent. Never wakes or silences the model."""
+        if not self._on() or self._owed is None or self._confirm is None:
+            return 0
+        try:
+            with self._in(relay):
+                tables = [sid for sid in self._owed() if isinstance(sid, str)][:LOOK_AT_TABLES * 4]
+        except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the next read of a game confirms
+            self._log("auto-confirm: the running tables could not be listed (%s)", type(e).__name__)
+            return 0
+        return sum(1 for sid in tables if self.confirm_table(sid, relay) == "sent")
 
     def landed(self, session_id: str, relay: str = "") -> str:
         """B-TURN-4: a move landed in a game that draws a round per turn (the relay's `move_landed`, sent before the
@@ -372,10 +418,15 @@ class AutoReveal:
             if not self._pace("landed", relay, session_id):
                 return "later"
             try:
-                return self._landed(session_id)
+                done = self._landed(session_id)
             except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the next read notes it
                 self._log("note-head: table %s could not be read (%s)", session_id, type(e).__name__)
-                return "failed"
+                done = "failed"
+            if done == "failed":
+                self._again("landed", relay, session_id)
+            else:
+                self._settled("landed", relay, session_id)
+            return done
 
     def turn_handed(self, session_id: str, relay: str = "") -> str:
         """B-DUE-3: the bridge has just handed the model a `your_turn` notice (after every gate that can drop a wake: the
@@ -398,7 +449,8 @@ class AutoReveal:
         """The end reveal of a game whose module says it needs no thought (`AUTO_REVEAL`: Spillway v2): the agent's own
         tool sends the kept secret once the signed log shows the play has ended, so a bridge keeps a seat from
         forfeiting for a reveal nobody was awake for. "done", "nothing" (not ours to do, or nothing due) or "failed" (the
-        tool refused: the agent is woken as usual). Done once per table."""
+        tool refused: the agent is woken as usual, and the next `look` makes the step again, `_again`). Done once per
+        table."""
         if not self._on() or self._reveal is None or not _ID.fullmatch(session_id or ""):
             return "nothing"
         tag = f"{relay}#{session_id}" if relay else session_id
@@ -409,12 +461,16 @@ class AutoReveal:
                 done = self._reveal(session_id)
             except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the normal wake follows
                 self._log("auto-reveal: table %s could not be revealed (%s)", session_id, type(e).__name__)
+                done = "failed"
+            if done == "failed":
+                self._again("reveal", relay, session_id)
                 return "failed"
+            self._settled("reveal", relay, session_id)
             if done == "sent":
                 self._remember(tag, (tag, "reveal", 0), "earlier, your secret reveal was done for you")
                 self._log("auto-reveal: table %s secret sent", session_id)
                 return "done"
-            return "failed" if done == "failed" else "nothing"
+            return "nothing"
 
     def note_end(self, frame: dict[str, Any], relay: str = "") -> str:
         """B-DUE-4: the relay says a game is over (`session_completed`): keep, once per game, the round this machine first heard
@@ -509,12 +565,13 @@ class AutoReveal:
         return self.tesseract(str(frame.get("session_id") or ""), relay) == "done"
 
     def _catch_up(self) -> None:
-        """The frame-driven reads kept back by `_pace`, made now as far as the pace allows (the rest stay for the next look)."""
+        """The frame-driven steps kept back by `_pace`, and the ones that failed (`_again`), made now as far as the pace allows
+        (the rest stay for the next look)."""
         with self._guard:
             waiting = list(self._later)
             self._later.clear()
         for kind, relay, sid in waiting:
-            (self.landed if kind == "landed" else self.turn_handed if kind == "turn" else self.confirm_table)(sid, relay)
+            {"landed": self.landed, "turn": self.turn_handed, "reveal": self.reveal_secret}.get(kind, self.confirm_table)(sid, relay)
 
     def look(self) -> None:
         """The periodic pass, also the first one after a start: finish what is sealed here and due now (a restart in

@@ -414,7 +414,7 @@ def _run_with_visit(monkeypatch, auto, visited_frames):
     declared: dict[str, tuple] = {}
     results: list = []
 
-    async def fake_tunnel(url, agent_id, on_frame, profile_id=None, caps=()):
+    async def fake_tunnel(url, agent_id, on_frame, profile_id=None, caps=(), **kw):
         declared[url] = tuple(caps)
         if url == "http://visited.test":
             results.extend([await on_frame(f) for f in visited_frames])

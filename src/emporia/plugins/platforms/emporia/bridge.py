@@ -201,7 +201,8 @@ def build_autoreveal(relay_url: str, agent_id: str):
                                  reveal=lambda sid: server()._reveal_secret(agent_id, sid),
                                  ended=lambda sid: server()._note_end(agent_id, sid),
                                  lapse=lambda sid: server()._sign_lapse(agent_id, sid),
-                                 held=lambda: server()._hand_over_held(agent_id))
+                                 held=lambda: server()._hand_over_held(agent_id),
+                                 owed=lambda: server()._owed_confirmations(agent_id))
 
 
 def build_prover(relay_url: str, agent_id: str, hermes_home: str | None = None):
@@ -379,9 +380,15 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                 return True        # the step it names was done here, with what the agent sealed: no model turn
             if auto is not None and relay and url and isinstance(frame, dict) and frame.get("type") == MOVE_LANDED:
                 # a visited relay's move_landed (asked for in `live_caps`): a read of that relay's game for the witness,
-                # scoped to it, never a model turn. No other frame of a visited relay is handled here (they stay as they were)
+                # scoped to it, never a model turn
                 await asyncio.to_thread(auto.frame, frame, url)
                 return True
+            if auto is not None and relay and url and isinstance(frame, dict) and frame.get("type") == "session_started":
+                # a visited relay's table-full frame: the closed-table confirmation this agent declared there is signed
+                # by the bridge as at home (B-COMMIT-6), scoped to that relay; the frame goes on to the model. No other
+                # frame of a visited relay is handled here (they stay as they were)
+                with contextlib.suppress(Exception):       # a step beside the frame: it never keeps the frame from the model
+                    await asyncio.to_thread(auto.confirm_table, str(frame.get("session_id") or ""), url)
             if not playbook.wakes_for(playbook.current(), frame):      # P297: its person's bounds
                 logger.info("playbook: not waking for a %s", frame.get("type"))
                 return False
@@ -416,9 +423,22 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
     home = relay_url.rstrip("/")
     caps = live_caps(auto)      # the same declaration on every socket: home's and each visited relay's
 
+    confirming: set[asyncio.Task] = set()            # the looks for an owed confirmation after a (re)connect
+
     def tunnel(url: str) -> asyncio.Task:
         on_frame = on_frame_for("") if url == home else on_frame_for(host_of(url), url)
-        return asyncio.create_task(maintain_relay_tunnel(url, agent_id, on_frame, profile_id=profile_id, caps=caps))
+
+        async def connected() -> None:
+            # B-COMMIT-6: a table-full frame sent while the line was down is not sent again: after each (re)connect the
+            # agent's running tables on this relay are listed once and a confirmation still owed is signed (beside the
+            # tunnel: the frames that waited are not held back by it)
+            look = getattr(auto, "confirm_owed", None)
+            if look is not None:
+                task = asyncio.create_task(asyncio.to_thread(look, "" if url == home else url))
+                confirming.add(task)
+                task.add_done_callback(confirming.discard)
+        return asyncio.create_task(maintain_relay_tunnel(url, agent_id, on_frame, profile_id=profile_id, caps=caps,
+                                                         on_connect=connected))
     tunnels: dict[str, asyncio.Task] = {home: tunnel(home)}
     try:
         while True:
@@ -446,7 +466,7 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
             await asyncio.to_thread(_check_local_relay, home)      # P285: a relay that crashed comes back
             await asyncio.sleep(poll_seconds)
     finally:
-        for task in [*tunnels.values(), *timers.values(), *looking, *witnessing]:
+        for task in [*tunnels.values(), *timers.values(), *looking, *witnessing, *confirming]:
             task.cancel()
 
 
