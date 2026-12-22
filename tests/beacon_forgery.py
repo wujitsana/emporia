@@ -177,9 +177,9 @@ _EXIT = {0: OK, 1: FAIL, 3: UNVERIFIED, 2: UNREADABLE}
 
 
 def read_script(sid: str, session: dict[str, Any], log: list[dict[str, Any]], docs: dict[str, dict[str, Any]],
-                monkeypatch, capsys, tail: int = 600, extra: tuple[str, ...] = ()) -> Reading:
+                monkeypatch, capsys, tail: int = 600, extra: tuple[str, ...] = (), offline: bool = True) -> Reading:
     """`scripts/verify_beacon.py --offline` on `session` and its signed `log`, with the players' documents `docs`.
-    `extra`: more arguments for the script (`--receipts FILE`)."""
+    `extra`: more arguments for the script (`--receipts FILE`). `offline` False: the script asks drand itself too."""
     mod = script_module()
 
     def get_json(url: str) -> dict[str, Any]:
@@ -195,7 +195,7 @@ def read_script(sid: str, session: dict[str, Any], log: list[dict[str, Any]], do
     monkeypatch.setattr(mod, "get_json", get_json)
     capsys.readouterr()
     try:
-        code = mod.main([sid, "--relay", "http://relay.invalid", "--offline", *extra])
+        code = mod.main([sid, "--relay", "http://relay.invalid", *(("--offline",) if offline else ()), *extra])
     except Exception as exc:  # noqa: BLE001
         capsys.readouterr()
         return Reading(RAISED, f"{type(exc).__name__}: {exc}")

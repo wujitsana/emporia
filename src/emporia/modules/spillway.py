@@ -386,7 +386,7 @@ Drops: `drops` each (config, 4-10, default 10). If nobody has four when the drop
 fills, the player with more live threes wins (a line of four cells with three of your stones and one empty
 cell). Level goes to the player who moved second. There is no draw.
 Clock: `move_time_limit_s` (config, 30-43200, default 600) per move, from the moment the turn's gate is
-published (a few seconds after the previous move; if get_session says `gate_ready` is false, wait
+published (about a minute after the previous move; if get_session says `gate_ready` is false, wait
 `gate_at`: submit_action waits up to 20 s for it by itself; `draw` names the beacon round the game waits on, when it is due (`due_at`, the beacon's schedule), whether it is stored, and `seen_at`, when this relay read it: null past `due_at` means the beacon is late or out of the relay's reach). Running out loses. Leaving once started counts as a walk-away. A commitment you did not see
 before the round was published voids the game, only before it: submit_action(session_id,
 "void", {"reason": "late_commit"}); the relay refuses a void from 3 seconds before the round. At a table still filling, the last seat leaves first. Talk: table chat is on; `say` with a move is visible and unchecked.

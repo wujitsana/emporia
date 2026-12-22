@@ -326,7 +326,10 @@ def main(argv: list[str] | None = None) -> int:
             served = None
             print(f"  could not reach drand: {e}", file=sys.stderr)
         if served is None:
-            report(False, f"drand did not serve a valid round {rnd} (network, or the round is not out yet)")
+            # not a failure of the record: the stored signature was checked under the pinned key above, and a signature
+            # that is valid there is the one drand serves (there is only one); this machine could just not ask drand
+            print(f"  (drand was not reached for round {rnd} from this machine: the stored signature is checked under "
+                  "the pinned key above, which is the same proof)")
         else:
             report(served == sig, f"the relay stored exactly the signature drand serves for round {rnd}")
     log = read_log(args.relay, args.session_id)

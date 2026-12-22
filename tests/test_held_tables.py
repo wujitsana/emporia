@@ -78,6 +78,43 @@ def test_the_agents_tool_hands_over_the_round_of_each_held_running_table_it_play
     assert tools._hand_over_held("me") == 0
 
 
+def test_a_held_table_of_the_list_is_read_whole_so_its_hand_over_can_sign_its_place_in_the_log(monkeypatch):
+    """B-LOST-4, B-WITNESS-1: the list of an agent's tables carries no `log_head`, and a hand-over with no head signs
+    nothing, so the periodic pass sent no round at all (audit 12-22). A row the relay holds for a round is read as
+    `GET /sessions/{id}` first, and the real `_hand_over_round` then has a witness: it reaches drand for the round. A row
+    that is not held is not read again."""
+    from emporia import rand_client, turn_witness
+    held = {"session_id": "s1", "status": "active", "participants": ["me", "you"], "step_number": 3,
+            "state": {"data": {"rand": {}}, "metadata": {"beacon_hold": {"round": 77}}}}
+    plain = {"session_id": "s2", "status": "active", "participants": ["me", "you"], "state": {"data": {}, "metadata": {}}}
+    assert rand_client.round_proof_due(held) == 77 and rand_client.round_proof_due(plain) is None
+    asked: list[str] = []
+
+    class Answer:
+        def __init__(self, body):
+            self.status_code, self._body = 200, body
+
+        def json(self):
+            return self._body
+
+    def request(method, url, **kw):
+        asked.append(url.rsplit("/", 2)[-2] + "/" + url.rsplit("/", 1)[-1])
+        if url.endswith("/agents/me/sessions"):
+            return Answer({"sessions": [held, plain]})
+        return Answer({**held, "log_head": "ab" * 32})
+    reached: list[tuple] = []
+    monkeypatch.setattr(tools.ms, "_base", lambda: "http://relay.invalid")
+    monkeypatch.setattr(tools.ms, "_bearer_request", request)
+    monkeypatch.setattr(tools, "_relay_says", lambda base, aid, flag: True)
+    monkeypatch.setattr(tools, "_PROOFS_SENT", set())
+    monkeypatch.setattr(turn_witness, "latest_round", lambda now=None: 80)
+    from emporia import beacon
+    monkeypatch.setattr(beacon, "fetch", lambda rnd, get: reached.append(("drand", rnd)))      # None: nothing is sent on
+    assert tools._hand_over_held("me") == 0
+    assert asked == ["me/sessions", "sessions/s1"], "the held table is read whole, the other is not"
+    assert reached == [("drand", 77)], "with the head of the log the hand-over has its witness and goes on to drand"
+
+
 def _completed(winner: str, termination: str = "timeout") -> dict:
     return {"type": "session_completed", "session_id": "gx1", "module_type": "emporia:bargain:v2",
             "outcome": {"termination": termination, "winner": winner}}

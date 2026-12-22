@@ -996,7 +996,7 @@ round covers nothing) reads "unverified" too.
 - **Status:** holds
 
 ### B-CLIENT-5
-- **Rule:** A client names its rounds itself (30 ahead for a commitment, 5 ahead for a turn), and takes a round the
+- **Rule:** A client names its rounds itself (30 ahead for a commitment, 20 ahead for a turn: `rand.CLIENT_LEAD_ROUNDS`, `rand.CLIENT_TURN_LEAD_ROUNDS`), and takes a round the
   relay offers only inside the window every check reads.
 - **Enforced by:** client.
 - **Code:** `round_gate.py:184-195`, `rand_client.py:49-59`.

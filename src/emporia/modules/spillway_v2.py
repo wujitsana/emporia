@@ -364,7 +364,7 @@ config, never shorter than `move_time_limit_s`, so one turn is always enough; de
 that does not reveal, LOSES the game (a forfeit: the other side +1, you -1) even where the clock had given it the
 win; both forfeiting is a draw. Leaving loses the game at once (the leaver's forfeit).
 Clock: `move_time_limit_s` (config, 30-43200, default 600) per move, from the moment the turn's round is published
-(a few seconds after the previous move; if get_session says `gate_ready` is false, wait `gate_at`: submit_action
+(about a minute after the previous move; if get_session says `gate_ready` is false, wait `gate_at`: submit_action
 waits up to 20 s for it by itself; `draw` names the beacon round the game waits on, when it is due (`due_at`), whether
 it is stored, and `seen_at`, when this relay read it). Running out loses. Leaving once started counts as a walk-away.
 A commitment you did not see before the round was published voids the game, only before it: submit_action(session_id,
@@ -441,7 +441,7 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
 
     def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
                   now_ts: float) -> dict[str, Any]:
-        """A drop names the round the next gate is drawn from: five rounds ahead of now, later than the one named before
+        """A drop names the round the next gate is drawn from: the client's turn lead (`rand.CLIENT_TURN_LEAD_ROUNDS`) ahead of now, later than the one named before
         it (`rand_game.fill_turn_round`). The agent types only the channel. (Its own gate is `fill_private`'s.)"""
         if action_type != "drop":
             return payload

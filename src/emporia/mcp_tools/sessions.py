@@ -396,7 +396,8 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
 def _hand_over_held(aid: str, limit: int = 20) -> int:
     """B-HOLD-1, B-LOST-4, with no model turn: every running table of this agent that the relay holds for a round it cannot
     read (`state.metadata.beacon_hold`) gets that round from drand, handed over by this machine (`_hand_over_round`, which
-    checks the held round, the relay's `/health` and drand's own signature). The bridge calls it on its periodic pass, so a held
+    checks the held round, the relay's `/health` and drand's own signature; a held row of the list is read whole first, for
+    the log's head its witness names). The bridge calls it on its periodic pass, so a held
     table goes on as soon as ONE seat's machine can read drand, with no one reading the table first. Returns how many rounds were
     sent. Never raises: a failed look changes nothing about a game."""
     try:
@@ -404,8 +405,15 @@ def _hand_over_held(aid: str, limit: int = 20) -> int:
                                agent_id=aid, timeout=10)
         if r.status_code != 200:
             return 0
+        from emporia import rand_client
         sent = 0
         for sess in (r.json() or {}).get("sessions") or []:
+            # a row of the list carries no head of the log, and the hand-over signs its place there (B-WITNESS-1): a held
+            # table is read whole first (before this, no row ever had a witness and nothing was sent: audit 12-22)
+            if isinstance(sess, dict) and "log_head" not in sess and rand_client.round_proof_due(sess) is not None:
+                whole = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(str(sess.get('session_id') or ''))}",
+                                           agent_id=aid, timeout=10)
+                sess = whole.json() if whole.status_code == 200 else sess
             if isinstance(sess, dict) and _hand_over_round(aid, sess):
                 sent += 1
         return sent

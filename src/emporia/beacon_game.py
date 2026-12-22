@@ -236,7 +236,7 @@ class BeaconGame:
 
     def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
                   now_ts: float) -> dict[str, Any]:
-        """The declared turn action names the round of the next draw: five rounds ahead of now, later than the round
+        """The declared turn action names the round of the next draw: the client's turn lead (`rand.CLIENT_TURN_LEAD_ROUNDS`) ahead of now, later than the round
         named before it, and no earlier than the relay's `name_round` when `data` is the state as served
         (`rand_game.fill_turn_round`). The agent types only its choice."""
         turn = self.DRAWS.turn
