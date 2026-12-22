@@ -372,8 +372,11 @@ round covers nothing) reads "unverified" too.
   round the last signed drop named plus the rounds of the move limit it signed (B-DUE-1), read as published
   `CLIENT_MARGIN_ROUNDS` rounds ago by its beacon clock, counted from no earlier than its own first sight of that drop,
   and with the round that drop named read and checked on this machine (drand really reached it: the seat to move
-  could draw its gate). The served turn start, limit, stored rounds and the relay's own "the reveals are owed" are not
-  read: a relay cannot keep the secret back by serving a table as still on the clock. Only a hold the relay states
+  could draw its gate). Every client reads it in the reveal's own plan, before the end is asked (`rand_moves.move_plan`
+  reads the private view first), and reads it by its own clock once the round is published, whether or not the relay
+  shows the gate as drawn (a round that cannot be read is asked for again after `READ_SPACED_S`). The served turn
+  start, limit, stored rounds, `gate_ready` and the relay's own "the reveals are owed" are not read: a relay cannot
+  keep the secret back by serving a table as still on the clock. Only a hold the relay states
   (the wait mark, B-HOLD-2) moves that deadline, later and within the give-up time. The ending moves are read from the
   public log and checked against keys tied to the stable ids of the commitments the client pinned.
 - **Why a v2 miss releases the secret:** no relay can close a phase early or serve a shorter one (the deadline is
@@ -395,7 +398,7 @@ round covers nothing) reads "unverified" too.
 - **Enforced by:** relay, client.
 - **Code:** `rand_client.py:580-665`, `modules/bargain.py:84-88`, `signed_end.py`, `rand_moves.py` (`move_plan`),
   `modules/{liars_dice,bargain,cv_auction}.py` (`signed_end_problem`), `tesseract_client.py` (`secrets_problem`),
-  `modules/tesseract.py` (`signed_flow`), `modules/spillway_v2.py` (`signed_end_problem`, `signed_timeout_problem`).
+  `modules/tesseract.py` (`signed_flow`), `modules/spillway_v2.py` (`signed_end_problem`, `signed_timeout_problem`, `draw_check`), `rand_game.py` (`READ_SPACED`).
 - **Status:** holds (a state that serves `ended` for a play nobody ended gets no secret and the agent is told to wait or
   to ask the relay's operator; a 2.1.2 relay serves the same log and agent records, so an honest one still gets the
   reveal; a Tesseract v2 table with a seat that never seals, never opens or is silent in any round still gets every
