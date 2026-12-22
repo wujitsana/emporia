@@ -258,14 +258,31 @@ round covers nothing) reads "unverified" too.
 - **Enforced by:** relay, client, verifier.
 - **Code:** `rand_confirm.py` (the rule, the relay's checks, `record_problem`), `routes/sessions/rand_commits.py`
   (`take_confirmation`, `end_unconfirmed`, the timer, `sweep_unconfirmed`), `round_gate.py` (`confirm_by`,
-  `confirm_in_time`), `rand_client.py` (`confirm_plan`, `_confirm_view`, `latest_round`), `autoreveal.py`
-  (`confirm_table`), `beacon_game.py` (`_committed`), plus the live checks `round_gate.py:200-246`, `rand_client.py`
+  `confirm_in_time`), `rand_client.py` (`confirm_plan`, `_confirm_view`, `latest_round`), `rand_moves.py`
+  (`confirm_table`, `passes_later`, `confirmation_answer`), `autoreveal.py` (`confirm_table`, `confirm_owed`, `_again`), `beacon_game.py` (`_committed`), plus the live checks `round_gate.py:200-246`, `rand_client.py`
   (`private_view`).
 - **Status:** holds (2.1.3, WP-B1: every seat that declared it, except the last to join, signs a confirmation of the
   closed set before the round can be known; the relay states the rule in `metadata` and ends the table with no loser
   when an owed seat has none 3 s before the round; each confirmation is also in the public log, where `verify` reads
   it as the evidence; `verify` FAILs a confirmation over another set and reads a missing one of a seat that owed it
   (every seat but the last to join) as "unverified", also for a table of 2.1.2 clients or a relay that states no rule)
+- **Confirmations that race:** every owed seat signs on the same table-full frame, and a confirmation is an act of the
+  log: its witness's `prev` must be the head (B-WITNESS-1), and the relay takes one act of a table at a time. Of n seats
+  that send at once one is taken and the others get 409 with the code `table_changed`. The client reads the table
+  again and signs over the head it shows now, in the one step both clients make (`rand_moves.confirm_table`): at most
+  `CONFIRM_TRIES` (8) times, with a wait of 0.2 to 1 s drawn anew before each try, and never past `confirm_by` by its
+  own clock. A full Tesseract table has five owed seats, so a seat is taken on its fifth try at worst; all the waiting is
+  a few seconds of a window of about 80 s. Which answers pass on another try is read from the relay's answer, never
+  from its words (`rand_moves.passes_later`: the code `table_changed`, 401, 408, 425, 429, 5xx, or no answer at all);
+  another closed set (whose plain-word refusal also starts with "table_changed:"), no rule, none owed, a closed window
+  and a signature that does not verify are refusals for good and are not sent again by the step. The relay is not
+  loosened for this: a `prev` that is only an ancestor of the head would have to be taken by every reader of the log
+  too (`turn_witness.expected_before`), a move made meanwhile moves the head as well, and the client's tries are needed
+  for both. When no try was taken (the relay was restarting, a timeout), the bridge makes the step again on each
+  periodic pass for 15 minutes (`autoreveal.AutoReveal._again`), and after every (re)connect it lists the agent's
+  running tables once and signs a confirmation still owed (`confirm_owed`; the table-full frame is sent once and is not
+  among the frames a reconnect hands over), as the SDK's listener does. A visited relay's table-full frame is signed for
+  by the bridge as the home relay's is.
 
 ### B-COMMIT-7
 - **Rule:** Once every commitment is in, none changes: a client pins every other player's commitment the first time
