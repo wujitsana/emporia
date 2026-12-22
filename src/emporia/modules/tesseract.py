@@ -266,6 +266,30 @@ def _flow_v2(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
             "opens_at": s, "pending": [p for p in must if p not in revealed], "out": out, "last_round": last_round}
 
 
+def signed_flow(data: dict[str, Any], seats: list[str], commits: dict[str, Any], settings: Any,
+                now_ts: float) -> tuple[dict[str, Any], bool]:
+    """`(flow, limit_signed)` for a client about to send its secret (B-DRAW-6): `flow` over the seats and the table's
+    round the signed commitments give (`seats`, `commits`: the ones this machine pinned) and the move limit of the
+    settings this client signed (`settings`, `game_settings.kept_settings`), read on this machine's own clock (`_ref`:
+    for v2 the beacon clock, as a relay reads a deadline round). What the relay serves for any of the three is not read.
+    `limit_signed` is False when this machine holds no signed limit a table can have: the served one is then read, and
+    a v2 phase that closed without a seat rests on nothing signed (the caller does not take it).
+
+    Why a v2 phase closed on its deadline is safe to reveal after: the deadline is a drand round fixed by the round the
+    commitments name and the signed limit alone (`round_deadlines`), so no relay can set it or close a phase early, and
+    once it is published no seal or open of that phase can be made in time. What a relay working with the silent seat
+    can still log is a late act, with or without this secret, and the target buys nothing that reads ok: a late open
+    is of a push sealed blind; a late seal after an open of its round is a FAIL (`witness_order_problem`); a late seal
+    in an earlier round nobody opened names a draw that was public before the reveal, so no other seat's read covers
+    it (B-WITNESS-3, "unverified"); and in the last round, with nobody's open in it, it moves no score but its own."""
+    limit = settings.get("move_time_limit_s", DEFAULTS["move_time_limit_s"]) if isinstance(settings, dict) else None
+    low, high = BOUNDS["move_time_limit_s"]
+    signed = type(limit) is int and low <= limit <= high
+    shown = {**data, "seats": list(seats), **({"move_time_limit_s": limit} if signed else {}),
+             "rand": {**(data.get("rand") or {}), "round": max(int(c["beacon_round"]) for c in commits.values())}}
+    return flow(shown, _ref(shown, now_ts)), signed
+
+
 # ── the replay from the beacons ───────────────────────────────────────────────────────────────────────────────
 
 
@@ -901,8 +925,8 @@ Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200): a r
     def signed_end_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
         """A player's client, before its secret leaves (B-DRAW-6): the secrets phase opens on the table's clock, which
         is the relay's, so a bare `reveal` is never sent for it. `reveal_move` (`tesseract_client.Table.secrets_problem`)
-        sends the secret after it has read every round's signed seals, opens and leaves, and the phases this client
-        watched run out for the seats that did not act."""
+        sends the secret after it has read every round's signed seals, opens and leaves, and, for the seats that did
+        not act, a deadline that has passed (v2: its drand round, from signed data; v1: a phase this client watched)."""
         return "a Tesseract secret is sent with reveal_move(session_id), which checks every round's signed moves first"
 
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:

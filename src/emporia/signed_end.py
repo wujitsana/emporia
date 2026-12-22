@@ -23,7 +23,7 @@ from typing import Any
 
 #: `(agent_id, session_id)` pairs whose end a game's own client has just checked in full, for the one reveal it sends
 #: now (Tesseract: `tesseract_client.Table.secrets_problem`, which reads every round's signed seals, opens and leaves
-#: and the phases it watched run out). The shared move path asks `end_problem` again; for these pairs it is not asked
+#: and the deadlines the other seats missed). The shared move path asks `end_problem` again; for these pairs it is not asked
 #: twice. A plain set, not a context variable: the SDK runs the client in a thread and sends the act from its loop.
 _CLIENT_CHECKED: set[tuple[str, str]] = set()
 _LOCK = threading.Lock()

@@ -21,7 +21,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any
 
-from emporia import commit_reveal, rand_client, rand_moves, signed_end
+from emporia import commit_reveal, game_settings, rand_client, rand_moves, signed_end
 from emporia.game_kit import leavers
 from emporia.rand_game import session_data
 from emporia.modules import tesseract as T
@@ -114,11 +114,12 @@ class Table:
         return d, ""
 
     def _watch(self, session_id: str, sess: dict[str, Any]) -> None:
-        """Note, in this machine's secret record, each phase of the table this client sees open (`first`, the served
-        `by` deadline) and the first time it sees the table past it (`next`), on its own clock. That is what a seat
-        that never acted in a round rests on at the secrets phase (`secrets_problem`): a deadline this client saw pass,
-        and not one the relay's clock says passed. Best effort: nothing here refuses anything."""
-        if sess.get("status") != "active":
+        """v1 only (a v2 deadline is a drand round, read from signed data: `secrets_problem`). Note, in this machine's
+        secret record, each phase of the table this client sees open (`first`, the served `by` deadline) and the first
+        time it sees the table past it (`next`), on its own clock. That is what a v1 seat that never acted in a round
+        rests on at the secrets phase: a deadline this client saw pass, and not one the relay's clock says passed.
+        Best effort: nothing here refuses anything."""
+        if sess.get("status") != "active" or sess.get("module_type") == T.GAME_ID_V2:
             return
         try:
             fl = T.flow(session_data(sess), self._now())
@@ -137,13 +138,21 @@ class Table:
         except (KeyError, ValueError, TypeError, OSError):
             return
 
-    def secrets_problem(self, session_id: str, sess: dict[str, Any], data: dict[str, Any], fl: dict[str, Any]) -> str:
-        """Why this client does not send its secret now, or "" (B-DRAW-6). The secrets phase opens when every round's
-        seals and opens are in or their clocks ran out, and the clock is the relay's. So the secret leaves only when,
-        for every round, each seat that sealed and opened has its seal and open in the signed log (checked against keys
-        tied to the commitments this machine pinned), each seat that left has its signed leave, and each seat that
-        did not act is one whose phase this client watched run out on its own clock (`_watch`). A phase the relay
-        closed on a clock this client never saw pass, for a seat it never saw act, is no end it takes."""
+    def secrets_problem(self, session_id: str, sess: dict[str, Any], data: dict[str, Any]) -> str:
+        """Why this client does not send its secret now, or "" (B-DRAW-6). The secret leaves only when the secrets
+        phase is shown by what the players signed, never by what a relay serves or says of a clock. The rounds are
+        read again here over the signed seats, the round the signed commitments name and the move limit this client
+        signed (`T.signed_flow`), and for every round: each seat that sealed and opened has its seal and open in the
+        signed log (checked against keys tied to the commitments this machine pinned), each seat that left has its
+        signed leave, and each seat that did not act missed a deadline that has passed.
+
+        v2: that deadline is a drand round fixed by the signed data, and it has passed when this machine's own beacon
+        clock reads the round as published; nothing else is asked (not when this client first saw the phase, nor that
+        it was looking at all). So a relay cannot close a phase early, and a seat cannot be shown silent before its
+        time is up; what a relay working with that seat can still log afterwards is a late act, which the secret does
+        not help (`T.signed_flow`). The one thing this rests on is this machine's clock not running ahead of drand.
+        v1: the deadline is the relay's time, so the phase must be one this client watched run out on its own clock
+        (`_watch`); a phase it never saw open stays the relay's word and gets no secret."""
         def fetch(path: str) -> Any:
             status, body = self._get(path)
             if status != 200:
@@ -152,17 +161,26 @@ class Table:
         with self._secret(session_id) as saved:
             rec = dict(saved) if saved else {}
         log, agents = signed_end.read(fetch, sess)
-        entries, _, why = signed_end.signed_moves(sess, rec, self.aid, log, agents)
+        entries, seats, why = signed_end.signed_moves(sess, rec, self.aid, log, agents)
         if why:
             return signed_end.refusal(why)
+        try:
+            fl, limit_signed = T.signed_flow(data, seats, signed_end.commitments(sess),
+                                             game_settings.kept_settings(rec, sess.get("config")), self._now())
+        except (KeyError, ValueError, TypeError):
+            return signed_end.refusal("the rounds cannot be read from the signed commitments and this table's state")
+        if fl["phase"] != "secrets":
+            until = f": drand round {fl['deadline_round']} is not published" if "deadline_round" in fl else ""
+            return signed_end.refusal(f"by the players' signed data and this machine's own clock, round {fl['epoch']} "
+                                      f"is still in its {fl['phase']} phase{until}")
         acted = {(e.get("action"), e.get("sender"), (e.get("payload") or {}).get("epoch")) for e in entries}
         left = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_any_leave(e)}
         watch = rec.get("watch") or {}
-        limit = int(data.get("move_time_limit_s") or T.DEFAULTS["move_time_limit_s"])
+        v2 = T.is_v2(data)
 
         def watched(e: int, phase: str) -> bool:
             w = watch.get(f"{e}:{phase}") or {}
-            return bool(w.get("next") is not None and w["next"] >= w["by"] and w["by"] - w["first"] <= limit)
+            return bool(w.get("next") is not None and w["next"] >= w["by"])
         for ep in fl["epochs"]:
             e = ep["epoch"]
             for action, who, label in (("seal", ep["sealed"], "sealed"), ("open", ep["opened"], "opened")):
@@ -172,7 +190,11 @@ class Table:
                                                   f"table's state says it {label}")
             for phase, who in (("seal", ep["silent"]), ("open", ep["late"])):
                 for p in who:
-                    if not watched(e, phase):
+                    if v2 and not limit_signed:
+                        return signed_end.refusal(
+                            f"round {e} closed its {phase} phase without {p}, and this machine holds no settings it "
+                            "signed for this table, so no move limit to count that phase's deadline from")
+                    if not v2 and not watched(e, phase):
                         return signed_end.refusal(
                             f"round {e} closed its {phase} phase on the relay's clock for {p}, and this client never "
                             "saw that phase run out: it cannot tell a seat that was silent from a clock set to close")
@@ -329,7 +351,7 @@ class Table:
         commit = ((data.get("rand") or {}).get("commits") or {}).get(self.aid)
         if not rec.get("s") or not commit or rand_game.reveal_problem(commit, {"s": rec.get("s"), "nonce": rec.get("nonce")}):
             return {"go": False, "why": "the secret kept here is missing or not the one committed", **base}
-        if why := self.secrets_problem(session_id, sess, data, fl):
+        if why := self.secrets_problem(session_id, sess, data):
             return {"go": False, "why": why, **base}
         return {"go": True, **base}
 
@@ -461,7 +483,7 @@ class Table:
             rec = dict(saved) if saved else None
         if not rec or not rec.get("s"):
             return {"success": False, "error": "no secret for this table on this machine: it was made by another install"}
-        if why := self.secrets_problem(session_id, sess, data, fl):
+        if why := self.secrets_problem(session_id, sess, data):
             return {"success": False, "error": why}
         with signed_end.checked_by_client(self.aid, session_id):     # checked above: the move path does not ask again
             res = self._act(session_id, "reveal", {"s": rec["s"], "nonce": rec["nonce"]},
