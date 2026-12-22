@@ -361,7 +361,7 @@ def test_the_core_does_no_io_and_reads_no_clock():
             imported |= {f"{node.module}.{a.name}" for a in node.names}
     allowed = {"__future__.annotations", "logging", "collections.abc.Callable", "contextlib.AbstractContextManager",
                "dataclasses.dataclass", "typing.Any", "emporia.rand_client", "emporia.rand_confirm", "emporia.clock_rounds", "emporia.due_rounds", "emporia.rand_game", "emporia.round_gate", "emporia.turn_witness",
-               "emporia.wire.ERR_TABLE_CHANGED", "emporia.wire.error_code"}
+               "emporia.wire.ERR_TABLE_CHANGED", "emporia.wire.ERR_ROUND_NEAR", "emporia.wire.error_code"}
     assert imported <= allowed, f"the core imports something new: {sorted(imported - allowed)}"
     called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
     assert not called & {"time", "now", "sleep", "post", "request", "read_text", "write_text", "open"}, \

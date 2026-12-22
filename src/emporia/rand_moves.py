@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from emporia import clock_rounds, rand_client, rand_confirm, rand_game, round_gate, turn_witness
-from emporia.wire import ERR_TABLE_CHANGED, error_code
+from emporia.wire import ERR_ROUND_NEAR, ERR_TABLE_CHANGED, error_code
 
 log = logging.getLogger(__name__)
 
@@ -108,10 +108,17 @@ def creation_round(cls: Any, config: dict[str, Any] | None, now: float) -> int |
 
 # ── a create and a join ──────────────────────────────────────────────────────────────────────────────────────
 
+#: B-COMMIT-6: how many rounds a relay's clock read ahead of this machine's when it refused this agent's join of a game
+#: as closing the table too near its round (`join_refused`), by game. The next join of that game names its round that
+#: much further out (`round_gate.name`), so it passes whichever of the two clocks is off. Kept for the process only.
+_RELAY_AHEAD: dict[str, int] = {}
+
+
 def _commit(saved: dict[str, Any], session_id: str, me: str, seat: int, now: float, sign: Sign) -> dict[str, Any]:
     """A fresh commitment for `seat`, its secret kept in the open record `saved`. The commitment to send."""
     commit, rec = rand_client.make_commit(
-        lambda sid, seat_, h, rnd, at: sign("rand-commit", sid, me, seat_, h, rnd, at), session_id, me, seat, now)
+        lambda sid, seat_, h, rnd, at: sign("rand-commit", sid, me, seat_, h, rnd, at), session_id, me, seat, now,
+        _RELAY_AHEAD.get(session_id, 0))
     saved.update(rec)
     return commit
 
@@ -173,6 +180,8 @@ def join_plan(session: dict[str, Any] | None, session_id: str, me: str, now: flo
     session = session or {}
     if why := rand_client.table_problem(session):
         return Refusal(f"not joined: {why}. Nothing was sent")
+    if rnd := round_gate.far(((session.get("config") or {}).get("rand") or {}).get("commits"), now):
+        return Refusal("not joined: " + round_gate.far_words(rnd, now).replace("Nothing was seated", "Nothing was sent"))
     seat = len(session.get("participants") or [])
     with store() as saved:
         before = dict(saved)          # put back if the relay does not take this join (nothing else replaces it)
@@ -217,6 +226,17 @@ def confirmation_to_send(session: dict[str, Any] | None, session_id: str, me: st
 #: a window of about 80 s (`round_gate.confirm_by`).
 CONFIRM_TRIES = 8
 CONFIRM_WAIT_S = (0.2, 1.0)
+#: The same policy for every other witnessed act of a table (a move, an open, a reveal: `submit_action` in both clients):
+#: how often it is read and signed again after the log's head moved under it. Six bridges that open, or reveal, on the
+#: same frame are taken one per try; with three further tries and no wait, two of six were given up (audit 12-22).
+ACT_RETRIES = CONFIRM_TRIES - 1
+
+
+def retry_wait(me: str, session_id: str, attempt: int) -> float:
+    """Seconds to wait before try number `attempt` (1 and later) of a signed act whose answer passes later: within
+    `CONFIRM_WAIT_S`, spread by seat and try with no draw, so seats refused together do not come back together."""
+    low, high = CONFIRM_WAIT_S
+    return low + (high - low) * rand_confirm.retry_share(me, session_id, attempt)
 
 
 def passes_later(status_code: int, detail: Any = None) -> bool:
@@ -266,8 +286,7 @@ def confirm_table(session: dict[str, Any] | None, session_id: str, me: str, stor
     read of the game, and the bridge on its next pass)."""
     for attempt in range(CONFIRM_TRIES):
         if attempt:
-            low, high = CONFIRM_WAIT_S
-            sleep(low + (high - low) * rand_confirm.retry_share(me, session_id, attempt))     # spread by seat and try, no draw
+            sleep(retry_wait(me, session_id, attempt))
             try:
                 session = read()
             except Exception:  # noqa: BLE001 - a read that got no answer is made again
@@ -322,11 +341,34 @@ def join_undone(before: dict[str, Any] | None, store: Store) -> None:
         log.warning("emporia: could not put the earlier secret record of a game back")
 
 
-def join_refused(status_code: int, answer: Any) -> str:
-    """What a join the relay refused says when the refusal is 409 `table_changed` (the signed set was not the
-    table's: join again), else "" and the relay's own answer speaks."""
+#: The relay's words for a join of a game with commitments that carried none (`routes/sessions/rand_commits.py`).
+NO_COMMITMENT = "carry rand_commit"
+UNREAD_JOIN = ("not joined: this table could not be read before the join, so your tools made no commitment for its "
+               "draw and the relay seats nobody without one. Nothing was seated and nothing is lost: join again")
+
+
+def join_refused(status_code: int, answer: Any, session_id: str = "", now: float | None = None,
+                 committed: bool = True) -> str:
+    """What a join the relay refused says when the refusal is one the next join passes, else "" and the relay's own
+    answer speaks: 409 `table_changed` (the signed set was not the table's), or 400 `round_near` (B-COMMIT-6: the round
+    this join named would close the table too near it for the seats that confirm the closed table). For the second,
+    how far the relay's clock read ahead of this machine's at `now` is kept for the game (`_RELAY_AHEAD`), so the next
+    join of `session_id` names a round the relay takes. A join that went out with no commitment because the table
+    could not be read (`committed` false) and is refused for it says that, not the relay's "carry rand_commit"."""
     detail = answer.get("detail") if isinstance(answer, dict) else None
-    return rand_client.TABLE_CHANGED if status_code == 409 and error_code(detail) == ERR_TABLE_CHANGED else ""
+    if status_code == 400 and not committed and isinstance(detail, str) and NO_COMMITMENT in detail:
+        return UNREAD_JOIN          # (`committed` false: the join carried no commitment, its read of the table failed)
+    if status_code == 409 and error_code(detail) == ERR_TABLE_CHANGED:
+        return rand_client.TABLE_CHANGED
+    if status_code == 400 and error_code(detail) == ERR_ROUND_NEAR:
+        if session_id and (ahead := max(round_gate.relay_ahead(detail.get("relay_round"), now), 1)):
+            if len(_RELAY_AHEAD) > 256:
+                _RELAY_AHEAD.clear()
+            _RELAY_AHEAD[session_id] = ahead
+        return ("not joined: the round your join named would close this table too near its drand round for the seats "
+                "that confirm the closed table (this machine's clock may be behind the relay's). Nothing was seated: "
+                "join again, your tools name a later round now")
+    return ""
 
 
 # ── a move ───────────────────────────────────────────────────────────────────────────────────────────────────

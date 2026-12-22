@@ -171,7 +171,7 @@ def row_of(rows: list[dict[str, Any]], verb: str, name: str = "") -> dict[str, A
 
 
 def fill_draw(payload: dict[str, Any], data: dict[str, Any], now_ts: float) -> dict[str, Any]:
-    """The round a drawn move names: five rounds ahead of now, later than the round the last move (or the game)
+    """The round a drawn move names: the client's turn lead (`rand.CLIENT_TURN_LEAD_ROUNDS`) ahead of now, later than the round the last move (or the game)
     named, and no earlier than a `name_round` the relay serves (`rand_game.fill_turn_round`, the one fill every
     game with a draw per turn uses, reached through `rand_moves.turn_round`, the client path every move takes);
     the agent types only its choice. A payload that already names one is left alone."""

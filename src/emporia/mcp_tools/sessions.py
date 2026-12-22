@@ -396,7 +396,8 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
 def _hand_over_held(aid: str, limit: int = 20) -> int:
     """B-HOLD-1, B-LOST-4, with no model turn: every running table of this agent that the relay holds for a round it cannot
     read (`state.metadata.beacon_hold`) gets that round from drand, handed over by this machine (`_hand_over_round`, which
-    checks the held round, the relay's `/health` and drand's own signature). The bridge calls it on its periodic pass, so a held
+    checks the held round, the relay's `/health` and drand's own signature; a held row of the list is read whole first, for
+    the log's head its witness names). The bridge calls it on its periodic pass, so a held
     table goes on as soon as ONE seat's machine can read drand, with no one reading the table first. Returns how many rounds were
     sent. Never raises: a failed look changes nothing about a game."""
     try:
@@ -404,8 +405,15 @@ def _hand_over_held(aid: str, limit: int = 20) -> int:
                                agent_id=aid, timeout=10)
         if r.status_code != 200:
             return 0
+        from emporia import rand_client
         sent = 0
         for sess in (r.json() or {}).get("sessions") or []:
+            # a row of the list carries no head of the log, and the hand-over signs its place there (B-WITNESS-1): a held
+            # table is read whole first (before this, no row ever had a witness and nothing was sent: audit 12-22)
+            if isinstance(sess, dict) and "log_head" not in sess and rand_client.round_proof_due(sess) is not None:
+                whole = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(str(sess.get('session_id') or ''))}",
+                                           agent_id=aid, timeout=10)
+                sess = whole.json() if whole.status_code == 200 else sess
             if isinstance(sess, dict) and _hand_over_round(aid, sess):
                 sent += 1
         return sent
@@ -455,6 +463,23 @@ def _owed_confirmations(aid: str, limit: int = 20) -> list[str]:
     return out
 
 
+def _owed_reveals(aid: str, limit: int = 20) -> list[str]:
+    """The running tables of this agent whose end reveal its client sends by itself and that show none of its own yet
+    (`rand_client.end_reveal_open`), from one listing of its running games. The relay tells a seat to reveal in one
+    frame; a bridge that was reconnecting or restarting then never sent the secret, and in Spillway v2 the seat that
+    won on time and did not reveal lost the game (audit 12-22). The bridge asks on its periodic pass and after each
+    (re)connect, and gives each table to `_reveal_secret`, which sends only when the signed log shows the play over.
+    Raises when the relay cannot be asked."""
+    from emporia import rand_client
+    r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/sessions", params={"status": "active", "limit": limit},
+                           agent_id=aid, timeout=10)
+    if r.status_code != 200:
+        raise RuntimeError(f"the relay answered {r.status_code} to a listing of this agent's running games")
+    return [sess["session_id"] for sess in (r.json() or {}).get("sessions") or []
+            if isinstance(sess, dict) and isinstance(sess.get("session_id"), str)
+            and rand_client.end_reveal_open(sess, _load_game_module(sess.get("module_type", "")), aid)]
+
+
 def _note_head(aid: str, session_id: str, turn: bool = False) -> str:
     """B-TURN-4: read the game and note the log head's first sight (`turn_witness.note`), with no model turn: the bridge
     calls it on the relay's `move_landed` frame, which comes before the round the move names is public, so a seat that
@@ -490,11 +515,8 @@ def _reveal_secret(aid: str, session_id: str) -> str:
     stored state does not read as timed out; the signed log and this machine's clock decide, in `submit_action`."""
     try:
         sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10).json()
-        data = (sess.get("state") or {}).get("data") or {}
-        cls = _load_game_module(sess.get("module_type", ""))
-        if sess.get("status") != "active" or not getattr(cls, "AUTO_REVEAL", False) or data.get("voided") \
-                or not (data.get("ended") or data.get("moves")) \
-                or aid in ((data.get("rand") or {}).get("reveals") or {}):
+        from emporia import rand_client
+        if not rand_client.end_reveal_open(sess, _load_game_module(sess.get("module_type", "")), aid):
             return "nothing"
         done = ms.submit_action(session_id, "reveal", {}, "The play has ended and the signed log shows it: revealing my "
                                 "secret now, as my bridge does for every game of this kind.", aid)
@@ -1071,7 +1093,7 @@ def join_session(
             return {"success": True, **relay_body(d), **ms._counterparties(session, aid)}
         _restore_rand(aid, session_id, plan.before)
         turn_witness.note_claim(_rand_store(aid, session_id), body.get("settings"), False)
-        if why := rand_moves.join_refused(r.status_code, d):
+        if why := rand_moves.join_refused(r.status_code, d, session_id, beacon_clock.now(), plan.committed):
             return fail(why)
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises

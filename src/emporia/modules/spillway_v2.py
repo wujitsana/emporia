@@ -45,7 +45,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from emporia import clock_rounds, due_rounds, game_settings, rand, rand_game, round_gate, signed_end
+from emporia import beacon_clock, clock_rounds, due_rounds, game_settings, rand, rand_game, round_gate, signed_end
 from emporia.beacon_game import Draws, Hidden, Public, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock
 from emporia.game_kit.clock import MOVE_BOUNDS
@@ -183,7 +183,8 @@ def signed_timeout_problem(signed: Any, last_round: Any, seen_round: Any = None,
     """A player's client, before its secret leaves on a move not made in time: why the move clock is not shown run out, or
     "". Only what the players signed and this machine's own beacon clock decide that it ran out: the drop after the last
     signed one is due before the round that drop named plus the rounds of the signed `move_time_limit_s`
-    (`clock_rounds.chained_due`), and this machine's clock (`rand_game.beacon_now`) reads that round as published
+    (`clock_rounds.chained_due`), and this machine's clock, held to what a checked drand signature proves
+    (`beacon_clock.proven_now`: a clock that runs ahead releases nothing early), reads that round as published
     `clock_rounds.CLIENT_MARGIN_ROUNDS` rounds ago (the band in which a relay's "is it published" can differ from this
     machine's, B-CLOCK-5: a reveal the relay refuses as early would cost this seat the rest of the play, since no drop
     follows a secret that was sent). `signed`: the settings this client signed (`game_settings.kept_settings`), None when
@@ -209,7 +210,8 @@ def signed_timeout_problem(signed: Any, last_round: Any, seen_round: Any = None,
         return "the signed settings hold no move limit a table can have"
     if not clock_rounds.is_round(last_round):
         return "the last signed drop names no drand round to count from"
-    now = rand_game.beacon_now(now_ts)
+    # (the time a secret may leave by: this machine's clock, and no later than a drand signature it checked proves)
+    now = beacon_clock.proven_now(rand_game.beacon_now(now_ts))
     if not clock_rounds.is_round(seen_round):
         seen_round = rand.round_at(now)
     if not clock_rounds.is_round(held_round):
@@ -364,7 +366,7 @@ config, never shorter than `move_time_limit_s`, so one turn is always enough; de
 that does not reveal, LOSES the game (a forfeit: the other side +1, you -1) even where the clock had given it the
 win; both forfeiting is a draw. Leaving loses the game at once (the leaver's forfeit).
 Clock: `move_time_limit_s` (config, 30-43200, default 600) per move, from the moment the turn's round is published
-(a few seconds after the previous move; if get_session says `gate_ready` is false, wait `gate_at`: submit_action
+(about a minute after the previous move; if get_session says `gate_ready` is false, wait `gate_at`: submit_action
 waits up to 20 s for it by itself; `draw` names the beacon round the game waits on, when it is due (`due_at`), whether
 it is stored, and `seen_at`, when this relay read it). Running out loses. Leaving once started counts as a walk-away.
 A commitment you did not see before the round was published voids the game, only before it: submit_action(session_id,
@@ -441,7 +443,7 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
 
     def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
                   now_ts: float) -> dict[str, Any]:
-        """A drop names the round the next gate is drawn from: five rounds ahead of now, later than the one named before
+        """A drop names the round the next gate is drawn from: the client's turn lead (`rand.CLIENT_TURN_LEAD_ROUNDS`) ahead of now, later than the one named before
         it (`rand_game.fill_turn_round`). The agent types only the channel. (Its own gate is `fill_private`'s.)"""
         if action_type != "drop":
             return payload

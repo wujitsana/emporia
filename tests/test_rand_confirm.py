@@ -315,7 +315,7 @@ def test_a_reading_too_near_the_round_signs_nothing():
     rnd, now = 5000, rand.round_time(4990)
     commits = {"a": {"hash": "11" * 32, "beacon_round": rnd - 2, "seat": 0, "at": "x", "signature": "s"},
                "b": {"hash": "22" * 32, "beacon_round": rnd, "seat": 1, "at": "x", "signature": "s"}}
-    rule = rand_confirm.rule(commits, ["a", "b"], ["a"], now_ts=0)
+    rule = rand_confirm.rule(commits, ["a", "b"], ["a"])
     head = "ab" * 32
     sess = {"session_id": "s1", "module_type": DICE, "status": "active", "log_head": head,
             "config": {"players": 2, "rand": {"commits": commits}},
@@ -340,9 +340,10 @@ def test_a_reading_too_near_the_round_signs_nothing():
 
 
 def test_the_latest_round_is_read_from_drand_and_the_clock_never_the_relay():
-    """B-COMMIT-6: `latest_round` is the later of the clock's round and drand's; drand unreadable leaves the clock's."""
+    """B-COMMIT-6: `latest_round` is the later of the clock's round and drand's (a later round of drand's only with its
+    true signature: tests/test_fast_clock.py); drand unreadable leaves the clock's."""
     now = rand.round_time(900)
-    assert rand_client.latest_round(now, get=lambda url: {"round": 905}) == 905
+    assert rand_client.latest_round(now, get=lambda url: {"round": 905}) == 900, "unsigned: it raises nothing"
     assert rand_client.latest_round(now, get=lambda url: {"round": 800}) == 900
     assert rand_client.latest_round(now, get=lambda url: (_ for _ in ()).throw(OSError("down"))) == 900
     assert rand_client.latest_round(now, get=lambda url: None) == 900
@@ -381,7 +382,7 @@ def test_the_pure_rule_names_only_declared_seats_but_the_last():
     assert rand_confirm.owed_of(None, ["a", "b"]) == []
     commits = {"a": {"hash": "11" * 32, "beacon_round": 7, "seat": 0}, "b": {"hash": "22" * 32, "beacon_round": 9, "seat": 1}}
     assert rand_confirm.rule(commits, ["a", "b"], None) is None
-    ruled = rand_confirm.rule(commits, ["a", "b"], ["a", "b"], now_ts=0)
+    ruled = rand_confirm.rule(commits, ["a", "b"], ["a", "b"])
     assert ruled["owed"] == ["a"] and ruled["round"] == 9 and ruled["confirms"] == {}
     assert rand_confirm.missing(ruled, rand.round_time(9) - 10) == [], "before the cutoff nobody is missing"
     assert rand_confirm.missing(ruled, rand.round_time(9) - 1) == ["a"]
@@ -389,14 +390,15 @@ def test_the_pure_rule_names_only_declared_seats_but_the_last():
     assert rand_confirm.missing(rand_confirm.rule_of(done), rand.round_time(9)) == []
 
 
-def test_a_table_with_too_little_time_before_the_cutoff_owes_no_confirmation():
-    """B-COMMIT-6: nothing may need a model turn within seconds. A table whose last commitment names a round nearer than
-    `rand_confirm.MIN_WINDOW_S` before the cutoff states no rule (its seats read unverified; nobody is stopped); with
-    the window it states one."""
+def test_a_table_is_not_closed_with_too_little_time_before_the_cutoff():
+    """B-COMMIT-6: nothing may need a model turn within seconds. The join that would close a table of declared seats
+    nearer than `rand_confirm.MIN_WINDOW_S` before the cutoff is refused (`near_round`: the least round to name); a
+    table that is closed states its rule whatever is left (`tests/test_near_round_join.py` plays it)."""
     commits = {"a": {"hash": "11" * 32, "beacon_round": 9, "seat": 0}, "b": {"hash": "22" * 32, "beacon_round": 9, "seat": 1}}
     cutoff = rand.round_time(9) - rand.VOID_CUTOFF_S
-    assert rand_confirm.rule(commits, ["a", "b"], ["a"], now_ts=cutoff - rand_confirm.MIN_WINDOW_S) is not None
-    assert rand_confirm.rule(commits, ["a", "b"], ["a"], now_ts=cutoff - rand_confirm.MIN_WINDOW_S + 1) is None
+    assert rand_confirm.near_round(commits, ["a", "b"], ["a"], cutoff - rand_confirm.MIN_WINDOW_S) == 0
+    assert rand_confirm.near_round(commits, ["a", "b"], ["a"], cutoff - rand_confirm.MIN_WINDOW_S + 1) == 10
+    assert rand_confirm.rule(commits, ["a", "b"], ["a"]) is not None
 
 
 # ── who declares (audit 12-19: an owed confirmation nobody signs in time ends the table) ─────────────────────────────

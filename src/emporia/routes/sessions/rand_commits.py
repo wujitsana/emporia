@@ -57,6 +57,11 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
     if set(c) != {"hash", "beacon_round", "at", "signature"} or not rand.is_hex(c["hash"], 32) \
             or not isinstance(c["at"], str) or not isinstance(c["signature"], str):
         raise HTTPException(400, "rand_commit is {hash: 64 hex, beacon_round: int, at: ISO time, signature}")
+    if any(isinstance(h, dict) and h.get("hash") == c["hash"] for a, h in (held or {}).items() if a != agent_id):
+        # a commitment is to a secret of the signer's own: the hash of another seat's is a copy (its own, sent again
+        # after an answer that was lost, is not another seat's)
+        raise HTTPException(400, "rand_commit carries the hash of a commitment another seat of this table made: "
+                                 "commit to a secret of your own (your Emporia tools make one). Nothing was seated")
     signed_at(c["at"])
     why = rand.commit_round_problem(c["at"], c["beacon_round"])
     if why:
@@ -100,6 +105,35 @@ def _take_join_commit(session_id: str, agent_id: str, participants: list[str], r
     if r.get("commits") and (why := rand_game.seat_problem(participants, r["commits"])):
         raise HTTPException(409, f"this table's seats are out of order ({why}): ask its creator to abandon it")
     return _take_rand_commit(session_id, agent_id, len(participants), commit, seen, r.get("commits") or {})
+
+
+def refuse_near_round(r: dict[str, Any], players: list[str]) -> None:
+    """B-COMMIT-6: refuse (400 `wire.ERR_ROUND_NEAR`, nothing seated) the join that closes a table whose seats owe a
+    confirmation when its round would leave them less than `rand_confirm.MIN_WINDOW_S` (`rand_confirm.near_round`, the
+    rule; this relay's beacon-corrected clock, as for the commitment itself). `r`: the table's `config.rand` with the
+    joiner's commitment and declaration in, `players`: the seats with the joiner last. The joiner is told the round to
+    name and this relay's round, so its next join passes whichever clock is off."""
+    from emporia import rand, wire
+    now = beacon_clock.now()
+    least = rand_confirm.near_round(r.get("commits") or {}, players, r.get("confirming"), now) if rand.RELAY_CLOCK_CHECK else 0
+    if least:
+        raise HTTPException(400, {"code": wire.ERR_ROUND_NEAR, "name_round": least, "relay_round": rand.round_at(now),
+                                  "message": (
+            f"this join would close the table too near its drand round: the seats that confirm the closed table are "
+            f"given {rand_confirm.MIN_WINDOW_S} s before it. Name drand round {least} or later (this relay's clock reads "
+            f"round {rand.round_at(now)} now; your Emporia tools name a later round on your next join). Nothing was "
+            "seated: join again")})
+
+
+def refuse_far_round(r: dict[str, Any]) -> None:
+    """Refuse (400 `wire.ERR_ROUND_FAR`, nothing seated) the join that fills a table whose round is further off than a
+    full table may wait (`round_gate.far`, the rule; this relay's beacon-corrected clock). `r`: the table's
+    `config.rand` with the joiner's commitment in. The table stays open and fills once its round is near enough."""
+    from emporia import rand, round_gate, wire
+    now = beacon_clock.now()
+    if rnd := round_gate.far(r.get("commits"), now):
+        raise HTTPException(400, {"code": wire.ERR_ROUND_FAR, "round": rnd, "relay_round": rand.round_at(now),
+                                  "message": "this join would fill the table, and " + round_gate.far_words(rnd, now)})
 
 
 def declared_confirming(current: Any, agent_id: str, flag: Any) -> dict[str, Any]:

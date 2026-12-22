@@ -633,9 +633,10 @@ cannot show who caused it: the player who signed, or whoever changed a commitmen
 `rand-confirm`, class `join`). `closed` is `rand.closed_hash` (`rand.seen_hash` over every commitment of the full
 table); `round` is the table's round as the signer computed it (the latest any commitment names); `witness` is the shared witness above: its `seen` must cover `round`, and its `prev` is the confirmation's place in the
 log (no `latest` and no `at` are signed: the time of a key is the log entry's, and the relay takes none from 3 s before the
-round, `round_gate.confirm_by`). A table states the rule only when at least `rand_confirm.MIN_WINDOW_S` (60 s) is left
-before that cutoff, so the automatic signers are never given seconds; a table that has less owes none and its seats read
-unverified. A confirmation witnesses
+round, `round_gate.confirm_by`). A table whose seats owe a confirmation is closed only with at least
+`rand_confirm.MIN_WINDOW_S` (60 s) left before that cutoff, so the automatic signers are never given seconds: the relay
+refuses the join that would leave less (400, code `round_near`, with `name_round`, the least round to name, and
+`relay_round`, the round its clock reads; nothing is seated and the joiner's client names a later round on its next try). A confirmation witnesses
 the set and never moves the round: a relay that shows two seats different last commitments cannot give both the
 same record.
 

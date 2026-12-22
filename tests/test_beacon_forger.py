@@ -79,6 +79,20 @@ def test_a_consistent_forger_who_changes_a_field_cannot_make_any_reader_say_ok(r
     assert not not_failed, f"a forged {name} in {module_type} is not read as a failure: {not_failed}"
 
 
+def test_the_script_reads_an_honest_game_the_same_when_it_cannot_reach_drand(relay, monkeypatch, capsys):  # noqa: F811
+    """B-VERIFY-1: a machine that cannot reach drand is not a forged record. The script checks the stored signature under
+    the pinned key, which is the whole proof; asking drand for the same round only compares it with itself. With drand
+    out of reach it said FAIL (audit 12-22); it now says what it could not ask and reads the game as `--offline` does."""
+    from emporia import beacon
+    played = F.honest(relay, F.DICE)
+    offline = F.read_script(played.sid, played.record["session"], played.record["log"], played.docs, monkeypatch, capsys)
+    assert offline.verdict == F.OK, offline.why
+    monkeypatch.setattr(beacon, "fetch", lambda round_no, get, *a, **k: None)
+    cut_off = F.read_script(played.sid, played.record["session"], played.record["log"], played.docs, monkeypatch, capsys,
+                            tail=4000, offline=False)
+    assert cut_off.verdict == F.OK and "FAIL" not in cut_off.why and "drand was not reached" in cut_off.why, cut_off.why
+
+
 def test_every_field_of_the_matrix_is_forged_somewhere_and_the_blind_spots_are_named():
     """The matrix is not silently empty: each field applies to at least one game (the `Cannot` skips are reasons, not a
     way out), and every script blind spot names a real (game, field)."""

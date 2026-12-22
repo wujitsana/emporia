@@ -380,6 +380,72 @@ def _present(guard: str, player: str, module: Any, session: Mapping[str, Any], b
     return True          # the withhold marker is a rule, not a thing to find in the record; and a guard this release does not know: nothing to hold the record to
 
 
+_RAISED = object()
+
+
+def _start_data(module: Any, players: list[str], config: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The data of the state the game starts from under `config`, as a relay stores it (through JSON), or None when the
+    module cannot make one from this record."""
+    import json
+    try:
+        data = json.loads(json.dumps(module.initial_state(list(players), dict(config)).data, default=str))
+    except Exception:  # noqa: BLE001 - a record the module cannot start from is answered by the other checks
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _is_setting(module: Any, players: list[str], config: Mapping[str, Any], key: str, start: Any, stored: Any) -> bool:
+    """Whether the game's start takes a setting named `key` into its state under that name: for a number or a yes/no
+    (`start`, the value the record's settings give), asked with other values of its kind, it stores another or refuses;
+    for anything else, asked with the value the record stores, it stores exactly that. A key the play moves does not
+    answer to a setting of its name. No clock is read into a number or a yes/no, so the answer is the same every time."""
+    if isinstance(start, (bool, int, float)):
+        others = [not start] if isinstance(start, bool) else [start + 1, start - 1]
+        return any((_start_data(module, players, {**config, key: v}) or {}).get(key, _RAISED) != start for v in others)
+    probe = (_start_data(module, players, {**config, key: stored}) or {}).get(key, _RAISED)
+    return probe == stored and type(probe) is type(stored)
+
+
+def state_problem(module: Any, session: Mapping[str, Any]) -> str:
+    """Why the state a record stores runs under a rule its settings do not give, or "" (B-VERIFY-11).
+
+    A game copies its settings into its state when it starts (`initial_state`: the dice, `ones_wild`, the spread, the
+    limits, `practice`, under the setting's own name) and every rule, the relay's settle and every check read that
+    copy from then on. The players signed the settings (`config`), never the state, so a relay that changed only the
+    copy changed the rules of a signed game: Liar's dice with `ones_wild` flipped in the state gave the other seat
+    the win and every reader the same verdict as before (audit 12-22).
+
+    For every game, with nothing for a game to declare: the state the game starts from under the record's settings is
+    computed again, and a key of it that the stored state holds with another value (or, for a number or a yes/no, as
+    another type), or lacks, FAILS when it is a setting (`_is_setting`). A key the play moves (the bids, whose turn, a
+    time) is no setting and is left alone, and so is a key only the stored state has. A game version's starting rules are
+    therefore FROZEN once a release carried it: another default, or a rule that is new in the state, would fail its own
+    honest older games. That takes a new game version (`tests/test_rules_are_frozen.py`). No game changes a
+    setting of its state after the start; one that did would fail its own honest game
+    (`tests/test_honest_games_read_ok.py`)."""
+    config = session.get("config") or {}
+    players = list(session.get("participants") or [])
+    data = (session.get("state") or {}).get("data")
+    if not isinstance(data, Mapping) or not isinstance(config, Mapping) or not players:
+        return ""
+    start = _start_data(module, players, config)
+    for k in sorted(start or {}):
+        if k in EXCLUDED:
+            continue
+        if k not in data:
+            # a rule read from a state that lacks it falls back to a default (`ones_wild` to "no"): taken out is changed
+            if _is_setting(module, players, config, k, start[k], start[k]):
+                return (f"the state this record stores has no {k}, which the settings the record is checked under give as "
+                        f"{start[k]!r}: a rule was taken out of the stored state, which no player signed")
+            continue
+        same = data[k] == start[k] and (type(data[k]) is type(start[k]) or not isinstance(start[k], (bool, int, float)))
+        if not same and _is_setting(module, players, config, k, start[k], data[k]):
+            return (f"the state this record stores runs under {k} = {data[k]!r}, and the settings the record is "
+                    f"checked under give {k} = {start[k]!r}: a rule was changed in the stored state, which no "
+                    "player signed")
+    return ""
+
+
 def finding(module: Any, session: Mapping[str, Any], keys: Mapping[str, str] | None) -> tuple[str, str] | None:
     """The settings of a beacon game's record against what its players signed: `(status, why)`, or None when every
     player signed the record's settings and the guards it signed are all there.

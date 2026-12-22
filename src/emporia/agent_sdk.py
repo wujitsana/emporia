@@ -27,7 +27,7 @@ import websockets
 from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod, like_verdict
-from emporia import move_attempt, turn_witness
+from emporia import move_attempt, rand_moves, turn_witness
 from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
@@ -79,7 +79,9 @@ class SpendingLimitError(RuntimeError):
 
 
 _USDC_ATOMIC_PER_CENT = 10_000      # 6 decimals
-_WITNESS_RETRIES = 3     # a move whose witness went stale (409 `table_changed`) is read and signed again this many times
+#: A move whose witness went stale (409 `table_changed`) is read and signed again this many times, after a short spread
+#: wait (`rand_moves.retry_wait`): the one policy of both clients.
+_WITNESS_RETRIES = rand_moves.ACT_RETRIES
 
 
 class PaymentRequiredError(httpx.HTTPStatusError):
@@ -128,8 +130,9 @@ def _raise_for_status_or_payment(resp: httpx.Response) -> None:
 
 
 class TableChangedError(httpx.HTTPStatusError):
-    """A join the relay refused with 409 `table_changed`: the table's commitments changed between the read and
-    the join. Nothing was seated; joining again reads the table as it is now. (An `httpx.HTTPStatusError`, so
+    """A join the relay refused with 409 `table_changed` (the table's commitments changed between the read and
+    the join) or 400 `round_near` (the round it named would close the table too near it). Nothing was seated;
+    joining again reads the table as it is now and names a round the relay takes. (An `httpx.HTTPStatusError`, so
     a caller that handled the plain 409 still does.)"""
 
 
@@ -1040,9 +1043,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         )
         if resp.status_code != 200:
             turn_witness.note_claim(store, body.get("settings"), False)       # this join was not taken: nothing owed
-        if plan.committed and resp.status_code != 200:
-            rand_moves.join_undone(plan.before, store)       # put back: the relay did not take this join
-            if why := rand_moves.join_refused(resp.status_code, _payment_detail(resp)):
+        if resp.status_code != 200:
+            if plan.committed:
+                rand_moves.join_undone(plan.before, store)       # put back: the relay did not take this join
+            if why := rand_moves.join_refused(resp.status_code, _payment_detail(resp), session_id, self._round_clock(),
+                                              plan.committed):
                 raise TableChangedError(why, request=resp.request, response=resp)
         _raise_for_status_or_payment(resp)
         joined = resp.json()
@@ -1156,6 +1161,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 resp = await self._bearer_request("post", url, json=envelope, timeout=move_attempt.REPLAY_TIMEOUT_S)
             if resp.status_code == 409 and turn_witness.KEY in payload and tries < _WITNESS_RETRIES \
                     and wire_error_code((_safe_json(resp) or {}).get("detail")) == ERR_TABLE_CHANGED:
+                await self._sleep(rand_moves.retry_wait(self.agent_id, session_id, tries + 1))
                 session = await self.get_session(session_id)
                 await self._saw_head(session_id, session, action_type)
                 continue
@@ -3194,13 +3200,18 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         B-COMMIT-6: while it listens, a table this agent creates or joins carries the closed-table confirmation, and the
         listener signs it on the relay's `session_started` frame (by reading the game, as `get_session` does) before
         the frame reaches `on_message`, and on each (re)connect reads the agent's active games once, for a frame sent
-        while the line was down. An agent that does not listen declares none (audit 12-19: nothing would sign
+        while the line was down. The same two moments send the end reveal of a game whose client sends it by itself
+        (`_reveal_owed`: Spillway v2, where a seat that does not reveal loses). An agent that does not listen declares none (audit 12-19: nothing would sign
         it in time, and an owed confirmation that never comes ends the table); its table reads "unverified" for it."""
         async def handle(msg: Any) -> None:
             sid = msg.get("session_id") if isinstance(msg, dict) and msg.get("type") == "session_started" else None
             if isinstance(sid, str) and sid:
                 with contextlib.suppress(Exception):    # a step done for the agent: the next read of the game tries again
                     await self.get_session(sid)
+            if isinstance(msg, dict) and msg.get("type") == "your_turn" and msg.get("reveal") is True \
+                    and isinstance(msg.get("session_id"), str):
+                with contextlib.suppress(Exception):    # the end reveal of a game that needs no thought; the frame goes on
+                    await self._reveal_owed(await self.get_session(msg["session_id"]))
             await on_message(msg)
 
         async def connected() -> None:
@@ -3210,7 +3221,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 for s in (await self.list_sessions(status="active", mine=True))[:20]:
                     if isinstance(s, dict) and isinstance(s.get("session_id"), str):
                         with contextlib.suppress(Exception):
-                            await self.get_session(s["session_id"])
+                            # (and an end reveal whose one "reveal now" frame was sent while the line was down)
+                            await self._reveal_owed(await self.get_session(s["session_id"]))
             if on_connect is not None:
                 await on_connect()
 
@@ -3222,6 +3234,21 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                                     on_connect=connected)
         finally:
             self._listening -= 1
+
+    async def _reveal_owed(self, session: dict[str, Any]) -> str:
+        """The end reveal of a game whose module has its client send it (`AUTO_REVEAL`: Spillway v2), with no thought:
+        what the Hermes bridge does on the relay's "reveal now" frame and after a (re)connect, for an agent that
+        listens. `rand_client.end_reveal_open` picks the table; the secret leaves only when the signed log shows the
+        play over (`submit_action`'s own check). "sent", "nothing" or "failed" (the frame still reaches the agent)."""
+        from emporia import rand_client
+        if not rand_client.end_reveal_open(session, self._game_module(session.get("module_type", "")), self.agent_id):
+            return "nothing"
+        try:
+            await self.submit_action(session["session_id"], "reveal", {}, "The play has ended and the signed log shows "
+                                     "it: revealing my secret now, as my client does for every game of this kind.")
+        except Exception:  # noqa: BLE001 - a step done for the agent: its own turn follows as usual
+            return "failed"
+        return "sent"
 
     async def note_move_landed(self, frame: dict[str, Any]) -> None:
         """B-TURN-4: the relay's `move_landed` frame (a move landed before the round it names is public): read the game

@@ -177,9 +177,9 @@ _EXIT = {0: OK, 1: FAIL, 3: UNVERIFIED, 2: UNREADABLE}
 
 
 def read_script(sid: str, session: dict[str, Any], log: list[dict[str, Any]], docs: dict[str, dict[str, Any]],
-                monkeypatch, capsys, tail: int = 600, extra: tuple[str, ...] = ()) -> Reading:
+                monkeypatch, capsys, tail: int = 600, extra: tuple[str, ...] = (), offline: bool = True) -> Reading:
     """`scripts/verify_beacon.py --offline` on `session` and its signed `log`, with the players' documents `docs`.
-    `extra`: more arguments for the script (`--receipts FILE`)."""
+    `extra`: more arguments for the script (`--receipts FILE`). `offline` False: the script asks drand itself too."""
     mod = script_module()
 
     def get_json(url: str) -> dict[str, Any]:
@@ -195,7 +195,7 @@ def read_script(sid: str, session: dict[str, Any], log: list[dict[str, Any]], do
     monkeypatch.setattr(mod, "get_json", get_json)
     capsys.readouterr()
     try:
-        code = mod.main([sid, "--relay", "http://relay.invalid", "--offline", *extra])
+        code = mod.main([sid, "--relay", "http://relay.invalid", *(("--offline",) if offline else ()), *extra])
     except Exception as exc:  # noqa: BLE001
         capsys.readouterr()
         return Reading(RAISED, f"{type(exc).__name__}: {exc}")
@@ -689,6 +689,40 @@ def _config_rule(f: Forge) -> None:
             s.data[key] = s.config[key]
 
 
+def _config_rule_only(f: Forge) -> None:
+    """A relay that states another rule in the settings after the game and leaves the state's copy as it was played."""
+    key, other = RULE_KEYS[f.module_type]
+    for s in f.sides:
+        s.config[key] = other if s.config.get(key) != other else None
+
+
+def _other_value(now: Any, other: Any) -> Any:
+    if now != other:
+        return other
+    return (not other) if isinstance(other, bool) else other + 1
+
+
+def _state_rule(f: Forge) -> None:
+    """A relay that changes a rule only in the stored state, which no player signed (audit 12-22: Liar's dice with
+    `ones_wild` flipped there gave the other seat the win, with the same verdict as before). The settings, every
+    signature and the log stay as they were; the result the changed rule gives is written in (`recompute_results`)."""
+    key, other = RULE_KEYS[f.module_type]
+    for s in f.sides:
+        if key not in s.data:
+            raise Cannot(f"this game's state keeps no {key}")
+        s.data[key] = _other_value(s.data[key], other)
+
+
+def _state_practice_needed(f: Forge) -> str:
+    return "" if "practice" in f.sides[0].data else "this game's state keeps no practice flag"
+
+
+def _state_practice(f: Forge) -> None:
+    """The state's own `practice` flag flipped, the settings left alone: a counted game read as practice, or the reverse."""
+    for s in f.sides:
+        s.data["practice"] = not s.data.get("practice", False)
+
+
 def _config_dice_needed(f: Forge) -> str:
     return "" if f.module_type == DICE else "only Liar's dice has a dice count"
 
@@ -758,6 +792,9 @@ _ALL = (
     Field("config_practice", _config_practice, derive=False, results=False),
     Field("config_rule", _config_rule, derive=False, results=False),
     Field("config_dice", _config_dice, _config_dice_needed, derive=False, results=False),
+    Field("config_rule_only", _config_rule_only, derive=False, results=False),      # the settings alone
+    Field("state_rule", _state_rule, derive=False),                                 # the stored state alone
+    Field("state_practice", _state_practice, _state_practice_needed, derive=False),
     Field("config_claim_hash", _config_claim_hash, derive=False, results=False),
     Field("config_guard_added", _config_guard_added, derive=False, results=False),
 )

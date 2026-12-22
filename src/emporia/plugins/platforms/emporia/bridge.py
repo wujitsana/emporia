@@ -202,7 +202,8 @@ def build_autoreveal(relay_url: str, agent_id: str):
                                  ended=lambda sid: server()._note_end(agent_id, sid),
                                  lapse=lambda sid: server()._sign_lapse(agent_id, sid),
                                  held=lambda: server()._hand_over_held(agent_id),
-                                 owed=lambda: server()._owed_confirmations(agent_id))
+                                 owed=lambda: server()._owed_confirmations(agent_id),
+                                 reveals=lambda: server()._owed_reveals(agent_id))
 
 
 def build_prover(relay_url: str, agent_id: str, hermes_home: str | None = None):

@@ -101,8 +101,8 @@ round covers nothing) reads "unverified" too.
   subgroup, and verifies under the pinned key over `sha256(round as 8 bytes big-endian)` with the pinned
   hash-to-curve tag, for a whole-number round from 1.
 - **Enforced by:** client, relay, verifier.
-- **Code:** `beacon.py:17,42-67`, `rand.py:164-171`, `beacon_game.py:319-325`.
-- **Status:** holds
+- **Code:** `beacon.py` (`verify`, `_VERIFIED`), `rand.py:164-171`, `beacon_game.py:319-325`.
+- **Status:** holds (2.1.3: a signature a process found true is answered from a memo on later checks, `beacon._VERIFIED`: only true answers, kept under the chain hash, the pinned key, the round and the signature as written, at most `VERIFIED_MAX` (4096), the oldest first out; a hit proves the time to the beacon clock as the first check did, and a false or malformed signature is checked in full every time; `tests/test_beacon_memo.py`)
 
 ### B-CHAIN-3
 - **Rule:** Every reader checks a signature itself: a value from the relay's cache or from any drand host is used
@@ -178,7 +178,14 @@ round covers nothing) reads "unverified" too.
   after its own signed time.
 - **Enforced by:** relay, verifier.
 - **Code:** `round_gate.py:118-127`, `routes/sessions/rand_commits.py:52-54`, `beacon_game.py:444-445`.
-- **Status:** holds
+- **Status:** holds. 2.1.3, a rule of the relay and the client only (no record reads it): a table FILLS only when the
+  latest round its commitments name is at most `rand.MAX_FILL_LEAD_ROUNDS` (200, ten minutes) ahead (`round_gate.far`).
+  The join that would fill it earlier is refused before any seat is taken (400 `round_far`, with `round` and
+  `relay_round`; `routes/sessions/rand_commits.py` `refuse_far_round`), a client does not sit down at such a table
+  (`rand_moves.join_plan`, nothing sent), and the table stays open until its round is near: a full table deals
+  nothing before its round and leaving it counts as a walk-away, so one far round made every seat wait up to an hour.
+  A commitment whose hash another seat of the table already carries is refused too (400, nothing seated).
+  `tests/test_far_round_join.py`.
 
 ### B-ROUND-3
 - **Rule:** The relay also holds the commitment's round to the same window against its own beacon clock, so a
@@ -266,6 +273,22 @@ round covers nothing) reads "unverified" too.
   when an owed seat has none 3 s before the round; each confirmation is also in the public log, where `verify` reads
   it as the evidence; `verify` FAILs a confirmation over another set and reads a missing one of a seat that owed it
   (every seat but the last to join) as "unverified", also for a table of 2.1.2 clients or a relay that states no rule)
+- **The join that closes the table (2.1.3, audit 12-22):** whatever round the last joiner names, a seat that declared
+  is never left without its rule and never stopped for it. The relay refuses the join that would start a table whose
+  seats owe a confirmation when the table's round would leave less than `rand_confirm.MIN_WINDOW_S` (60 s) before
+  `confirm_by` by its beacon clock (`rand_confirm.near_round`, the one reading of the window; `rand_commits.refuse_near_round`):
+  400 with the code `round_near`, the least round to name (`name_round`) and the round its clock reads (`relay_round`),
+  before any seat is taken, so the table goes on waiting. The rule is then stated for every table a seat is owed at,
+  whatever time is left (`rand_confirm.rule` reads no clock). A table where nobody is owed (2.1.2 clients, clients that
+  declare nothing) takes any round a commitment may name, as before, and states no rule. The tools and the SDK name 30
+  rounds, a window of 87 s, so an honest join passes with up to 27 s of clock difference or delay; one that is refused
+  is told so in plain words and keeps how far the relay's clock read ahead of its own (`round_gate.relay_ahead`, at most
+  `rand.MAX_RELAY_AHEAD_ROUNDS`, 40; for the process, by game), and its next join of that game names that many rounds
+  more (`round_gate.name`, `rand_moves.join_refused`): a relay's word only ever moves a round later. Before this, a
+  joiner that named a round 11 to 20 ahead at a table that had waited made the relay state no rule, the creator's client
+  answered STOP and the creator lost on the clock. A client that declared and is shown no rule, or a rule over another
+  set (only a relay that does not keep this rule does that), is told to void while the relay takes one, which ends
+  the table with no loser, and STOP only after (`rand_client._void_or_stop`).
 - **Confirmations that race:** every owed seat signs on the same table-full frame, and a confirmation is an act of the
   log: its witness's `prev` must be the head (B-WITNESS-1), and the relay takes one act of a table at a time. Of n seats
   that send at once one is taken and the others get 409 with the code `table_changed`. The client reads the table
@@ -323,10 +346,15 @@ round covers nothing) reads "unverified" too.
 
 ### B-VOID-2
 - **Rule:** A client that first saw the full set inside the last 10 s before the round voids while the relay takes
-  one, stops after that, and marks the draw as advice when it first looked after the round.
+  one, and after that, or when it first looked after the round, marks the draw as advice ("unverified"). When a
+  machine first looked is never a STOP.
 - **Enforced by:** client.
-- **Code:** `round_gate.py:200-238`, `rand_client.py:558-572,609-617`.
-- **Status:** holds
+- **Code:** `round_gate.py` (`sight`, `late`), `rand_client.py` (`private_view`, `_late_set_note`).
+- **Status:** holds (2.1.3, audit 12-22: a set first seen in the last 10 s and not voided before the relay's cutoff was
+  a STOP on every later read, so a seat that reads its table now and then (an SDK agent that does not listen, a tool
+  host with no bridge) lost on the clock for the moment it happened to look, a moment the joiner's timing sets. It
+  showed nothing a look after the round does not show, and that one was advice already: both now read "unverified".
+  What stops a seat is what it saw, a table still open when its round could be known: B-COMMIT-6's `open` sight)
 
 ### B-VOID-3
 - **Rule:** A player's void ends the game with no loser and names who voided.
@@ -403,8 +431,12 @@ round covers nothing) reads "unverified" too.
   seal in an earlier round nobody opened names a draw that was public before the reveal, so no seat's read covers it
   and it reads "unverified" (B-WITNESS-3); a late seal in the last round, when nobody opened in it, changes no score
   but its own seat's, which no other seat's target enters. Each of these the relay could log with no secret sent, with
-  the same reading. Residual: a client clock that runs ahead of drand releases the secret that much before a deadline
-  (the beacon clock corrects only a slow clock).
+  the same reading. The deadline has passed when this machine's clock says so AND a drand signature it checked shows
+  the round (`beacon_clock.proven_now`: drand's newest round is read and checked when no proof reaches the clock's
+  round), in Tesseract v2 and in Spillway v2 alike, so a clock that runs ahead releases nothing early
+  (`tests/test_fast_clock.py`). Residual: a clock that runs ahead on a machine that cannot read drand at all releases
+  the secret that much before a deadline (the clock's word stands there, so that a machine with no way to drand can
+  still reveal), and a secret once put into a reveal ends that seat's moves whatever the relay answers.
 - **Why a Spillway v2 move not made in time releases the secret:** past that round a drop is late whether or not the
   secret is out. An honest relay refuses it (B-DUE-1); a relay that takes it can call it on time only by a hold it
   states itself, and an act or an end resting on a hold reads "unverified", never "ok". The seat sends no drop after
@@ -412,6 +444,15 @@ round covers nothing) reads "unverified" too.
   client waits the margin and for the named round: a reveal a relay refuses as early would cost the seat the rest of
   the play. Residual: a relay that holds a table for a round it cannot read while the client can read it, with no
   mark stated yet, refuses the reveal, and if the other seat then moves the revealing seat is out of moves.
+- **Who sends the Spillway v2 reveal, and when (2.1.3):** the client, with no model turn: on the relay's "reveal now"
+  frame, and, because that frame is sent once, on the bridge's periodic pass (one listing of the agent's running
+  tables at most every `autoreveal.HELD_LOOK_EVERY_S`, 120 s, against a reveal window of at least 600 s) and after
+  every (re)connect (`autoreveal.reveal_owed`, `mcp_tools.sessions._owed_reveals`); an SDK agent that listens does the
+  same on the frame and on each (re)connect (`EmporiaAgent._reveal_owed`). `rand_client.end_reveal_open` only picks
+  the tables to try; the reveal's own check above decides. The settlement is unchanged: a seat that does not reveal
+  forfeits, also the seat the clock had given the win, because its stated gates are checked by nothing else (a
+  timeout win that stood without a reveal would let a seat that stated a false gate keep the win by staying silent).
+  `tests/test_held_tables.py`.
 - **Enforced by:** relay, client.
 - **Code:** `rand_client.py:580-665`, `modules/bargain.py:84-88`, `signed_end.py`, `rand_moves.py` (`move_plan`),
   `modules/{liars_dice,bargain,cv_auction}.py` (`signed_end_problem`), `tesseract_client.py` (`secrets_problem`),
@@ -975,11 +1016,13 @@ round covers nothing) reads "unverified" too.
 - **Status:** holds
 
 ### B-CLIENT-5
-- **Rule:** A client names its rounds itself (30 ahead for a commitment, 5 ahead for a turn), and takes a round the
+- **Rule:** A client names its rounds itself (30 ahead for a commitment, 20 ahead for a turn: `rand.CLIENT_LEAD_ROUNDS`, `rand.CLIENT_TURN_LEAD_ROUNDS`), and takes a round the
   relay offers only inside the window every check reads.
 - **Enforced by:** client.
-- **Code:** `round_gate.py:184-195`, `rand_client.py:49-59`.
-- **Status:** holds
+- **Code:** `round_gate.py:184-195`, `rand_client.py:49-59`, `beacon_clock.py` (`compared`).
+- **Status:** holds (2.1.3: before a commitment's round is named the client compares its clock with drand's newest
+  round, read and checked, unless a proof is under a minute old, so a slow machine names a round by the true time;
+  `tests/test_slow_clock_commit.py`)
 
 ### B-CLIENT-6
 - **Rule:** A player's `verify` uses what its own machine kept: the record is compared with the pinned set, the
@@ -1087,6 +1130,20 @@ round covers nothing) reads "unverified" too.
   missing FAILs. An honest relay sets that flag only when every seat signed `clock-rounds`, so the flag beside a missing
   claim is a contradiction the relay made, and a relay that drops claims from a marked table cannot make it read as a
   2.1.2 record. A game a 2.1.2 client played carries no flag and reads "unverified" as before)
+- **The state's copy of the settings (2.1.3, audit 12-22):** a game copies its settings into its state at the start (the
+  dice, `ones_wild`, the spread, the drops, the limits, `practice`, each under the setting's own name) and its rules, the
+  relay's settle and every check read that copy. The players sign the settings, never the state, so a relay that
+  changed only the copy changed the rules of a signed game: Liar's dice with `state.data.ones_wild` flipped gave the
+  other seat the win and every reader the verdict it gave before. `game_settings.state_problem`, run by
+  `beacon_game.check_record` (so by `verify_game`, the export check, `scripts/verify_beacon.py` and the `verify` tool),
+  computes the state the game starts from under the record's settings again and FAILS a setting the stored state holds
+  with another value, as another type, or not at all. A game that draws no round is held to it too. A game declares nothing for it: a key is a setting when the game's own start
+  answers to a setting of that name (`_is_setting`), which a key the play moves does not. An honest relay's state is
+  made by that same start from the settings every joiner's claim was checked against, so its settle reads the signed
+  rules by construction, and a record of 2.1.2 reads as before (every game's starting state under 2.1.2 and 2.1.3 is
+  the same). The starting rules of a game version are frozen once a release carried it, since a record names only the
+  settings its creator chose: another default takes a new version (`tests/test_rules_are_frozen.py`). The replay page shows the relay's line and says so; the
+  checker it points to (`scripts/verify_export.py`) runs this check
 
 ### B-VERIFY-12
 - **Rule:** An honest game, played to its normal end (by its moves: not the clock, not a leave) by clients of this
@@ -1272,7 +1329,9 @@ change a verdict, never a draw or a result.
   signed field: a 2.1.2 verifier rebuilds the signed bytes from a fixed list with `payload` whole). The relay takes an
   act only with a witness whose `prev` is the log's head now and whose rounds are none beyond what it can read (plus
   `round_gate.WITNESS_SLACK_ROUNDS`); the client reads the table again and signs again by itself on 409
-  `table_changed`.
+  `table_changed`, up to `rand_moves.ACT_RETRIES` (7) further times with a short wait spread by seat
+  (`rand_moves.retry_wait`): the one policy of both clients and of the closed-table confirmation, enough for the last
+  of six seats that act on the same frame (`tests/test_act_retries.py`).
 - **Enforced by:** client, relay.
 - **Code:** `turn_witness.py` (`fill`, `relay_problem`, `witness_for`), `routes/sessions/action.py` (`check_witness`),
   `routes/sessions/rand_commits.py`, `routes/sessions/round_proofs.py`, `routes/sessions/lifecycle.py`,
@@ -1292,7 +1351,10 @@ change a verdict, never a draw or a result.
 
 ### B-WITNESS-3
 - **Rule:** `seen` is the newest drand round the signer could read when it FIRST read that head (`latest_round`: the later
-  of its beacon-corrected clock's round and drand's own latest), `sights` the earlier heads it read since its last act
+  of its beacon-corrected clock's round and drand's own latest; drand's counts as later only with its true signature,
+  and a clock more than the relay's tolerance and at most `rand.MAX_RELAY_AHEAD_ROUNDS` ahead of drand's answer reads
+  as that answer plus the tolerance, `round_gate.WITNESS_SLACK_ROUNDS`, so a machine whose clock runs ahead is not
+  refused on every act), `sights` the earlier heads it read since its last act
   with the round of each. One margin: `seen` covers a round R when `seen + MARGIN_ROUNDS < R` (1). A move that names R
   (a drop's or a seal's `round`; Tesseract v2's seals and opens: their round of play's draw round) is covered when a
   later act by ANOTHER seat has a head at or after it and a `seen` that covers R; otherwise the record reads
@@ -1300,7 +1362,10 @@ change a verdict, never a draw or a result.
 - **Enforced by:** client, verifier.
 - **Code:** `turn_witness.py` (`latest_round`, `covers`, `read`), `beacon_game.py` (`witness_named`),
   `modules/tesseract.py` (`TesseractModuleV2.witness_named`).
-- **Status:** holds. Residual: a seat that never looks between a move and its round covers nothing.
+- **Status:** holds. Residual: a seat that never looks between a move and its round covers nothing. Residual (2.1.3):
+  a drand host that serves THIS seat a stale newest round (up to two minutes old, a true round) lowers its `seen` by
+  that much, so its witness can cover a round it read after; the relay cannot do this (it is never asked).
+  `tests/test_fast_clock.py`.
 
 ### B-WITNESS-4
 - **Rule:** An act whose own `seen` has reached the round it names was named after it could be known: FAIL. A Tesseract
@@ -1405,13 +1470,13 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-COMMIT-3 | `tests/test_record_integrity.py::test_a_commitment_from_someone_who_did_not_play_fails` |  |
 | B-COMMIT-4 | `tests/test_record_integrity.py::test_a_forged_seat_in_the_states_copy_fails_even_when_the_hands_are_recomputed_to_match` |  |
 | B-COMMIT-5 | `tests/test_rand_late_commit.py::test_verify_fails_a_game_whose_player_signed_another_set_than_the_record_holds` | |
-| B-COMMIT-6 | `tests/test_rand_confirm.py::test_a_relay_that_showed_a_seat_another_last_commitment_fails_every_reader` | |
+| B-COMMIT-6 | `tests/test_rand_confirm.py::test_a_relay_that_showed_a_seat_another_last_commitment_fails_every_reader` | the join that closes the table: `tests/test_near_round_join.py::test_a_join_that_names_a_near_round_costs_the_waiting_creator_nothing` |
 | B-COMMIT-7 | `tests/test_beacon_contract.py::test_3_a_set_changed_after_a_seat_pinned_it_is_a_stop_even_before_the_round` | |
 | B-COMMIT-8 | `tests/test_rand_late_commit.py::test_a_relay_that_kept_the_signed_set_at_the_join_and_drops_it_later_is_refused` | |
 | B-COMMIT-9 | `tests/test_beacon_refusals_seats.py::test_a_join_then_leave_never_leaves_a_seat_the_relay_and_the_player_read_differently` | |
 | B-COMMIT-10 | `tests/test_games_pack.py::test_a_reveal_must_match_the_commitment_and_waits_for_the_call` | |
 | B-VOID-1 | `tests/test_beacon_contract.py::test_2_a_void_is_taken_before_the_cutoff_and_refused_after` | |
-| B-VOID-2 | `tests/test_round_gate.py::test_a_sight_of_the_set_is_void_then_stop_or_advice` | |
+| B-VOID-2 | `tests/test_round_gate.py::test_a_sight_of_the_set_is_void_then_advice_and_never_a_stop` | |
 | B-VOID-3 | `tests/test_games_pack.py::test_a_late_commit_void_before_the_round_is_no_result_and_after_it_is_refused` | |
 | B-DRAW-1 | `tests/test_rand.py::test_the_draws_are_domain_separated_and_private_ones_need_the_beacon_and_the_secret` | |
 | B-DRAW-2 | `tests/test_beacon_spec_draws.py::test_every_draw_point_of_a_game_has_its_own_purpose_and_scope_seat_and_purpose_separate_draws` | the math: `tests/test_rand.py::test_the_draws_are_domain_separated_and_private_ones_need_the_beacon_and_the_secret` |
@@ -1481,7 +1546,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-VERIFY-8 | `tests/test_record_integrity.py::test_the_script_checks_the_commitment_signatures_or_says_it_takes_the_relays_word` |  |
 | B-VERIFY-9 | `tests/test_beacon_review_verifier.py::test_a_game_with_no_declared_result_is_unchecked_never_a_silent_pass` | `tests/test_beacon_review_verifier.py::test_a_clock_end_naming_another_winner_on_a_game_the_rules_cannot_decide_never_reads_ok` |
 | B-VERIFY-10 | `tests/test_beacon_verify_hardening.py::test_a_clock_end_that_changes_a_decided_game_fails` | |
-| B-VERIFY-11 | `tests/test_game_settings.py::test_an_honest_game_of_clients_that_sign_their_settings_carries_every_claim_and_reads_ok` | `tests/test_game_settings.py::test_a_signed_guard_the_record_no_longer_carries_fails`; the relay's door: `tests/test_game_settings.py::test_a_create_with_a_signed_claim_is_kept_and_served_with_the_creation` |
+| B-VERIFY-11 | `tests/test_game_settings.py::test_an_honest_game_of_clients_that_sign_their_settings_carries_every_claim_and_reads_ok` | `tests/test_game_settings.py::test_a_signed_guard_the_record_no_longer_carries_fails`; the relay's door: `tests/test_game_settings.py::test_a_create_with_a_signed_claim_is_kept_and_served_with_the_creation`; the state's copy of a rule: `tests/test_state_rules.py::test_a_rule_changed_only_in_the_stored_state_is_found_for_every_setting_of_every_game`, in the three readers: `tests/test_beacon_forger.py::test_a_consistent_forger_who_changes_a_field_cannot_make_any_reader_say_ok` (`state_rule`) |
 | B-VERIFY-12 | `tests/test_honest_games_read_ok.py::test_an_honest_game_of_every_beacon_game_reads_ok_in_every_reader` | the games that draw nothing: `tests/test_honest_games_read_ok.py::test_an_honest_game_of_every_game_that_draws_nothing_reads_ok`; every offered game has a row: `tests/test_honest_games_read_ok.py::test_every_game_the_relay_offers_has_an_honest_row_here`; the closed list of endings that may read "unverified": `tests/test_honest_games_read_ok.py::test_the_unverified_endings_are_tied_to_their_rule_and_test` |
 | B-REPLAY-1 | `tests/test_verify.py::test_a_rewritten_move_is_caught_by_its_signature` | |
 | B-REPLAY-2 | `tests/test_record_integrity.py::test_a_logged_move_from_a_seat_that_is_not_a_player_or_without_its_step_fails_not_unchecked` | |

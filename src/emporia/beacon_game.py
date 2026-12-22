@@ -236,7 +236,7 @@ class BeaconGame:
 
     def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
                   now_ts: float) -> dict[str, Any]:
-        """The declared turn action names the round of the next draw: five rounds ahead of now, later than the round
+        """The declared turn action names the round of the next draw: the client's turn lead (`rand.CLIENT_TURN_LEAD_ROUNDS`) ahead of now, later than the round
         named before it, and no earlier than the relay's `name_round` when `data` is the state as served
         (`rand_game.fill_turn_round`). The agent types only its choice."""
         turn = self.DRAWS.turn
@@ -849,7 +849,8 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
                  published: dict[str, Any] | None = None,
                  log: list[dict[str, Any]] | None = None, receipts: list[dict[str, Any]] | None = None,
                  relay_key: str | list[str] | None = None) -> tuple[str, str] | None:
-    """`(status, why)` for the draws of the game `session` records, or None for a game that draws from no round.
+    """`(status, why)` for the draws of the game `session` records, or None for a game that draws from no round (which
+    still FAILs here when its stored state runs under a rule its settings do not give: `game_settings.state_problem`).
     `keys`: the players' signing keys (one that knows its key log checks each signature against the key of its time);
     None checks no signature (a reader with no keys: the record is then the relay's word, "unchecked", however well
     the rest holds). `published`: the result the draws are compared with besides the session's own `outcome` (the
@@ -887,6 +888,9 @@ def _check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | N
         return FAIL, f"the record is malformed and cannot be checked ({type(exc).__name__}: {exc})"
     if lost_round_end_declared(session, published) and (why := lost_round_disproof(module, session, published, log)):
         return FAIL, why
+    from emporia import game_settings
+    if (found is None or found[0] != FAIL) and (why := game_settings.state_problem(module, session)):
+        return FAIL, why      # every rule read from the state is the signed settings' (B-VERIFY-11): a game with no draw too
     if found is None:
         return found
     if receipts and log is not None:

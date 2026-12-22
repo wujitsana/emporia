@@ -667,6 +667,13 @@ ERR_MISSING_RECIPIENTS = "missing_recipients"
 #: A create or join whose signed `rand_seen` does not name the commitments the relay holds for the earlier seats (a
 #: seat was taken or given up between the read and the join): nothing was seated; read the table and join again.
 ERR_TABLE_CHANGED = "table_changed"
+#: A join that would close a table whose seats confirm it (B-COMMIT-6) with less than `rand_confirm.MIN_WINDOW_S` before
+#: the table's round: nothing was seated. The answer carries `name_round` (the least round the joiner may name now) and
+#: `relay_round` (the newest round by the relay's clock, so a client whose clock is behind it names a later round).
+ERR_ROUND_NEAR = "round_near"
+#: A join that would fill a table whose round is more than `rand.MAX_FILL_LEAD_ROUNDS` away (nothing could be dealt for
+#: that long): nothing was seated, and the table stays open. The answer carries `round` (the table's) and `relay_round`.
+ERR_ROUND_FAR = "round_far"
 
 
 def error_code(detail: Any) -> str | None:

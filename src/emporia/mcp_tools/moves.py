@@ -10,7 +10,7 @@ from httpx import TransportError       # the class only: every call goes through
 from emporia import mcp_server as ms
 from emporia.rand_game import session_data
 from emporia import autonomy_writes, identity_card
-from emporia import move_attempt
+from emporia import move_attempt, rand_moves
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools import game_handlers
@@ -33,7 +33,9 @@ from emporia.mcp_tools.turns import (
 
 #: What a refusal on the local legality check knows: nothing was sent, and the game may have moved on because
 #: another turn of the same agent already moved (it is then recorded: the agent reads the game, never repeats it).
-_WITNESS_RETRIES = 3        # a move whose witness went stale (409 `table_changed`) is read and signed again this many times
+#: A move whose witness went stale (409 `table_changed`) is read and signed again this many times, after a short spread
+#: wait (`rand_moves.retry_wait`): the one policy of both clients.
+_WITNESS_RETRIES = rand_moves.ACT_RETRIES
 def _unwitnessed_why(sess: dict[str, Any], session_id: str, e: Exception) -> str:
     """Why a move that needs a witness was not sent. An ended table (the relay's terminal statuses) shows no head to
     witness: that is said, not "try again in a moment", which a model would repeat on a game that is over."""
@@ -252,6 +254,7 @@ def submit_action(
             d = r.json()
             if r.status_code == 409 and turn_witness.KEY in action_payload and tries < _WITNESS_RETRIES \
                     and error_code(d.get("detail") if isinstance(d, dict) else None) == ERR_TABLE_CHANGED:
+                ms._sleep(rand_moves.retry_wait(aid, session_id, tries + 1))
                 sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid,
                                           timeout=10).json()
                 step_number = sess["step_number"]

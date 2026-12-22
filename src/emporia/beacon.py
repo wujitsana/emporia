@@ -10,6 +10,7 @@ anywhere else, a relay's cache too, is therefore as good as drand's own.
 from __future__ import annotations
 
 import hashlib
+import threading
 from collections.abc import Callable
 
 from emporia import beacon_clock, rand, round_gate
@@ -39,17 +40,41 @@ def bls_available() -> bool:
     return True
 
 
+#: Signatures this process has checked and found true: `(chain hash, public key, round, signature)`. One check is about
+#: a quarter of a second of pure Python, and the same round is checked again on every read of a table (each seat's
+#: view, the relay's serving of a stored round, the record check of a game with a draw per turn). Only a true answer is
+#: kept, under everything the answer depends on, so a hit is the same answer the pairing would give; a false or
+#: malformed signature is checked in full every time. Bounded: the oldest entry goes first.
+_VERIFIED: dict[tuple[str, str, int, str], None] = {}
+VERIFIED_MAX = 4096
+_VERIFIED_LOCK = threading.Lock()
+
+
+def _known(key: tuple[str, str, int, str], keep: bool = False) -> bool:
+    with _VERIFIED_LOCK:
+        if keep:
+            _VERIFIED[key] = None
+            while len(_VERIFIED) > VERIFIED_MAX:
+                del _VERIFIED[next(iter(_VERIFIED))]
+        return key in _VERIFIED
+
+
 def verify(round_no: int, sig_hex: str) -> bool:
     """True when `sig_hex` is the chain's signature of `round_no` (pinned key, pure Python). False for a signature that
     is wrong or malformed and also, because it cannot tell, when `py_ecc` is not installed: a verifier that must say
-    which asks `bls_available()` first."""
+    which asks `bls_available()` first. A signature this process already found true is answered from `_VERIFIED`,
+    and proves the time again as the first check did."""
     try:
-        from py_ecc.bls.hash_to_curve import hash_to_G1
-        from py_ecc.bls.point_compression import decompress_G2
-        from py_ecc.optimized_bls12_381 import G2, curve_order, final_exponentiate, is_inf, multiply, neg, pairing
         if not rand.is_hex(sig_hex, 48) or isinstance(round_no, bool) or not isinstance(round_no, int) \
                 or round_no < 1:
             return False
+        key = (rand.CHAIN_HASH, rand.PUBLIC_KEY, round_no, sig_hex)
+        if _known(key):
+            beacon_clock.note(round_no)
+            return True
+        from py_ecc.bls.hash_to_curve import hash_to_G1
+        from py_ecc.bls.point_compression import decompress_G2
+        from py_ecc.optimized_bls12_381 import G2, curve_order, final_exponentiate, is_inf, multiply, neg, pairing
         pk_raw = bytes.fromhex(rand.PUBLIC_KEY)
         pk = decompress_G2((int.from_bytes(pk_raw[:48], "big"), int.from_bytes(pk_raw[48:], "big")))
         sig = _point_sig(sig_hex)
@@ -61,6 +86,7 @@ def verify(round_no: int, sig_hex: str) -> bool:
                                    * pairing(pk, h, final_exponentiate=False))
         valid = check == check.one()
         if valid:
+            _known(key, keep=True)
             beacon_clock.note(round_no)      # a true signature proves the time is at least the round's (beacon_clock)
         return valid
     except Exception:  # noqa: BLE001 — any malformed input is simply "not valid"
