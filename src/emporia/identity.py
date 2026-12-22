@@ -1864,18 +1864,26 @@ _UNIT_SECRET_CACHE: dict[str, bytes] = {}
 
 def relay_unit_secret() -> bytes:
     """This relay's secret for the contact units in its standing statements: 32 random bytes made once, kept beside
-    its keys (0600, never in the database, an export or a log). Stable across restarts; another relay has another."""
+    its keys (0600, never in the database, an export or a log). Stable across restarts; another relay has another.
+
+    A new one is made **only when the file is not there**. Every public operator token (the Lore's units, the omens'
+    and the field's, the standing statements') is keyed by it, so a new secret renames every operator for good: a
+    file that cannot be read now (a passing I/O error, a permission) or that is not 32 bytes raises, and nothing is
+    written over it. The write is atomic (`_write_secret_atomically`), so a crash leaves the old file or the new
+    one, never half of one."""
     path = _kd() / _UNIT_SECRET_FILE_NAME
     key = str(path)
     if key not in _UNIT_SECRET_CACHE:
         try:
             raw = path.read_bytes()
-        except OSError:
-            raw = b""
-        if len(raw) != 32:
+        except FileNotFoundError:
             raw = secrets.token_bytes(32)
             _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
             _write_secret_atomically(path, raw)
+        if len(raw) != 32:
+            raise ValueError(f"the relay's unit secret {path} is {len(raw)} bytes, expected 32: not replacing it, "
+                             "since a new one would rename every operator token this relay has published. Restore "
+                             "it from a backup of the keys folder")
         _UNIT_SECRET_CACHE[key] = raw
     return _UNIT_SECRET_CACHE[key]
 
@@ -2229,9 +2237,7 @@ def trusted_relay_keys(relay: str, current: str | None, history: list[dict[str, 
 
     def _write(p: Path, data: dict) -> None:
         _kd().mkdir(parents=True, exist_ok=True)
-        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            json.dump(data, f)
+        _write_secret_atomically(p, json.dumps(data).encode())     # a crash leaves the old pins or the new, never half
 
     def save(key: str) -> None:
         pins[relay] = key
