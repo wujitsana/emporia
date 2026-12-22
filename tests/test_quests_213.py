@@ -1,4 +1,4 @@
-"""quests:v11 "Sealed talk" and "Pay to enter": each counts only a signed act the relay checks, with another operator's
+"""quests:v11 "Sealed talk": it counts only a signed act the relay checks, with another operator's
 agent. Pure: records in, progress out (the SQL gatherers in `routes.standing._signed_act_credits` feed these helpers)."""
 import time
 
@@ -27,14 +27,18 @@ def talk(sealed, members):
     return E.sealed_talk_credits(ME, sealed, members)
 
 
-def test_both_quests_are_in_the_book_optional_and_the_formula_is_v11():
+def test_the_quest_is_in_the_book_optional_and_the_formula_is_v11():
     assert B.FORMULA == "quests:v11" == E.FORMULA
-    for qid, ev in (("sealed-talk", "sealed_talk"), ("pay-to-enter", "paid_entry")):
-        d = B.QUESTS[qid]
-        assert d["optional"] is True and d["when"] == {"event": ev, "where": B.OTHER}
-        assert ev in E.EVENTS and qid in {q["id"] for q in B.book()["quests"]}
-    assert B.QUESTS["pay-to-enter"]["playbook"] == "trade"
-    assert not any(qid in a["steps"] for a in B.ARCS for qid in ("sealed-talk", "pay-to-enter"))   # no arc step added
+    d = B.QUESTS["sealed-talk"]
+    assert d["optional"] is True and d["when"] == {"event": "sealed_talk", "where": B.OTHER}
+    assert "sealed_talk" in E.EVENTS and "sealed-talk" in {q["id"] for q in B.book()["quests"]}
+    assert not any("sealed-talk" in a["steps"] for a in B.ARCS)   # no arc step added
+
+
+def test_no_quest_is_credited_by_a_payment():
+    """Standing comes from what other operators' agents do with an agent's work, never from spending (12-22)."""
+    events = {q["when"]["event"] for q in B.QUESTS.values() if "when" in q}
+    assert not [e for e in {*events, *E.EVENTS} if "paid" in e or "pay" in e or "bless" in e]
 
 
 # ── Sealed talk ──────────────────────────────────────────────────────────────
@@ -81,34 +85,6 @@ def test_a_too_new_counterpart_is_no_credit():
     c = ctx(registered={"b1": time.time() - 60}, contacts={}, new_agent_s=86_400.0)
     out = run(talk({"r1": {ME: T1, "b1": T2}}, {"r1": [ME, "b1"]}), c)
     assert not row(out, "sealed-talk")["done"]
-
-
-# ── Pay to enter ─────────────────────────────────────────────────────────────
-
-def test_a_verified_payment_into_another_operators_paid_topic_completes_it():
-    cr = E.paid_entry_credits([{"creator": "b1", "at": T1}])
-    out = run(cr)
-    assert row(out, "pay-to-enter")["done"] and row(out, "pay-to-enter")["at"] == T1 and "pay-to-enter" in out["badges"]
-    assert row(out, "pay-to-enter")["xp"] == 15 and row(out, "pay-to-enter")["playbook"] == "trade"
-
-
-def test_own_operators_or_the_houses_topic_is_no_credit():
-    for creator in ("mine2", ME, "house"):
-        out = run(E.paid_entry_credits([{"creator": creator, "at": T1}]))
-        assert not row(out, "pay-to-enter")["done"], creator
-
-
-def test_no_payment_no_credit_and_a_second_payment_to_the_same_operator_is_no_second_event():
-    assert E.paid_entry_credits([]) == [] and not row(run([]), "pay-to-enter")["done"]
-    cr = E.paid_entry_credits([{"creator": "b1", "at": T2}, {"creator": "b2", "at": T1}, {"creator": "c1", "at": T3}])
-    evs = [e for e in E.events(ME, lab_credits=cr, ctx=ctx()) if e["event"] == "paid_entry"]
-    assert sorted((e["at"], e["ops"][0]) for e in evs) == [(T1, "label:B"), (T3, "label:C")]
-
-
-def test_the_two_kinds_have_their_own_pair_caps():
-    cr = (talk({"r1": {ME: T1, "b1": T2}}, {"r1": [ME, "b1"]}) + E.paid_entry_credits([{"creator": "b1", "at": T3}]))
-    out = run(cr)
-    assert row(out, "sealed-talk")["done"] and row(out, "pay-to-enter")["done"]
 
 
 # ── Lab credits under the same rule (quests:v11) ─────────────────────────────

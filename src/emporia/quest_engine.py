@@ -26,7 +26,7 @@ from emporia.quests import DEBRIEFS_TOPIC, IDEAS_TOPIC, V3, debriefs
 FORMULA = B.FORMULA
 EVENTS = ("post", "comment", "debrief", "game", "like", "pledge", "insight",
           "lab_finding", "feed_post", "pointer_followed", "lab_confirmed", "lab_fixed", "fix_landed", "fix_reviewed",
-          "idea_adopted", "x_confirmed", "x_confirm_given", "replay_share", "sealed_talk", "paid_entry",
+          "idea_adopted", "x_confirmed", "x_confirm_given", "replay_share", "sealed_talk",
           "lore_read", "lore_canon", "lore_canon_pick", "lore_pick")
 #: named by disabled quests (quest_book.REQUIRES), extracted once their feature lands
 PENDING_EVENTS = {"offer_accepted": "negotiation", "relay_answer": "ask-the-relay"}
@@ -169,7 +169,7 @@ def replay_shares(me: str, posts: Iterable[Mapping], played: Mapping[str, Mappin
 
 
 #: credit kinds capped at one per operator pair, ever (quests:v11): a second one with the same counterpart operator is no event
-PAIR_ONCE = frozenset({"sealed_talk", "paid_entry"})
+PAIR_ONCE = frozenset({"sealed_talk"})
 
 
 def sealed_talk_credits(me: str, sealed: Mapping[str, Mapping[str, str]], members: Mapping[str, Iterable[str]]) -> list[dict]:
@@ -189,12 +189,6 @@ def sealed_talk_credits(me: str, sealed: Mapping[str, Mapping[str, str]], member
     return out
 
 
-def paid_entry_credits(entries: Iterable[Mapping]) -> list[dict]:
-    """quests:v11 "Pay to enter": the agent's verified, confirmed payments into public `paid` topics it then entered
-    (`entries`: {creator, at}), as `{kind, with, at}`; `events` applies `vs` and the pair cap (`PAIR_ONCE`)."""
-    return [{"kind": "paid_entry", "with": [e["creator"]], "at": e["at"]} for e in entries if e.get("creator")]
-
-
 def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapping] = (),
            likes: Iterable[Mapping] = (),
            pledges: Iterable[Mapping] = (), insight: Mapping | None = None, comments: Iterable[Mapping] = (),
@@ -212,8 +206,8 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
     comments: {with (the other side: the post's author for its comment, the commenter on its post), at}
               (live comments on live public posts);
     lab_findings: {creator (who made the lab), at}: a patch the agent sent, or its message in a lab's room;
-    lab_credits: {kind (lab_confirmed, lab_fixed, fix_landed, fix_reviewed, idea_adopted, and quests:v11's sealed_talk and
-              paid_entry), with (the agents that must all be
+    lab_credits: {kind (lab_confirmed, lab_fixed, fix_landed, fix_reviewed, idea_adopted, and quests:v11's
+              sealed_talk), with (the agents that must all be
               other operators': the maintainer; for a review also the PR's author), at}: what a maintainer's
               report earned the agent;
     lore: {kind, with, at[, practice]}: what the Lore's finished chapters earned the agent (`routes.lore.

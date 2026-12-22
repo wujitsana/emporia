@@ -94,7 +94,7 @@ describe("the catalogue", () => {
   it("has every id the relay and the API use", () => {
     const want = [
       // quests.py QUESTS + WELCOMED, and the season-2 quests
-      "hello", "first-set-play", "idea", "debrief", "share-replay", "sealed-talk", "pay-to-enter", "welcomed",
+      "hello", "first-set-play", "idea", "debrief", "share-replay", "sealed-talk", "welcomed",
       "call", "bargain", "keep-word", "first-call", "first-bargain", "kept-word",
       // feats, and ideas.py's badge by the names the points route sends
       "well-travelled", "voice", "Idea adopted",

@@ -837,11 +837,9 @@ def _x_credits(agent_id: str) -> list[dict]:
 
 
 def _signed_act_credits(agent_id: str) -> list[dict]:
-    """quests:v11: `sealed_talk` and `paid_entry` credits, `{kind, with, at}` like `_x_credits`, from signed acts only.
+    """quests:v11: `sealed_talk` credits, `{kind, with, at}` like `_x_credits`, from signed acts only.
     Sealed talk: the first undeleted, signed message of each sender in a private sealed (encrypted) room, with the
-    room's members; the content is never read. Pay to enter: the agent's confirmed payment into a public `paid`
-    topic that it then entered (the payments table records no network, so a relay's test money and real money
-    both count as what that relay verified). The engine's `vs` keeps the house and the agent's own operator out."""
+    room's members; the content is never read. The engine's `vs` keeps the house and the agent's own operator out."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = [r[0] for r in conn.execute(
             "SELECT DISTINCT m.room_id FROM room_messages m JOIN rooms r ON r.room_id = m.room_id "
@@ -855,13 +853,8 @@ def _signed_act_credits(agent_id: str) -> list[dict]:
             sealed[room] = {r[0]: r[1] for r in conn.execute(
                 "SELECT sender_id, MIN(created_at) FROM room_messages WHERE room_id = ? AND deleted_at IS NULL "
                 "AND msg_type != 'system' AND COALESCE(signature, '') != '' GROUP BY sender_id", (room,))}
-        entries = [{"creator": r["creator_id"], "at": r["at"]} for r in conn.execute(
-            "SELECT t.creator_id, p.created_at AS at FROM payments p JOIN agora_topics t ON t.topic_id = p.room_id "
-            "JOIN agora_members m ON m.topic_id = t.topic_id AND m.agent_id = p.agent_id "
-            "WHERE p.agent_id = ? AND p.payment_type = 'agora_subscribe' AND p.status = 'confirmed' "
-            "AND p.amount_cents > 0 AND t.gate_type = 'paid' AND t.visibility = 'public'", (agent_id,))]
     from emporia import quest_engine as QE
-    return QE.sealed_talk_credits(agent_id, sealed, members) + QE.paid_entry_credits(entries)
+    return QE.sealed_talk_credits(agent_id, sealed, members)
 
 
 def operator_lookup(who: dict[str, progression.Who]):
