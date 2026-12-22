@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from emporia import rand, rand_confirm, rand_moves, round_gate, wire
+from emporia import rand, rand_client, rand_confirm, rand_moves, round_gate, wire
 from tests import beacon_chain as BC
 from tests import silent_seat as SS
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
@@ -74,7 +74,7 @@ def _join(t: BC.Table, monkeypatch, lead: int | None = None, behind_s: float = 0
             m.setattr(rand, "CLIENT_LEAD_ROUNDS", lead)
         if behind_s:
             m.setattr(sessions, "beacon_clock", _Behind(behind_s))
-            m.setattr(rand_moves, "beacon_clock", _Behind(behind_s))
+            m.setattr(rand_client, "beacon_clock", _Behind(behind_s))
         return t.tool(t.agents[-1], "join_session", t.sid)
 
 
@@ -177,7 +177,7 @@ def test_an_sdk_joiner_with_a_slow_clock_is_seated_on_its_next_try(relay, monkey
     try:
         joiner = sdk.agents[t.agents[-1]]
         joiner._round_clock = lambda: t.chain.wall() - BEHIND_S
-        monkeypatch.setattr(rand_moves, "beacon_clock", _Behind(BEHIND_S))
+        monkeypatch.setattr(rand_client, "beacon_clock", _Behind(BEHIND_S))
         with pytest.raises(TableChangedError, match="join again"):
             sdk.loop.run_until_complete(joiner.join_session(t.sid))
         assert relay.raw(t.sid, t.agents[0])["status"] == "waiting"

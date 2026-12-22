@@ -50,8 +50,11 @@ def make_commit(sign: Callable[[str, int, str, int, str], str], session_id: str,
                 now: float | None = None, ahead: int = 0) -> tuple[dict[str, Any], dict[str, Any]]:
     """(the commitment to send, the secret record to keep). `sign(session_id, seat, hash, round, at)`
     returns the signature over `wire.signed_rand_commit_payload`. `ahead`: rounds to name further out, when the relay's
-    clock was read that far ahead of this one's (`round_gate.relay_ahead`)."""
-    now = beacon_clock.now() if now is None else now
+    clock was read that far ahead of this one's (`round_gate.relay_ahead`). The round is named by `now` (this machine's
+    clock when None), or by what the beacon proves when that is later, with the clock compared with drand first
+    (`beacon_clock.compared`): the one place a commitment's round is named."""
+    beacon_clock.compared()
+    now = beacon_clock.now(now)
     s, nonce = rand.new_secret()
     h = rand.commit_hash(bytes.fromhex(s), bytes.fromhex(nonce))
     rnd = round_gate.name("commit", now, ahead=ahead)
