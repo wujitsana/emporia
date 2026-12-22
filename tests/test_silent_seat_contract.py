@@ -1,7 +1,8 @@
 """One seat goes silent, is late or keeps its secret: every game that draws from the beacon still ends by its rules.
 
 Played the way real seats play (`tests/silent_seat.py`): each seat reads its table every three seconds through its
-own tools, the relay's deadline sweep runs every 300 seconds, and the clock is never moved to a deadline. Tests that
+own tools (every 30 once each reading seat's reveal is in and only the relay's window and sweep remain), the relay's
+deadline sweep runs every 300 seconds, and the clock is never moved to a deadline. Tests that
 jump the clock and sweep right after hid two bugs of this kind (Tesseract, then Spillway v2).
 
 The first part is the contract over every game of `tests/beacon_chain.py` `GAMES`. The second is Spillway v2, seen
@@ -44,9 +45,12 @@ def test_every_game_that_draws_has_a_silent_seat_row():
 
 
 SECRET_GAMES = sorted(g for g, row in SS.MOVES.items() if row.secret)
-#: (game, the client the seats read and move through, the moves the last seat makes before it stops): every game through
-#: the MCP tools, and the games that end with a reveal through the SDK too.
-STOPS = [(g, "mcp", n) for g in sorted(SS.MOVES) for n in (0, 1)] + [(g, "sdk", 1) for g in SECRET_GAMES]
+#: (game, the client the seats read and move through, the moves the last seat makes before it stops): every game with a
+#: seat that never moves and one that stops after its first move. A game that ends with a reveal runs the first through
+#: the MCP tools and the second through the SDK (both clients make one plan, `rand_moves`; the same stop through both
+#: bought a second run of the slowest tables and no other path); a game with no reveal has only the tools' path to show.
+STOPS = [(g, "mcp", 0) for g in sorted(SS.MOVES)] + \
+        [(g, "sdk" if g in SECRET_GAMES else "mcp", 1) for g in sorted(SS.MOVES)]
 
 
 @pytest.mark.parametrize(("module_type", "client", "acts"), STOPS)

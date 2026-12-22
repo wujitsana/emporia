@@ -29,6 +29,7 @@ from tests import beacon_chain as BC
 
 POLL_S = 3.0            # a seat reads its table this often (one drand period)
 SWEEP_S = 300.0         # the relay's deadline sweep (its default interval)
+SETTLED_S = 30.0        # how often a seat reads once nothing is left for any seat to do but wait for the relay
 LIMIT_S = 30            # the shortest move limit a table can set
 
 class Mcp:
@@ -292,8 +293,8 @@ class Polling:
         self.client.close()
 
     def step(self) -> dict[str, Any] | None:
-        """One read (and at most one move) by every seat that is not silent, then `POLL_S` seconds, and the relay's
-        sweep when its interval has passed. The finished session as the relay serves it, once it is over."""
+        """One read (and at most one move) by every seat that is not silent, then `POLL_S` seconds (`SETTLED_S` once
+        every reveal a reading seat owes is in), and the relay's sweep when its interval has passed. The finished session as the relay serves it, once it is over."""
         t = self.t
         raw = self.raw()
         if BC.over(raw):
@@ -308,11 +309,19 @@ class Polling:
                 return self.raw()
             if self.move(self.client, t, s, p, p in self.keeps):
                 self.acts[p] += 1
-        t.chain.advance(POLL_S)
+        t.chain.advance(SETTLED_S if self._settled(data) else POLL_S)
         if t.chain.true() - self.swept >= SWEEP_S:
             self.swept = t.chain.true()
             self.rl.sweep()
         return None
+
+    def _settled(self, data: dict[str, Any]) -> bool:
+        """Nothing is left for a seat to do: every seat that still reads, and does not keep its secret, has revealed it
+        (`data`: the state as served at the start of this step). What remains is the relay's: the reveal window and its
+        sweep, which need no read every three seconds (the reads go on, `SETTLED_S` apart)."""
+        owing = [p for p in self.t.agents if p not in self.off and p not in self.keeps]
+        shown = (data.get("rand") or {}).get("reveals") or {}
+        return bool(owing) and all(p in shown for p in owing)
 
     def run(self, until: Callable[[dict[str, Any]], bool] | None = None, max_s: float = 2400.0) -> dict[str, Any]:
         """Play on until the table is over (or `until(served state data)`), for at most `max_s` seconds of the
