@@ -10,6 +10,10 @@ window closed ("nothing shows it is over") and the game ended `unrevealed`, a dr
 from a lost position. The relay keeps the round the last drop named in memory only, until the next act stores it, so
 the state it serves never reads as timed out by itself; the client now decides from the signed drops, the limit it
 signed, its own beacon clock and the round it read itself (B-DRAW-6).
+
+Which client a test drives: the seats read and move through the MCP tools (`emporia.mcp_server`) unless the test's
+`client` is "sdk" (`EmporiaAgent`: `get_session`, `submit_action`, `commit_move`, `reveal_move`, `tesseract_push`,
+`tesseract_open`); the bridge test calls the bridge's own step (`mcp_tools.sessions._reveal_secret`).
 """
 
 from __future__ import annotations
@@ -39,25 +43,38 @@ def test_every_game_that_draws_has_a_silent_seat_row():
     assert set(SS.MOVES) == set(BC.GAMES)
 
 
-@pytest.mark.parametrize("acts", [0, 1])
-@pytest.mark.parametrize("module_type", sorted(SS.MOVES))
-def test_a_seat_that_stops_costs_no_other_seat_the_game(relay, module_type, acts):  # noqa: F811
+SECRET_GAMES = sorted(g for g, row in SS.MOVES.items() if row.secret)
+#: (game, the client the seats read and move through, the moves the last seat makes before it stops): every game through
+#: the MCP tools, and the games that end with a reveal through the SDK too.
+STOPS = [(g, "mcp", n) for g in sorted(SS.MOVES) for n in (0, 1)] + [(g, "sdk", 1) for g in SECRET_GAMES]
+
+
+@pytest.mark.parametrize(("module_type", "client", "acts"), STOPS)
+def test_a_seat_that_stops_costs_no_other_seat_the_game(relay, module_type, client, acts):  # noqa: F811
     """The last seat makes `acts` moves and then nothing more: no read, no move, no reveal. The table ends by its
     rules, the seat that stopped does not win, and no seat that played is counted as silent, late or refusing."""
     t = SS.table(relay, module_type)
     *honest, quiet = t.agents
-    play = SS.Polling(relay, t)
+    play = SS.Polling(relay, t, client=client)
     play.silent = lambda p, d: p == quiet and play.acts[quiet] >= acts
-    SS.unharmed(play.run(), honest, quiet)
+    try:
+        SS.unharmed(play.run(), honest, quiet)
+    finally:
+        play.close()
 
 
-@pytest.mark.parametrize("module_type", sorted(g for g, row in SS.MOVES.items() if row.secret))
-def test_a_seat_that_keeps_its_secret_costs_no_other_seat_the_game(relay, module_type):  # noqa: F811
+@pytest.mark.parametrize("client", ["mcp", "sdk"])
+@pytest.mark.parametrize("module_type", SECRET_GAMES)
+def test_a_seat_that_keeps_its_secret_costs_no_other_seat_the_game(relay, module_type, client):  # noqa: F811
     """The last seat plays every move and never reveals its secret. The others reveal theirs and the table ends by
     its rules once the reveal window has passed."""
     t = SS.table(relay, module_type)
     *honest, quiet = t.agents
-    raw = SS.Polling(relay, t, keeps=(quiet,)).run()
+    play = SS.Polling(relay, t, keeps=(quiet,), client=client)
+    try:
+        raw = play.run()
+    finally:
+        play.close()
     SS.unharmed(raw, honest, quiet)
     reveals = (BC.data_of(raw).get("rand") or {}).get("reveals") or {}
     assert set(honest) <= set(reveals) and quiet not in reveals, sorted(reveals)
@@ -79,28 +96,81 @@ def _reveals(d: dict[str, Any]) -> dict[str, Any]:
     return (d.get("rand") or {}).get("reveals") or {}
 
 
-@pytest.mark.parametrize("drops", [1, 2, 3, 7])
-def test_a_spillway_seat_whose_opponent_stops_moving_reveals_and_wins(relay, drops):  # noqa: F811
-    """The seat to move after `drops` drops never moves again (after the first drop of the game, after its own first
-    drop, in the middle, on what can be the last drop). The other seat's reveal is sent within three reads of the signed
-    deadline and the client's margin, whenever the relay next sweeps, and the relay takes it; when the window has
-    passed the silent seat forfeits and the seat that played wins."""
+def _silent_mover(relay, drops: int, client: str = "mcp"):  # noqa: F811
+    """A Spillway v2 table played until `drops` drops are on the board, the seat then to move silent from there on:
+    `(play, the silent seat, the seat that played, the time its reveal is due by)`, or None when the play ended first.
+    The reveal is due within three reads of the signed deadline and the client's margin."""
     t = SS.table(relay, SPILLWAY_V2)
-    play = SS.Polling(relay, t, _stops_after(drops))
+    play = SS.Polling(relay, t, _stops_after(drops), client=client)
     raw = play.run(until=lambda d: bool(d.get("ended")) or (len(_moves(d)) >= drops and bool(d.get("to_move"))))
     d = BC.data_of(raw)
     if d.get("ended") or BC.over(raw):          # the play ended before that drop: nobody went silent
-        SS.unharmed(play.run(), t.agents, "")
-        return
+        return play, None
     quiet = d["to_move"]
-    honest = next(p for p in t.agents if p != quiet)
     due = int(_moves(d)[-1]["round"]) + K
     by = rand.round_time(due + clock_rounds.CLIENT_MARGIN_ROUNDS) + 3 * SS.POLL_S
+    return play, (quiet, next(p for p in t.agents if p != quiet), due, by)
+
+
+def _reveals_and_wins(play: SS.Polling, quiet: str, honest: str, due: int, by: float) -> None:
+    t = play.t
     raw = play.run(until=lambda d: honest in _reveals(d), max_s=by - play.started)
     assert honest in _reveals(BC.data_of(raw)), f"the seat that played could not reveal: {t.last}"
     assert rand.round_time(due) <= t.chain.true(), "not before the signed deadline"
     out = SS.unharmed(play.run(), [honest], quiet)
     assert out.get("winner") == honest and out.get("termination") == "forfeit" and out.get("refused_by") == [quiet], out
+
+
+@pytest.mark.parametrize(("client", "drops"), [("mcp", 1), ("mcp", 2), ("mcp", 3), ("mcp", 7), ("sdk", 1), ("sdk", 2)])
+def test_a_spillway_seat_whose_opponent_stops_moving_reveals_and_wins(relay, client, drops):  # noqa: F811
+    """The seat to move after `drops` drops never moves again (after the first drop of the game, after its own first
+    drop, in the middle, on what can be the last drop). The other seat reads the table and asks for its reveal every
+    three seconds, through the MCP tools or through the SDK (`get_session`, then `submit_action(sid, "reveal", {})`,
+    which is all an SDK seat does: its plan reads and checks the round the last drop named before the end is asked).
+    The reveal is sent within three reads of the signed deadline and the client's margin, whenever the relay next
+    sweeps, and the relay takes it; when the window has passed the silent seat forfeits and the seat that played wins."""
+    play, found = _silent_mover(relay, drops, client)
+    try:
+        if found is None:
+            SS.unharmed(play.run(), play.t.agents, "")
+        else:
+            _reveals_and_wins(play, *found)
+    finally:
+        play.close()
+
+
+def test_an_sdk_seat_that_joins_the_wait_only_to_reveal_reads_the_round_itself(relay):  # noqa: F811
+    """Seen live: the play is made with the tools, then the seat that dropped last is an SDK client that never looked
+    at a private view: it calls `get_session` and `submit_action(sid, "reveal", {})` every three seconds. The round
+    the last drop named is read and checked by the reveal's own plan (`rand_moves.move_plan`), so the reveal goes."""
+    play, found = _silent_mover(relay, 1)
+    assert found is not None
+    play.use("sdk")
+    try:
+        _reveals_and_wins(play, *found)
+    finally:
+        play.close()
+
+
+def test_a_relay_that_never_shows_the_gate_as_drawn_cannot_keep_the_reveal_back(relay):  # noqa: F811
+    """The relay serves the seat that played `gate_ready: false` for good (the round the last drop named "not read
+    yet"). The seat's client reads that round itself once its own clock says it is published, checks it, and reveals
+    on time all the same."""
+    play, found = _silent_mover(relay, 1)
+    assert found is not None
+    quiet, honest, due, by = found
+
+    def hide(sess: dict[str, Any]) -> dict[str, Any]:
+        d = (sess.get("state") or {}).get("data") or {}
+        if "gate_ready" in d:
+            d["gate_ready"], d["open"] = False, []
+        return sess
+    relay.wire.lie(honest, hide)
+    try:
+        _reveals_and_wins(play, quiet, honest, due, by)
+    finally:
+        relay.wire.lie(None)
+        play.close()
 
 
 def test_a_spillway_first_mover_that_never_drops_loses_on_time_and_no_secret_is_owed(relay):  # noqa: F811
