@@ -20,6 +20,7 @@ are arguments. The checks themselves live in `emporia.rand_client`; the rounds a
 from __future__ import annotations
 
 import logging
+import random
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -209,13 +210,80 @@ def confirmation_to_send(session: dict[str, Any] | None, session_id: str, me: st
     return body
 
 
-def confirmation_answer(store: Store, status_code: int) -> str:
+#: B-COMMIT-6: how often one read of a table sends its confirmation when the relay's answer is one that passes on another
+#: try (`passes_later`), and the wait before each further try, drawn evenly from this range (seconds). Every seat that owes
+#: one signs on the same frame and the relay takes one act of a table at a time, so of n seats sending at once one is taken
+#: and the others are told the log's head moved: at worst a seat is taken on its n-th try. Tesseract seats six, of which
+#: five owe one, and a move made meanwhile moves the head too: eight tries, about five seconds of waiting in all, against
+#: a window of about 80 s (`round_gate.confirm_by`).
+CONFIRM_TRIES = 8
+CONFIRM_WAIT_S = (0.2, 1.0)
+
+
+def passes_later(status_code: int, detail: Any = None) -> bool:
+    """Whether a relay's refusal of a signed act of a table is one the same act passes on another try, by the relay's own
+    answer: the log's head moved under it (409 with the code `wire.ERR_TABLE_CHANGED`, read from the answer's `code`, never
+    from its words: `rand_confirm.payload_problem` says "table_changed:" in plain words for another closed set, which never
+    passes), the sign-in ran out (401), or the relay asks for time or gave no answer of its own (408, 425, 429, 5xx). Every
+    other refusal is the relay's answer to the act itself."""
+    if status_code == 409:
+        return error_code(detail) == ERR_TABLE_CHANGED
+    return status_code in (401, 408, 425, 429) or status_code >= 500
+
+
+def confirmation_answer(store: Store, status_code: int, detail: Any = None) -> str:
     """B-COMMIT-6, the half after the post: what the relay's answer to the confirmation means. "sent" (a 200: kept, so not
-    sent again), "nothing" (a 404: a relay before 2.1.3, left alone) or "failed" (tried again on the next read)."""
+    sent again), "nothing" (a 404: a relay before 2.1.3, left alone), "again" (`passes_later`: read the table and sign over
+    the head it shows now) or "refused" (it never passes as sent: another closed set, no rule, none owed, the window closed,
+    a signature that does not verify). `detail`: the answer's `detail`."""
     if status_code == 200:
         confirm_taken(store)
         return "sent"
-    return "nothing" if status_code == 404 else "failed"
+    if status_code == 404:
+        return "nothing"
+    return "again" if passes_later(status_code, detail) else "refused"
+
+
+def _answer_of(response: Any) -> tuple[int, Any]:
+    """`(status, detail)` of a relay's answer, whichever HTTP client made the request."""
+    try:
+        body = response.json()
+    except Exception:  # noqa: BLE001 - an answer with no JSON body has no detail
+        body = None
+    return int(response.status_code), body.get("detail") if isinstance(body, dict) else None
+
+
+def confirm_table(session: dict[str, Any] | None, session_id: str, me: str, store: Store, sign: Sign, *,
+                  read: Callable[[], dict[str, Any]], post: Callable[[dict[str, Any]], Any], now: Callable[[], float],
+                  sleep: Callable[[float], Any], newest: Callable[[], int] | None = None) -> str:
+    """B-COMMIT-6, the whole step, the one place both clients make it (the agent's tool and the SDK each pass their own
+    requests): sign the confirmation this agent owes `session` (the table as just read) and send it, and when the relay's
+    answer is one that passes on another try (`confirmation_answer`: "again"), wait a moment, read the table again and sign
+    over the head it shows now, at most `CONFIRM_TRIES` times and never past the window by this machine's clock
+    (`round_gate.confirm_by`). `read()` answers the table as the relay serves it now, `post(body)` the relay's answer to
+    `POST /sessions/{id}/rand_confirm` (an object with `status_code` and `json()`); either may raise, which is a try that
+    got no answer. "sent", "nothing" (it owes none now, or has sent it, or the relay has no such route), "refused" (the
+    relay's answer never passes, or the window closed) or "failed" (no try was taken: the caller tries again on its next
+    read of the game, and the bridge on its next pass)."""
+    for attempt in range(CONFIRM_TRIES):
+        if attempt:
+            sleep(random.uniform(*CONFIRM_WAIT_S))
+            try:
+                session = read()
+            except Exception:  # noqa: BLE001 - a read that got no answer is made again
+                continue
+        body = confirmation_to_send(session, session_id, me, now(), store, sign, newest)
+        if not body:
+            return "nothing"
+        try:
+            answer = confirmation_answer(store, *_answer_of(post(body)))
+        except Exception:  # noqa: BLE001 - a post that got no answer is made again (the relay answers the same body the same)
+            continue
+        if answer != "again":
+            return answer
+        if not round_gate.confirm_in_time(now(), body["round"]):
+            return "refused"
+    return "failed"
 
 
 def confirm_taken(store: Store) -> None:

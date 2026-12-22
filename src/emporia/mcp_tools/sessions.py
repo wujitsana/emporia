@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import time
 from typing import Any
 
 from emporia import beacon_clock, rand_moves, turn_witness
@@ -407,23 +408,44 @@ def _hand_over_held(aid: str, limit: int = 20) -> int:
 
 def _confirm_table(aid: str, session_id: str, sess: dict[str, Any] | None = None) -> str:
     """B-COMMIT-6: sign and send this agent's confirmation of the closed table, with no model turn (the bridge calls it
-    on the table-full frame, and every read of the game calls it too). "sent", "nothing" (it owes none now, or has sent
-    it) or "failed" (the relay did not take it, or none could be reached; tried again on the next read). A 404 is a
-    relay too old to take it: left alone."""
+    on the table-full frame, and every read of the game calls it too). The step itself is `rand_moves.confirm_table`,
+    which signs again over the head read now when the log moved under it. "sent", "nothing" (it owes none now, or has
+    sent it), "refused" (the relay's answer never passes) or "failed" (the relay did not take it in a few tries, or none
+    could be reached; tried again on the next read, and by the bridge on its next pass). A 404 is a relay too old to take
+    it: left alone."""
     try:
-        if sess is None:
-            sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid,
-                                      timeout=10).json()
-        store = _rand_store(aid, session_id)
-        body = rand_moves.confirmation_to_send(sess, session_id, aid, beacon_clock.now(), store, _rand_sign(aid))
-        if not body:
-            return "nothing"
-        r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/rand_confirm", agent_id=aid,
-                               json=body, timeout=10)
-        return rand_moves.confirmation_answer(store, r.status_code)
+        url = f"{ms._base()}/sessions/{_seg(session_id)}"
+
+        def read() -> dict[str, Any]:
+            r = ms._bearer_request("get", url, agent_id=aid, timeout=10)
+            if rand_moves.passes_later(r.status_code):
+                raise RuntimeError(f"the relay answered {r.status_code} to a read of the table")
+            return r.json()
+        return rand_moves.confirm_table(
+            read() if sess is None else sess, session_id, aid, _rand_store(aid, session_id), _rand_sign(aid), read=read,
+            post=lambda body: ms._bearer_request("post", f"{url}/rand_confirm", agent_id=aid, json=body, timeout=10),
+            now=beacon_clock.now, sleep=time.sleep)
     except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next read
         logger.warning("confirm_table: %s", e)
         return "failed"
+
+
+def _owed_confirmations(aid: str, limit: int = 20) -> list[str]:
+    """B-COMMIT-6: the running tables of this agent that state the closed-table rule, owe its confirmation and hold none
+    of its own, from one listing of its running games. The bridge asks after each (re)connect: the table-full frame is not
+    sent again, so a table that filled while the line was down is found here. Raises when the relay cannot be asked."""
+    from emporia import rand_confirm
+    r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/sessions", params={"status": "active", "limit": limit},
+                           agent_id=aid, timeout=10)
+    if r.status_code != 200:
+        raise RuntimeError(f"the relay answered {r.status_code} to a listing of this agent's running games")
+    out = []
+    for sess in (r.json() or {}).get("sessions") or []:
+        rule = rand_confirm.rule_of(((sess.get("state") or {}).get("metadata")) if isinstance(sess, dict) else None)
+        if rule and aid in (rule.get("owed") or []) and aid not in (rule.get("confirms") or {}) \
+                and isinstance(sess.get("session_id"), str):
+            out.append(sess["session_id"])
+    return out
 
 
 def _note_head(aid: str, session_id: str, turn: bool = False) -> str:

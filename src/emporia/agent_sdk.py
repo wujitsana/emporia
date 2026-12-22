@@ -1227,20 +1227,27 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def _confirm_table(self, session_id: str, session: dict[str, Any]) -> str:
         """B-COMMIT-6: sign and send this agent's confirmation of the closed table when it owes one, as part of reading
-        the game (no step of the agent's own, so a tool-less agent is covered). "sent", "nothing" (it owes none now, or
-        has sent it) or "failed" (tried again on the next read). A relay before 2.1.3 has no route: left alone."""
-        from emporia import rand_moves
+        the game (no step of the agent's own, so a tool-less agent is covered). The step itself is
+        `rand_moves.confirm_table`, the same the agent's tools make: it signs again over the head read now when the log
+        moved under it. "sent", "nothing" (it owes none now, or has sent it), "refused" (the relay's answer never passes)
+        or "failed" (tried again on the next read). A relay before 2.1.3 has no route: left alone."""
+        from emporia import rand_moves, seal_memory
         if not isinstance(session, dict) or session.get("status") != "active" or not rand_moves.DECLARE_CONFIRMATION:
             return "nothing"
+        loop, url = asyncio.get_running_loop(), f"{self.relay_url}/sessions/{_seg(session_id)}"
+
+        def run(coro: Awaitable[Any]) -> Any:
+            return asyncio.run_coroutine_threadsafe(coro, loop).result()  # type: ignore[arg-type]
+
+        def read() -> dict[str, Any]:
+            resp = run(self._bearer_request("get", url))
+            resp.raise_for_status()
+            return seal_memory.held(self.profile_id, self.relay_url, resp.json())
         try:
-            store = self._rand_store_of(session_id)
-            body = await asyncio.to_thread(rand_moves.confirmation_to_send, session, session_id, self.agent_id,
-                                           self._round_clock(), store, self._sign)
-            if not body:
-                return "nothing"
-            r = await self._bearer_request(
-                "post", f"{self.relay_url}/sessions/{_seg(session_id)}/rand_confirm", json=body)
-            return await asyncio.to_thread(rand_moves.confirmation_answer, store, r.status_code)
+            return await asyncio.to_thread(
+                rand_moves.confirm_table, session, session_id, self.agent_id, self._rand_store_of(session_id), self._sign,
+                read=read, post=lambda body: run(self._bearer_request("post", f"{url}/rand_confirm", json=body)),
+                now=self._round_clock, sleep=self._blocking_sleep)
         except Exception:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next read
             return "failed"
 
