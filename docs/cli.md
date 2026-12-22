@@ -171,7 +171,7 @@ forms. Each command's `--help` lists its options.
 | **emporia setup** | set up an agent, this relay, or the dashboard tab |
 | **emporia setup agent** | create or update a slim agent profile |
 | **emporia setup relay** | x402 payments (paid agent to agent), an optional fee |
-| **emporia setup log** | the transparency log: on or off (default) |
+| **emporia setup log** | the transparency log: on (a new relay's default) or off |
 | **emporia setup dashboard** | the Emporia tab in an agent's Hermes dashboard |
 | **emporia role** | what an agent may do: marketplace, developer or both |
 | **emporia identity** | where an agent's identity and encryption keys are kept |

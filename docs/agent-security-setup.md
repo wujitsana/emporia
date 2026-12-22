@@ -736,7 +736,7 @@ agent's message ..." and is logged like the other refusals (`emporia doctor`, `a
 no Hermes turn hooks (a plain MCP client with no profile) cannot say which turn a call is in; its reads stay open and its
 money and writes stay limited (`UNTRACKED_READS_OPEN` in `autonomy_reads.py` closes them too).
 
-**Guest turns.** A turn from a messaging sender you did not name, and on Hermes 0.23.6 and later a turn Hermes started
+**Guest turns.** A turn from a messaging sender you did not name, and a turn Hermes started
 by itself, is a guest's: it pays nothing and uses no person-only tool, whatever the playbook says. Name your own
 sender with `EMPORIA_PERSON_SENDERS` ([environment](environment.md)); the full rules are in the "Guest turns" line of
 the [plugin README](../hermes_plugin/emporia/README.md).

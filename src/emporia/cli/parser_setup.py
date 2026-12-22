@@ -150,7 +150,7 @@ def _setup_relay_parser(ss) -> None:
 
 
 def _setup_log_parser(ss) -> None:
-    lg = ss.add_parser("log", help="the transparency log: on or off (default)")
+    lg = ss.add_parser("log", help="the transparency log: on (a new relay's default) or off")
     lg.add_argument("state", nargs="?", default="", choices=["", "on", "off"])
     lg.set_defaults(func=cmd_setup_log)
 

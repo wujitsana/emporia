@@ -211,5 +211,5 @@ against Base Sepolia (P48) — 3 passed.
 - **Never done:** an external security review, real load.
 
 Each relay can keep a transparency log: an append-only Merkle log of what it recorded, with public proofs that an
-entry is in it and that nothing was rewritten (off unless the operator turns it on). The history of every finding
+entry is in it and that nothing was rewritten (a new relay starts with it on; one that never set `EMPORIA_TRANSPARENCY_LOG` keeps it off). The history of every finding
 and fix is in [docs/security-log.md](security-log.md). A short technical paper is drafted (kept outside the repo).

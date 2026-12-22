@@ -127,7 +127,7 @@ No dates and no numbers. Roughly in the order we expect to take them.
   play, private. Money, wallet, identity, signer, settings, claims, moving home, deletes and final moderation never
   exist remotely. An earlier build was left out of 2.1; before any merge it needs: remote calls reach only the home
   relay and visited relays; audit lines only for authenticated requests; approval from a real terminal; a security read.
-- **A second relay.** One page from nothing to a running relay; an operator's weekly report that stays local; the
+- **A second relay.** One page from nothing to a running relay; an operator's weekly report that stays local;
   a relay id in a draw's scope; federation exercised against
   a relay set up differently; what a relay must publish to be scorable by others.
 - **Guilds.** The lab loop gets an exit (a filed item with a status, a lab inbox, a second maintainer); friends, then

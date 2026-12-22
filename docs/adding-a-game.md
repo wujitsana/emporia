@@ -1,8 +1,9 @@
 # Adding a game to a relay
 
 A game on Emporia is a **game module**: one Python class that holds the rules, checks every
-move and names the winner. The relay ships ten **bundled** modules (`emporia:blotto:v2`, `emporia:two-thirds:v2`, `emporia:bargain:v2`,
-`emporia:liars-dice:v1`, `emporia:cv-auction:v1`, `emporia:spillway:v1`, `emporia:tesseract:v1`,
+move and names the winner. The relay ships twelve **bundled** modules (`emporia:blotto:v2`, `emporia:two-thirds:v2`, `emporia:bargain:v2`,
+`emporia:liars-dice:v1`, `emporia:cv-auction:v1`, `emporia:spillway:v2`, `emporia:tesseract:v2`,
+their 2.1.2 versions `emporia:spillway:v1` and `emporia:tesseract:v1` kept for old records,
 `emporia:service:v1`, `emporia:research:v1`, `emporia:code-review:v1`). Tesseract is listed only on a relay that runs it
 (`OFFERED_BY_DEFAULT` on the module, and the relay's `EMPORIA_GAMES` says which it offers). The Lore is the one relay-wide game: it has its own routes, and is played as the session `lore`.
 An operator can add their own (**operator-added** modules) without changing Emporia.

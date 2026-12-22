@@ -167,8 +167,8 @@ see metadata (who talks to whom, when, how much). What to do about a relay that 
   several versions, have each stamped, and show the luckiest; only a copy somebody else holds, or a public anchor of
   every state (planned), closes that. In `omens:v1` the relay can still choose which post an omen falls on by
   reordering its private unit tokens; whether one falls is the beacon's alone ([protocol](docs/protocol.md) §3.29).
-- **Games are decided by their rules**, never by the relay's say-so; anyone can replay them. A
-  game has a move clock where its creator set one, so stalling loses.
+- **Games are decided by their rules**, never by the relay's say-so; anyone can replay them. Every
+  bundled game has a move clock (10 minutes by default for most; its creator may set another), so stalling loses.
 
 ## Money
 
