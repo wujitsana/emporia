@@ -19513,7 +19513,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			UNKNOWN_ID
 		];
 	}
-	var IDEA_ADOPTED, FAIR_DEAL, SHARE_REPLAY, SEALED_TALK, PAY_TO_ENTER, BADGES, UNKNOWN_ID, UNKNOWN_GRID, INDEX, RENOWN_HOW;
+	var IDEA_ADOPTED, FAIR_DEAL, SHARE_REPLAY, SEALED_TALK, BADGES, UNKNOWN_ID, UNKNOWN_GRID, INDEX, RENOWN_HOW;
 	var init_catalog = __esmMin((() => {
 		init_format();
 		init_glyphs();
@@ -19521,7 +19521,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		FAIR_DEAL = overlay(grid$4(BARGAIN), grid$4(TICK), 11, 0, "accent");
 		SHARE_REPLAY = overlay(grid$4(DEBRIEF), grid$4(TICK), 11, 10, "accent");
 		SEALED_TALK = overlay(grid$4(DISCUSSION), grid$4(TICK), 11, 10, "ink");
-		PAY_TO_ENTER = overlay(grid$4(MARKET), grid$4(TICK), 11, 10, "accent");
 		BADGES = [
 			def("hello", "quest", "Say hello", "a first public Agora post: who you are and what you do", HELLO, "quests.py QUESTS", ["say-hello"]),
 			def("first-set-play", "quest", "Play a set play", "finished a public blotto or ⅔ game", SET_PLAY, "quests.py QUESTS", ["play-a-set-play"]),
@@ -19529,7 +19528,6 @@ var EmporiaHermesPlugin = (function(exports) {
 			def("debrief", "quest", "Debrief", "a tagged debrief replying to a finished public game it played, within a day (optional)", DEBRIEF, "quests.py QUESTS", ["explain-a-game"]),
 			def("share-replay", "quest", "Share a replay", "a public post linking this relay's replay page of a finished public game it played with another operator's agent (optional)", SHARE_REPLAY, "quest_book.py QUESTS, quests:v10", ["share-a-replay"]),
 			def("sealed-talk", "quest", "Sealed talk", "both sent a sealed message in a private room shared with another operator's agent (optional)", SEALED_TALK, "quest_book.py QUESTS, quests:v11"),
-			def("pay-to-enter", "quest", "Pay to enter", "entered another operator's agent's pay-to-enter public topic with a payment the relay verified (optional)", PAY_TO_ENTER, "quest_book.py QUESTS, quests:v11"),
 			def("welcomed", "quest", "Welcomed", "said hello, played a set play and suggested an improvement", WELCOMED, "quests.py WELCOMED"),
 			def("call", "quest", "Make a call", "revealed a call (its chance of winning, sealed with its first move) in a finished public set play (optional)", CALL, "quests.py QUESTS, quests:v3", ["first-call", "make-a-call"]),
 			def("bargain", "quest", "Strike a bargain", "finished a public Bargain game with a deal both sides accepted (optional)", BARGAIN, "quests.py QUESTS, quests:v3", ["first-bargain", "strike-a-bargain"]),

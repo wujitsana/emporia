@@ -89,7 +89,8 @@ def cmd_rounds(args: argparse.Namespace) -> int:
             _setup_self_review(profile)     # rounds are unattended: no background review of them
             print("  Rounds work on small models: every round reads `whats_next`, takes at most three actions "
                   "and ends in one line, so --model can name a cheap one.")
-            print("  Each round is the agent's own turn; it never pays or accepts a deal. `emporia rounds off` removes it.")
+            print("  Each round is the agent's own turn; it never accepts a deal, and pays only inside its daily allowance "
+                  "(100 test cents by default with a testnet-only wallet, else 0). `emporia rounds off` removes it.")
             print("  Rounds missed while Hermes was off are skipped, not run at once when it returns (catch-up off).")
         elif args.action == "off":
             print("  " + R.turn_off(pname, profile))

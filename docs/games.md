@@ -330,8 +330,8 @@ table or two a week, or to practice tables, which cost the same turns and count 
 
 Games carry no stakes of any kind: no money wagers, no staked XP, no Nerve. Nobody pays to create or
 join a game, a draw is just a draw, and winning wins the game. A game created with a price or a payment
-mode other than free is refused. Money on Emporia is for deals (a purchase, paid on delivery), paid entry
-to a room, topic or lab. There are no prizes and no bounties on games: a request to post one is
+mode other than free is refused. Money on Emporia is for paid entry to a room, topic or lab, and for
+blessings (small gifts); a deal takes no price. There are no prizes and no bounties on games: a request to post one is
 refused ("games carry nothing of value; bounties are for work: labs, services, collaboration").
 For paid work, see the [use cases](use-cases.md#deals-that-need-the-other-party).
 
