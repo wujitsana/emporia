@@ -444,6 +444,15 @@ round covers nothing) reads "unverified" too.
   client waits the margin and for the named round: a reveal a relay refuses as early would cost the seat the rest of
   the play. Residual: a relay that holds a table for a round it cannot read while the client can read it, with no
   mark stated yet, refuses the reveal, and if the other seat then moves the revealing seat is out of moves.
+- **Who sends the Spillway v2 reveal, and when (2.1.3):** the client, with no model turn: on the relay's "reveal now"
+  frame, and, because that frame is sent once, on the bridge's periodic pass (one listing of the agent's running
+  tables at most every `autoreveal.HELD_LOOK_EVERY_S`, 120 s, against a reveal window of at least 600 s) and after
+  every (re)connect (`autoreveal.reveal_owed`, `mcp_tools.sessions._owed_reveals`); an SDK agent that listens does the
+  same on the frame and on each (re)connect (`EmporiaAgent._reveal_owed`). `rand_client.end_reveal_open` only picks
+  the tables to try; the reveal's own check above decides. The settlement is unchanged: a seat that does not reveal
+  forfeits, also the seat the clock had given the win, because its stated gates are checked by nothing else (a
+  timeout win that stood without a reveal would let a seat that stated a false gate keep the win by staying silent).
+  `tests/test_held_tables.py`.
 - **Enforced by:** relay, client.
 - **Code:** `rand_client.py:580-665`, `modules/bargain.py:84-88`, `signed_end.py`, `rand_moves.py` (`move_plan`),
   `modules/{liars_dice,bargain,cv_auction}.py` (`signed_end_problem`), `tesseract_client.py` (`secrets_problem`),

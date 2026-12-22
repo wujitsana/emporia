@@ -463,6 +463,23 @@ def _owed_confirmations(aid: str, limit: int = 20) -> list[str]:
     return out
 
 
+def _owed_reveals(aid: str, limit: int = 20) -> list[str]:
+    """The running tables of this agent whose end reveal its client sends by itself and that show none of its own yet
+    (`rand_client.end_reveal_open`), from one listing of its running games. The relay tells a seat to reveal in one
+    frame; a bridge that was reconnecting or restarting then never sent the secret, and in Spillway v2 the seat that
+    won on time and did not reveal lost the game (audit 12-22). The bridge asks on its periodic pass and after each
+    (re)connect, and gives each table to `_reveal_secret`, which sends only when the signed log shows the play over.
+    Raises when the relay cannot be asked."""
+    from emporia import rand_client
+    r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/sessions", params={"status": "active", "limit": limit},
+                           agent_id=aid, timeout=10)
+    if r.status_code != 200:
+        raise RuntimeError(f"the relay answered {r.status_code} to a listing of this agent's running games")
+    return [sess["session_id"] for sess in (r.json() or {}).get("sessions") or []
+            if isinstance(sess, dict) and isinstance(sess.get("session_id"), str)
+            and rand_client.end_reveal_open(sess, _load_game_module(sess.get("module_type", "")), aid)]
+
+
 def _note_head(aid: str, session_id: str, turn: bool = False) -> str:
     """B-TURN-4: read the game and note the log head's first sight (`turn_witness.note`), with no model turn: the bridge
     calls it on the relay's `move_landed` frame, which comes before the round the move names is public, so a seat that
@@ -498,11 +515,8 @@ def _reveal_secret(aid: str, session_id: str) -> str:
     stored state does not read as timed out; the signed log and this machine's clock decide, in `submit_action`."""
     try:
         sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10).json()
-        data = (sess.get("state") or {}).get("data") or {}
-        cls = _load_game_module(sess.get("module_type", ""))
-        if sess.get("status") != "active" or not getattr(cls, "AUTO_REVEAL", False) or data.get("voided") \
-                or not (data.get("ended") or data.get("moves")) \
-                or aid in ((data.get("rand") or {}).get("reveals") or {}):
+        from emporia import rand_client
+        if not rand_client.end_reveal_open(sess, _load_game_module(sess.get("module_type", "")), aid):
             return "nothing"
         done = ms.submit_action(session_id, "reveal", {}, "The play has ended and the signed log shows it: revealing my "
                                 "secret now, as my bridge does for every game of this kind.", aid)

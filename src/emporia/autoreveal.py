@@ -185,7 +185,8 @@ class AutoReveal:
                  ended: Callable[[str], str] | None = None,
                  lapse: Callable[[str], str] | None = None,
                  held: Callable[[], int] | None = None,
-                 owed: Callable[[], list[str]] | None = None):
+                 owed: Callable[[], list[str]] | None = None,
+                 reveals: Callable[[], list[str]] | None = None):
         self.agent_id = agent_id
         self._table, self._lore, self._local = table, lore, local
         self._relays, self._local_for, self._scope = relays, local_for, scope
@@ -197,6 +198,8 @@ class AutoReveal:
         self._lapse = lapse            # `lapse(session_id)`: the agent's own tool, `mcp_tools.sessions._sign_lapse`
         self._held = held              # `held()`: the agent's own tool, `mcp_tools.sessions._hand_over_held`
         self._owed = owed              # `owed()`: the agent's own tool, `mcp_tools.sessions._owed_confirmations`
+        self._reveals = reveals        # `reveals()`: the agent's own tool, `mcp_tools.sessions._owed_reveals`
+        self._reveals_rest = 0.0       # no periodic look for an owed end reveal before this time
         self._held_rest = 0.0          # no look at held tables before this time
         self._on, self._sleep, self._log = is_on, sleep, log
         self._clock = clock
@@ -406,7 +409,29 @@ class AutoReveal:
         except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the next read of a game confirms
             self._log("auto-confirm: the running tables could not be listed (%s)", type(e).__name__)
             return 0
-        return sum(1 for sid in tables if self.confirm_table(sid, relay) == "sent")
+        sent = sum(1 for sid in tables if self.confirm_table(sid, relay) == "sent")
+        self.reveal_owed(relay)        # the "reveal now" frame is sent once too
+        return sent
+
+    def reveal_owed(self, relay: str = "", periodic: bool = False) -> int:
+        """The end reveals this agent still owes on `relay` (empty: the home relay), found by one listing of its running
+        games (its own tool, `reveals`) and sent as on the relay's "reveal now" frame (`reveal_secret`: only once the
+        signed log shows the play over). That frame is sent once, so a bridge that missed it (a reconnect, a restart)
+        never revealed, and a seat that does not reveal loses. Asked after each (re)connect and, `periodic`, on the
+        periodic pass at most once per `HELD_LOOK_EVERY_S`. Returns the reveals sent. Never wakes or silences the model."""
+        if not self._on() or self._reveals is None or self._reveal is None:
+            return 0
+        if periodic:
+            if self._clock() < self._reveals_rest:
+                return 0
+            self._reveals_rest = self._clock() + HELD_LOOK_EVERY_S
+        try:
+            with self._in(relay):
+                tables = [sid for sid in self._reveals() if isinstance(sid, str)][:LOOK_AT_TABLES * 4]
+        except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the frame and the model's turn remain
+            self._log("auto-reveal: the running tables could not be listed (%s)", type(e).__name__)
+            return 0
+        return sum(1 for sid in tables if self.reveal_secret(sid, relay, again=False) == "done")
 
     def landed(self, session_id: str, relay: str = "") -> str:
         """B-TURN-4: a move landed in a game that draws a round per turn (the relay's `move_landed`, sent before the
@@ -445,7 +470,7 @@ class AutoReveal:
                 self._log("note-turn: table %s could not be read (%s)", session_id, type(e).__name__)
                 return "failed"
 
-    def reveal_secret(self, session_id: str, relay: str = "") -> str:
+    def reveal_secret(self, session_id: str, relay: str = "", again: bool = True) -> str:
         """The end reveal of a game whose module says it needs no thought (`AUTO_REVEAL`: Spillway v2): the agent's own
         tool sends the kept secret once the signed log shows the play has ended, so a bridge keeps a seat from
         forfeiting for a reveal nobody was awake for. "done", "nothing" (not ours to do, or nothing due) or "failed" (the
@@ -463,7 +488,8 @@ class AutoReveal:
                 self._log("auto-reveal: table %s could not be revealed (%s)", session_id, type(e).__name__)
                 done = "failed"
             if done == "failed":
-                self._again("reveal", relay, session_id)
+                if again:       # (a look that only tries the running tables comes back by itself: `reveal_owed`)
+                    self._again("reveal", relay, session_id)
                 return "failed"
             self._settled("reveal", relay, session_id)
             if done == "sent":
@@ -580,6 +606,7 @@ class AutoReveal:
             return
         self._catch_up()
         self.hand_over_held()          # a table held for a round only another machine can read (home relay)
+        self.reveal_owed(periodic=True)        # an end reveal whose one frame was missed (home relay)
         sessions, lore_waits = self._local()
         for sid in sessions:
             if sid not in self._over:

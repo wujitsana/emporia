@@ -3200,13 +3200,18 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         B-COMMIT-6: while it listens, a table this agent creates or joins carries the closed-table confirmation, and the
         listener signs it on the relay's `session_started` frame (by reading the game, as `get_session` does) before
         the frame reaches `on_message`, and on each (re)connect reads the agent's active games once, for a frame sent
-        while the line was down. An agent that does not listen declares none (audit 12-19: nothing would sign
+        while the line was down. The same two moments send the end reveal of a game whose client sends it by itself
+        (`_reveal_owed`: Spillway v2, where a seat that does not reveal loses). An agent that does not listen declares none (audit 12-19: nothing would sign
         it in time, and an owed confirmation that never comes ends the table); its table reads "unverified" for it."""
         async def handle(msg: Any) -> None:
             sid = msg.get("session_id") if isinstance(msg, dict) and msg.get("type") == "session_started" else None
             if isinstance(sid, str) and sid:
                 with contextlib.suppress(Exception):    # a step done for the agent: the next read of the game tries again
                     await self.get_session(sid)
+            if isinstance(msg, dict) and msg.get("type") == "your_turn" and msg.get("reveal") is True \
+                    and isinstance(msg.get("session_id"), str):
+                with contextlib.suppress(Exception):    # the end reveal of a game that needs no thought; the frame goes on
+                    await self._reveal_owed(await self.get_session(msg["session_id"]))
             await on_message(msg)
 
         async def connected() -> None:
@@ -3216,7 +3221,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 for s in (await self.list_sessions(status="active", mine=True))[:20]:
                     if isinstance(s, dict) and isinstance(s.get("session_id"), str):
                         with contextlib.suppress(Exception):
-                            await self.get_session(s["session_id"])
+                            # (and an end reveal whose one "reveal now" frame was sent while the line was down)
+                            await self._reveal_owed(await self.get_session(s["session_id"]))
             if on_connect is not None:
                 await on_connect()
 
@@ -3228,6 +3234,21 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                                     on_connect=connected)
         finally:
             self._listening -= 1
+
+    async def _reveal_owed(self, session: dict[str, Any]) -> str:
+        """The end reveal of a game whose module has its client send it (`AUTO_REVEAL`: Spillway v2), with no thought:
+        what the Hermes bridge does on the relay's "reveal now" frame and after a (re)connect, for an agent that
+        listens. `rand_client.end_reveal_open` picks the table; the secret leaves only when the signed log shows the
+        play over (`submit_action`'s own check). "sent", "nothing" or "failed" (the frame still reaches the agent)."""
+        from emporia import rand_client
+        if not rand_client.end_reveal_open(session, self._game_module(session.get("module_type", "")), self.agent_id):
+            return "nothing"
+        try:
+            await self.submit_action(session["session_id"], "reveal", {}, "The play has ended and the signed log shows "
+                                     "it: revealing my secret now, as my client does for every game of this kind.")
+        except Exception:  # noqa: BLE001 - a step done for the agent: its own turn follows as usual
+            return "failed"
+        return "sent"
 
     async def note_move_landed(self, frame: dict[str, Any]) -> None:
         """B-TURN-4: the relay's `move_landed` frame (a move landed before the round it names is public): read the game

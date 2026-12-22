@@ -156,3 +156,70 @@ def test_a_game_the_clock_ended_against_the_agent_gets_its_lapse_signed_once_and
     assert _auto().frame(_completed("them")) is False
     assert _auto(lapse=lambda sid: asked.append("off") or "sent", is_on=lambda: False).frame(_completed("them")) is False
     assert "off" not in asked
+
+
+# ── the end reveal a client sends by itself (Spillway v2), when its one frame was missed ───────────────────────
+
+def test_the_periodic_pass_and_a_reconnect_send_an_end_reveal_whose_frame_was_missed():
+    """The relay says "reveal now" in one frame. A bridge that was reconnecting then never revealed, and in Spillway v2
+    the seat that won on time and did not reveal lost (audit 12-22). The periodic pass lists the agent's running tables
+    of that kind (at most once per `HELD_LOOK_EVERY_S`) and gives each to the reveal tool; so does the look after a
+    (re)connect. A table whose play is not over ("failed": the tool's own check refused) is simply tried on the next
+    look, never queued; one that was sent is not sent again; nothing raises."""
+    clock = _Clock()
+    listed, tried = [], []
+    answers = {"over": "sent", "playing": "failed", "revealed": "nothing"}
+
+    def reveals():
+        listed.append(clock.now)
+        return ["over", "playing", "revealed", 7]
+    auto = _auto(reveals=reveals, reveal=lambda sid: tried.append(sid) or answers[sid], clock=clock)
+    auto.look()
+    assert listed == [1000.0] and tried == ["over", "playing", "revealed"]
+    auto.look()
+    assert len(listed) == 1 and len(tried) == 3, "inside the pause; a refused table is not queued for every look"
+    clock.now += autoreveal.HELD_LOOK_EVERY_S + 1
+    auto.look()
+    assert len(listed) == 2 and tried[3:] == ["playing", "revealed"], "the sent one is not sent again"
+    assert "your secret reveal was done for you" in auto.note_for("over")
+    assert auto.confirm_owed() == 0, "no confirmation tool here"
+    owing = _auto(reveals=lambda: ["over"], reveal=lambda sid: tried.append("re:" + sid) or "sent",
+                  owed=lambda: [], confirm=lambda sid: "nothing", clock=clock)
+    assert owing.confirm_owed() == 0 and tried[-1] == "re:over", "the look after a (re)connect sends an owed reveal too"
+
+    def boom():
+        raise RuntimeError("no")
+    assert _auto(reveals=boom, reveal=lambda sid: "sent", clock=clock).reveal_owed() == 0
+    assert _auto(reveal=lambda sid: "sent", clock=clock).reveal_owed() == 0
+    assert _auto(reveals=lambda: ["over"], reveal=lambda sid: "sent", clock=clock, is_on=lambda: False).reveal_owed() == 0
+
+
+def test_the_agents_tool_lists_the_running_tables_whose_end_reveal_it_still_owes(monkeypatch):
+    """`_owed_reveals`: a running table of a game whose client sends the end reveal (`AUTO_REVEAL`), not voided, with a
+    drop made or the play ended, and no reveal of this agent shown (`rand_client.end_reveal_open`, the one rule the
+    frame, the listing and the SDK share). It only picks tables: the reveal's own check decides whether a secret leaves."""
+    from emporia import rand_client
+
+    class Auto:
+        AUTO_REVEAL = True
+
+    def row(sid, **data):
+        return {"session_id": sid, "status": "active", "module_type": "auto", "state": {"data": data}}
+    rows = [row("s1", moves=[{"by": "me"}]), row("s2", ended=True, rand={"reveals": {"you": {}}}),
+            row("s3", moves=[1], rand={"reveals": {"me": {}}}), row("s4", moves=[1], voided=True), row("s5"),
+            {**row("s6", moves=[1]), "status": "completed"}, {**row("s7", moves=[1]), "module_type": "plain"}, "junk"]
+
+    class Answer:
+        status_code = 200
+
+        def json(self):
+            return {"sessions": rows}
+    monkeypatch.setattr(tools.ms, "_base", lambda: "http://relay.invalid")
+    monkeypatch.setattr(tools.ms, "_bearer_request", lambda *a, **k: Answer())
+    monkeypatch.setattr(tools, "_load_game_module", lambda name: Auto if name == "auto" else None)
+    assert tools._owed_reveals("me") == ["s1", "s2"]
+    assert rand_client.end_reveal_open(rows[0], Auto, "me") and not rand_client.end_reveal_open(rows[0], None, "me")
+    assert not rand_client.end_reveal_open(None, Auto, "me")
+    Answer.status_code = 500
+    with pytest.raises(RuntimeError):
+        tools._owed_reveals("me")

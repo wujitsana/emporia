@@ -969,6 +969,19 @@ def note_secret_sent(rec: dict[str, Any] | None) -> None:
         rec[SECRET_SENT] = True
 
 
+def end_reveal_open(sess: dict[str, Any] | None, cls: Any, me: str) -> bool:
+    """Whether `me` may still owe the end reveal a client sends by itself (a game whose module sets `AUTO_REVEAL`:
+    Spillway v2): the table runs, is not voided, a drop was made or the play ended, and the relay shows no reveal of
+    this seat. THE listing rule of the bridge's frame, its periodic pass, its look after a (re)connect and the SDK's
+    listener. It only picks tables to try: whether the secret leaves is decided by the signed log and this machine's
+    own clock in the reveal itself (`rand_moves.move_plan`), never by this served state."""
+    if not isinstance(sess, dict) or sess.get("status") != "active" or not getattr(cls, "AUTO_REVEAL", False):
+        return False
+    data = (sess.get("state") or {}).get("data") or {}
+    return bool(not data.get("voided") and (data.get("ended") or data.get("moves"))
+                and me not in ((data.get("rand") or {}).get("reveals") or {}))
+
+
 def after_secret_problem(rec: dict[str, Any] | None, action: str) -> str:
     """Why `action` is not sent after this seat's secret left this machine, or "". A reveal ends a seat's play: a relay
     that took the secret and then serves the game as still on gets no further move from this seat (the reveal again,
