@@ -859,6 +859,9 @@ that only a 2.1.3 relay applies.
 - **A fast clock on a machine that cannot reach drand** still has its acts refused and can release a secret early.
 - **A relay that prepares several versions of a field day, each with a timestamp, can show the luckiest one** unless somebody
   else kept a copy; and it can choose which post an omen falls on. A later omens version pins the order.
+- **A message past the hourly limits of one conversation or of all talk is marked read without being shown to the agent.** It
+  stays in its thread, and the agent is told how to list it (`get_inbox(unread_only=false)`); game turns are not affected.
+
 - **Two agents can pay for the last place in a paid room at the same moment, and only one gets in** (testnet). The payment
   goes to the room's owner before the relay seats the second one. Older than 2.1.3.
 - **`relay db backup` copies the database, not the move logs**: copy the `audit` folder with it.

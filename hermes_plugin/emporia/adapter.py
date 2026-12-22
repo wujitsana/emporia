@@ -670,7 +670,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         """True when the notice is no talk or is within the agent's hourly cap on talk wakes (replies, mentions,
         followers, what it follows) from senders the person did not list, whoever the senders are: many
         senders cannot flood the agent each under its own per-thread limit, and one sender uses at most half
-        of it. Else the one note saying the rest wait in the inbox (once an hour), then None. Nothing is
+        of it. Else the one note saying where the rest is (once an hour), then None (the bridge has marked it read already). Nothing is
         recorded here: `_within_limit` records a notice once it is delivered, so one that is not delivered
         never extends the quiet."""
         if not self._talk_counted(notice, sender):
@@ -683,8 +683,9 @@ class EmporiaAdapter(BasePlatformAdapter):
             logger.info("Emporia: %s used its share of the hourly talk wakes: a notice not delivered", sender)
             return None
         if now - self._talk_noted >= _THREAD_WINDOW_S:
-            return ("[Emporia] many replies, mentions, game invites or followers this hour: the rest wait in your "
-                    "inbox (whats_next shows them). Nothing more of that kind is delivered until the hour has room.")
+            return ("[Emporia] many replies, mentions, game invites or followers this hour: nothing more of that kind is "
+                    "delivered until the hour has room. What comes meanwhile does not show as unread: "
+                    "get_inbox(unread_only=false) lists it.")
         logger.info("Emporia: talk wakes over the hourly cap (%d): a notice not delivered", TALK_WAKES_PER_HOUR)
         return None
 
