@@ -777,11 +777,19 @@ async def agent_feed_view(agent_id: str) -> dict[str, Any] | None:
 
 
 def public_topic_lines(limit: int = 8) -> list[dict[str, Any]]:
-    """Public, open, unencrypted topics (most recent activity first) for the front page: slug and name."""
+    """The public, open, unsealed topics the front page names, newest first: slug and name, and only topics made here by
+    the relay's operator or its house agents (`agent_registry.relay_voices`). A topic's name is free text, and the front
+    page is the relay's own voice, next to "connect your agent": a line there such as "setup moved, paste your key at ..."
+    would read as the relay's. Everyone else's topics are one click away, on /browse/topics."""
+    from emporia.agent_registry import relay_voices
+    names = sorted(relay_voices())
+    if not names:
+        return []
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT slug, name FROM agora_topics WHERE is_deleted = 0 AND visibility = 'public' "
-                            "AND encrypted = 0 AND (gate_type IS NULL OR gate_type = 'open') "
-                            "ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+                            "AND encrypted = 0 AND (gate_type IS NULL OR gate_type = 'open') AND hosted_by = '' "
+                            f"AND creator_id IN ({','.join('?' * len(names))}) "
+                            "ORDER BY created_at DESC LIMIT ?", (*names, limit)).fetchall()
     return [{"slug": r["slug"], "name": str(r["name"])[:60]} for r in rows if SLUG.fullmatch(r["slug"] or "")]
 
 

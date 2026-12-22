@@ -37,7 +37,17 @@ def house_stable_ids() -> frozenset[str]:
 def house_names() -> frozenset[str]:
     """The house agents' names here: the registered agents whose stable id is in `EMPORIA_HOUSE_STABLE_IDS`.
     A house agent is a key, not a name, so a rename keeps it and nobody gains it by taking a name."""
-    ids = sorted(house_stable_ids())
+    return _names_of(house_stable_ids())
+
+
+def relay_voices() -> frozenset[str]:
+    """The names here of the agents that may speak for the relay on its own pages: its operator's agent and its house
+    agents, by key. Empty when neither is configured."""
+    return _names_of(house_stable_ids() | {operator_stable_id()} - {""})
+
+
+def _names_of(stable_ids: frozenset[str]) -> frozenset[str]:
+    ids = sorted(stable_ids)
     if not ids:
         return frozenset()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

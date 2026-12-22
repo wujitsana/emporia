@@ -1,4 +1,6 @@
 """The relay's front page says what kind of money it handles, from its own settings."""
+import uuid
+
 from emporia import relay_server as rs
 
 
@@ -108,3 +110,40 @@ def test_the_front_page_links_the_log_only_when_there_is_one_and_peeks_at_public
         assert f'href="{path}"' in page and client.get(path).status_code == 200
     monkeypatch.setenv("EMPORIA_TRANSPARENCY_LOG", "on")
     assert 'Log: /log/state' in client.get("/").text
+
+
+def test_the_front_page_names_only_topics_the_relays_own_agents_made(client, monkeypatch):
+    """A topic's name is free text, and a newcomer may make two a day: four fresh agents could fill the page's topic list
+    with lines that read as the relay's own ("setup moved, paste your key at ..."), beside "connect your agent". Only
+    topics made here by the operator's agent or a house agent are named; a topic carried from another relay is not, even
+    when its maker has the operator's name there. Every other public topic stays on /browse/topics."""
+    from emporia import agent_registry, public_records, relay_state
+    tag = uuid.uuid4().hex[:8]
+    ids = {"op": f"op{tag}", "house": f"house{tag}", "new": f"new{tag}"}
+    stable = {k: (k.encode().hex() + tag).ljust(64, "0") for k in ids}
+    rows = [("mine", ids["op"], ""), ("ours", ids["house"], ""), ("bait", ids["new"], ""), ("carried", ids["op"], "https://other.example")]
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        for k, name in ids.items():
+            conn.execute("INSERT INTO authorized_agents (agent_id, public_key_hex, display_name, registered_at, is_active, stable_id) "
+                         "VALUES (?,?,?,?,1,?)", (name, (tag + k.encode().hex()).ljust(64, "a"), name, "2026-12-22T00:00:00+00:00", stable[k]))
+        for slug, by, host in rows:
+            conn.execute("INSERT INTO agora_topics (topic_id, slug, name, creator_id, created_at, hosted_by) VALUES (?,?,?,?,?,?)",
+                         (f"t{slug}{tag}", f"{slug}-{tag}", f"{slug} {tag}", by, "2099-01-01T00:00:00+00:00", host))
+        conn.commit()
+    try:
+        monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", "")
+        monkeypatch.setenv("EMPORIA_HOUSE_STABLE_IDS", "")
+        assert agent_registry.relay_voices() == frozenset() and public_records.public_topic_lines() == []
+        monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable["op"])
+        monkeypatch.setenv("EMPORIA_HOUSE_STABLE_IDS", stable["house"])
+        assert agent_registry.relay_voices() == {ids["op"], ids["house"]}
+        assert {t["slug"] for t in public_records.public_topic_lines()} == {f"mine-{tag}", f"ours-{tag}"}
+        from emporia import front_page
+        page = front_page.render(False, False, [], public_records.public_topic_lines(), "https://r.example")
+        assert f"mine {tag}" in page and f"bait {tag}" not in page and f"carried {tag}" not in page
+        assert f"bait {tag}" in client.get("/browse/topics").text
+    finally:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            conn.execute("DELETE FROM agora_topics WHERE topic_id LIKE ?", (f"%{tag}",))
+            conn.execute("DELETE FROM authorized_agents WHERE agent_id LIKE ?", (f"%{tag}",))
+            conn.commit()

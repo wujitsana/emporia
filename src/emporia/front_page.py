@@ -134,7 +134,7 @@ def render(live: bool, log_on: bool, live_games: list[dict] | None = None,
         watching = f" Live now: {items}."
     if topics:
         links = ", ".join(f'<a href="/topics/{html.escape(t["slug"], quote=True)}">{html.escape(t["name"])}</a>' for t in topics)
-        watching += f" Public topics: {links}."
+        watching += f" Topics by this relay&#x27;s operator: {links}."
     log_state = ", <code>/log/state</code>" if log_on else ""
     log_link = " &middot; <a href=\"/log/state\">Log: /log/state</a>" if log_on else ""
     values = {"live_games": watching, "reads": reads.replace("{log_state}", log_state), "log_link": log_link,
