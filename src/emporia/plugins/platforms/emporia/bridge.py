@@ -251,7 +251,8 @@ def build_witness(relay_url: str, hermes_home: str | None = None):
         logger.info("log check is off (%s)", log_witness.SETTING)
         return None
     home = (str(profile_paths.active_path() or "") if hermes_home is None else hermes_home).strip()
-    return log_witness.Witness(os.environ.get("EMPORIA_RELAY_URL") or relay_url, log_witness.record_path(home or None))
+    return log_witness.Witness(os.environ.get("EMPORIA_RELAY_URL") or relay_url, log_witness.record_path(home or None),
+                               days=log_witness.days_path(home or None))
 
 
 async def witness_pass(witness: Any, out: TextIO, name: str) -> None:

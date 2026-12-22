@@ -29,6 +29,7 @@ Imports `emporia.rand`, `emporia.round_gate`, `emporia.turn_witness`; `identity`
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
@@ -41,6 +42,20 @@ RULE_KEY = "rand_confirm"
 REQUIRED = True
 REQUIRED_WINDOW_OFF = False      # a test with a table whose round is near switches the window off
 FAIL_, UNCHECKED_ = "fail", "unchecked"      # the verdicts of `beacon_game` (named here to import nothing from it)
+
+
+#: The hash domain of `retry_share`.
+RETRY_DOMAIN = "emporia:confirm-retry:v1"
+
+
+def retry_share(me: str, session_id: str, attempt: int) -> float:
+    """Where in its range a seat's wait before try `attempt` of a confirmation falls: 0.0 up to (not including) 1.0,
+    from a SHA-256 over the seat, the table and the try. No draw and no clock: the same on every machine and under any
+    `PYTHONHASHSEED`, different for each seat, and independent from one try to the next. (Python's own `hash()` of
+    the three moved every seat by nearly the same amount from one try to the next, so two seats that raced once went
+    on racing.)"""
+    digest = hashlib.sha256(rand._f(RETRY_DOMAIN, me, session_id, int(attempt))).digest()
+    return int.from_bytes(digest[:8], "big") / 2 ** 64
 
 
 def table_round(commits: dict[str, Any]) -> int:

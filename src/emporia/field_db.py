@@ -6,7 +6,13 @@ batch.** Once the day's window has closed (one hour before its round) and before
 commitment of the day (`field_commitment`: day, a one-day token, the commitment) in one transaction, ordered by
 commitment hash, so the log's order says nothing of who sealed when. The sweep signs a log state straight after, and
 the day's tally names the size of the latest state dated at or before the round (`cut`): only a commitment below that
-cut counts, so a relay cannot add one after it has seen the bit. **Opened.** After the round the relay opens every
+cut counts. That date is this relay's own clock and its own signature, so by itself it proves nothing to anyone else: a
+relay could add a commitment after the round and date the state before it. Two things from outside narrow that. A
+**timestamp** (`emporia.field_stamp`, `stamp_pass`): once the batch is logged and the state signed, the relay has a
+public timestamping service sign a digest of that state, and serves the answer with the day; it shows the state existed
+before the round, not that it was the only one the relay prepared. A **copy somebody else kept** (`emporia.log_days`):
+an agent's bridge keeps the signed state it was served before the round, and `scripts/verify_field.py` checks the day
+against it. A day with neither rests on this relay's word, and the verifier says so. **Opened.** After the round the relay opens every
 counted commitment (`field_opening`: token, bit, nonce, in the same hash order) and signs the day's tally (`field_day`,
 `emporia:field-day:v1`). A counted commitment with no opening is a miss. A day whose batch no signed state covers (the
 relay was down through the cutoff) is examined with a note and counts only what is covered. Then the private side is
@@ -14,7 +20,11 @@ blanked: the request's `stable_id`, `signed_at` and `signature` go, and `unit` b
 keeps no signed guess history of any agent.
 
 The relay draws and opens in its periodic sweep only (`log_due`, `sweep`, from the log-state loop): no public read does
-the work, and the work runs one at a time (`catch_up` returns at once if another is running).
+the work, and the work runs one at a time (`catch_up` returns at once if another is running). The loop asks `batch_due`
+on every pass (every 30 s), so the batch does not wait for the log-state timer.
+
+**The clock** (`clock`) is the relay's own, moved forward by what the beacon proves when it runs slow
+(`beacon_clock.behind_s`): a relay whose clock is an hour behind does not take an intention after the round is public.
 
 Nothing here writes an inbox row or starts a turn: an intention costs nothing, earns nothing and wakes no one.
 """
@@ -26,7 +36,7 @@ import sqlite3
 import threading
 from typing import Any
 
-from emporia import field, identity, omens, omens_db, rand, recognition, translog, wire
+from emporia import beacon_clock, field, field_stamp, identity, omens, omens_db, rand, recognition, translog, wire
 from emporia import agent_registry
 from emporia import lore_ledger as L
 from emporia import relay_server as rs
@@ -39,6 +49,13 @@ from emporia import agent_rows
 CATCH_UP_DAYS = 5
 MAX_DAYS_SHOWN = 366
 _CATCH_UP = threading.Lock()
+
+
+def clock() -> float:
+    """The time the field's cutoff, batch and opening go by: the relay's clock (`now`), plus what the beacon has proven
+    it to be behind (`beacon_clock.behind_s`: 0 for a clock that is right or ahead). A slow clock would otherwise keep
+    the day open after its round is public."""
+    return now() + beacon_clock.behind_s()
 
 
 def home_here(conn, agent: str) -> bool:
@@ -84,7 +101,7 @@ def _held(conn, agent: str, day: str, stable: str) -> bool:
 
 def state(agent: str) -> dict[str, Any]:
     """Whether this operator has intended for the open day, and when it closes. Never a result."""
-    day, closes, ok = field.open_day(now())
+    day, closes, ok = field.open_day(clock())
     start_day()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = agent_rows.stable_id_row(conn, agent)
@@ -97,7 +114,7 @@ def intend(agent: str, day: str, bit: Any, nonce: Any, at: str, signature: str) 
     w = witness_of(agent)
     if w.house:
         raise Refused(403, "house agents take no part in the field: they count for nothing here")
-    t = now()
+    t = clock()
     open_for, closes, ok = field.open_day(t)
     if not ok:
         raise Refused(403, f"intentions for {open_for} closed at {recognition.iso(closes)}, one hour before its round; "
@@ -122,7 +139,7 @@ def intend(agent: str, day: str, bit: Any, nonce: Any, at: str, signature: str) 
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if _held(conn, agent, day, w.stable_id):
             raise Refused(409, f"your operator has already held an intention for {day}: one a day")
-        if now() >= closes:
+        if clock() >= closes:
             raise Refused(403, f"intentions for {day} just closed")
         try:
             conn.execute(
@@ -148,7 +165,7 @@ def log_due() -> None:
 def _log_due() -> None:
     """Log each day's sealed commitments in one batch, ordered by commitment hash, for every day whose window has
     closed and whose round is still ahead. A day past its round is never logged late: its commitments do not count."""
-    t = now()
+    t = clock()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for (day,) in conn.execute("SELECT DISTINCT day FROM field_commitments WHERE batched = 0").fetchall():
             if not field.closes_at(day) <= t < rand.round_time(omens.day_round(day)):
@@ -158,6 +175,118 @@ def _log_due() -> None:
                 conn.execute("UPDATE field_commitments SET batched = 1 WHERE seq = ?", (r["seq"],))
                 translog.log_row(conn, "field_commitment", r["seq"])
         conn.commit()
+
+
+def batch_due() -> bool:
+    """Whether a day's batch is waiting to be logged now (its window has closed, its round is ahead, and it holds a
+    commitment not yet logged). One small query: the log-state loop asks on every pass, so the batch is logged within
+    about half a minute of the cutoff whatever `EMPORIA_LOG_STATE_INTERVAL_SECONDS` is."""
+    try:
+        if not recognition.field_on():
+            return False
+        t = clock()
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            days = [r[0] for r in conn.execute("SELECT DISTINCT day FROM field_commitments WHERE batched = 0")]
+        return any(field.closes_at(d) <= t < rand.round_time(omens.day_round(d)) for d in days)
+    except Exception:  # noqa: BLE001 - a failed look is "not now": the timer's own pass still logs the batch
+        relay_state.logger.exception("field batch check failed")
+        return False
+
+
+# ── the day's public timestamp ────────────────────────────────────────────────────────────────────────
+
+#: A day's stamp record is one row of `relay_secrets` (no schema of its own, as the start day): this prefix and the day.
+STAMP_PREFIX = "field_stamp:"
+#: At most this many requests for one day, this far apart, and none this close to the round.
+STAMP_TRIES = 4
+STAMP_RETRY_S = 240.0
+STAMP_STOP_BEFORE_S = 30.0
+
+
+def _stamp_get(conn, day: str) -> dict[str, Any] | None:
+    row = conn.execute("SELECT value FROM relay_secrets WHERE name = ?", (STAMP_PREFIX + day,)).fetchone()
+    try:
+        rec = json.loads(row[0]) if row else None
+    except ValueError:
+        return None
+    return rec if isinstance(rec, dict) else None
+
+
+def _stamp_put(conn, rec: dict[str, Any]) -> None:
+    conn.execute("INSERT OR REPLACE INTO relay_secrets (name, value) VALUES (?, ?)",
+                 (STAMP_PREFIX + rec["day"], json.dumps(rec, sort_keys=True)))
+
+
+def stamp_pass(post: Any = None) -> None:
+    """`_stamp_pass`, never raising: a day without a timestamp is a day without one, and nothing else waits for it."""
+    try:
+        _stamp_pass(post or field_stamp.http_post)
+    except Exception:  # noqa: BLE001 - the next pass tries again while the day's tries last
+        relay_state.logger.exception("field timestamp failed")
+
+
+def _stamp_pass(post: Any) -> None:
+    """Ask the timestamping service (`emporia.field_stamp`) to sign a digest of the log state that covers a day's
+    batch: for each day whose batch is logged and whose round is still ahead, once a signed state covers every
+    commitment of the day. The state stamped is fixed at the first try; `STAMP_TRIES` requests at most, spaced, each
+    counted before it is sent. Nothing is sent for a day with no commitment, with the setting `off`, or on a relay
+    without the field. The request is made outside the database lock."""
+    url = field_stamp.service()
+    if not url or not recognition.field_on():
+        return
+    t, work = clock(), []
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        days = [r[0] for r in conn.execute("SELECT DISTINCT day FROM field_commitments WHERE batched = 1 AND day >= ?",
+                                           (omens.day_of(t),))]
+        for day in days:
+            round_t = rand.round_time(omens.day_round(day))
+            if not field.closes_at(day) <= t < round_t - STAMP_STOP_BEFORE_S:
+                continue
+            rec = _stamp_get(conn, day)
+            if rec is None:
+                cs = [r[0] for r in conn.execute("SELECT commitment FROM field_commitments WHERE day = ? AND batched = 1",
+                                                 (day,))]
+                at = log_indexes(conn, "field_commitment", cs)
+                state = translog.latest_state(conn)
+                if not state or len(at) < len(cs) or max(at.values()) >= state["size"]:
+                    continue                                 # no signed state covers the batch yet: the next pass
+                rec = {"day": day, "size": state["size"], "root": state["root"], "nonce": field_stamp.new_nonce(),
+                       "service": url, "tries": 0, "last": 0.0, "token": "", "time": None, "why": ""}
+            if rec.get("token") or rec["tries"] >= STAMP_TRIES or t - rec["last"] < STAMP_RETRY_S:
+                continue
+            rec["tries"], rec["last"] = rec["tries"] + 1, t
+            _stamp_put(conn, rec)
+            work.append((rec, round_t))
+        conn.commit()
+    for rec, round_t in work:
+        try:
+            token, when = field_stamp.ask(url, field_stamp.digest(rs.relay_id(), rec["day"], rec["size"], rec["root"]),
+                                          rec["nonce"], clock(), post)
+            if when >= round_t:
+                raise field_stamp.Unreadable("the service's time is not before the day's round")
+            rec.update(token=token, time=when, why="")
+        except field_stamp.Unreadable as e:
+            rec["why"] = str(e)[:200]
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            _stamp_put(conn, rec)
+            conn.commit()
+        relay_state.logger.info("field_timestamp", extra={"day": rec["day"], "stamped": bool(rec.get("token")),
+                                                          "detail": rec["why"]})
+
+
+def stamp_view(conn, day: str) -> dict[str, Any] | None:
+    """What a day's public record says of its timestamp: the service, the log size and root it is over and the raw
+    answer (base64), or a `note` when the relay asked and has none. None for a day the relay never asked for (no
+    commitment, the setting off, or a day from before this existed)."""
+    rec = _stamp_get(conn, day)
+    if rec is None:
+        return None
+    out = {"service": rec.get("service"), "size": rec.get("size"), "root": rec.get("root"), "token": rec.get("token") or ""}
+    if rec.get("token"):
+        out["time"] = recognition.iso(rec["time"])
+    else:
+        out["note"] = "no timestamp: " + (rec.get("why") or "the service was not asked in time")
+    return out
 
 
 def log_indexes(conn, kind: str, idents: list[str]) -> dict[str, int]:
@@ -180,7 +309,7 @@ def examine(day: str) -> bool:
     """Open the day's counted commitments and sign its tally (once; a match is an opening equal to its own target). False when the day's round is not readable yet."""
     rnd = omens.day_round(day)
     round_t = rand.round_time(rnd)
-    if now() < round_t:
+    if clock() < round_t:
         return False
     sig_hex = omens_db.beacon_signature(rnd)
     if not sig_hex:
@@ -255,7 +384,8 @@ def pooled() -> dict[str, Any]:
         rows = conn.execute("SELECT day, n, matches FROM field_days WHERE day >= ? ORDER BY day", (start,)).fetchall()
     s = field.summarize(((r["day"], r["n"], r["matches"]) for r in rows), start)
     line = s.pop("line")
-    return {**field.fixed(start), "relay": rs.relay_id(), "this_relay": s, "line": line[-MAX_DAYS_SHOWN:],
+    return {**field.fixed(start), "evidence": field.EVIDENCE, "relay": rs.relay_id(), "this_relay": s,
+            "line": line[-MAX_DAYS_SHOWN:],
             "line_from": line[-MAX_DAYS_SHOWN:][0]["day"] if line else None}
 
 
@@ -277,6 +407,8 @@ def day_view(conn, r) -> dict[str, Any]:
     out = {"day": r["day"], "round": r["round"], "beacon_sig": r["beacon_sig"], "relay": body["relay"],
            "formula": body["formula"], "cut": cut, "commitments": cs, "openings": ops,
            "tally": {"body": body, "signature": r["signature"]}}
+    if (stamp := stamp_view(conn, r["day"])) is not None:
+        out["stamp"] = stamp
     if len(rows) > len(cs):
         out["note"] = (f"{len(rows) - len(cs)} sealed intention(s) were not covered by a signed log state before the "
                        "round (the relay could not log them in time) and do not count")

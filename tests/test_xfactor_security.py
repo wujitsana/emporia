@@ -203,7 +203,8 @@ def _omen_day(w, n):
 def _state(conn, at: float):
     conn.execute("DELETE FROM translog_states WHERE size = ?", (translog.size(conn),))          # one state a size
     state = {"type": translog.STATE_TYPE, "relay_public_key": identity.get_relay_public_key_hex(),
-             "size": translog.size(conn), "root": "00" * 32, "epoch": translog.epoch(conn),
+             "size": translog.size(conn), "root": translog.stored_root(conn, translog.size(conn)).hex(),
+             "epoch": translog.epoch(conn),
              "at": datetime.fromtimestamp(at, UTC).isoformat()}
     conn.execute("INSERT INTO translog_states (size, root, at, relay_public_key, signature, epoch) VALUES (?,?,?,?,?,?)",
                  (state["size"], state["root"], state["at"], state["relay_public_key"],
@@ -589,6 +590,8 @@ def test_the_field_verifier_reads_a_real_relays_batch_and_its_signed_state(field
 
     def get(path):
         out = w.client.get(path).json()
+        if path.endswith("&limit=1"):                      # the one entry an inclusion proof is checked for: as the log holds it
+            return out
         for e in out.get("entries", []):                   # the log stamps real time and the suite's clock is months back
             e["record"]["logged_at"] = stamp
         return out
@@ -661,7 +664,11 @@ def test_a_mark_signed_across_the_window_boundary_is_refused_so_the_honest_relay
     assert not [p for p in rep["problems"] if "window" in p]
 
 
-def test_a_relay_that_names_an_older_state_to_drop_a_day_is_caught_by_the_log_scan(field_world, monkeypatch):
+def test_a_relay_that_names_an_older_state_to_drop_a_day_gains_no_match_and_is_caught_by_a_kept_copy(field_world, monkeypatch):
+    """From its own records a day dropped this way cannot be told from a day the relay could not cover (it stopped
+    between logging the batch and signing), so the verifier reports it as a day on which nothing was counted, counts
+    its commitments as misses (dropping a day wins no match) and says how many such days there are. The state the
+    relay did sign before the round, kept by somebody else, is what shows the day was dropped."""
     w, n = field_world
     w.clock.at(w.clock.t + 165 * DAY)
     day = the_day(w)
@@ -671,6 +678,8 @@ def test_a_relay_that_names_an_older_state_to_drop_a_day_is_caught_by_the_log_sc
     for k, b in (("alice", 1), ("bob", 0)):
         intend(w, n[k], b)
     seal_the_day(w, day)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        sealed = translog.state_at(conn, translog.size(conn))                # the state that covers the batch
     w.clock.at(omens.day_start(day) + 3600)
     monkeypatch.setattr(omens_db, "cut_before", lambda conn, t: early)       # the relay, having seen the bit
     field_db.catch_up()
@@ -678,13 +687,21 @@ def test_a_relay_that_names_an_older_state_to_drop_a_day_is_caught_by_the_log_sc
 
     def get(path):
         out = w.client.get(path).json()
+        if path.endswith("&limit=1"):                      # the one entry an inclusion proof is checked for: as the log holds it
+            return out
         for e in out.get("entries", []):
             e["record"]["logged_at"] = stamp
         return out
     rep = VF.verify(get, bls=False, scan=True, today=omens.day_of(w.clock.t))
+    assert [u for u in rep["uncovered"] if u.startswith(day)] == [
+        f"{day}: 2 commitment(s) were logged before the round and no log state signed before the round covers them"]
+    assert sum(1 for u in rep["unopened"] if u.startswith(day)) == 2          # misses in the figures all the same
+    assert (day, 2, 0) in rep["figures"]
+    from emporia import log_days
+    copy = log_days.record(day, sealed, field.closes_at(day) + 700, omens.day_round(day) - 100)
+    rep = VF.verify(get, bls=False, scan=True, today=omens.day_of(w.clock.t), kept=[copy])
     mine = [p for p in rep["problems"] if p.startswith(day)]
-    assert sum("at or above the cut" in p and "counted as a miss" in p for p in mine) == 2
-    assert sum(1 for u in rep["unopened"] if u.startswith(day)) == 2
+    assert any("the relay counted nothing" in p and "yet an outside copy" in p for p in mine), rep["problems"]
 
 
 def test_a_state_larger_than_the_cut_dated_before_the_round_is_a_disagreement_in_both_verifiers():

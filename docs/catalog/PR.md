@@ -138,8 +138,10 @@ The entry's `image` is `docs/catalog/banner.png`. The plugin README shows the sa
 - **The daily log check (2.1, on by default; `EMPORIA_LOG_WITNESS`, a person's setting, `off` stops it):** once a day,
   and a couple of minutes after the bridge starts, the bridge (no model turn) reads its own relay's transparency log
   (`/log/state`, and when needed the proofs, epochs and entries beside it, and `/health` for the relay's key) and checks
-  that the log only grew since the last look and that the key changes the agent followed are in it. It contacts only the
-  agent's own relay; no other relay is asked (`tests/test_log_witness.py` holds that). Evidence is kept in
+  that the log only grew since the last look and that the key changes the agent followed are in it. No relay but the agent's own is asked (`tests/test_log_witness.py` holds that). Once a day, in the hour before the
+  day's beacon round, the same check keeps the signed log state it saw in `plugin-data/emporia/log_days.json` (the
+  state as signed, the time, the drand round read; about 400 days; nothing secret) and reads drand's newest round
+  (`/public/latest`, nothing of the agent's sent), with up to three more tries a few minutes apart. Evidence is kept in
   `log_states.json` in the keys folder, and the last result (status, size, epoch, time, problems; no key material) in
   `plugin-data/emporia/log_witness.json`. `emporia log verify` is a command a person runs on purpose and may also ask
   the relays the home relay links to.
@@ -173,7 +175,7 @@ The entry's `image` is `docs/catalog/banner.png`. The plugin README shows the sa
 - **Standing statements (2.1):** a relay signs a short statement of counted facts about one of its agents (counts, a tier,
   opaque contact units). A relay the agent visits asks the agent's home relay for it; the plugin and the agent's machine
   make no extra call for this.
-- **More files written (2.1, besides those below):** `log_states.json` (keys folder), `plugin-data/emporia/log_witness.json`,
+- **More files written (2.1, besides those below):** `log_states.json` (keys folder), `plugin-data/emporia/log_witness.json`, `plugin-data/emporia/log_days.json` (2.1.3),
   `plugin-data/emporia/notices_state.json`, `plugin-data/emporia/person-jobs.json` (2.1.1, only by a person's command), `<profile>/scripts/emporia_notices.py` (only with notices on), `alerts.json`
   and `x-proofs.json` in `plugin-data/emporia/`, the bridge's message log `plugin-data/emporia/logs/` (moved out of the keys
   folder), and the sealed moves and secrets of games in progress (keys folder). `visits.json` (keys folder) lists

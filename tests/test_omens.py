@@ -118,23 +118,30 @@ class Relay:
         self.rows: dict[str, dict] = {}
         self.entries: dict[str, list[dict]] = {}
         self.states: dict[str, dict] = {}
+        self.log: list[dict] = []                 # the records in log order; a state's root is over the first `size`
+
+    def leaves(self, size: int) -> list[bytes]:
+        return [translog.leaf_hash(translog.canonical(r)) for r in self.log[:size]]
 
     def day(self, day: str, sig: bytes, units: dict[str, int] | None = None, logged_after: bool = False) -> dict:
         rnd = omens.day_round(day)
         window = None
         if omens.falls(sig):
-            cut = 400
-            window = omens.make_window(cut, {u: [{"ref": f"post:{day}-{u}-{i}", "log": 10 + i} for i in range(n)]
-                                             for u, n in (units or {"u1": 2, "u2": 1}).items()})
-            state = {"type": translog.STATE_TYPE, "relay_public_key": self.key, "size": cut, "root": "00" * 32,
+            when = rand.round_time(rnd) + (60 if logged_after else -3600)
+            held: dict[str, list[dict]] = {}
+            for u, n in (units or {"u1": 2, "u2": 1}).items():
+                for i in range(n):
+                    ref = f"post:{day}-{u}-{i}"
+                    self.log.append({"kind": "post", "id": ref, "logged_at": datetime.fromtimestamp(when, UTC).isoformat()})
+                    held.setdefault(u, []).append({"ref": ref, "log": len(self.log) - 1})
+                    self.entries[ref] = [{"index": len(self.log) - 1, "record": self.log[-1]}]
+            cut = len(self.log)
+            window = omens.make_window(cut, held)
+            state = {"type": translog.STATE_TYPE, "relay_public_key": self.key, "size": cut,
+                     "root": translog.root(self.leaves(cut)).hex(),
                      "at": datetime.fromtimestamp(rand.round_time(rnd) - 60, UTC).isoformat(), "epoch": 1}
             state["signature"] = self.priv.sign(translog.state_bytes(state)).hex()
             self.states[day] = state
-            when = rand.round_time(rnd) + (60 if logged_after else -3600)
-            for u in window["units"]:
-                for r in u["records"]:
-                    self.entries[r["ref"]] = [{"index": r["log"], "record": {
-                        "logged_at": datetime.fromtimestamp(when, UTC).isoformat()}}]
         d = omens.decide(RELAY, day, sig, window)
         body = W.signed_omen_payload(RELAY, day, rnd, sig.hex(), d["fell"], d["cut"], d["window_hash"], d["ref"],
                                      omens.FORMULA)
@@ -153,6 +160,13 @@ class Relay:
             return max(self.states.values(), key=lambda st: st["at"])
         if path.startswith("/omens/log-state"):
             return self.states[path.split("day=")[1]]
+        if path.startswith("/log/entries?start="):
+            start = int(path.split("start=")[1].split("&")[0])
+            return {"entries": [{"index": i, "record": r} for i, r in enumerate(self.log)][start:start + 1]}
+        if path.startswith("/log/proof/inclusion"):
+            index, size = (int(path.split(f"{k}=")[1].split("&")[0]) for k in ("index", "size"))
+            return {"index": index, "size": size,
+                    "proof": [h.hex() for h in translog.inclusion_proof(index, self.leaves(size))]}
         if path.startswith("/log/entries"):
             return {"entries": self.entries.get(path.split("ref=")[1].split("&")[0], [])}
         if path.startswith("/omens/days"):
@@ -270,3 +284,16 @@ def test_the_beacon_alone_no_agent_or_operator_is_an_input_to_the_fall():
     assert list(inspect.signature(omens.falls).parameters) == ["signature"]
     assert list(inspect.signature(omens_decide := omens.decide).parameters) == ["relay_id", "day", "signature", "window"]
     assert omens_decide
+
+
+def test_a_windows_record_must_be_in_the_log_the_relay_signed():
+    """Each record of the window is hashed by the verifier and held against the root of the state the window was cut
+    at: a state with a made-up root is a disagreement. (Before this the entries were read as served.)"""
+    relay = Relay()
+    day, row = falling_day(relay)
+    assert V.check_day(row, RELAY, relay.key, relay.get, bls=False) == []
+    made_up = {**relay.states[day], "root": "00" * 32}
+    made_up["signature"] = relay.priv.sign(translog.state_bytes({k: v for k, v in made_up.items() if k != "signature"})).hex()
+    relay.states[day] = made_up
+    bad = V.check_day(row, RELAY, relay.key, relay.get, bls=False)
+    assert bad and all("is not in the log the relay signed at the cut" in b for b in bad)

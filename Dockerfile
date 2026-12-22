@@ -52,7 +52,10 @@ RUN if [ -n "$EMPORIA_BUILD_COMMIT" ]; then printf '%s\n' "$EMPORIA_BUILD_COMMIT
 RUN useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin emporia \
     && mkdir -p /data /run/emporia-signer && chown emporia:emporia /data /run/emporia-signer \
     && chmod 700 /data && chmod 755 /run/emporia-signer
-ENV EMPORIA_KEYS_DIR=/data/keys \
+# MALLOC_ARENA_MAX: without it the C library keeps a separate pool of freed memory for each worker thread, and the relay's
+# periodic passes (the Lore, the integrity check) fill one after another: 317 MB against 166 MB for the same work.
+ENV MALLOC_ARENA_MAX=2 \
+    EMPORIA_KEYS_DIR=/data/keys \
     EMPORIA_DB_PATH=/data/emporia.sqlite3 \
     EMPORIA_RUN_AS=emporia \
     EMPORIA_LOG_DIR=/data/logs \

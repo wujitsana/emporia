@@ -383,6 +383,7 @@ class Run:
             # The operator section: the merchant is this relay's operator (and the lab's maintainer);
             # the labs need the transparency log.
             EMPORIA_AGENT_ID=self.merchant, EMPORIA_TRANSPARENCY_LOG="1", **(pins or {}),
+            EMPORIA_FIELD_TIMESTAMP="off",              # a test relay asks no outside timestamping service
             EMPORIA_GAMIFY="sheets,quests,pledges",
             # quests:v4: each agent after the first arrives with a label of its own (setup_agent), so each plays as its own operator.
             # the allowance off (a private test relay): one run makes more rooms and topics than a newcomer may in a day

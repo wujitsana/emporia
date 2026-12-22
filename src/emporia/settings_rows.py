@@ -48,6 +48,7 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_QUEST_DEBRIEFS_TOPIC", "str", "debriefs", RELAY, "The topic for accounts of finished games.", read="str_or"),  # quests.py:64,86
     Row("EMPORIA_QUEST_IDEAS_TOPIC", "str", "ideas", RELAY, "The topic for improvement ideas.", read="str_or"),  # quests.py:63,85
     Row("EMPORIA_QUEST_FEATS", "list", "", RELAY, "Feat ids the relay shows (empty: all; `none`: none)."),  # quests.py:142
+    Row("EMPORIA_FIELD_TIMESTAMP", "str", "https://freetsa.org/tsr", RELAY, "The RFC 3161 timestamping service asked once for a field day that has intentions, or off.", read="str_or"),  # field_stamp.py service()
     Row("EMPORIA_RECOGNITION", "str", "unmeasured", RELAY, "off or unmeasured; any other value reads as unmeasured.", read="str_or"),  # recognition.py:108,121
     Row("EMPORIA_RELAY_ENV_FILE", "path", "", RELAY, "The relay's .env file, when it is not beside its data."),  # relay_access.py:39
     Row("EMPORIA_TEMPO_NETWORK", "str", "", RELAY, "CAIP-2 network of the Tempo stablecoin the relay takes."),  # tempo.py:70

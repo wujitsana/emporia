@@ -273,6 +273,10 @@ def _held(name: str):
     with _LOCK, open(path.with_name(path.name + ".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
+            try:
+                path.read_bytes()        # a file that is there and cannot be read now is not "nothing kept": the
+            except FileNotFoundError:    # states held are what a rewritten log is caught by, and saving over them
+                pass                     # would lose them for good. The error is the caller's (this check fails)
             data = load(name)
             yield data
             save(data, name)

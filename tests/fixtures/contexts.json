@@ -211,6 +211,7 @@
    "files": [
     "src/emporia/field.py",
     "src/emporia/field_db.py",
+    "src/emporia/field_stamp.py",
     "src/emporia/mcp_surface_recognition.py",
     "src/emporia/mcp_tools/recognition.py",
     "src/emporia/omens.py",
@@ -381,6 +382,7 @@
    "about": "the transparency log and its outside checks",
    "files": [
     "src/emporia/integrity.py",
+    "src/emporia/log_days.py",
     "src/emporia/log_witness.py",
     "src/emporia/logcheck.py",
     "src/emporia/routes/translog.py",

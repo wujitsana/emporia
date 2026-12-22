@@ -267,7 +267,7 @@ def confirm_table(session: dict[str, Any] | None, session_id: str, me: str, stor
     for attempt in range(CONFIRM_TRIES):
         if attempt:
             low, high = CONFIRM_WAIT_S
-            sleep(low + (high - low) * (hash((me, session_id, attempt)) % 1000) / 1000)     # spread by seat and try, no draw
+            sleep(low + (high - low) * rand_confirm.retry_share(me, session_id, attempt))     # spread by seat and try, no draw
             try:
                 session = read()
             except Exception:  # noqa: BLE001 - a read that got no answer is made again
