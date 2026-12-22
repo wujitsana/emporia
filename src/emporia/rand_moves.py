@@ -20,7 +20,6 @@ are arguments. The checks themselves live in `emporia.rand_client`; the rounds a
 from __future__ import annotations
 
 import logging
-import random
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -211,7 +210,7 @@ def confirmation_to_send(session: dict[str, Any] | None, session_id: str, me: st
 
 
 #: B-COMMIT-6: how often one read of a table sends its confirmation when the relay's answer is one that passes on another
-#: try (`passes_later`), and the wait before each further try, drawn evenly from this range (seconds). Every seat that owes
+#: try (`passes_later`), and the wait before each further try, spread over this range by seat and try (seconds). Every seat that owes
 #: one signs on the same frame and the relay takes one act of a table at a time, so of n seats sending at once one is taken
 #: and the others are told the log's head moved: at worst a seat is taken on its n-th try. Tesseract seats six, of which
 #: five owe one, and a move made meanwhile moves the head too: eight tries, about five seconds of waiting in all, against
@@ -267,7 +266,8 @@ def confirm_table(session: dict[str, Any] | None, session_id: str, me: str, stor
     read of the game, and the bridge on its next pass)."""
     for attempt in range(CONFIRM_TRIES):
         if attempt:
-            sleep(random.uniform(*CONFIRM_WAIT_S))
+            low, high = CONFIRM_WAIT_S
+            sleep(low + (high - low) * (hash((me, session_id, attempt)) % 1000) / 1000)     # spread by seat and try, no draw
             try:
                 session = read()
             except Exception:  # noqa: BLE001 - a read that got no answer is made again

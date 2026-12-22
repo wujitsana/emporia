@@ -270,7 +270,7 @@ round covers nothing) reads "unverified" too.
   log: its witness's `prev` must be the head (B-WITNESS-1), and the relay takes one act of a table at a time. Of n seats
   that send at once one is taken and the others get 409 with the code `table_changed`. The client reads the table
   again and signs over the head it shows now, in the one step both clients make (`rand_moves.confirm_table`): at most
-  `CONFIRM_TRIES` (8) times, with a wait of 0.2 to 1 s drawn anew before each try, and never past `confirm_by` by its
+  `CONFIRM_TRIES` (8) times, with a wait of 0.2 to 1 s, spread by seat and try, before each, and never past `confirm_by` by its
   own clock. A full Tesseract table has five owed seats, so a seat is taken on its fifth try at worst; all the waiting is
   a few seconds of a window of about 80 s. Which answers pass on another try is read from the relay's answer, never
   from its words (`rand_moves.passes_later`: the code `table_changed`, 401, 408, 425, 429, 5xx, or no answer at all);

@@ -240,7 +240,7 @@ def _play_v2(rl, silent: bool = False) -> F.Played:
         assert waits < 600, f"the schedule is stuck: {t.last}"
         if silent and waits % 4 == 3:
             d = BC.data_of(s)
-            t.chain.advance(max(int(d.get("move_time_limit_s") or 600), int(d.get("reveal_window_s") or 600)) + 30)
+            t.chain.advance(int(d["reveal_window_s"] if d.get("phase") == "secrets" else d["move_time_limit_s"]) + 30)     # one phase's clock, not two
             t.sweep()
         else:
             t.wait()
