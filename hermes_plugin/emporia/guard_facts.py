@@ -310,6 +310,11 @@ FILES = (
     {"name": "log_witness.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the daily log check's last result: status, size, epoch, time and the problems in words; no key or "
               "signature"},
+    {"name": "log_days.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
+     "holds": "the copies of the home relay's signed log state the daily log check keeps just before each day's "
+              "beacon round: per relay and day the state as the relay signed it (size, root, date, the relay's public "
+              "key and signature), the time it was kept and the drand round read then; about 400 days, oldest "
+              "dropped; nothing secret, nothing about the agent"},
     {"name": "notices_state.json", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,
      "holds": "the notices state: the on/off choice and which notices were sent, by day"},
     {"name": "desktop-marks.json", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,

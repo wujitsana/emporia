@@ -12,10 +12,19 @@ in the agent's keys folder, where `logcheck` has always put it.
   gives errors for three days (`ERRORS_AS_STOPPED_SECONDS`) is reported as "stopped", as one that answers 404.
 * A problem (the log shrank, two histories, a rewritten log, a key change that is not in it) is told to the
   agent once, as a notice with fixed text, and to the gateway's log. The same problem is not told twice.
-* It contacts only the agent's own relay (its log, its key changes). It does not ask any other relay what it was
+* It contacts only the agent's own relay (its log, its key changes) and, once a day when it keeps the copy described
+  below, drand's public servers for the newest round. It does not ask any other relay what it was
   shown: `compare_with=[]` is passed, so no linked relay is read. That comparison stays in the explicit
   `emporia log verify` command a person runs, and in the relays' own checks of each other. So this check does not
   by itself catch a relay showing different agents different logs.
+
+**A copy before the day's round (2.1.3).** One of those checks is timed: once a day, at a random moment in the window
+after the day's intentions are batched and before the day's beacon round (`log_days.window`), and the state that passed
+it is also appended to `plugin-data/emporia/log_days.json` (`emporia.log_days`: what is kept, for how long, and what it
+proves to whom). The same check, the same host, the same setting; nothing new is said to anyone. Right after the state
+is fetched the bridge reads drand's newest round and checks it, so a machine whose clock runs slow does not keep a
+state from after the round as one from before it. A state the relay signed before the day's cutoff, or a relay that
+did not answer, is tried again up to `log_days.TRIES` times inside the window. A relay with no log keeps nothing.
 
 `EMPORIA_LOG_WITNESS=off` (the person's, like `EMPORIA_AUTO_REVEAL`) turns it off.
 """
@@ -72,6 +81,29 @@ def enabled(env: dict[str, str] | None = None) -> bool:
 def record_path(home: str | Path | None) -> Path | None:
     """Where the last result is kept, or None without a Hermes profile (then it is kept in memory only)."""
     return profile_paths.of(home).data / RECORD if home else None
+
+
+def days_path(home: str | Path | None) -> Path | None:
+    """Where the copies kept before each day's round go (`emporia.log_days`), or None without a Hermes profile (then
+    none are kept)."""
+    from emporia import log_days
+    return profile_paths.of(home).data / log_days.FILE if home else None
+
+
+def _wall() -> float:
+    """This machine's time, moved forward by what the beacon has proven when its clock runs slow."""
+    from emporia import beacon_clock
+    return beacon_clock.now()
+
+
+def _read_round() -> int | None:
+    """The newest drand round, read from drand and checked against the pinned key now; None when it could not be
+    read or checked. Reading it also corrects a slow clock (`beacon_clock.refresh`)."""
+    from emporia import beacon_clock
+    if beacon_clock.refresh() is None:
+        return None
+    rnd = beacon_clock.status().get("round")
+    return rnd if isinstance(rnd, int) and not isinstance(rnd, bool) and rnd > 0 else None
 
 
 def read(path: Path | None) -> dict[str, Any]:
@@ -156,7 +188,8 @@ class Witness:
 
     def __init__(self, relay: str, path: Path | None, *, verify: Callable[[str], dict[str, Any]] | None = None,
                  clock: Callable[[], float] = time.monotonic, now: Callable[[], datetime] | None = None,
-                 rng: Callable[[], float] = random.random) -> None:
+                 rng: Callable[[], float] = random.random, days: Path | None = None,
+                 wall: Callable[[], float] = _wall, read_round: Callable[[], int | None] = _read_round) -> None:
         self.relay = relay.rstrip("/")
         self.path = path
         self._verify = verify
@@ -166,6 +199,56 @@ class Witness:
         self.next_at = clock() + FIRST_CHECK_SECONDS + self._rng() * FIRST_CHECK_SPREAD
         self._busy = threading.Lock()
         self._record = read(path)
+        # the copy kept before each day's round (`log_days`); `days` None: none is kept and nothing below runs
+        self.days, self._wall, self._read_round = days, wall, read_round
+        self.copy_day, self.copy_at, self.copy_tries = "", float("inf"), 0
+        if days is not None:
+            self._plan_copy(self._wall())
+            self.copy_at = max(self.copy_at, self._wall() + FIRST_CHECK_SECONDS)     # never at start-up, as the check
+
+    def _plan_copy(self, t: float) -> None:
+        from emporia import log_days
+        self.copy_day, self.copy_at = log_days.plan(t, self._rng())
+        self.copy_tries = 0
+
+    def _copy_due(self) -> bool:
+        """Whether the day's copy is to be tried now. A window that passed unused (the machine slept through it) is
+        left behind and the next day's planned."""
+        if self.days is None:
+            return False
+        from emporia import log_days
+        t = self._wall()
+        if t >= log_days.window(self.copy_day)[1]:
+            self._plan_copy(t)
+        return t >= self.copy_at
+
+    def _keep_copy(self, result: dict[str, Any] | None) -> None:
+        """After a check that was due for the day's copy: keep the state it proved, when this machine can say it is
+        still before the round, and plan the next try (the same day, when the state does not cover the batch yet or
+        the relay did not answer) or the next day. Never raises into the check."""
+        from emporia import log_days, omens
+        try:
+            day, t = self.copy_day, self._wall()
+            start, end = log_days.window(day)
+            if not start <= t < end:
+                return self._plan_copy(max(t, end) if t >= start else t)
+            self.copy_tries += 1
+            status = str((result or {}).get("status") or "")
+            state = (result or {}).get("state") if status in ("ok", "first", "new_log") else None
+            covers = False
+            if isinstance(state, dict):
+                rnd = self._read_round()                 # after the fetch: the newest round is still before the day's
+                kept_at = self._wall()
+                if kept_at >= end or (rnd is not None and rnd >= omens.day_round(day)):
+                    return self._plan_copy(max(kept_at, end))
+                log_days.add(self.days, self.relay, log_days.record(day, state, kept_at, rnd))
+                covers = log_days.signed_after_cutoff(state, day)
+            if covers or status == "off" or self.copy_tries >= log_days.TRIES or t + log_days.RETRY_S >= end:
+                self._plan_copy(end)
+            else:
+                self.copy_at = t + log_days.RETRY_S
+        except Exception:  # noqa: BLE001 - a copy that could not be kept is a day without one
+            self._plan_copy(self._wall() + 3600.0)
 
     def _errors_as_stopped(self, rec: dict[str, Any], before: dict[str, Any], answered: bool) -> None:
         """Errors from the log while /health answers, for `ERRORS_AS_STOPPED_SECONDS` with a state held, are
@@ -189,7 +272,7 @@ class Witness:
                 "checked"])
 
     def due(self) -> bool:
-        return self._clock() >= self.next_at and not self._busy.locked()
+        return not self._busy.locked() and (self._clock() >= self.next_at or self._copy_due())
 
     def run(self) -> dict[str, Any]:
         """Check once (blocking: call it in a thread). Returns the record, with `notice` true when a problem
@@ -197,6 +280,7 @@ class Witness:
         if not self._busy.acquire(blocking=False):
             return {**self._record, "notice": False}
         try:
+            copy_due, result = self._copy_due(), None
             verify = self._verify
             if verify is None:
                 from emporia import logcheck
@@ -232,6 +316,8 @@ class Witness:
             base, spread = ((RETRY_SECONDS, RETRY_JITTER) if rec["status"] == "unreachable"
                             else (CHECK_EVERY_SECONDS, INTERVAL_JITTER))
             self.next_at = self._clock() + base * (1 + (2 * self._rng() - 1) * spread)
+            if copy_due:
+                self._keep_copy(result)
             return {**rec, "notice": bool(new)}
         finally:
             self._busy.release()

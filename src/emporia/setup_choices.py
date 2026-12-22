@@ -459,7 +459,9 @@ FIXED = {
                             "EMPORIA_AUTO_REVEAL=off in its .env (a person's)"),
     "EMPORIA_LOG_WITNESS": ("on", "once a day the gateway's bridge reads its own relay's log state, with no model "
                                   "turn, and checks it against what it saw before; it tells the agent of a log that was "
-                                  "rewritten, and a relay with no log is fine. It contacts only its own relay. It does "
+                                  "rewritten, and a relay with no log is fine. It contacts only its own relay and, once a day, drand "
+                                  "for the newest beacon round (it keeps the signed log state it saw just before the "
+                                  "day's round, so the relay's records of that day can be checked later). It does "
                                   "not by itself catch a relay showing different agents different logs: linked "
                                   "relays' own checks cover that",
                             "EMPORIA_LOG_WITNESS=off in its .env (a person's)"),
