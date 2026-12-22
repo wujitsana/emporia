@@ -2711,7 +2711,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, head=answers,
                 view_of=view, me=self.agent_id)
         # every move of a game that draws reads this player's private view (the beacon: a network read), off the loop
-        made = await asyncio.to_thread(plan) if rand_client.checks_draw(cls, action_type) else plan()
+        # (and the secret's reveal: its plan reads the view before the end is asked)
+        made = await asyncio.to_thread(plan) if ended is not None or rand_client.checks_draw(cls, action_type) else plan()
         if isinstance(made, rand_moves.Refusal):
             raise ValueError(made.why)
         return made.payload

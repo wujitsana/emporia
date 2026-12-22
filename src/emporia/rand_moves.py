@@ -343,6 +343,8 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
       over. `head` (the block hash of the log head that was read and checked for the end, when the relay takes a
       witness: `signed_end.witness_head`) is the reveal's witness `prev`, with the drand round it was first read at, so a
       record shows the secret followed the end (the reveal's place in the log is its `prev`).
+      Before `ended` is asked the private view is read once (`view_of`): the rounds an end check rests on are then
+      checked and kept on this machine, in every client.
     * A move whose payload holds what only this player's secret gives (Spillway v2: the gate of its own turn,
       `fill_private`) is filled from its private view (`view_of`, which the caller shares with `check`: ask `once`),
       for the actions the module lists in `FILLS_FROM_PRIVATE`. The agent states nothing of it.
@@ -357,6 +359,15 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
     elif row is not None and row.get("draw"):
         payload = turn_round(dict(payload or {}), data, now)
     if getattr(cls, "USES_RAND", False) and action == "reveal" and "move" not in (payload or {}):
+        if view_of is not None and ended is not None:
+            # Before the end is asked: this player's own read of the table (its private view), which checks the drand
+            # rounds the game stands on and keeps them in the record (`rand_client.checked_beacons`). An end check
+            # that rests on a round (Spillway v2: the round the last drop named) reads it from there, so every
+            # client reads it here, in this order, whether or not the agent looked at the table first.
+            try:
+                view_of()
+            except Exception:  # noqa: BLE001 - a read only: without it the end check below refuses and says what is missing
+                pass
         with store() as saved:        # (a sealed bid's reveal carries its move, and is checked like any other)
             for c in ((session.get("config") or {}).get("rand") or {}).get("commits", {}).values():
                 if rand_client.claim_spare(saved, c):          # the secret of the commitment the table lists

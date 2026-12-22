@@ -467,7 +467,6 @@ def _reveal_secret(aid: str, session_id: str) -> str:
                 or not (data.get("ended") or data.get("moves")) \
                 or aid in ((data.get("rand") or {}).get("reveals") or {}):
             return "nothing"
-        ms._rand_private(aid, sess)     # the table read as the agent reads it: this machine checks the rounds the end rests on
         done = ms.submit_action(session_id, "reveal", {}, "The play has ended and the signed log shows it: revealing my "
                                 "secret now, as my bridge does for every game of this kind.", aid)
         return "sent" if done.get("success") is True else "failed"
