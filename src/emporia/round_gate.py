@@ -147,6 +147,26 @@ def client_stops(due: int, now: float | None = None) -> bool:
 WITNESS_SLACK_ROUNDS = 2
 
 
+def far(commits: object, now: float | None = None) -> int:
+    """The round a table of these commitments (`config.rand.commits`, by agent) would wait for when it is more than
+    `rand.MAX_FILL_LEAD_ROUNDS` ahead of `now` (the latest round a commitment names), else 0: a table that fills now
+    would deal nothing for that long. The one rule a relay applies to the join that fills a table and a client applies
+    before it sits down. (Off with the relay's clock check, `rand.RELAY_CLOCK_CHECK`: a suite of made-up rounds.)"""
+    if not rand.RELAY_CLOCK_CHECK:
+        return 0
+    rounds = [c.get("beacon_round") for c in (commits.values() if isinstance(commits, dict) else []) if isinstance(c, dict)]
+    latest = max((r for r in rounds if is_round(r)), default=0)
+    return latest if latest > rand.round_at(_now(now)) + rand.MAX_FILL_LEAD_ROUNDS else 0
+
+
+def far_words(round_no: int, now: float | None = None) -> str:
+    """What a join is told about a table whose round is `far`."""
+    minutes = max(1, round((rand.round_time(round_no) - _now(now)) / 60))
+    return (f"a commitment at this table names drand round {round_no}, about {minutes} minutes from now, and nothing "
+            f"is dealt before it; a table starts at most {rand.MAX_FILL_LEAD_ROUNDS * rand.PERIOD_S // 60} minutes "
+            "before its round. Nothing was seated: join it nearer its round, or pick another table")
+
+
 def read_ahead(seen: int, now: float | None = None) -> bool:
     """True when `seen`, a round a signer says it read, lies beyond the round current at `now` by more than
     `WITNESS_SLACK_ROUNDS`: no honest reader had it."""

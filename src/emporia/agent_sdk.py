@@ -1043,9 +1043,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         )
         if resp.status_code != 200:
             turn_witness.note_claim(store, body.get("settings"), False)       # this join was not taken: nothing owed
-        if plan.committed and resp.status_code != 200:
-            rand_moves.join_undone(plan.before, store)       # put back: the relay did not take this join
-            if why := rand_moves.join_refused(resp.status_code, _payment_detail(resp), session_id, self._round_clock()):
+        if resp.status_code != 200:
+            if plan.committed:
+                rand_moves.join_undone(plan.before, store)       # put back: the relay did not take this join
+            if why := rand_moves.join_refused(resp.status_code, _payment_detail(resp), session_id, self._round_clock(),
+                                              plan.committed):
                 raise TableChangedError(why, request=resp.request, response=resp)
         _raise_for_status_or_payment(resp)
         joined = resp.json()

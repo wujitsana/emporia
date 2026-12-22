@@ -671,6 +671,9 @@ ERR_TABLE_CHANGED = "table_changed"
 #: the table's round: nothing was seated. The answer carries `name_round` (the least round the joiner may name now) and
 #: `relay_round` (the newest round by the relay's clock, so a client whose clock is behind it names a later round).
 ERR_ROUND_NEAR = "round_near"
+#: A join that would fill a table whose round is more than `rand.MAX_FILL_LEAD_ROUNDS` away (nothing could be dealt for
+#: that long): nothing was seated, and the table stays open. The answer carries `round` (the table's) and `relay_round`.
+ERR_ROUND_FAR = "round_far"
 
 
 def error_code(detail: Any) -> str | None:

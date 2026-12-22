@@ -134,6 +134,7 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
                                                                      req.rand_confirm)}}
         if module.ready_to_start(s["participants"] + [req.agent_id], s["config"]):
             refuse_near_round(s["config"]["rand"], s["participants"] + [req.agent_id])      # B-COMMIT-6: before any seat
+            refuse_far_round(s["config"]["rand"])               # nor a table that would deal nothing for an hour
 
     payment_rules = s["payment_rules"]
     refuse_priced_join(module, payment_rules)
@@ -192,5 +193,6 @@ from emporia.routes.sessions.rand_commits import (
     _record_rand_commits,
     _take_join_commit,
     declared_confirming,
+    refuse_far_round,
     refuse_near_round,
 )

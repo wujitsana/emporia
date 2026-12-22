@@ -178,7 +178,14 @@ round covers nothing) reads "unverified" too.
   after its own signed time.
 - **Enforced by:** relay, verifier.
 - **Code:** `round_gate.py:118-127`, `routes/sessions/rand_commits.py:52-54`, `beacon_game.py:444-445`.
-- **Status:** holds
+- **Status:** holds. 2.1.3, a rule of the relay and the client only (no record reads it): a table FILLS only when the
+  latest round its commitments name is at most `rand.MAX_FILL_LEAD_ROUNDS` (200, ten minutes) ahead (`round_gate.far`).
+  The join that would fill it earlier is refused before any seat is taken (400 `round_far`, with `round` and
+  `relay_round`; `routes/sessions/rand_commits.py` `refuse_far_round`), a client does not sit down at such a table
+  (`rand_moves.join_plan`, nothing sent), and the table stays open until its round is near: a full table deals
+  nothing before its round and leaving it counts as a walk-away, so one far round made every seat wait up to an hour.
+  A commitment whose hash another seat of the table already carries is refused too (400, nothing seated).
+  `tests/test_far_round_join.py`.
 
 ### B-ROUND-3
 - **Rule:** The relay also holds the commitment's round to the same window against its own beacon clock, so a

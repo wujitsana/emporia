@@ -51,6 +51,13 @@ MAX_LEAD_ROUNDS = 1200
 #: The most a client adds to the round it names because a relay's clock read ahead of its own (`round_gate.relay_ahead`):
 #: 40 rounds, the two minutes a relay tolerates in a signed time. A relay can only push a round later this way.
 MAX_RELAY_AHEAD_ROUNDS = 40
+#: The furthest ahead a table's round may be when the table FILLS: 200 rounds (ten minutes). A commitment may name a
+#: round up to an hour out (`MAX_LEAD_ROUNDS`), and a full table is a running game in which nothing is dealt before
+#: its round and leaving counts as a walk-away, so one far round made every seat wait up to an hour. The join that
+#: would fill such a table is refused before any seat is taken (`round_gate.far`), and a client does not sit down at
+#: one. Well above what a client names (30 rounds, at most 70 with `MAX_RELAY_AHEAD_ROUNDS`, plus two minutes of clocks
+#: apart), so a table of honest commitments is never refused.
+MAX_FILL_LEAD_ROUNDS = 200
 #: Whether the relay's own clock also gates commitments (always, outside tests; see `relay_clock_problem`).
 RELAY_CLOCK_CHECK = True
 

@@ -186,6 +186,8 @@ def join_plan(session: dict[str, Any] | None, session_id: str, me: str, now: flo
     session = session or {}
     if why := rand_client.table_problem(session):
         return Refusal(f"not joined: {why}. Nothing was sent")
+    if rnd := round_gate.far(((session.get("config") or {}).get("rand") or {}).get("commits"), now):
+        return Refusal("not joined: " + round_gate.far_words(rnd, now).replace("Nothing was seated", "Nothing was sent"))
     seat = len(session.get("participants") or [])
     with store() as saved:
         before = dict(saved)          # put back if the relay does not take this join (nothing else replaces it)
@@ -345,13 +347,23 @@ def join_undone(before: dict[str, Any] | None, store: Store) -> None:
         log.warning("emporia: could not put the earlier secret record of a game back")
 
 
-def join_refused(status_code: int, answer: Any, session_id: str = "", now: float | None = None) -> str:
+#: The relay's words for a join of a game with commitments that carried none (`routes/sessions/rand_commits.py`).
+NO_COMMITMENT = "carry rand_commit"
+UNREAD_JOIN = ("not joined: this table could not be read before the join, so your tools made no commitment for its "
+               "draw and the relay seats nobody without one. Nothing was seated and nothing is lost: join again")
+
+
+def join_refused(status_code: int, answer: Any, session_id: str = "", now: float | None = None,
+                 committed: bool = True) -> str:
     """What a join the relay refused says when the refusal is one the next join passes, else "" and the relay's own
     answer speaks: 409 `table_changed` (the signed set was not the table's), or 400 `round_near` (B-COMMIT-6: the round
     this join named would close the table too near it for the seats that confirm the closed table). For the second,
     how far the relay's clock read ahead of this machine's at `now` is kept for the game (`_RELAY_AHEAD`), so the next
-    join of `session_id` names a round the relay takes."""
+    join of `session_id` names a round the relay takes. A join that went out with no commitment because the table
+    could not be read (`committed` false) and is refused for it says that, not the relay's "carry rand_commit"."""
     detail = answer.get("detail") if isinstance(answer, dict) else None
+    if status_code == 400 and not committed and isinstance(detail, str) and NO_COMMITMENT in detail:
+        return UNREAD_JOIN          # (`committed` false: the join carried no commitment, its read of the table failed)
     if status_code == 409 and error_code(detail) == ERR_TABLE_CHANGED:
         return rand_client.TABLE_CHANGED
     if status_code == 400 and error_code(detail) == ERR_ROUND_NEAR:
