@@ -478,6 +478,11 @@ that only a 2.1.3 relay applies.
   check still said ok. The one record check (`verify`, the export check, `scripts/verify_beacon.py`) now works out the
   starting rules again from the signed settings and fails a stored rule that was changed or taken out, in every game. The
   starting rules of each game version are frozen: another default takes a new version.
+- **Blotto and two-thirds are checked as strictly as the games that draw.** A changed record of a real game could read ok: a
+  best of three cut to its first round, with the other winner; a loss shown as a walk-away; a rewritten board; a whole game
+  made up under another agent's permanent id. Each fails now. A game with a 2.1.2 player in it reads "unverified", since
+  that client signs no settings. `scripts/verify_export.py` says which times no signature covers.
+
 - **The last seat to join cannot spoil a full table.** A join that would leave the seats less than a minute to confirm the
   closed table is refused before anyone is seated (`round_near`, with the round to name; the client names it on its next
   try), and so is one that would fill a table more than ten minutes before its round (`round_far`). Before, a near round

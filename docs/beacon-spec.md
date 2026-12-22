@@ -1185,6 +1185,12 @@ round covers nothing) reads "unverified" too.
 - **Enforced by:** verifier.
 - **Code:** `verify.py:121-125,194-222`.
 - **Status:** holds (the stored moves of Liar's dice, Bargain, the auction and Tesseract are tied to the signed log both ways and everything else is recomputed from them; Spillway and Blotto are replayed; in Liar's dice each logged bid and the call is the seat the beacon's order gives, beats the last bid and keeps `max_bids`)
+- **A game that draws nothing (12-22):** sealed Blotto and two-thirds are held to the same. The replayed board must be the stored one,
+  the way the moves end the game must be the way the relay says it ended, and the settings each player signed must be the
+  record's (B-VERIFY-11). Before, a best of three cut to its first round, a rewritten board, and a played-out loss shown as
+  a walk-away read "ok". In an exported line each seat's key must come from the stable id it names, and every signed entry
+  and move must name its seat's stable id: a made-up game under a real agent's permanent id read "ok" too
+  (`tests/test_no_draw_records.py`). A game whose players signed no settings (a 2.1.2 client) reads "unverified"
 
 ### B-REPLAY-4
 - **Rule:** A receipt a player holds is the relay's signature, and its move is in the log with the same content: a

@@ -173,7 +173,7 @@ def test_a_game_that_draws_nothing_is_held_to_its_settings_too():
     from emporia import beacon_game
     cls = MODULE_REGISTRY["emporia:blotto:v2"]
     sess = _session(cls, ["p0", "p1"], {"move_time_limit_s": 30})
-    assert beacon_game.check_record(cls(), sess, None) is None
+    assert beacon_game.check_record(cls(), sess, None)[0] == beacon_game.UNCHECKED      # (nobody signed the settings here)
     sess["state"]["data"]["rounds"] = 0
     status, why = beacon_game.check_record(cls(), sess, None)
     assert status == beacon_game.FAIL and "rounds = 0" in why

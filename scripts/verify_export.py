@@ -74,6 +74,8 @@ def main(argv: list[str] | None = None) -> int:
                 if f["status"] in ("fail", "unchecked"):
                     print(f"     - {f['check']} ({f['status']}): {f['detail']}")
     print(f"{checked} game(s) checked, {failed} failed, {unverified} unverified (not shown to hold)")
+    print("Not covered by any signature: when a game or a move was made, in a game that draws nothing (those times are the "
+          "relay's word).")
     return 1 if failed or unverified else 0
 
 

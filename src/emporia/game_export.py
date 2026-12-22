@@ -55,9 +55,27 @@ class _Key(str):
 def _pinned(seat: dict[str, Any]) -> _Key:
     from emporia import identity, wire
     key = _Key(str(seat.get("public_key_hex") or "").lower())
-    if seat.get("stable_id") and seat.get("key_log"):
-        key.windows = wire.key_log_windows(seat["stable_id"], seat["key_log"], identity.verify, str(key))
+    if seat.get("stable_id"):
+        key.windows = wire.key_log_windows(seat["stable_id"], seat.get("key_log") or [], identity.verify, str(key))
     return key
+
+
+def _whose_problem(line: dict[str, Any], seats: list[dict[str, Any]], keys: dict[str, _Key]) -> str:
+    """Why the line does not show that its players are the agents it names, or "". A stable id is the hash of an agent's first
+    key, so a seat whose key (through its key log) does not come from its stable id belongs to somebody else: a made-up
+    game under a real agent's permanent id, every entry signed by the forger's own key, read ok (12-22). Each signed entry
+    and each move names its signer's stable id, which is the seat's."""
+    ids = {s["agent_id"]: str(s.get("stable_id") or "") for s in seats}
+    for name, stable in ids.items():
+        if stable and not keys[name].windows:
+            return f"{name}'s key is not a key of the agent its seat names (stable id {stable[:12]})"
+    joins = (line.get("creation") or {}).get("joins") or {}
+    signed = [(name, j.get("stable_id")) for name, j in joins.items() if isinstance(j, dict)]
+    signed += [(m.get("sender"), m.get("stable_id")) for m in line.get("moves") or [] if isinstance(m, dict)]
+    for name, stable in signed:
+        if stable and ids.get(name) and stable != ids[name]:
+            return f"an entry of {name} names another agent than its seat does"
+    return ""
 
 
 def _seats_readable(seats: Any) -> bool:
@@ -121,6 +139,10 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None,
     except (TypeError, ValueError, AttributeError, KeyError):
         note("seats", FAIL, "a seat's key log cannot be read: the line's seats are not ones this check can pin")
         return _report(sid, findings)
+    if any(not s.get("stable_id") for s in seats):
+        note("seats", UNCHECKED, "a seat names no stable id, so nothing shows which agent played it")
+    if why := _whose_problem(line, seats, keys):
+        note("seats", FAIL, why)
     receipt_key = relay_key or str((line.get("referee") or {}).get("relay_public_key") or "") or None
     report = verify_game(session=session, log=line.get("moves") or [], public_keys=keys,
                          receipts=[r for r in receipts or [] if isinstance(r, dict) and r.get("session_id") == sid],
@@ -142,7 +164,8 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None,
     _, lapsed = lapse.read(session, line.get("moves") or [], keys, beacon_game.seats_by_stable_id(session),
                            due=due_rounds.record_end_due(session), held=due_rounds.record_held(session),
                            lost_rounds=beacon_game.lost_rounds_declared(session, result))      # its findings are verify_game's
-    _result_findings(str(line.get("module")), state, result, note, players, lapsed)
+    replayed = any(f["check"] == "verdict" and f["status"] == OK for f in report["findings"])
+    _result_findings(str(line.get("module")), state, result, note, players, lapsed, replayed)
     ref = line.get("referee") or {}
     body, sig, key = ref.get("body") or {}, ref.get("signature") or "", str(ref.get("relay_public_key") or "")
     if not (body and sig and key):
@@ -161,11 +184,13 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None,
 
 
 def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any], note,
-                     players: list[str] | None = None, lapsed: dict[str, dict[str, Any]] | None = None) -> None:
+                     players: list[str] | None = None, lapsed: dict[str, dict[str, Any]] | None = None,
+                     replayed: bool = False) -> None:
     """The exported result against what the module's rules give from the final state, and a stored clock end
-    against a recompute without it (a clock end is the relay's word)."""
+    against a recompute without it (a clock end is the relay's word). `replayed`: the signed log, a player's signed leave in
+    it, already gave this result (`verify_game`'s verdict), so the end is not the relay's word."""
     from emporia.module_sdk import MODULE_REGISTRY, SessionState, load_bundled_modules, stored_only_note
-    from emporia.verify import FAIL, OK, UNCHECKED, clock_end_finding
+    from emporia.verify import CLOCK_TERMINATIONS, FAIL, OK, UNCHECKED, clock_end_finding, rules_outcome
     load_bundled_modules()
     cls = MODULE_REGISTRY.get(module)
     if cls is None:
@@ -177,6 +202,16 @@ def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any],
         over, again = False, {"error": str(exc)}
     if not over:
         note("result", UNCHECKED, "the final state does not by itself decide the game")
+    elif canonical(again) == canonical(result) and not cls.USES_RAND and _clock_end(state):
+        # `is_terminal` hands a stored clock end back as it is: the result was compared with a copy of itself (12-22)
+        ruled = rules_outcome(cls(), state, players)
+        note("result", *((OK, "the signed log gives the exported result") if replayed else
+                         (UNCHECKED, "the relay's clock ended this game: the final state holds that end as the relay's word")
+                         if ruled is None or ruled.get("termination") in CLOCK_TERMINATIONS else
+                         (OK, "recomputing the result from the final state gives the exported result")
+                         if canonical(ruled) == canonical(result) else
+                         (FAIL, f"the final state ends the game by its rules ({ruled.get('termination')}), and the exported "
+                                "result is a clock end the relay put beside it")))
     elif canonical(again) == canonical(result):
         note("result", OK, "recomputing the result from the final state gives the exported result")
     elif _earlier_beacon_void(result, again):
@@ -188,6 +223,11 @@ def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any],
     # unchecked); a game that does not has its result checked by the replay, and only a contradiction is added
     if found and (found[0] == FAIL or cls.USES_RAND):
         note("clock_end", *found)
+
+
+def _clock_end(state: dict[str, Any]) -> bool:
+    """Whether the stored state carries an end the relay's clock (or a leave) put there."""
+    return any((state.get(part) or {}).get("clock_end") is not None for part in ("metadata", "data"))
 
 
 EARLIER_BEACON_VOID = "an earlier relay voided this game for an unread beacon round; this check cannot recompute that end"

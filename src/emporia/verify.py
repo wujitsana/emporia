@@ -434,6 +434,10 @@ def _replay(module, session: dict[str, Any], entries: list[dict[str, Any]],
         state = res.new_state
         if res.artifacts and isinstance(res.artifacts.get("result"), dict):
             outcome = res.artifacts["result"]
+    # the board a reader is shown is the one the signed moves give (B-REPLAY-3), as for a game that draws (`_replay_rand`)
+    stored = (session.get("state") or {}).get("data")
+    if getattr(module, "KIND", "game") == "game" and isinstance(stored, dict) and _without_times(state.data) != _without_times(stored):
+        return "verdict", FAIL, "replaying the signed moves does not give the board the relay stored"
     if relay_verdict is None:
         return "verdict", UNCHECKED, "the relay has not declared a result"
     if outcome is None:
@@ -442,6 +446,9 @@ def _replay(module, session: dict[str, Any], entries: list[dict[str, Any]],
                                       f"receipts' acceptance times")
     same = (outcome.get("winner"), outcome.get("outcome_type")) == \
         (relay_verdict.get("winner"), relay_verdict.get("outcome_type"))
+    how, said = outcome.get("termination"), relay_verdict.get("termination")
+    if same and how and said and how != said:       # the moves finish the game: a clock or a walk-away did not end it
+        return "verdict", FAIL, f"replaying the moves ends the game by {how}, the relay declared {said}"
     if same:
         return "verdict", OK, f"replaying the moves gives the relay's result ({outcome.get('winner') or 'draw'})"
     return "verdict", FAIL, (f"replaying the moves gives {outcome.get('winner') or 'a draw'}, the relay "

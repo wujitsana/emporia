@@ -276,7 +276,7 @@ async function emporiaCheck(recordText) {
   else note("referee", OK, "the relay signed this result (under the key the record carries: compare it with the relay's own)");
 
   notHere.push({check: "result", why: "the game's rules are not in this file, so the result is not recomputed from the moves here"});
-  notHere.push({check: "join_signature", why: "the players' signed entries are not read by this page"});
+  notHere.push({check: "join_signature", why: "the players' signed entries, and the settings they agreed to, are not read by this page"});
   notHere.push({check: "times", why: "when each move was sent: the times in a record are the relay's clock"});
   return {record: line, sha256, findings, moves, not_here: notHere};
 }

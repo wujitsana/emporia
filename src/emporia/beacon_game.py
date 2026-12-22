@@ -850,7 +850,8 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
                  log: list[dict[str, Any]] | None = None, receipts: list[dict[str, Any]] | None = None,
                  relay_key: str | list[str] | None = None) -> tuple[str, str] | None:
     """`(status, why)` for the draws of the game `session` records, or None for a game that draws from no round (which
-    still FAILs here when its stored state runs under a rule its settings do not give: `game_settings.state_problem`).
+    still answers here when its stored state runs under a rule its settings do not give (`game_settings.state_problem`), or
+    its players did not sign the settings the record states (`game_settings.finding`)).
     `keys`: the players' signing keys (one that knows its key log checks each signature against the key of its time);
     None checks no signature (a reader with no keys: the record is then the relay's word, "unchecked", however well
     the rest holds). `published`: the result the draws are compared with besides the session's own `outcome` (the
@@ -892,7 +893,14 @@ def _check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | N
     if (found is None or found[0] != FAIL) and (why := game_settings.state_problem(module, session)):
         return FAIL, why      # every rule read from the state is the signed settings' (B-VERIFY-11): a game with no draw too
     if found is None:
-        return found
+        # a game that draws nothing (sealed Blotto, two-thirds): its rules are signed as every game's are, and were read for
+        # none (12-22: a best of three cut to its first round, the settings saying one, read ok with the other winner)
+        if getattr(module, "KIND", "game") != "game":
+            return None
+        try:
+            return _settings_finding(module, session, keys)
+        except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
+            return FAIL, f"the signed settings cannot be read ({type(exc).__name__}: {exc})"
     if receipts and log is not None:
         bad = next((f for f in receipt_findings(str(session.get("session_id") or ""), log, receipts, relay_key)
                     if f[1] == FAIL), None)
