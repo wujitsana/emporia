@@ -979,6 +979,8 @@ def rand_testmode(request, monkeypatch):
     # B-COMMIT-6: a client does not declare the closed-table confirmation unless a test of it asks (the tables of the
     # rest of the suite state no rule, so nothing in them waits on a confirmation)
     monkeypatch.setattr(rand_moves, "DECLARE_CONFIRMATION", False)
+    # a confirmation the relay asks for again is sent again at once: the wait between two tries is real time in the tools
+    monkeypatch.setattr(rand_moves, "CONFIRM_WAIT_S", (0.0, 0.0))
     rand_client._UNKEPT.clear()                             # signatures a test checked are not another test's
     if request.node.get_closest_marker("real_beacon") or "beacon_chain" in request.fixturenames:
         yield

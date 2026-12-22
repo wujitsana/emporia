@@ -39,12 +39,6 @@ OTHER_SET = "table_changed: that is not the closed set or the round this table h
 CLOSED = "confirm_closed: the table's round is too near, and this relay takes no confirmation now"
 
 
-@pytest.fixture(autouse=True)
-def no_waiting(monkeypatch):
-    """The wait between two tries is the tools' own `time.sleep`: none in a test."""
-    monkeypatch.setattr(rand_moves, "CONFIRM_WAIT_S", (0.0, 0.0))
-
-
 class _Answer:
     """A relay's answer, made up by a test."""
 
