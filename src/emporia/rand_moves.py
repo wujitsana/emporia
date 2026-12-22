@@ -224,6 +224,17 @@ def confirmation_to_send(session: dict[str, Any] | None, session_id: str, me: st
 #: a window of about 80 s (`round_gate.confirm_by`).
 CONFIRM_TRIES = 8
 CONFIRM_WAIT_S = (0.2, 1.0)
+#: The same policy for every other witnessed act of a table (a move, an open, a reveal: `submit_action` in both clients):
+#: how often it is read and signed again after the log's head moved under it. Six bridges that open, or reveal, on the
+#: same frame are taken one per try; with three further tries and no wait, two of six were given up (audit 12-22).
+ACT_RETRIES = CONFIRM_TRIES - 1
+
+
+def retry_wait(me: str, session_id: str, attempt: int) -> float:
+    """Seconds to wait before try number `attempt` (1 and later) of a signed act whose answer passes later: within
+    `CONFIRM_WAIT_S`, spread by seat and try with no draw, so seats refused together do not come back together."""
+    low, high = CONFIRM_WAIT_S
+    return low + (high - low) * (hash((me, session_id, attempt)) % 1000) / 1000
 
 
 def passes_later(status_code: int, detail: Any = None) -> bool:
@@ -273,8 +284,7 @@ def confirm_table(session: dict[str, Any] | None, session_id: str, me: str, stor
     read of the game, and the bridge on its next pass)."""
     for attempt in range(CONFIRM_TRIES):
         if attempt:
-            low, high = CONFIRM_WAIT_S
-            sleep(low + (high - low) * (hash((me, session_id, attempt)) % 1000) / 1000)     # spread by seat and try, no draw
+            sleep(retry_wait(me, session_id, attempt))
             try:
                 session = read()
             except Exception:  # noqa: BLE001 - a read that got no answer is made again

@@ -27,7 +27,7 @@ import websockets
 from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod, like_verdict
-from emporia import move_attempt, turn_witness
+from emporia import move_attempt, rand_moves, turn_witness
 from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
@@ -79,7 +79,9 @@ class SpendingLimitError(RuntimeError):
 
 
 _USDC_ATOMIC_PER_CENT = 10_000      # 6 decimals
-_WITNESS_RETRIES = 3     # a move whose witness went stale (409 `table_changed`) is read and signed again this many times
+#: A move whose witness went stale (409 `table_changed`) is read and signed again this many times, after a short spread
+#: wait (`rand_moves.retry_wait`): the one policy of both clients.
+_WITNESS_RETRIES = rand_moves.ACT_RETRIES
 
 
 class PaymentRequiredError(httpx.HTTPStatusError):
@@ -1157,6 +1159,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 resp = await self._bearer_request("post", url, json=envelope, timeout=move_attempt.REPLAY_TIMEOUT_S)
             if resp.status_code == 409 and turn_witness.KEY in payload and tries < _WITNESS_RETRIES \
                     and wire_error_code((_safe_json(resp) or {}).get("detail")) == ERR_TABLE_CHANGED:
+                await self._sleep(rand_moves.retry_wait(self.agent_id, session_id, tries + 1))
                 session = await self.get_session(session_id)
                 await self._saw_head(session_id, session, action_type)
                 continue

@@ -1310,7 +1310,9 @@ change a verdict, never a draw or a result.
   signed field: a 2.1.2 verifier rebuilds the signed bytes from a fixed list with `payload` whole). The relay takes an
   act only with a witness whose `prev` is the log's head now and whose rounds are none beyond what it can read (plus
   `round_gate.WITNESS_SLACK_ROUNDS`); the client reads the table again and signs again by itself on 409
-  `table_changed`.
+  `table_changed`, up to `rand_moves.ACT_RETRIES` (7) further times with a short wait spread by seat
+  (`rand_moves.retry_wait`): the one policy of both clients and of the closed-table confirmation, enough for the last
+  of six seats that act on the same frame (`tests/test_act_retries.py`).
 - **Enforced by:** client, relay.
 - **Code:** `turn_witness.py` (`fill`, `relay_problem`, `witness_for`), `routes/sessions/action.py` (`check_witness`),
   `routes/sessions/rand_commits.py`, `routes/sessions/round_proofs.py`, `routes/sessions/lifecycle.py`,
