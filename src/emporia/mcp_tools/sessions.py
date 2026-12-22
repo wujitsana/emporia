@@ -375,12 +375,19 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
         sig = beacon.fetch(rnd, beacon.http_get)          # drand's own servers, not the relay that cannot read it
         if not sig or not beacon.verify(rnd, sig):
             return False
-        _PROOFS_SENT.add((base, sid, rnd))
         turn_witness.note_attempt(_rand_store(aid, sid), "round-proof", sess.get("step_number"))   # B-DUE-4
         r = ms._bearer_request(
             "post", f"{base}/sessions/{_seg(sid)}/round", agent_id=aid, timeout=_CHAIN_TIMEOUT_S,
             json={"round": rnd, "beacon_signature": sig, "witness": witness,
                   "signature": ms.signing.sign(aid, "round-proof", sid, aid, rnd, sig, witness)})
+        try:
+            detail = r.json().get("detail")
+        except Exception:  # noqa: BLE001 - an answer with no JSON body has no detail
+            detail = None
+        if not rand_moves.passes_later(r.status_code, detail):
+            # the relay's answer to this round (taken, known, or refused for good): once. One that passes later (the log's
+            # head moved under the witness, a rate limit, no answer at all) is sent again by the next look at the table
+            _PROOFS_SENT.add((base, sid, rnd))
         return r.status_code == 200
     except Exception:  # noqa: BLE001 — a hand-over that fails is not a game's failure
         return False
