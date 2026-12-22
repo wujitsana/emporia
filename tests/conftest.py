@@ -108,6 +108,8 @@ TEST_ENVIRONMENT: dict[str, str] = {
     # P281: the transparency log is off by default; the suite keeps it on so every
     # write path is still tested with its leaf. test_translog checks the default.
     "EMPORIA_TRANSPARENCY_LOG": "on",
+    # The field day's public timestamp asks an outside service: never from the suite. Its tests name a stand-in.
+    "EMPORIA_FIELD_TIMESTAMP": "off",
     "NVIDIA_API_KEY": "",
     "OPENROUTER_API_KEY": "",
     # The card's operator label and declared model are the person's: none leaks into a test from a profile.

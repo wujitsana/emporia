@@ -104,7 +104,8 @@ async def pooled():
 @router.get("/field/days")
 async def days(after: str = "", limit: int = MAX_DAYS_PAGE):
     """Examined days, oldest first, at most MAX_DAYS_PAGE a page (`next` is the cursor): each with its beacon signature,
-    commitments, openings and signed tally, what the verifier walks."""
+    commitments, openings and signed tally, what the verifier walks; and, when the relay asked a timestamping service
+    to sign the log state that covers the day's batch (`field_db.stamp_view`), `stamp`: the answer, or why there is none."""
     _field_on()
     limit = max(1, min(int(limit), MAX_DAYS_PAGE))
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

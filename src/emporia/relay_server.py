@@ -2907,6 +2907,17 @@ async def _lore_roster_loop() -> None:
             logger.exception("The Lore's due notices failed — will retry")
 
 
+_FIELD_STAMP_TASK: asyncio.Task | None = None
+
+
+def _field_stamp_soon() -> None:
+    """The field day's public timestamp (`field_db.stamp_pass`), in a worker thread of its own and one at a time: the
+    request to the service never holds up the log loop, and its failure is that day's "no timestamp" only."""
+    global _FIELD_STAMP_TASK
+    if _FIELD_STAMP_TASK is None or _FIELD_STAMP_TASK.done():
+        _FIELD_STAMP_TASK = asyncio.create_task(asyncio.to_thread(_field_routes.field_db.stamp_pass))
+
+
 async def _log_state_loop() -> None:
     last = time.monotonic()
     while True:
@@ -2915,9 +2926,13 @@ async def _log_state_loop() -> None:
             with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 held = translog.latest_state(conn)
                 waiting = translog.size(conn) - (held["size"] if held else 0) + translog.waiting(conn)
-            if waiting >= _LOG_STATE_ENTRIES or time.monotonic() - last >= _LOG_STATE_INTERVAL_SECONDS:
+            # the field's batch has one hour (after its cutoff, before its round): it is asked for on every pass,
+            # so it does not depend on the timer above
+            if waiting >= _LOG_STATE_ENTRIES or time.monotonic() - last >= _LOG_STATE_INTERVAL_SECONDS \
+                    or await asyncio.to_thread(_field_routes.field_db.batch_due):
                 await asyncio.to_thread(lambda: (_field_routes.field_db.log_due(), sign_log_state(), _field_routes.field_db.sweep()))   # log the field's batch, sign, then open its days and draw the omens
                 last = time.monotonic()
+            _field_stamp_soon()
         except asyncio.CancelledError:
             raise
         except Exception:

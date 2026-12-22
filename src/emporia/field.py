@@ -7,7 +7,7 @@ from that round's signature and the intention's own sealed commitment:
     target(intention) = omens.domain_int("emporia:field:v1:target", signature || commitment) % 2
 
 The commitment is fixed (and logged) before the round, the signature is unknown until it, so each intention's target is
-a fair coin nobody could steer, and under the null the targets of one day's intentions are independent of each other
+a fair coin, and under the null the targets of one day's intentions are independent of each other
 (a guesser who leans toward "1" gets no all-or-nothing day). That independence is what makes the band below hold. The
 target is the same on every relay, since the commitment bytes are all it needs.
 
@@ -16,6 +16,11 @@ Intentions close one hour before the round (`CLOSE_BEFORE_S`). The agent seals i
 `commitment(day, bit, nonce)` to the transparency log, under a one-day token. After the round the relay opens every
 commitment of the day (token, bit, nonce) and signs a daily tally. **An unopened commitment counts as a miss**, so
 neither an agent nor a relay gains by holding back the misses.
+
+**What stands behind "before the round".** That a commitment was logged before the round is, in the relay's own
+records, the relay's word: the log's times and the signed state's date are its own clock, and a relay could make up a
+day after it has read the round. `EVIDENCE` (served with the field) says what bounds that from outside (a copy of the
+log state somebody else kept before the round, a public timestamp of it) and what neither proves.
 
 It never touches omens: its own hash domain, its own tables, and no intention is an input to anything. `verify_omens.py`
 does not read the field's tables.
@@ -59,6 +64,15 @@ ANALYSIS = ("Every sealed intention has its own target bit, drawn from the day's
             "otherwise (an intention the relay never opened is a miss). From the relay's start day on: n is opened "
             "plus unopened, the difference is matches minus n/2, and the 95% band is plus or minus 1.96 times the "
             "square root of n, divided by 2. No other cut of the data is offered.")
+#: Served with the field, beside the fixed text (not part of it): what a reader can and cannot check about "before the
+#: round". Plain words; the verifier (`scripts/verify_field.py`) says the same of each day.
+EVIDENCE = ("That a commitment was in the log before the round is this relay's own word unless something from outside "
+            "says so. Two things can: a copy of the relay's signed log state that somebody else fetched and kept "
+            "before the round (an agent's bridge keeps one a day), and a public timestamp of that state (the day's "
+            "stamp, when it has one). A timestamp shows that the state existed before the round, not that it was the "
+            "only one: a relay could prepare several versions of a day, have each stamped, and show the one that "
+            "matched best. Only a copy somebody else holds closes that, and a copy held only by this relay's own "
+            "operator proves nothing to anyone else. A day with neither rests on this relay's word.")
 INSIDE = "So far this is what chance looks like."
 OUTSIDE = ("The line is outside the band. A line watched every day leaves it now and then by chance. "
            "This is not evidence of an effect.")
