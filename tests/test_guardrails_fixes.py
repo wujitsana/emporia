@@ -370,7 +370,7 @@ def test_the_adapter_counts_delivered_notices_only_and_gives_one_sender_half(tmp
     assert r["one"][:6] == ["t"] * 6 and r["one"][6:] == [None, None], "one sender: at most 6 of the 12"
     assert r["others"][:6] == ["t"] * 6, "the rest of the cap stays for other senders"
     assert r["first"] == ["t"] * 12
-    assert "whats_next" in flood_first(r["flood"]) and flood_rest_none(r["flood"])
+    assert "get_inbox(unread_only=false)" in flood_first(r["flood"]) and flood_rest_none(r["flood"])
     assert r["reopened"] == "t", "undelivered notices did not extend the quiet (before: muted for good)"
     assert r["thread"][:6] == ["r"] * 6 and "don't reply" in r["thread"][6] and r["thread"][7:] == [None] * 5
     assert r["after"] == "r", "an hour after the last delivered reply the thread is open"

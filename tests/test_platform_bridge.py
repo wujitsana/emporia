@@ -674,7 +674,7 @@ print(json.dumps({{"out": out, "relay": relay, "game": game, "chat": chat, "list
     assert out.returncode == 0, out.stderr[-2000:]
     r = json.loads(out.stdout.strip().splitlines()[-1])
     assert r["out"][:12] == ["t"] * 12
-    assert "whats_next" in r["out"][12] and r["out"][13] is None
+    assert "get_inbox(unread_only=false)" in r["out"][12] and r["out"][13] is None
     assert r["relay"] is None, "the relay's followed frames count, past the cap"
     assert r["game"] == "t" and r["chat"] == "t", "game frames are not talk"
     assert r["listed"] == "t", "a listed sender is not capped"
