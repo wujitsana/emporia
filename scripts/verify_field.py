@@ -95,7 +95,7 @@ EXIT_CANNOT_CHECK = 2
 STAMP_TYPE = "emporia:field-stamp:v1"
 #: The pinned certificates of the default timestamping service, kept in the repository.
 TSA_DIR = REPO / "scripts" / "tsa"
-TSA_CA, TSA_CERT = TSA_DIR / "freetsa-cacert.pem", TSA_DIR / "freetsa-tsa.crt"
+TSA_CA, TSA_CERT = TSA_DIR / "freetsa-cacert.crt", TSA_DIR / "freetsa-tsa.crt"
 STAMP_LIMIT = ("a timestamp shows that this log state existed before the round, not that it was the only one: a relay "
                "can prepare several versions of a day before the round, have each stamped, and show the one that "
                "matched best. Only a copy somebody else kept, or a public place where every stamp is visible, closes "

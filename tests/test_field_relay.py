@@ -39,6 +39,7 @@ def world(monkeypatch):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for t in ("field_commitments", "field_openings", "field_days", "omens"):
             conn.execute(f"DELETE FROM {t}")
+        conn.execute("DELETE FROM relay_secrets WHERE name LIKE ?", (field_db.STAMP_PREFIX + "%",))
         # the suite's clock runs months before the real start day: the recorded start day is long before it
         conn.execute("INSERT OR REPLACE INTO relay_secrets (name, value) VALUES (?, ?)",
                      (field_db.START_NAME, "2000-01-01"))
@@ -442,9 +443,9 @@ def test_a_service_that_does_not_answer_is_tried_four_times_and_the_day_says_no_
     row = next(r for r in w.client.get("/field/days").json()["days"] if r["day"] == day)
     assert row["stamp"]["token"] == "" and row["stamp"]["note"].startswith("no timestamp: ")
     assert row["tally"]["body"]["n"] == 1                        # and the day is counted as ever
-    rep = VF.verify(lambda p: w.client.get(p).json(), bls=False, scan=False, today=the_day(w))
-    assert any(line.startswith(day) and "no timestamp (" in line for line in rep["outside"])
-    assert not any("timestamp" in p for p in rep["problems"])    # a day without one is no disagreement
+    # (the whole verifier cannot run here: the log stamps entries with the real clock, months after this suite's day)
+    line, bad = VF.check_stamp(row, rs.relay_id(), {}, lambda p: w.client.get(p).json(), [])
+    assert line.startswith("no timestamp (") and bad == []       # said, and no disagreement
 
 
 def test_no_timestamp_is_asked_for_when_the_setting_is_off_or_the_answer_is_not_for_this_request(world, monkeypatch):

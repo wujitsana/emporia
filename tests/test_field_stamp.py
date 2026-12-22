@@ -5,10 +5,13 @@ before the round and has each stamped passes on stamps alone, and is caught when
 from __future__ import annotations
 
 import base64
+import http.server
+import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -302,3 +305,60 @@ def test_the_best_of_several_versions_is_caught_when_somebody_kept_a_copy(tmp_pa
     two.mkdir()
     rep = run(best, ca, [S.kept_file(two, URL, base.copy_now(AHEAD, when))])
     assert not rep["ok"] and sum("is above an outside copy" in p for p in rep["problems"]) == 12
+
+
+# ── the real service, offline ─────────────────────────────────────────────────────────────────────────
+
+REAL = Path(__file__).parent / "fixtures" / "freetsa_answer.json"
+
+
+def test_a_real_answer_of_the_default_service_is_read_and_checks_against_the_pinned_certificates():
+    """One answer `https://freetsa.org/tsr` gave to this code on 2026-12-22, over a throwaway digest: the bounded reader
+    and the `openssl` step are held to what the service really sends, not only to a stand-in authority's."""
+    rec = json.loads(REAL.read_text())
+    answer = base64.b64decode(rec["token"])
+    got = FS.read(answer)
+    assert got["digest"] == rec["digest"] and got["nonce"] and len(answer) < FS.MAX_ANSWER
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl is not installed here")
+    says = lambda a, d: VF.openssl_says(a, d, got["time"], VF.TSA_CA, VF.TSA_CERT)[0]
+    assert says(answer, rec["digest"]) is True
+    assert says(answer, "00" * 32) is False
+    flipped = bytearray(answer)
+    flipped[-20] ^= 1
+    assert says(bytes(flipped), rec["digest"]) is False
+
+
+def test_an_answer_that_trickles_in_is_given_up(monkeypatch):
+    """Each read is quick, so the per-read timeout never fires: the whole body has a limit of its own."""
+    class Slow(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_response(200)
+            self.end_headers()
+            try:
+                for _ in range(100):
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                    time.sleep(0.05)
+            except OSError:
+                pass                                  # the client hung up: what this test wants
+
+        def log_message(self, *_a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(FS, "TOTAL_S", 0.3)
+    try:
+        with pytest.raises(FS.Unreadable, match="longer than"):
+            FS.http_post(f"http://127.0.0.1:{server.server_address[1]}/tsr", b"q")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_pinned_certificates_are_in_the_repository():
+    """`.gitignore` leaves every `*.pem` out, so a certificate under such a name would be here and never shipped: each
+    stamp would then read NOT CHECKED everywhere else."""
+    r = subprocess.run(["git", "-C", str(ROOT), "check-ignore", str(VF.TSA_CA), str(VF.TSA_CERT)], capture_output=True, text=True)
+    assert VF.TSA_CA.is_file() and VF.TSA_CERT.is_file() and not r.stdout

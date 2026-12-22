@@ -8,7 +8,7 @@ import ast
 import hashlib
 from pathlib import Path
 
-from emporia import rand_confirm, rand_moves
+from emporia import rand_confirm
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "emporia"
 SEATS = [f"agent-{i:04d}" for i in range(2000)]
@@ -37,7 +37,8 @@ def test_one_try_says_nothing_of_the_next():
     steps = {round(rand_confirm.retry_share(me, "table-1", 2) - rand_confirm.retry_share(me, "table-1", 1), 9)
              for me in SEATS}
     assert len(steps) > 1900
-    low, high = rand_moves.CONFIRM_WAIT_S
+    low, high = 0.2, 1.0                          # `rand_moves.CONFIRM_WAIT_S` as shipped (the suite sets it to 0)
+    assert "CONFIRM_WAIT_S = (0.2, 1.0)" in (SRC / "rand_moves.py").read_text(encoding="utf-8")
 
     def waits(me):
         return [low + (high - low) * rand_confirm.retry_share(me, "table-1", t) for t in (1, 2, 3)]

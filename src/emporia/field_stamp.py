@@ -28,6 +28,7 @@ import base64
 import hashlib
 import os
 import secrets
+import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -40,6 +41,8 @@ BINDING_TYPE = "emporia:field-stamp:v1"
 #: The most bytes of an answer that are read (a token with the service's certificates is a few kilobytes).
 MAX_ANSWER = 64 * 1024
 TIMEOUT_S = 5.0
+#: The answer's body, however slowly it arrives (`TIMEOUT_S` is per read, so a trickle would never reach it).
+TOTAL_S = 20.0
 USER_AGENT = "emporia"
 #: The service's time may differ from this machine's by this much and still be kept.
 MAX_SKEW_S = 300.0
@@ -215,8 +218,10 @@ def check(answer: bytes, digest32: bytes, nonce: int, now: float) -> dict[str, A
 
 
 def http_post(url: str, body: bytes) -> bytes:
-    """One request to the service: at most `TIMEOUT_S`, at most `MAX_ANSWER` bytes read, no redirect followed."""
+    """One request to the service: at most `TIMEOUT_S` for a read and `TOTAL_S` for the body, at most `MAX_ANSWER` bytes read,
+    no redirect followed."""
     import httpx
+    until = time.monotonic() + TOTAL_S
     headers = {"Content-Type": "application/timestamp-query", "Accept": "application/timestamp-reply",
                "User-Agent": USER_AGENT}
     with httpx.Client(timeout=TIMEOUT_S, follow_redirects=False) as client, \
@@ -228,6 +233,8 @@ def http_post(url: str, body: bytes) -> bytes:
             got += chunk
             if len(got) > MAX_ANSWER:
                 raise Unreadable("the answer is larger than a timestamp is")
+            if time.monotonic() > until:
+                raise Unreadable(f"the service took longer than {int(TOTAL_S)} seconds")
         return got
 
 

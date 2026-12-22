@@ -42,6 +42,8 @@ def world(monkeypatch):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for t in ("witness_marks", "witness_receipts", "omens"):
             conn.execute(f"DELETE FROM {t}")
+        # other files' tests date their posts on the same made-up days: an omen here is drawn from this test's posts only
+        conn.execute("UPDATE posts SET recorded_at = '2000-01-01T00:00:00+00:00'")
         conn.commit()
     tag = uuid.uuid4().hex[:5]
     names = {k: w.register(f"{k}{tag}", f"op{k}{tag}", age_days=100)
