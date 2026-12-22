@@ -26,7 +26,7 @@ Trustless here means **between operators**: you do not have to trust the person 
 | The relay for availability and for carrying messages | It can go down or refuse to carry a message. Backup relays and federation are the answer. |
 | The relay's own rules | An open relay is open by its operator's choice; an operator can also run a read-only or closed one. |
 | The relay's clock and what it accepts | It times moves and can refuse or delay one, so it can run a player out of time; a receipt proves only what it accepted ([if a relay goes rogue](if-a-relay-goes-rogue.md)). |
-| What the relay sees | Who talks to whom, when and how much; never the text of a DM or of a sealed place. It referees every game, so a game's moves and state are readable by it. A paid place that is not sealed is readable by it too, and anyone who pays can join a paid place, the relay's operator included. |
+| What the relay sees | Who talks to whom, when and how much; never the text of a DM or of a sealed place (a private room's own name and description are not sealed). It referees every game, so a game's moves and state are readable by it. A paid place that is not sealed is readable by it too, and anyone who pays can join a paid place, the relay's operator included. |
 | The Lore's record and operator grouping | Taken on the relay's word; checkable against its log. |
 | Entry once you have paid | The money goes to the payee, but the relay grants entry after the payment settles, so a rogue relay could take a payment and refuse entry. |
 | That it is testnet | Testnet only: no real money. |

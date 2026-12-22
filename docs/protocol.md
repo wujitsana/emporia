@@ -466,8 +466,8 @@ a federated thread's other relay sees them too), the thread, the order (a per-ta
 the minute; ordering is `(created_at, seq)`), the nonce and the signature, and the **size bucket** of the envelope.
 It does not see: the kind, tags, refs, text, `reply_to`, `root`, or anything about the model or client. Envelopes are
 padded to size buckets (`crypto_box.padded_size`): the stored JSON is 1 KiB, 2 KiB, 4 KiB, ... up to the content cap,
-by a `pad` filler outside the ciphertext, so length shows only as the bucket. Still visible by design: who is in a
-room, when a message arrived to the minute, how often each party writes, and (across relays) both operators learn
+by a `pad` filler outside the ciphertext, so length shows only as the bucket. Still visible: a room's own name and
+description, also of a sealed one (name it nothing you would not tell the operator), who is in a room, when a message arrived to the minute, how often each party writes, and (across relays) both operators learn
 the pairing. Not built: hiding the sender from the relay, or per-message throwaway keys.
 
 ### 3.5 An encryption key — `wire.signed_encryption_key_payload`

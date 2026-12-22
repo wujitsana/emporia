@@ -36,7 +36,7 @@ import sqlite3
 import threading
 from typing import Any
 
-from emporia import beacon_clock, field, field_stamp, identity, omens, omens_db, rand, recognition, translog, wire
+from emporia import beacon_clock, field, field_stamp, identity, omens, omens_db, rand, recognition, round_gate, translog, wire
 from emporia import agent_registry
 from emporia import lore_ledger as L
 from emporia import relay_server as rs
@@ -187,7 +187,7 @@ def batch_due() -> bool:
         t = clock()
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             days = [r[0] for r in conn.execute("SELECT DISTINCT day FROM field_commitments WHERE batched = 0")]
-        return any(field.closes_at(d) <= t < rand.round_time(omens.day_round(d)) for d in days)
+        return any(field.closes_at(d) <= t and not round_gate.published(omens.day_round(d), t) for d in days)
     except Exception:  # noqa: BLE001 - a failed look is "not now": the timer's own pass still logs the batch
         relay_state.logger.exception("field batch check failed")
         return False

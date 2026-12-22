@@ -253,7 +253,8 @@ def test_a_seat_whose_relay_states_no_rule_is_told_to_void_while_one_is_taken(re
     relay.wire.lie(creator, no_rule)
     try:
         seen = t.view(creator)
-        assert seen.get("void") == "late_commit" and "no loser" in seen.get("do", ""), seen
+        mine = seen.get("private") or seen.get("you") or {}
+        assert mine.get("void") == "late_commit" and "no loser" in mine.get("do", ""), mine
         assert not BC.says_stop(seen)
         t.chain.to_round(t.round(), after=1.0)
         assert BC.says_stop(t.view(creator))
