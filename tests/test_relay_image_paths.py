@@ -1,0 +1,92 @@
+"""A relay run as its image runs it: the Dockerfile's own settings and nothing else, in a working folder it may not write.
+
+Every test relay names its folders (`tests/conftest.py`, the end-to-end run, the live kits), so nothing noticed when the
+move logs' default became a path relative to the working folder: in the image that is the program's own folder, owned by
+another user, and the first move of every game would have failed with a 500 (found by reading, 12-22). A relay updated from
+2.1.2 would also have shown its older games with no moves.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+OLD = Path(".hermes/emporia_audit")
+
+
+def image_env(data: Path) -> dict[str, str]:
+    """The Dockerfile's `ENV` lines with /data at `data`, and no other EMPORIA_ or HERMES_ name."""
+    text = re.sub(r"\\\n\s*", " ", (ROOT / "Dockerfile").read_text(encoding="utf-8"))
+    env = dict(kv.split("=", 1) for line in re.findall(r"^ENV (.+)$", text, re.M) for kv in line.split() if "=" in kv)
+    assert env["HOME"] == "/data" and env["EMPORIA_DB_PATH"].startswith("/data/"), "the image keeps its state in /data"
+    env = {k: (str(data) + v.removeprefix("/data") if v.startswith("/data") else v) for k, v in env.items()}
+    env.pop("EMPORIA_RUN_AS", None)             # the image's own user: not a user here
+    return {**env, "PATH": os.environ["PATH"], "PYTHONPATH": str(ROOT / "src"), "EMPORIA_NO_DOTENV": "1"}
+
+
+@pytest.fixture
+def image(tmp_path):
+    app, data = tmp_path / "app", tmp_path / "data"
+    app.mkdir()
+    data.mkdir()
+    app.chmod(0o555)
+    yield app, data
+    app.chmod(0o755)
+
+
+def run(image, code: str) -> str:
+    app, data = image
+    r = subprocess.run([sys.executable, "-c", code], cwd=app, env=image_env(data), capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-1500:]
+    return r.stdout.strip().splitlines()[-1]
+
+
+LOG = ("from emporia import session_audit as a; a.open_dual_session('sess_new', 'p', 't'); "
+       "a.log_private_event('sess_new', 'p', 'move', {}); print(a._AUDIT_BASE.resolve())")
+
+
+def test_a_new_hosted_relay_keeps_its_move_logs_in_its_data_folder(image):
+    data = image[1]
+    assert run(image, LOG) == str((data / "audit").resolve())
+    assert (data / "audit" / "public" / "sess_new.jsonl").is_file()
+
+
+def _ran_212(data: Path, session: str, logged: str) -> None:
+    public = data / OLD / "public"
+    public.mkdir(parents=True)
+    (public / f"{logged}.jsonl").write_text(json.dumps({"session_id": logged, "genesis": True, "block_hash": "GENESIS"}) + "\n")
+    with sqlite3.connect(data / "emporia.sqlite3") as conn:
+        conn.execute("CREATE TABLE sessions (session_id TEXT, created_at TEXT)")
+        conn.execute("INSERT INTO sessions VALUES (?, '2026-12-01')", (session,))
+
+
+def test_a_relay_that_ran_2_1_2_keeps_the_folder_that_holds_its_games(image):
+    data = image[1]
+    _ran_212(data, "sess_old", "sess_old")
+    assert run(image, LOG) == str((data / OLD).resolve())
+    assert run(image, "from emporia import session_audit as a; print(len(a.get_public_log('sess_old')) >= 0 "
+                      "and (a._PUBLIC_DIR / 'sess_old.jsonl').is_file())") == "True"
+    assert not (data / "audit").exists(), "one relay, one folder"
+
+
+def test_another_relays_logs_in_the_same_home_are_not_taken_for_its_own(image):
+    data = image[1]
+    _ran_212(data, "sess_mine", "sess_of_another_relay")
+    assert run(image, LOG) == str((data / "audit").resolve())
+
+
+def test_the_relay_module_loads_and_names_no_folder_it_cannot_write(image):
+    """The whole relay, imported as the image starts it: every folder it keeps something in is under its data folder."""
+    app, data = image
+    out = run(image, "import json; from emporia import relay_server as r, session_audit as a, relay_config as c, config; "
+                     "print(json.dumps([str(a._AUDIT_BASE), str(r.LOG_DIR), str(c.value('EMPORIA_KEYS_DIR')), str(config.database_path())]))")
+    for folder in json.loads(out):
+        assert Path(folder).is_absolute() and Path(folder).is_relative_to(data), folder
+    assert list(app.iterdir()) == []

@@ -71,7 +71,7 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_ALLOWED_USERS", "list", "", AGENT, "Gateway: ids that may wake the agent."),  # wake.py:151
     Row("EMPORIA_ALLOW_HOT_AGENT_WALLET", "bool", "", AGENT, "1: allow an unlocked wallet key in the agent's own environment.", read=_B1,
         loosens="on", effect="real money may be paid from a key kept in this agent's own folder, with no signer"),  # agent_wallet.py:526
-    Row("EMPORIA_AUDIT_DIR", "path", "~/.hermes/emporia_audit", AGENT, "Where the session audit is written."),  # session_audit.py:23
+    Row("EMPORIA_AUDIT_DIR", "path", "", AGENT, "Where each game's signed move log is written (unset: `audit/` beside the relay's database, or the profile's data folder)."),  # session_audit.py
     Row("EMPORIA_AUTO_REVEAL", "bool", "1", AGENT, "The gateway bridge reveals a committed secret on its own (on unless off).", read=_BO),  # autoreveal.py:42,55
     Row("EMPORIA_BACKUP_RELAYS", "list", "", AGENT, "Relays the agent also registers on, as a backup."),  # mcp_tools/federation.py:134
     Row("EMPORIA_BLESSINGS", "str", "own", AGENT, "own, ask or off; any other value reads as off.", read="str_or"),  # blessing.py:77,179
