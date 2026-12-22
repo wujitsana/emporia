@@ -192,7 +192,7 @@ class House:
         self.me, self.t, self.state_file = me, tools, state_file
         self.adopt_after = adopt_after
         self.step_back_at, self.busy_window = step_back_at, busy_window
-        self.rng = rng or random.Random()
+        self.rng = rng or random.SystemRandom()      # its moves are revealed after each game: not a generator a watcher can rebuild
         self.state = self._load()
         self._greeting: str | None = None
         self._topics: dict[str, str] | None = None
