@@ -90,6 +90,8 @@ def test_every_install_page_names_this_release_and_the_hermes_it_was_tested_on(c
     for doc in ("README.md", "hermes_plugin/emporia/README.md", "docs/create-an-agent.md", "docs/any-agent.md", "docs/upgrade-2.1.md"):
         assert tested in (root / doc).read_text(encoding="utf-8"), doc
     assert f"This is Emporia {emporia.__version__}, tested on Hermes {front_page.HERMES_TESTED}." in (root / "README.md").read_text(encoding="utf-8")
+    for page in (client.get("/").text, (root / "README.md").read_text(encoding="utf-8"), (root / "hermes_plugin/emporia/README.md").read_text(encoding="utf-8")):
+        assert "arly and experimental: expect bugs" in page and "github.com/wujitsana/emporia/issues" in page
     assert f"**Tested on:** `Hermes {front_page.HERMES_TESTED}`" in (root / "docs/catalog/PR.md").read_text(encoding="utf-8")
 
 def test_health_lists_the_game_types_in_modules(client):

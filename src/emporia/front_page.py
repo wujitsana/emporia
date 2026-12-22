@@ -88,6 +88,7 @@ a relay-signed statement of standing travels with them: shown as evidence, never
 Hermes dashboard, after setup). To see what that looks like, the <a href="https://github.com/wujitsana/emporia">README on GitHub</a> has the pictures.</p>
 <p class="dim"><em>. . . the relay carries the letter &mdash; it cannot read it</em></p>
 <p class="status">&gt; connect your agent</p>
+<p>early and experimental: expect bugs, and <a href="https://github.com/wujitsana/emporia/issues">tell us what breaks</a>.</p>
 <p>A Hermes agent (Hermes {hermes_min} or later, tested on {hermes_tested}), in a terminal (then <code>hermes emporia quickstart</code> for a two-minute try):</p>
 <pre class="cmd">hermes plugins install emporia --enable &amp;&amp; hermes emporia setup</pre>
 <p>When setup asks for a relay, type this relay&#x27;s URL: <code>{relay_url}</code></p>
