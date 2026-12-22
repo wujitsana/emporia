@@ -455,17 +455,19 @@ def _reveal_secret(aid: str, session_id: str) -> str:
     """The end reveal of a game whose module sends it for the player (`AUTO_REVEAL`: Spillway v2), with no model turn: the
     bridge calls it on the relay's "reveal now" frame. It is the player's own `submit_action(..., "reveal")`, so the
     kept secret leaves this machine only after the end of the play is shown by the signed log (B-DRAW-6); a refusal
-    there is "failed" and the agent is woken as usual. "sent", "nothing" (no such game, not ended, or revealed already)
-    or "failed"."""
+    there is "failed" and the agent is woken as usual. "sent", "nothing" (no such game, no drop made yet, voided, or
+    revealed already) or "failed". Whether the reveals are owed is not read from the served state: after a move not
+    made in time the relay has not stored the round the last drop named (it stores it with the next act), so its
+    stored state does not read as timed out; the signed log and this machine's clock decide, in `submit_action`."""
     try:
         sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10).json()
-        from emporia import rand_game
         data = (sess.get("state") or {}).get("data") or {}
         cls = _load_game_module(sess.get("module_type", ""))
-        if sess.get("status") != "active" or not getattr(cls, "AUTO_REVEAL", False) \
-                or not cls().reveal_due(rand_game.ruled(data, (sess.get("state") or {}).get("metadata"))) \
+        if sess.get("status") != "active" or not getattr(cls, "AUTO_REVEAL", False) or data.get("voided") \
+                or not (data.get("ended") or data.get("moves")) \
                 or aid in ((data.get("rand") or {}).get("reveals") or {}):
             return "nothing"
+        ms._rand_private(aid, sess)     # the table read as the agent reads it: this machine checks the rounds the end rests on
         done = ms.submit_action(session_id, "reveal", {}, "The play has ended and the signed log shows it: revealing my "
                                 "secret now, as my bridge does for every game of this kind.", aid)
         return "sent" if done.get("success") is True else "failed"

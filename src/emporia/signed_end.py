@@ -260,20 +260,30 @@ def end_problem(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, agen
     entries, seats, why = signed_moves(sess, rec, agent_id, log, agents)
     if why:
         return refusal(why)
-    from emporia import game_settings
-    data = {**(((sess.get("state") or {}).get("data")) or {}), "seats": seats}
+    from emporia import game_settings, rand_game
+    # (with the table's wait marks on it, as every deadline reads them: a hold the relay states moves a due round later)
+    data = {**rand_game.session_data(sess), "seats": seats}
     # The settings this client signed, or None: a hook that rests an end on a limit or a count reads it here, never from
     # the served data (a relay that serves another limit, or another start of a clock, must not make a secret leave).
     data[game_settings.SIGNED_SETTINGS_KEY] = game_settings.kept_settings(rec, sess.get("config"))
-    if rec.get("beacon_sig"):               # the round's signature this machine checked, never the one served
-        data["rand"] = {**(data.get("rand") or {}), "beacon_sig": rec["beacon_sig"]}
-    why = hook(data, seen_entries(entries, log, rec), seats)
+    # The signatures this machine checked, never the served ones: the game's own round, and the rounds it read while
+    # playing (`rand_client.checked_beacons` keeps them in the record). A round the relay stores and this machine never
+    # checked is not there, and one the relay has not stored yet is.
+    checked = rec.get("checked")
+    data["rand"] = {**(data.get("rand") or {}), **({"beacon_sig": rec["beacon_sig"]} if rec.get("beacon_sig") else {}),
+                    "beacons": {str(k): v for k, v in checked.items() if isinstance(v, str)} if isinstance(checked, dict) else {}}
+    mine = str(agent_id)
+    entries = [{**e, OWN_KEY: True} if e.get("sender") == mine else e for e in seen_entries(entries, log, rec)]
+    why = hook(data, entries, seats)
     return refusal(why) if why else ""
 
 
 #: On a signed entry handed to a hook: the drand round at which THIS machine first read a log head at or after that entry
 #: (its own record, `turn_witness.note_head`), absent when it never noted one.
 SEEN_KEY = "_seen"
+#: On a signed entry handed to a hook: True when this agent signed it itself. Its own act needs no first sight: it had it
+#: when it signed it (a seat that reads nothing after its own drop has no later read to count from).
+OWN_KEY = "_own"
 
 
 def seen_entries(entries: list[dict[str, Any]], log: list[dict[str, Any]] | None,

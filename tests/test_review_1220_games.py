@@ -95,6 +95,12 @@ def _served_as_timed_out(state: SessionState, started: str | None = None) -> dic
     return {**state.data, "turn_started_at": old}
 
 
+def _read(data: dict, round_no: int) -> dict:
+    """`data` as a client's end check is handed it once this machine has read and checked `round_no`."""
+    r = data.get("rand") or {}
+    return {**data, "rand": {**r, "beacons": {**(r.get("beacons") or {}), str(round_no): _sig(round_no)}}}
+
+
 def _entries(state: SessionState, last_round: int | None = None, seen: int | None = None) -> list[dict]:
     """The signed drops of the log. `last_round`: the round the last one names (as signed), in place of the played one;
     `seen`: the round this machine first saw that last drop at (default: when the round it names was published)."""
@@ -143,20 +149,42 @@ def test_h1_no_signed_settings_no_timeout_reveal():
 
 def test_h1_a_timeout_shown_by_signed_data_and_this_machines_clock_releases_the_reveal():
     """The honest case still works: the signed limit has passed since the round the last signed drop named, on this
-    machine's clock, and the relay says the reveals are owed."""
+    machine's clock (a margin of rounds past it). The served state does not keep the secret back: a relay that serves
+    the turn as just started, or has not stored the round the last drop named, has no say; only a hold it states
+    (the table's wait mark) moves the deadline, and only later."""
     module, state = _midway()
-    data = _served_as_timed_out(state)
     k = -(-LIMIT // rand.PERIOD_S)
-    late = _now() - k - 3
+    margin = V.clock_rounds.CLIENT_MARGIN_ROUNDS
+    late = _now() - k - margin - 1
+    served = _served_as_timed_out(state)
+    data = _read(served, late)
     assert module.signed_end_problem({**data, KEY: SIGNED}, _entries(state, late), data["seats"]) == ""
     assert module.signed_end_problem({**data, KEY: SIGNED}, _entries(state, _now() - k + 3), data["seats"]) != "", \
         "three rounds short of the limit"
-    # the relay's word can only add a wait: a table it serves as still on the clock is not revealed into
-    on = {**state.data, "turn_started_at": datetime.now(UTC).isoformat()}
-    assert module.signed_end_problem({**on, KEY: SIGNED}, _entries(state, late), on["seats"]) != ""
-    # served moves this module cannot read are a refusal, never an error
+    inside = _now() - k - margin + 1
+    assert "has not run out" in module.signed_end_problem({**_read(served, inside), KEY: SIGNED}, _entries(state, inside),
+                                                          data["seats"]), "inside the margin a relay may still differ"
+    # a table served as still on the clock, or with moves the module cannot read, does not keep the secret back
+    on = {**data, "turn_started_at": datetime.now(UTC).isoformat()}
+    assert module.signed_end_problem({**on, KEY: SIGNED}, _entries(state, late), on["seats"]) == ""
     broken = {**data, "moves": [{"by": "a"}]}
-    assert module.signed_end_problem({**broken, KEY: SIGNED}, _entries(state, late), data["seats"]) != ""
+    assert module.signed_end_problem({**broken, KEY: SIGNED}, _entries(state, late), data["seats"]) == ""
+    # the round the last drop named is one this machine read and checked: with the beacon late the seat to move could not move
+    assert "has not read drand round" in module.signed_end_problem({**served, KEY: SIGNED}, _entries(state, late), data["seats"])
+    # a hold the relay states for the round the last drop named: the limit counts from the first round after it
+    held = {**data, rand_game._WAIT_KEY: {str(late): rand.round_time(_now())}}
+    assert "has not run out" in module.signed_end_problem({**held, KEY: SIGNED}, _entries(state, late), data["seats"])
+    long_held = {**data, rand_game._WAIT_KEY: {str(late): rand.round_time(late) + rand_game.BEACON_GIVE_UP_S + 60}}
+    assert module.signed_end_problem({**long_held, KEY: SIGNED}, _entries(state, late), data["seats"]) == "", \
+        "a hold past the give-up time is no hold"
+    # a drop this seat signed itself needs no first sight of it (a seat that reads nothing after its own drop has none)
+    unseen = _entries(state, late)
+    del unseen[-1][signed_end.SEEN_KEY]
+    assert "has not run out" in module.signed_end_problem({**data, KEY: SIGNED}, unseen, data["seats"])
+    unseen[-1][signed_end.OWN_KEY] = True
+    assert module.signed_end_problem({**data, KEY: SIGNED}, unseen, data["seats"]) == ""
+    assert V.signed_timeout_problem(SIGNED, late, late, held_round=_now()) != ""
+    assert V.signed_timeout_problem(SIGNED, late, late, held_round="soon") == ""
 
 
 def test_h1_a_play_ended_by_signed_drops_needs_no_clock():
@@ -196,7 +224,7 @@ def test_h1_a_drop_that_names_an_old_round_gives_the_seat_its_whole_limit_from_w
     short = _entries(state, old, seen=_now() - k + 3)
     assert module.signed_end_problem({**data, KEY: SIGNED}, short, data["seats"]) != "", "three rounds short of the limit"
     seen_long_ago = _entries(state, old, seen=_now() - k - 3)
-    assert module.signed_end_problem({**data, KEY: SIGNED}, seen_long_ago, data["seats"]) == "", \
+    assert module.signed_end_problem({**_read(data, old), KEY: SIGNED}, seen_long_ago, data["seats"]) == "", \
         "the whole signed limit has passed since this machine saw the drop: the reveal goes"
 
 

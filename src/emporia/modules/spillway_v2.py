@@ -178,18 +178,29 @@ def _time_up(data: dict[str, Any]) -> bool:
     return out
 
 
-def signed_timeout_problem(signed: Any, last_round: Any, seen_round: Any = None, now_ts: float | None = None) -> str:
+def signed_timeout_problem(signed: Any, last_round: Any, seen_round: Any = None, now_ts: float | None = None, *,
+                          held_round: Any = None) -> str:
     """A player's client, before its secret leaves on a move not made in time: why the move clock is not shown run out, or
-    "". Only what the players signed and this machine's own beacon clock decide it: the drop after the last signed one is
-    due before the round that drop named plus the rounds of the signed `move_time_limit_s` (`clock_rounds.chained_due`),
-    and that round is published by this machine's clock (`rand_game.beacon_now`). `signed`: the settings this client
-    signed (`game_settings.kept_settings`), None when it holds none; `last_round`: the round the last signed drop names;
-    `seen_round`: the round this machine first saw that drop at (`signed_end.seen_entries`). The limit counts from the
-    later of the two: a relay working with the other seat can take a drop that names an old round, and the seat that
-    answers it still has its whole limit from when it could see it. A drop this machine has no first sight of counts as
-    seen now (the clock has not run out).
-    Nothing a relay serves (a turn's start, a limit, a hold) is read: a relay's word can add a wait elsewhere, and can
-    never make this say the clock ran out."""
+    "". Only what the players signed and this machine's own beacon clock decide that it ran out: the drop after the last
+    signed one is due before the round that drop named plus the rounds of the signed `move_time_limit_s`
+    (`clock_rounds.chained_due`), and this machine's clock (`rand_game.beacon_now`) reads that round as published
+    `clock_rounds.CLIENT_MARGIN_ROUNDS` rounds ago (the band in which a relay's "is it published" can differ from this
+    machine's, B-CLOCK-5: a reveal the relay refuses as early would cost this seat the rest of the play, since no drop
+    follows a secret that was sent). `signed`: the settings this client signed (`game_settings.kept_settings`), None when
+    it holds none; `last_round`: the round the last signed drop names; `seen_round`: the round this machine first saw
+    that drop at (`signed_end.seen_entries`; the round it named, for a drop this seat signed itself); `held_round`: the round the relay says the deadline counts from after a
+    hold (`due_rounds.counted_from`, the one place a hold moves a due round). The limit counts from the latest of the
+    three: a relay working with the other seat can take a drop that names an old round, and the seat that answers it
+    still has its whole limit from when it could see it. A drop this machine has no first sight of counts as seen now
+    (the clock has not run out).
+    Why the secret may leave then (B-DRAW-6): a drop made after that round is a late drop whether or not the secret is
+    out. An honest relay refuses it (`clock_rounds.may_take`); one that takes it can call it on time only by a hold it
+    states itself, and an act or an end that rests on a hold reads "unverified", never "ok" (B-DUE-1). This seat sends
+    no drop after its secret (`rand_client.after_secret_problem`), so nothing is played with its gates known.
+    What a relay serves can only make this later, and only by a hold, which counts within the give-up time alone
+    (`round_gate.held_from`): a served turn start, a served limit, a round the relay has not stored yet and its own
+    word on whether the reveals are owed are not read. A relay cannot keep a secret back by serving a table as still
+    on the clock."""
     if not isinstance(signed, dict):
         return "this machine holds no settings it signed for this table, so no move limit to count from"
     limit = signed.get("move_time_limit_s", DEFAULTS["move_time_limit_s"])
@@ -201,10 +212,12 @@ def signed_timeout_problem(signed: Any, last_round: Any, seen_round: Any = None,
     now = rand_game.beacon_now(now_ts)
     if not clock_rounds.is_round(seen_round):
         seen_round = rand.round_at(now)
-    due = clock_rounds.chained_due(max(last_round, seen_round), limit)
-    if round_gate.due_open(due, now):
-        return (f"the next drop is due before drand round {due}, which this machine's clock does not read as published: "
-                "the move clock has not run out")
+    if not clock_rounds.is_round(held_round):
+        held_round = last_round
+    due = clock_rounds.chained_due(max(last_round, seen_round, held_round), limit)
+    if round_gate.due_open(due + clock_rounds.CLIENT_MARGIN_ROUNDS, now):
+        return (f"the next drop is due before drand round {due}, and this machine's clock does not yet read drand round "
+                f"{due + clock_rounds.CLIENT_MARGIN_ROUNDS} as published: the move clock has not run out")
     return ""
 
 
@@ -600,7 +613,10 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
         read from what the relay served; the drops must be made in turn, into channels that are not full, and end
         the play with the last one (a gate is the mover's secret, so it is not checked here: the reveals settle it).
         A play the drops do not end is shown over only by a move not made in time, counted from signed data on this
-        machine's own beacon clock (`signed_timeout_problem`); the served turn start is never what releases the secret."""
+        machine's own beacon clock (`signed_timeout_problem`), with the round the last drop named read and checked by
+        this machine (`data.rand.beacons` holds only signatures it checked, `signed_end.end_problem`). The served
+        state neither releases the secret nor keeps it back: only a hold the relay states (`data` carries the table's
+        wait marks, `rand_game.session_data`) moves the deadline, and only later."""
         data = {**data, "seats": seats}
         sig = rand_game.sig_bytes(data)
         if len(seats) != 2 or not sig:
@@ -626,14 +642,18 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
             if not played:
                 return "the signed log's drops do not end the play: nothing shows it is over"
             last = drops[-1].get("payload") if isinstance(drops[-1].get("payload"), dict) else {}
-            if why := signed_timeout_problem(data.get(game_settings.SIGNED_SETTINGS_KEY), last.get("round"),
-                                             drops[-1].get(signed_end.SEEN_KEY)):
+            named = last.get("round")
+            held = due_rounds.counted_from(data, named) if clock_rounds.is_round(named) else None
+            # (its own drop this seat had when it signed it: the awaited move's limit runs from the round it named)
+            seen = named if drops[-1].get(signed_end.OWN_KEY) else drops[-1].get(signed_end.SEEN_KEY)
+            if why := signed_timeout_problem(data.get(game_settings.SIGNED_SETTINGS_KEY), named, seen, held_round=held):
                 return "the signed log's drops do not end the play, and " + why
-            try:        # the relay's own word that the reveals are owed can only make this later, never earlier
-                owed = timed_out({**data, "moves": data.get("moves") or [], "seats": seats})
-            except (KeyError, TypeError, ValueError, IndexError, AttributeError):
-                owed = False
-            return "" if owed else "the signed log's drops do not end the play: nothing shows it is over"
+            # drand really reached the round the awaited gate is drawn from: with the beacon late, the seat to move
+            # could not move, the relay holds the table, and a reveal sent now would be refused (and no drop follows it)
+            if not ((data.get("rand") or {}).get("beacons") or {}).get(str(named)):
+                return ("the signed log's drops do not end the play, and this machine has not read drand round "
+                        f"{named} (the round the last drop named: the awaited move's gate is drawn from it). Read the "
+                        "table (get_session), then reveal")
         return ""
 
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
