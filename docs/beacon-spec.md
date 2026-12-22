@@ -1003,8 +1003,10 @@ round covers nothing) reads "unverified" too.
 - **Rule:** A client names its rounds itself (30 ahead for a commitment, 20 ahead for a turn: `rand.CLIENT_LEAD_ROUNDS`, `rand.CLIENT_TURN_LEAD_ROUNDS`), and takes a round the
   relay offers only inside the window every check reads.
 - **Enforced by:** client.
-- **Code:** `round_gate.py:184-195`, `rand_client.py:49-59`.
-- **Status:** holds
+- **Code:** `round_gate.py:184-195`, `rand_client.py:49-59`, `rand_moves.py` (`_commit`), `beacon_clock.py` (`compared`).
+- **Status:** holds (2.1.3: before a commitment's round is named the client compares its clock with drand's newest
+  round, read and checked, unless a proof is under a minute old, so a slow machine names a round by the true time;
+  `tests/test_slow_clock_commit.py`)
 
 ### B-CLIENT-6
 - **Rule:** A player's `verify` uses what its own machine kept: the record is compared with the pinned set, the

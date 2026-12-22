@@ -46,25 +46,35 @@ def _waiting_table(rl: Any, module_type: str, monkeypatch, declares: bool = True
     return t
 
 
+class _Behind:
+    """The beacon clock of a machine whose clock runs `behind_s` behind the relay's and that cannot reach drand (so
+    nothing corrects it: with drand in reach a client compares its clock before it names a round, tests/test_slow_clock_commit.py)."""
+
+    def __init__(self, behind_s: float) -> None:
+        self.behind_s = behind_s
+
+    def __getattr__(self, name: str) -> Any:
+        from emporia import beacon_clock
+        return getattr(beacon_clock, name)
+
+    def now(self, local: float | None = None) -> float:
+        from emporia import beacon_clock
+        return beacon_clock.now() - self.behind_s
+
+    def compared(self, get: Any = None) -> None:
+        return None
+
+
 def _join(t: BC.Table, monkeypatch, lead: int | None = None, behind_s: float = 0.0) -> dict[str, Any]:
     """The last seat's join through the MCP tools: by a client that names `lead` rounds ahead (None: what the tools
     name), on a machine whose clock runs `behind_s` behind the relay's."""
-    from emporia import beacon_clock
     from emporia.mcp_tools import sessions
-
-    class Behind:
-        def __getattr__(self, name: str) -> Any:
-            return getattr(beacon_clock, name)
-
-        @staticmethod
-        def now(local: float | None = None) -> float:
-            return beacon_clock.now(local) - behind_s
-
     with monkeypatch.context() as m:
         if lead is not None:
             m.setattr(rand, "CLIENT_LEAD_ROUNDS", lead)
         if behind_s:
-            m.setattr(sessions, "beacon_clock", Behind())
+            m.setattr(sessions, "beacon_clock", _Behind(behind_s))
+            m.setattr(rand_moves, "beacon_clock", _Behind(behind_s))
         return t.tool(t.agents[-1], "join_session", t.sid)
 
 
@@ -167,6 +177,7 @@ def test_an_sdk_joiner_with_a_slow_clock_is_seated_on_its_next_try(relay, monkey
     try:
         joiner = sdk.agents[t.agents[-1]]
         joiner._round_clock = lambda: t.chain.wall() - BEHIND_S
+        monkeypatch.setattr(rand_moves, "beacon_clock", _Behind(BEHIND_S))
         with pytest.raises(TableChangedError, match="join again"):
             sdk.loop.run_until_complete(joiner.join_session(t.sid))
         assert relay.raw(t.sid, t.agents[0])["status"] == "waiting"
@@ -174,6 +185,7 @@ def test_an_sdk_joiner_with_a_slow_clock_is_seated_on_its_next_try(relay, monkey
         joined = sdk.loop.run_until_complete(joiner.join_session(t.sid))
         assert joined["status"] == "active"
     finally:
+        monkeypatch.undo()
         sdk.close()
     _unharmed(relay, t)
 

@@ -14,7 +14,9 @@ calls the next step:
 
 Nothing here does a request, reads a clock or names a host: the time (`now`, the beacon clock's for a create or a
 join), the secret record (`store`, which opens the 0600 file next to the agent's keys) and the signature (`sign`)
-are arguments. The checks themselves live in `emporia.rand_client`; the rounds are named by `emporia.round_gate`.
+are arguments. The one exception is `_commit`, the single place a commitment's round is named: it has the beacon clock
+compared with drand first (`beacon_clock.compared`). The checks themselves live in `emporia.rand_client`; the rounds
+are named by `emporia.round_gate`.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
-from emporia import clock_rounds, rand_client, rand_confirm, rand_game, round_gate, turn_witness
+from emporia import beacon_clock, clock_rounds, rand_client, rand_confirm, rand_game, round_gate, turn_witness
 from emporia.wire import ERR_ROUND_NEAR, ERR_TABLE_CHANGED, error_code
 
 log = logging.getLogger(__name__)
@@ -115,7 +117,11 @@ _RELAY_AHEAD: dict[str, int] = {}
 
 
 def _commit(saved: dict[str, Any], session_id: str, me: str, seat: int, now: float, sign: Sign) -> dict[str, Any]:
-    """A fresh commitment for `seat`, its secret kept in the open record `saved`. The commitment to send."""
+    """A fresh commitment for `seat`, its secret kept in the open record `saved`. The commitment to send. The round is
+    named by `now` or by what the beacon proves when that is later, compared with drand first (`beacon_clock.compared`):
+    the one place both clients name a commitment's round."""
+    beacon_clock.compared()
+    now = beacon_clock.now(now)
     commit, rec = rand_client.make_commit(
         lambda sid, seat_, h, rnd, at: sign("rand-commit", sid, me, seat_, h, rnd, at), session_id, me, seat, now,
         _RELAY_AHEAD.get(session_id, 0))

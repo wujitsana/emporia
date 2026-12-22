@@ -261,6 +261,24 @@ def refresh(get: Callable[[str], dict | None] | None = None, mono: Callable[[], 
 
 
 #: The last reading of `ahead_s` ({"at", "ahead"}), kept for the process and read again after an hour.
+#: A client compares its clock with drand before it names a commitment's round unless a proof is newer than this.
+COMPARED_MAX_AGE_S = 60.0
+
+
+def compared(get: Callable[[str], dict | None] | None = None) -> None:
+    """Before a client names a round for a commitment: make sure this clock was compared with drand within the last
+    `COMPARED_MAX_AGE_S` (`refresh` when no proof is that new). A process that had checked no signature yet named its
+    round by the bare local clock: a machine a minute slow had every create and join refused as too early, and one
+    half a minute slow named a round too near as the last joiner (audit 12-22). Never raises; drand out of reach
+    leaves the clock as it was."""
+    fresh = _STATE["fresh"]
+    if ANCHOR and (fresh is None or _mono() - fresh[1] > COMPARED_MAX_AGE_S):
+        try:
+            refresh(get)
+        except Exception:  # noqa: BLE001 - a comparison that fails changes nothing
+            pass
+
+
 _AHEAD: dict[str, float] = {}
 AHEAD_TTL_S = 3600.0
 
