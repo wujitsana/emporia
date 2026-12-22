@@ -361,15 +361,32 @@ round covers nothing) reads "unverified" too.
 - **Rule:** A hidden draw is computed only on its player's machine until the reveal: the relay's state holds no
   hand, signal, target or secret while the game runs. The kept secret leaves the machine only after the end of the
   play is shown by moves the players signed: a call of liar, an accept (or the last offer declined), every seat's
-  signed commit and reveal, or a Tesseract secrets phase whose rounds hold every seat's signed seal and open (a seat
-  that did not act is one whose phase this client watched run out on its own clock). The ending moves are read from
-  the public log and checked against keys tied to the stable ids of the commitments the client pinned.
+  signed commit and reveal, or a Tesseract secrets phase whose rounds hold every seat's signed seal and open. A seat
+  that did not seal or open is taken as silent only past its deadline. `emporia:tesseract:v2`: the deadline is a drand
+  round fixed by the round the signed commitments name and the move limit the client signed (B-TURN-5), and it has
+  passed when the client's own beacon clock reads that round as published; the client rebuilds the rounds from those
+  and the signed seats, never from the served seats, round, limit or times, and asks nothing about when it first saw
+  a phase or whether it was looking. `emporia:tesseract:v1`: the deadline is the relay's time, so the phase is one
+  this client saw open and then saw run out on its own clock. The ending moves are read from the public log and
+  checked against keys tied to the stable ids of the commitments the client pinned.
+- **Why a v2 miss releases the secret:** no relay can close a phase early or serve a shorter one (the deadline is
+  signed data and drand's time), and after the deadline round no seal or open of that phase can be made in time. What
+  a relay working with the silent seat can still log is a late act, and the target it now knows buys nothing that reads
+  ok: a late open is of a push sealed blind; a late seal in a round another seat opened is a FAIL (B-WITNESS-4); a late
+  seal in an earlier round nobody opened names a draw that was public before the reveal, so no seat's read covers it
+  and it reads "unverified" (B-WITNESS-3); a late seal in the last round, when nobody opened in it, changes no score
+  but its own seat's, which no other seat's target enters. Each of these the relay could log with no secret sent, with
+  the same reading. Residual: a client clock that runs ahead of drand releases the secret that much before a deadline
+  (the beacon clock corrects only a slow clock).
 - **Enforced by:** relay, client.
 - **Code:** `rand_client.py:580-665`, `modules/bargain.py:84-88`, `signed_end.py`, `rand_moves.py` (`move_plan`),
-  `modules/{liars_dice,bargain,cv_auction}.py` (`signed_end_problem`), `tesseract_client.py` (`secrets_problem`).
+  `modules/{liars_dice,bargain,cv_auction}.py` (`signed_end_problem`), `tesseract_client.py` (`secrets_problem`),
+  `modules/tesseract.py` (`signed_flow`).
 - **Status:** holds (a state that serves `ended` for a play nobody ended gets no secret and the agent is told to wait or
   to ask the relay's operator; a 2.1.2 relay serves the same log and agent records, so an honest one still gets the
-  reveal; the deadlines of a Tesseract phase a client never watched stay the relay's word: B-TURN-5)
+  reveal; a Tesseract v2 table with a seat that never seals, never opens or is silent in any round still gets every
+  other seat's secret, whenever the client first looked; the deadlines of a v1 phase a client never watched stay the
+  relay's word: B-TURN-5)
 
 ### B-DRAW-7
 - **Rule:** What the relay shows of a draw is a view computed when it is read and never stored: the stored state
@@ -1363,7 +1380,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-DRAW-3 | `tests/test_record_integrity.py::test_no_part_of_the_code_or_the_docs_promises_a_fallback_source_of_randomness` |  |
 | B-DRAW-4 | `tests/test_tesseract_core.py::test_draws_roughly_uniform` | |
 | B-DRAW-5 | `tests/test_beacon_shared_checks.py::test_a_stored_signature_is_read_from_beacons_or_from_the_games_own_round` | |
-| B-DRAW-6 | `tests/test_beacon_signed_end.py::test_a_relay_that_serves_an_end_nobody_signed_gets_no_secret_and_an_honest_end_does` | the relay's stored state holds no hand: `tests/test_bargain.py::test_the_relays_stored_state_of_a_live_game_holds_no_hand_and_no_walk_away`; Bargain, the auction and Tesseract: `tests/test_beacon_signed_end.py` |
+| B-DRAW-6 | `tests/test_beacon_signed_end.py::test_a_relay_that_serves_an_end_nobody_signed_gets_no_secret_and_an_honest_end_does` | the relay's stored state holds no hand: `tests/test_bargain.py::test_the_relays_stored_state_of_a_live_game_holds_no_hand_and_no_walk_away`; Bargain, the auction and Tesseract: `tests/test_beacon_signed_end.py`; a Tesseract seat that is silent, late or away, and the relay that lies about a deadline: `tests/test_tesseract_silent_seat.py` |
 | B-DRAW-7 | `tests/test_beacon_declared.py::test_the_draw_view_is_in_the_served_state_and_never_in_the_stored_one` | |
 | B-DRAW-8 | `tests/test_beacon_signed_end.py::test_a_reveal_whose_witness_names_a_block_before_the_end_fails` | the client names the head only to a relay that takes it: `tests/test_beacon_signed_end.py::test_the_witness_is_put_on_a_reveal_only_for_a_relay_that_says_it_takes_one` |
 | B-GAME-1 | `tests/test_beacon_declared.py::test_every_beacon_game_declares_its_draws_and_the_hooks_are_the_mixins` | |
