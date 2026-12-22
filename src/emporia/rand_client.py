@@ -341,13 +341,27 @@ def checked_beacons(sess: dict[str, Any], rec: dict[str, Any] | None, relay_base
 
     keep = {k: cache[k] for k in stored}
 
-    def sig_of(rnd: Any, read: bool = False) -> bytes:
+    at = beacon_clock.now() if now is None else now
+    kept = rec.get("unread") if isinstance(rec, dict) else None       # {round: when a spaced read last found nothing}
+    missed: dict[str, float] = kept if isinstance(kept, dict) else {}
+
+    def sig_of(rnd: Any, read: Any = False) -> bytes:
         """The checked signature of `rnd`, b"" if this client has none. `read`: when the state stores none, read the
-        round here (the relay showed a draw from it before storing it)."""
+        round here (the relay showed a draw from it before storing it). `rand_game.READ_SPACED`: the same read, asked
+        by this machine's own clock; a round that could not be read then is left alone for `READ_SPACED_S`."""
         if isinstance(rnd, bool) or not isinstance(rnd, int) or rnd < 1:
             return b""
-        if str(rnd) not in cache and read and (sig := fetch(rnd, relay_base)):
-            cache[str(rnd)] = sig
+        spaced = read == rand_game.READ_SPACED
+        last = missed.get(str(rnd))
+        wait = spaced and isinstance(last, int | float) and 0 <= at - last < rand_game.READ_SPACED_S
+        if str(rnd) not in cache and read and not wait:
+            if sig := fetch(rnd, relay_base):
+                cache[str(rnd)] = sig
+                missed.pop(str(rnd), None)
+            elif spaced:
+                missed[str(rnd)] = at
+                if isinstance(rec, dict):
+                    rec["unread"] = missed
         if str(rnd) not in cache:
             return b""
         keep[str(rnd)] = cache[str(rnd)]         # a round the game's module used: `data` carries it
@@ -357,7 +371,7 @@ def checked_beacons(sess: dict[str, Any], rec: dict[str, Any] | None, relay_base
         return {**r, "beacon_sig": cache.get(str(mine)) if mine else None,
                 **({"beacons": dict(keep)} if "beacons" in r else {})}
 
-    overlay, why = module.draw_check({**served, "rand": block()}, sig_of, beacon_clock.now() if now is None else now)
+    overlay, why = module.draw_check({**served, "rand": block()}, sig_of, at)
     return {**served, "rand": block(), **overlay}, overlay, why
 
 

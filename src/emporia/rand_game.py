@@ -122,6 +122,13 @@ def beacon_of(data: dict[str, Any], round_no: int | None) -> bytes:
     return bytes.fromhex(sig) if sig else b""
 
 
+#: What a game's `draw_check` passes as `read` to ask its client for a round the relay does not show as drawn, because
+#: this machine's own clock says it is published: read like any other, but a round that could not be read is not asked
+#: for again for `READ_SPACED_S` seconds (drand late: a table read must not wait on three dead hosts every time).
+READ_SPACED = "spaced"
+READ_SPACED_S = 30.0
+
+
 def stored_sig(data: dict[str, Any], round_no: Any) -> bytes:
     """The stored signature of `round_no`, wherever the state keeps it: under `beacons` (a draw per turn), or the
     game's own round in `beacon_sig`. b"" if absent."""

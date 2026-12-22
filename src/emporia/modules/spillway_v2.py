@@ -792,7 +792,12 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
         moves = data.get("moves") or []
         gate_round = moves[-1]["round"] if moves else rnd
         beacons = dict(r.get("beacons") or {})
-        if sig := sig_of(gate_round, read=bool(data.get("gate_ready"))):
+        sig = sig_of(gate_round, read=bool(data.get("gate_ready")))
+        if not sig and moves and clock_rounds.is_round(gate_round) and round_gate.published(gate_round, now_ts):
+            # the relay does not show the gate as drawn and this machine's clock says its round is out: read it here.
+            # What a time-out reveal rests on (B-DRAW-6) is then never a relay's to keep back
+            sig = sig_of(gate_round, read=rand_game.READ_SPACED)
+        if sig:
             beacons[str(gate_round)] = sig.hex()
         view = _view({**data, "opening": None, "rand": {**r, "beacons": beacons}})
         if view is None:
