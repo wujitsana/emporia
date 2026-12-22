@@ -340,9 +340,10 @@ def test_a_reading_too_near_the_round_signs_nothing():
 
 
 def test_the_latest_round_is_read_from_drand_and_the_clock_never_the_relay():
-    """B-COMMIT-6: `latest_round` is the later of the clock's round and drand's; drand unreadable leaves the clock's."""
+    """B-COMMIT-6: `latest_round` is the later of the clock's round and drand's (a later round of drand's only with its
+    true signature: tests/test_fast_clock.py); drand unreadable leaves the clock's."""
     now = rand.round_time(900)
-    assert rand_client.latest_round(now, get=lambda url: {"round": 905}) == 905
+    assert rand_client.latest_round(now, get=lambda url: {"round": 905}) == 900, "unsigned: it raises nothing"
     assert rand_client.latest_round(now, get=lambda url: {"round": 800}) == 900
     assert rand_client.latest_round(now, get=lambda url: (_ for _ in ()).throw(OSError("down"))) == 900
     assert rand_client.latest_round(now, get=lambda url: None) == 900

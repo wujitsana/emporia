@@ -45,7 +45,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from emporia import clock_rounds, due_rounds, game_settings, rand, rand_game, round_gate, signed_end
+from emporia import beacon_clock, clock_rounds, due_rounds, game_settings, rand, rand_game, round_gate, signed_end
 from emporia.beacon_game import Draws, Hidden, Public, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock
 from emporia.game_kit.clock import MOVE_BOUNDS
@@ -183,7 +183,8 @@ def signed_timeout_problem(signed: Any, last_round: Any, seen_round: Any = None,
     """A player's client, before its secret leaves on a move not made in time: why the move clock is not shown run out, or
     "". Only what the players signed and this machine's own beacon clock decide that it ran out: the drop after the last
     signed one is due before the round that drop named plus the rounds of the signed `move_time_limit_s`
-    (`clock_rounds.chained_due`), and this machine's clock (`rand_game.beacon_now`) reads that round as published
+    (`clock_rounds.chained_due`), and this machine's clock, held to what a checked drand signature proves
+    (`beacon_clock.proven_now`: a clock that runs ahead releases nothing early), reads that round as published
     `clock_rounds.CLIENT_MARGIN_ROUNDS` rounds ago (the band in which a relay's "is it published" can differ from this
     machine's, B-CLOCK-5: a reveal the relay refuses as early would cost this seat the rest of the play, since no drop
     follows a secret that was sent). `signed`: the settings this client signed (`game_settings.kept_settings`), None when
@@ -209,7 +210,8 @@ def signed_timeout_problem(signed: Any, last_round: Any, seen_round: Any = None,
         return "the signed settings hold no move limit a table can have"
     if not clock_rounds.is_round(last_round):
         return "the last signed drop names no drand round to count from"
-    now = rand_game.beacon_now(now_ts)
+    # (the time a secret may leave by: this machine's clock, and no later than a drand signature it checked proves)
+    now = beacon_clock.proven_now(rand_game.beacon_now(now_ts))
     if not clock_rounds.is_round(seen_round):
         seen_round = rand.round_at(now)
     if not clock_rounds.is_round(held_round):

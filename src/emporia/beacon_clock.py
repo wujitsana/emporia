@@ -173,6 +173,34 @@ def now(local: float | None = None) -> float:
     return local if proven is None else max(local, proven)
 
 
+#: `proven_now` reads a proof this near the clock as the clock's own time (the arithmetic of carrying a proof forward
+#: must not put a round that was just checked a hair before its own publication).
+PROVEN_SLACK_S = 0.001
+
+
+def proven_now(local: float | None = None, get: Callable[[str], dict | None] | None = None) -> float:
+    """The time a decision that lets a SECRET leave reads (a move not made in time, a deadline round that passed):
+    `local` (this machine's clock when None), and no later than what a checked drand signature proves (`floor`). `now`
+    corrects a clock that is slow; this is the other direction: a clock that runs ahead reads a deadline as passed
+    before it has, the secret leaves, an honest relay refuses it, and the seat has given its secret away and plays
+    no further move (audit 12-22). A round's signature cannot be made before the round is published, so by this time
+    a round is published only when this machine checked a signature of it or of a later one.
+
+    A proof that reaches the round the clock is in is used as it is; otherwise drand's newest round is read and checked first
+    (`refresh`: one request, one signature). When drand cannot be read at all the clock's own time stands, as before:
+    a machine with no way to drand must still be able to reveal, and it is the fast clock AND no drand together that
+    is left."""
+    local = _local() if local is None else local
+    if not ANCHOR:
+        return local
+    proven = floor()
+    if proven is None or rand.round_at(proven + PROVEN_SLACK_S) < rand.round_at(local):
+        if refresh(get) is None:
+            return local
+        proven = floor()
+    return local if proven is None else min(local, proven + PROVEN_SLACK_S)
+
+
 def status() -> dict[str, Any]:
     """What a relay says of its clock (`/health` `beacon_clock`): `behind_s` (proven, at the least; 0 when nothing
     shows it behind), the newest drand `round` it checked, and `read_at`, when it last compared its clock with

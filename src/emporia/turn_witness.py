@@ -226,10 +226,19 @@ def takes(get: Callable[[str], Any]) -> bool:
 
 def latest_round(now: float, get: Callable[[str], dict | None] | None = None) -> int:
     """THE reading a witness's `seen` (and the closed-table confirmation's) is made of: the newest drand round this
-    machine can read at `now`: the later of the round its own (beacon-corrected) clock is in and the round drand itself
-    answers as its latest. Asked of drand, never of the relay. Every source can only raise the answer, and a higher
-    reading is the safe direction (it covers less), so nothing here needs a signature check; drand unreadable leaves
-    the clock's."""
+    machine can read at `now`. The round its own (beacon-corrected) clock is in, held against the round drand itself
+    answers as its latest (asked of drand, never of the relay):
+
+    * drand's round is later: it is the reading only when its signature verifies (`beacon.verify`, which also proves
+      the time to the beacon clock). An answer with no true signature raises nothing: a round nobody published cannot
+      be read, and a relay refuses a witness that names one.
+    * the clock's round is later, by more than a relay tolerates (`round_gate.WITNESS_SLACK_ROUNDS`) and no more than a
+      signed time may be ahead at all (`rand.MAX_RELAY_AHEAD_ROUNDS`): this machine's clock runs ahead, and the reading
+      is drand's round plus that tolerance. Named by the clock alone, every act of this seat was refused as "read
+      ahead" and it lost its games on the clock (audit 12-22). An answer further behind than that is a stale one and
+      is not believed over the clock.
+
+    drand unreadable leaves the clock's round."""
     from emporia import beacon
     latest = rand.round_at(now)
     get = get or beacon.http_get
@@ -239,8 +248,15 @@ def latest_round(now: float, get: Callable[[str], dict | None] | None = None) ->
         except Exception:  # noqa: BLE001 - an unreadable host is the next one, or the clock's own reading
             continue
         got = d.get("round") if isinstance(d, dict) else None
-        if isinstance(got, int) and not isinstance(got, bool) and got > 0:
-            return max(latest, got)
+        if not is_round(got):
+            continue
+        if got > latest:
+            if beacon.verify(got, str(d.get("signature") or "")):
+                return got
+            continue
+        if round_gate.WITNESS_SLACK_ROUNDS < latest - got <= rand.MAX_RELAY_AHEAD_ROUNDS:
+            return got + round_gate.WITNESS_SLACK_ROUNDS
+        return latest
     return latest
 
 

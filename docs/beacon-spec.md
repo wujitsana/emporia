@@ -424,8 +424,12 @@ round covers nothing) reads "unverified" too.
   seal in an earlier round nobody opened names a draw that was public before the reveal, so no seat's read covers it
   and it reads "unverified" (B-WITNESS-3); a late seal in the last round, when nobody opened in it, changes no score
   but its own seat's, which no other seat's target enters. Each of these the relay could log with no secret sent, with
-  the same reading. Residual: a client clock that runs ahead of drand releases the secret that much before a deadline
-  (the beacon clock corrects only a slow clock).
+  the same reading. The deadline has passed when this machine's clock says so AND a drand signature it checked shows
+  the round (`beacon_clock.proven_now`: drand's newest round is read and checked when no proof reaches the clock's
+  round), in Tesseract v2 and in Spillway v2 alike, so a clock that runs ahead releases nothing early
+  (`tests/test_fast_clock.py`). Residual: a clock that runs ahead on a machine that cannot read drand at all releases
+  the secret that much before a deadline (the clock's word stands there, so that a machine with no way to drand can
+  still reveal), and a secret once put into a reveal ends that seat's moves whatever the relay answers.
 - **Why a Spillway v2 move not made in time releases the secret:** past that round a drop is late whether or not the
   secret is out. An honest relay refuses it (B-DUE-1); a relay that takes it can call it on time only by a hold it
   states itself, and an act or an end resting on a hold reads "unverified", never "ok". The seat sends no drop after
@@ -1326,7 +1330,10 @@ change a verdict, never a draw or a result.
 
 ### B-WITNESS-3
 - **Rule:** `seen` is the newest drand round the signer could read when it FIRST read that head (`latest_round`: the later
-  of its beacon-corrected clock's round and drand's own latest), `sights` the earlier heads it read since its last act
+  of its beacon-corrected clock's round and drand's own latest; drand's counts as later only with its true signature,
+  and a clock more than the relay's tolerance and at most `rand.MAX_RELAY_AHEAD_ROUNDS` ahead of drand's answer reads
+  as that answer plus the tolerance, `round_gate.WITNESS_SLACK_ROUNDS`, so a machine whose clock runs ahead is not
+  refused on every act), `sights` the earlier heads it read since its last act
   with the round of each. One margin: `seen` covers a round R when `seen + MARGIN_ROUNDS < R` (1). A move that names R
   (a drop's or a seal's `round`; Tesseract v2's seals and opens: their round of play's draw round) is covered when a
   later act by ANOTHER seat has a head at or after it and a `seen` that covers R; otherwise the record reads
@@ -1334,7 +1341,10 @@ change a verdict, never a draw or a result.
 - **Enforced by:** client, verifier.
 - **Code:** `turn_witness.py` (`latest_round`, `covers`, `read`), `beacon_game.py` (`witness_named`),
   `modules/tesseract.py` (`TesseractModuleV2.witness_named`).
-- **Status:** holds. Residual: a seat that never looks between a move and its round covers nothing.
+- **Status:** holds. Residual: a seat that never looks between a move and its round covers nothing. Residual (2.1.3):
+  a drand host that serves THIS seat a stale newest round (up to two minutes old, a true round) lowers its `seen` by
+  that much, so its witness can cover a round it read after; the relay cannot do this (it is never asked).
+  `tests/test_fast_clock.py`.
 
 ### B-WITNESS-4
 - **Rule:** An act whose own `seen` has reached the round it names was named after it could be known: FAIL. A Tesseract

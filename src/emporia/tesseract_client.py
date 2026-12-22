@@ -21,7 +21,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any
 
-from emporia import commit_reveal, game_settings, rand_client, rand_moves, signed_end
+from emporia import beacon_clock, commit_reveal, game_settings, rand_client, rand_moves, signed_end
 from emporia.game_kit import leavers
 from emporia.rand_game import session_data
 from emporia.modules import tesseract as T
@@ -150,7 +150,8 @@ class Table:
         clock reads the round as published; nothing else is asked (not when this client first saw the phase, nor that
         it was looking at all). So a relay cannot close a phase early, and a seat cannot be shown silent before its
         time is up; what a relay working with that seat can still log afterwards is a late act, which the secret does
-        not help (`T.signed_flow`). The one thing this rests on is this machine's clock not running ahead of drand.
+        not help (`T.signed_flow`). The time read is this machine's clock held to what a checked drand signature proves
+        (`beacon_clock.proven_now`), so a clock that runs ahead releases nothing early while drand can be read.
         v1: the deadline is the relay's time, so the phase must be one this client watched run out on its own clock
         (`_watch`); a phase it never saw open stays the relay's word and gets no secret."""
         def fetch(path: str) -> Any:
@@ -165,8 +166,10 @@ class Table:
         if why:
             return signed_end.refusal(why)
         try:
+            # (v2: a deadline round has passed when a checked drand signature shows it, never by a clock that runs ahead)
+            at = beacon_clock.proven_now(self._now()) if T.is_v2(data) else self._now()
             fl, limit_signed = T.signed_flow(data, seats, signed_end.commitments(sess),
-                                             game_settings.kept_settings(rec, sess.get("config")), self._now())
+                                             game_settings.kept_settings(rec, sess.get("config")), at)
         except (KeyError, ValueError, TypeError):
             return signed_end.refusal("the rounds cannot be read from the signed commitments and this table's state")
         if fl["phase"] != "secrets":

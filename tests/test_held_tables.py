@@ -3,6 +3,8 @@ and signs a lapse for a game the clock ended against its agent (B-DUE-4). The br
 is sent over a network."""
 from __future__ import annotations
 
+import contextlib
+
 import pytest
 from emporia import autoreveal
 from emporia.mcp_tools import sessions as tools
@@ -107,7 +109,13 @@ def test_a_held_table_of_the_list_is_read_whole_so_its_hand_over_can_sign_its_pl
     monkeypatch.setattr(tools.ms, "_bearer_request", request)
     monkeypatch.setattr(tools, "_relay_says", lambda base, aid, flag: True)
     monkeypatch.setattr(tools, "_PROOFS_SENT", set())
-    monkeypatch.setattr(turn_witness, "latest_round", lambda now=None: 80)
+    monkeypatch.setattr(turn_witness, "latest_round", lambda now=None, get=None: 80)
+    kept: dict = {}
+
+    @contextlib.contextmanager
+    def record():
+        yield kept
+    monkeypatch.setattr(tools, "_rand_store", lambda aid, sid: record)      # the secret record, in memory here
     from emporia import beacon
     monkeypatch.setattr(beacon, "fetch", lambda rnd, get: reached.append(("drand", rnd)))      # None: nothing is sent on
     assert tools._hand_over_held("me") == 0
