@@ -4,12 +4,11 @@ so the file is named `test_guard_parse_*` and the corpus harvest (`tests/test_ke
 from __future__ import annotations
 
 import random
-import gc
-import time
 
 import pytest
 from tests.helpers import shell_show
 from tests.helpers.plugin import PLUGIN, load_plugin_module
+from tests.helpers.timing import best
 
 sa = load_plugin_module("shell_ast", "emporia_shell_ast_test")
 
@@ -166,23 +165,7 @@ def test_posix_split_is_shlex():
         sa.posix_split("a 'b")
 
 
-# -- linear time (the method of test_key_guard_linear_time: the input doubles, the time at most doubles, plus noise) -------
-def _best(fn, times=3):
-    """The best of a few runs, with the collector paused (a long suite's heap made a gen-2 pass land in one size and fail it)."""
-    took = []
-    was = gc.isenabled()
-    gc.collect()
-    gc.disable()
-    try:
-        for _ in range(times):
-            start = time.perf_counter()
-            fn()
-            took.append(time.perf_counter() - start)
-    finally:
-        if was:
-            gc.enable()
-    return min(took)
-
+# -- linear time (the input doubles, the CPU time at most doubles, plus noise: helpers.timing) -------
 
 SHAPES = {
     "statements": lambda n: "echo emporia a; " * (n // 16),
@@ -205,7 +188,7 @@ SHAPES = {
 def test_the_parser_reads_in_linear_time(name):
     make = SHAPES[name]
     sizes = (25_000, 50_000, 100_000)
-    took = [_best(lambda n=n: sa.parse(make(n))) for n in sizes]
+    took = [best(lambda n=n: sa.parse(make(n))) for n in sizes]
     assert took[2] < 1.0, took
     for small, large in zip(took, took[1:], strict=False):
         assert large < 2.8 * small + 0.05, (name, took)

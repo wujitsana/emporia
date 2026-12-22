@@ -3,11 +3,11 @@
 argument the walk cannot follow falls back to the strings of the code; code that does not parse is flagged, never allowed."""
 from __future__ import annotations
 
-import time
 
 import pytest
 from tests.helpers import calls_show
 from tests.helpers.plugin import load_plugin_module
+from tests.helpers.timing import best
 
 pr = load_plugin_module("py_read", "emporia_py_read_test")
 gc = load_plugin_module("guard_calls", "emporia_guard_calls_py_test")
@@ -99,13 +99,8 @@ def test_unparsed_code_is_scanned_as_text():
 
 
 def test_python_reading_is_linear():
-    def best(n):
+    def cost(n):
         code = "import os\n" + "os.system('emporia a')\n" * (n // 22)
-        took = []
-        for _ in range(3):
-            start = time.perf_counter()
-            pr.read(code, HOMES)
-            took.append(time.perf_counter() - start)
-        return min(took)
-    a, b, c = best(25_000), best(50_000), best(100_000)
+        return best(lambda: pr.read(code, HOMES))
+    a, b, c = cost(25_000), cost(50_000), cost(100_000)
     assert c < 2.0 and b < 2.8 * a + 0.05 and c < 2.8 * b + 0.05, (a, b, c)

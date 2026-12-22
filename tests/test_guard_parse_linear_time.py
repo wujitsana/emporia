@@ -9,24 +9,15 @@ Each case also holds what the guard still answers at the base size, where the sh
 """
 from __future__ import annotations
 
-import time
 
 import pytest
 from tests.helpers.plugin import load_plugin_module
+from tests.helpers.timing import best
 
 guard = load_plugin_module("key_guard", "emporia_linear_key_guard")
 
 RATIO = 6.0
 BASE = 400
-
-
-def best(fn, times: int = 3) -> float:
-    took = []
-    for _ in range(times):
-        start = time.perf_counter()
-        fn()
-        took.append(time.perf_counter() - start)
-    return min(took)
 
 
 def action(tool: str, args: dict) -> str | None:

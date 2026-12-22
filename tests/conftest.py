@@ -341,8 +341,8 @@ def _no_outbound(self, address, *args, **kwargs):
 
 
 def pytest_collection_modifyitems(config, items):
-    """`EMPORIA_TEST_SHARD=k/n` (CI): keep the test files whose place in the sorted list of collected files is k mod n, so
-    n jobs run the whole suite between them, each in a process of its own. What is collected stays pyproject.toml's
+    """`EMPORIA_TEST_SHARD=k/n` (CI): keep the test files dealt to part k (`helpers.shards.deal`: the slow files spread by time,
+    the rest by place in the sorted list), so n jobs run the whole suite between them, each in a process of its own. What is collected stays pyproject.toml's
     `testpaths`: a new file is in some shard by construction. Unset, every test runs."""
     spec = os.environ.get("EMPORIA_TEST_SHARD", "").strip()
     if not spec:
@@ -350,8 +350,8 @@ def pytest_collection_modifyitems(config, items):
     k, n = (int(x) for x in spec.split("/"))
     if not 0 <= k < n:
         raise pytest.UsageError(f"EMPORIA_TEST_SHARD={spec!r}: k/n with 0 <= k < n")
-    files = sorted({item.nodeid.split("::")[0] for item in items})
-    mine = {f for i, f in enumerate(files) if i % n == k}
+    from tests.helpers.shards import deal
+    mine = {f for f, part in deal([item.nodeid.split("::")[0] for item in items], n).items() if part == k}
     keep = [item for item in items if item.nodeid.split("::")[0] in mine]
     gone = [item for item in items if item.nodeid.split("::")[0] not in mine]
     if gone:
