@@ -194,7 +194,7 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
             if module.REPLAY_WITH_RAND:     # a draw per turn: the log is replayed on the stored beacons
                 note(*(("replay", UNCHECKED, partial) if unchecked else _replay_rand(replayer, session, played)))
         else:
-            note(*(("verdict", UNCHECKED, partial) if unchecked else _replay(replayer, session, played, relay_verdict)))
+            note(*(("verdict", UNCHECKED, partial) if unchecked else _replay(replayer, session, played, relay_verdict, log)))
 
     failed = [f for f in findings if f["status"] == FAIL]
     # a void every seat signed (B-LOST-7) has no result left that is the relay's word: the draws' check is its result check
@@ -418,8 +418,16 @@ def clock_end_finding(module, state: dict[str, Any], declared: dict[str, Any] | 
     return None
 
 
+def _names_now(session: dict[str, Any], log: list[dict[str, Any]]) -> dict[str, str]:
+    """`{the name a move was logged under: its player's name now}` for each player renamed since: the stored board keeps the
+    old name, the seats and the replay have the new one."""
+    seats = beacon_game.seats_by_stable_id(session)
+    return {str(e["sender"]): now for e in log if isinstance(e, dict) and e.get("sender")
+            and (now := seats.get(str(e.get("stable_id") or ""))) and now != e["sender"]}
+
+
 def _replay(module, session: dict[str, Any], entries: list[dict[str, Any]],
-            relay_verdict: dict[str, Any] | None) -> tuple[str, str, str]:
+            relay_verdict: dict[str, Any] | None, log: list[dict[str, Any]] | None = None) -> tuple[str, str, str]:
     # a draw from a round named at creation (dealt Blotto's weights) starts with the signature the game drew from
     # (`beacon_game.check_record` checks the signature)
     state = beacon_game.replay_start(module, session)
@@ -434,9 +442,11 @@ def _replay(module, session: dict[str, Any], entries: list[dict[str, Any]],
         state = res.new_state
         if res.artifacts and isinstance(res.artifacts.get("result"), dict):
             outcome = res.artifacts["result"]
-    # the board a reader is shown is the one the signed moves give (B-REPLAY-3), as for a game that draws (`_replay_rand`)
-    stored = (session.get("state") or {}).get("data")
-    if getattr(module, "KIND", "game") == "game" and isinstance(stored, dict) and _without_times(state.data) != _without_times(stored):
+    # the board a reader is shown is the one the signed moves give (B-REPLAY-3), as for a game that draws (`_replay_rand`).
+    # A set play's board is its moves' alone; a deal, a research table or a review stamps its own clock into its state
+    # (`deadline`, `timestamp`), so a replay never gives that back and it is not asked to
+    stored = beacon_game.renamed((session.get("state") or {}).get("data"), _names_now(session, log or []))
+    if getattr(module, "QUEST_KIND", None) and isinstance(stored, dict) and _without_times(state.data) != _without_times(stored):
         return "verdict", FAIL, "replaying the signed moves does not give the board the relay stored"
     if relay_verdict is None:
         return "verdict", UNCHECKED, "the relay has not declared a result"

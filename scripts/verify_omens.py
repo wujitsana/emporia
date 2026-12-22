@@ -224,7 +224,9 @@ def check_copy(row: dict[str, Any], get: Callable[[str], dict], kept: list[dict[
     for r in records:
         if not isinstance(r.get("log"), int) or r["log"] >= state["size"]:
             continue
-        if (why := log_days.in_log_under(get, state, r["log"])):
+        # the entry proven under the copy's root is this very post, not another the relay had at that index before the round
+        kind, _, ident = str(r["ref"]).partition(":")
+        if (why := log_days.in_log_under(get, state, r["log"], want={"kind": kind, f"{kind}_id": ident})):
             bad.append(f"{day}: {r['ref']} is not in the log the outside copy holds: {why}")
         else:
             covered += 1

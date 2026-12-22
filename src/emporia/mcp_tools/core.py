@@ -156,9 +156,6 @@ BOT_FINGERPRINTS: list[str] = [
 DB_PATH = Path(env("DB_PATH", "~/.hermes/emporia.sqlite3")).expanduser()
 
 
-LOG_DIR.mkdir(parents=True, exist_ok=True)
-
-
 def _ask_operator(message: str, title: str = "Approve this payment") -> bool | None:
     """P166: ask the operator yes/no from inside a tool call — an MCP
     elicitation, which Hermes routes to its approval prompts (Telegram, Slack,

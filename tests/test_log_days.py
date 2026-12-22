@@ -49,7 +49,7 @@ def test_every_planned_moment_is_in_the_window_and_leaves_room_for_the_later_tri
 def state(size: int = 12, at: float | None = None) -> dict:
     relay = S.Relay()
     for i in range(size):
-        relay.append({"kind": "post", "id": f"p{i}"}, S.round_t() - 9000 + i)
+        relay.append({"kind": "post", "post_id": f"p{i}"}, S.round_t() - 9000 + i)
     return relay.sign_state(at if at is not None else field.closes_at(DAY) + 40)
 
 
@@ -250,7 +250,7 @@ def made_up_after_the_round(relay: S.Relay, day: str = DAY, n: int = 40) -> None
 def quiet_relay() -> S.Relay:
     relay = S.Relay()
     for i in range(5):
-        relay.append({"kind": "post", "id": f"p{i}", "is_deleted": False}, S.round_t() - 30_000 + i)
+        relay.append({"kind": "post", "post_id": f"p{i}", "is_deleted": False}, S.round_t() - 30_000 + i)
     relay.sign_state(S.round_t() - 20_000)
     return relay
 
@@ -329,7 +329,7 @@ def uncovered_day(relay: S.Relay, n: int = 4, day: str = DAY) -> None:
     relay.batch(day, made, field.closes_at(day) + 30)
     relay.tally(day, sig, [], cut)
     relay.rows[day]["note"] = f"{n} sealed intention(s) were not covered by a signed log state before the round"
-    relay.append({"kind": "post", "id": "later", "is_deleted": False}, S.round_t(day) + 500)
+    relay.append({"kind": "post", "post_id": "later", "is_deleted": False}, S.round_t(day) + 500)
     relay.sign_state(S.round_t(day) + 501)
 
 
@@ -386,7 +386,7 @@ def omen_day(relay: S.Relay, day: str = DAY) -> None:
         k += 1
     posts = [(i, r) for i, r in enumerate(relay.log) if r.get("kind") == "post"]
     cut = relay.latest()["size"]
-    units = sorted(({"unit": "u" + hashlib.sha256(r["id"].encode()).hexdigest()[:10],
+    units = sorted(({"unit": "u" + hashlib.sha256(r["post_id"].encode()).hexdigest()[:10],
                      "records": [{"ref": f"post:{r['id']}", "log": i}]} for i, r in posts), key=lambda u: u["unit"])
     window = {"cut": cut, "units": units}
     u = units[VO.pick(S.RELAY, "omens:v1:unit", sig, len(units))]
@@ -405,7 +405,7 @@ def omen_run(relay, files=()):
 def test_an_omens_window_is_held_against_a_kept_copy_and_a_missing_copy_is_said(tmp_path):
     relay = quiet_relay()
     copy = relay.copy_now(DAY, log_days.window(DAY)[0] + 400)
-    relay.append({"kind": "post", "id": "late", "is_deleted": False}, S.round_t() - 100)      # an honest late post
+    relay.append({"kind": "post", "post_id": "late", "is_deleted": False}, S.round_t() - 100)      # an honest late post
     relay.sign_state(S.round_t() - 90)
     omen_day(relay)
     rep = omen_run(relay)
@@ -424,8 +424,19 @@ def test_an_omens_window_over_a_log_a_keeper_never_saw_is_caught(tmp_path):
     copy = relay.copy_now(DAY, log_days.window(DAY)[0] + 400)
     other = S.Relay(relay.priv)                                    # after the round: other posts under the same key
     for i in range(5):
-        other.append({"kind": "post", "id": f"q{i}", "is_deleted": False}, S.round_t() - 30_000 + i)
+        other.append({"kind": "post", "post_id": f"q{i}", "is_deleted": False}, S.round_t() - 30_000 + i)
     other.sign_state(S.round_t() - 20_000)
     omen_day(other)
     rep = omen_run(other, [S.kept_file(tmp_path, URL, copy)])
     assert not rep["ok"] and any("two histories of one log" in p for p in rep["problems"])
+
+
+def test_a_window_drawn_from_another_post_than_the_copy_holds_at_that_index_is_caught(tmp_path):
+    """The relay rewrites one entry after the round and answers its index two ways: the new post for the window, the old one,
+    with its true proof, when the copy is checked. The proof alone said "it was in the log then"."""
+    import verify_omens as VO
+    relay = quiet_relay()
+    copy = relay.copy_now(DAY, log_days.window(DAY)[0] + 400)
+    row = {"day": DAY, "window": {"units": [{"unit": "u", "records": [{"ref": "post:chosen_later", "log": 0}]}]}}
+    line, bad = VO.check_copy(row, relay.get, log_days.records([S.kept_file(tmp_path, URL, copy)]), [relay.key])
+    assert bad and "DOES NOT COVER" in line, line

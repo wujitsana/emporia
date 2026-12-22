@@ -2231,8 +2231,13 @@ def trusted_relay_keys(relay: str, current: str | None, history: list[dict[str, 
     later without its declaration cannot drop it."""
     path = _kd() / "relay_pins.json"
     gpath = _kd() / "relay_guardians.json"
-    pins = json.loads(path.read_text()) if path.exists() else {}
-    known = json.loads(gpath.read_text()) if gpath.exists() else {}
+
+    def _kept(p: Path) -> dict:
+        try:        # (`exists()` answers False for a folder that cannot be read now, and saving would then replace every pin)
+            return json.loads(p.read_text())
+        except FileNotFoundError:
+            return {}
+    pins, known = _kept(path), _kept(gpath)
     pinned = pins.get(relay)
 
     def _write(p: Path, data: dict) -> None:

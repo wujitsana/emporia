@@ -23,11 +23,12 @@ coding agent, `1.0.4` of Hermes), which says nothing about the Emporia it speaks
 A database that is there and cannot be read is not "no agents": the report says `unread`, the command prints why and exits
 non-zero with no machine line, and the update stops (`relay_update`: an unreadable answer stops it).
 """
+# ruff: noqa: UP017 - a service relay's update runs this on the host's own python3 (3.9 and newer): `datetime.UTC` is not there
 from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 MARK = "COMPAT-JSON "          # the line `emporia relay compat` prints for the update to read back
@@ -102,7 +103,7 @@ def report(db: Path, oldest: str = "", now: datetime | None = None) -> dict:
     floor = _key(oldest) or ()
     out: dict = {"oldest_supported": oldest, "total": 0, "unknown": 0, "older": 0, "by_version": {}, "older_versions": {},
                  "window_days": ACTIVE_DAYS, "quiet": 0, "older_quiet": 0, "older_quiet_versions": {}}
-    since = ((now or datetime.now(UTC)) - timedelta(days=ACTIVE_DAYS)).isoformat()
+    since = ((now or datetime.now(timezone.utc)) - timedelta(days=ACTIVE_DAYS)).isoformat()
     if not Path(db).exists():
         return out
     uri = f"file:{Path(db).as_posix()}?mode=ro"

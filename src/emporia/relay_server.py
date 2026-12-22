@@ -1748,6 +1748,9 @@ async def lifespan(app: FastAPI):
     _hold_the_database()
     init_db()
     _disk_at_start()
+    from emporia import session_audit
+    if why := session_audit.unwritable():       # no game could be played, and every older one would read as having no moves
+        raise SystemExit(f"emporia: {why}: the relay does not start. Set EMPORIA_AUDIT_DIR to a folder it may write.")
     from emporia import allowance, beacon_resettle, house_topics
     await _end_priced_deals()
     beacon_resettle.at_start()     # 2.1.1: once per database, an earlier beacon void gets its end stored

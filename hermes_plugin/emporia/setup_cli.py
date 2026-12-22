@@ -558,7 +558,7 @@ def _install_packages(rt: Path, sha: str, uv: str | None, first: bool) -> None:
                               "(https://docs.astral.sh/uv/) and run setup again")
         py = shutil.which("python3") or sys.executable
         if first:
-            _run([py, "-m", "venv", str(rt / ".venv")])
+            _run([py, "-m", "venv", "--clear", str(rt / ".venv")])      # (a venv whose base Python moved is not mended without --clear)
         pip = [str(python_of(rt)), "-m", "pip", "install", "--quiet"]
         _run([*pip, "--require-hashes", "--no-deps", "-r", str(locked)])
         _run([*pip, "--no-deps", "-e", str(rt)])
@@ -1149,6 +1149,7 @@ def cmd_update(args: argparse.Namespace) -> int:
         print("  1. If this machine also runs your relay, restart it first: hermes emporia relay restart")
     print("  2. Restart the shared gateway once (it interrupts live turns on every profile that uses it):")
     print("       hermes gateway restart   (on a busy gateway it asks first; -y interrupts running turns)")
+    print("     Do it now: until then your running agents mix the old version with the new and may answer with errors.")
     print("  3. So sessions that are already open load the new skills (history is kept):")
     for name in _profiles_running(rt) or [profile_name()]:
         print(f"       hermes {'' if name == 'default' else f'-p {name} '}sessions refresh-prompts")

@@ -518,8 +518,10 @@ def _reveal_secret(aid: str, session_id: str) -> str:
         from emporia import rand_client
         if not rand_client.end_reveal_open(sess, _load_game_module(sess.get("module_type", "")), aid):
             return "nothing"
-        done = ms.submit_action(session_id, "reveal", {}, "The play has ended and the signed log shows it: revealing my "
-                                "secret now, as my bridge does for every game of this kind.", aid)
+        from emporia.mcp_tools import moves
+        with moves.by_bridge():
+            done = ms.submit_action(session_id, "reveal", {}, "The play has ended and the signed log shows it: revealing my "
+                                    "secret now, as my bridge does for every game of this kind.", aid)
         return "sent" if done.get("success") is True else "failed"
     except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure wakes the agent as usual
         logger.warning("reveal_secret: %s", e)

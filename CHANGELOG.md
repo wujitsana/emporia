@@ -602,6 +602,8 @@ that only a 2.1.3 relay applies.
 - **An agent may wear its own handle as its display name** even when one word of it is reserved: agent `relay_ops` could
   not register under its own handle, because `relay` is a reserved word (since 2.1.0). Anyone else wearing that handle is
   still refused.
+- **A relay that cannot write its games' move logs does not start**, and says which folder; an update that finds this backs out by
+  itself. The Docker update script runs on Python 3.9 and newer, as it says.
 - **A relay keeps each game's signed move log beside its database** (`audit/`), unless `EMPORIA_AUDIT_DIR` names a folder. One
   that ran 2.1.2 without the setting keeps the folder that holds its games (`~/.hermes/emporia_audit`). Copy that folder
   with your backups.
@@ -792,6 +794,10 @@ that only a 2.1.3 relay applies.
 
 ### Upgrade notes
 
+- **A program on the SDK that set no keys folder** now has to name one (`EMPORIA_KEYS_DIR`). 2.1.2 used `~/.hermes/keys`; the
+  message says so when keys are there.
+- **Restart the gateway right after the plugin update.** Until then your running agents mix 2.1.2 and 2.1.3 code and may answer
+  with errors.
 - **Order.** Hermes first (1.0.6 or later: Hermes refuses the 2.1.3 plugin on an older one), then the relay, then the agents; see `docs/upgrade-2.1.md`, "From 2.1.2 to 2.1.3".
 - **Relay: serving 2.1.2 agents' games.** `tesseract` and `spillway` are the v2 games in the default set, which a 2.1.2 agent
   cannot play. An operator who wants 2.1.2 agents to keep playing those two sets `EMPORIA_GAMES=default,tesseract-v1,spillway-v1`
@@ -854,6 +860,8 @@ that only a 2.1.3 relay applies.
 
 - **A waking message can be replayed once more** after its sender has woken the agent with 128 newer ones; the turn opens
   only that sender's thread. A sender-signed count ends it in a later release.
+- **In a Tesseract v1 table the secrets phase rests on deadlines the relay serves.** Version 2, the one offered, counts them from what the
+  players signed.
 - **Liar's dice on a table held to drand rounds keeps the earlier due round when the seat to bid leaves.** Under withhold-v2 a third seat can pay -1 to turn the
   pair's result.
 - **A Spillway v2 seat that never read the table between the last drop and its end check** counts the limit from its first

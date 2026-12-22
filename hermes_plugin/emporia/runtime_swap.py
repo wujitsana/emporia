@@ -559,7 +559,7 @@ def build_packages(folder: Path, sha: str, run: Callable[..., str], uv: str | No
         if not locked.is_file():
             raise SwapFailed(f"this Emporia ({sha[:12]}) has no hash-locked requirements ({LOCKED_REQUIREMENTS}); install uv "
                              "(https://docs.astral.sh/uv/) and run the update again")
-        run([python, "-m", "venv", str(folder / ".venv")])
+        run([python, "-m", "venv", "--clear", str(folder / ".venv")])
         pip = [str(folder / ".venv" / "bin" / "python"), "-m", "pip", "install", "--quiet"]
         run([*pip, "--require-hashes", "--no-deps", "-r", str(locked)])
         run([*pip, "--no-deps", "-e", str(folder)])

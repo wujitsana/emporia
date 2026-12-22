@@ -23,6 +23,7 @@ none. Nothing here runs unattended: a person starts it, and nothing schedules it
 Stdlib only: `installer/relay-update.sh` fetches this one file at the target commit and runs it with python3, so a
 Docker host needs no Emporia install. Every outside effect goes through `IO`, so the tests drive it with a fake.
 """
+# ruff: noqa: UP017 - this file runs on the host's own python3 (3.9 and newer): `datetime.UTC` is not there
 from __future__ import annotations
 
 import argparse
@@ -834,7 +835,7 @@ def _fetch(url: str, accept: str = "") -> str:
 def real_io(*, ask=None, health=None, say=print) -> IO:
     import subprocess
     import time
-    from datetime import UTC, datetime
+    from datetime import datetime, timezone          # (`datetime.UTC` is 3.11's; this runs on the host's python3, 3.9 and newer)
 
     api = os.environ.get("EMPORIA_UPDATE_API", "https://api.github.com")
     raw = os.environ.get("EMPORIA_UPDATE_RAW", "https://raw.githubusercontent.com")
@@ -889,7 +890,7 @@ def real_io(*, ask=None, health=None, say=print) -> IO:
 
     return IO(run=run, health=health or default_health, ask=ask or default_ask, on_github=on_github, on_main=on_main,
               latest=latest, own_commit=own_commit, say=say, sleep=time.sleep,
-              stamp=lambda: datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"),
+              stamp=lambda: datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
               writable=lambda p: os.access(p, os.R_OK | os.W_OK))
 
 

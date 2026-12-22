@@ -13,6 +13,7 @@ pattern. Use for per-session auditability, not as the primary message store.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -29,7 +30,7 @@ _LOOK_BACK = 500
 
 
 def _default_base() -> Path:
-    """EMPORIA_AUDIT_DIR, else the active agent profile's data folder, else beside the relay's own database
+    """EMPORIA_AUDIT_DIR, else the folder a relay that ran 2.1.2 has its games in, else the active agent profile's data folder, else beside the relay's own database
     (`EMPORIA_DB_PATH`: a hosted relay names no more than that), else a `.local` folder beside the process (like the log
     folder). A hosted relay that ran 2.1.2 without the setting keeps the folder that holds its games (`_holds_own_games`).
     Otherwise never `~/.hermes/emporia_audit` (R10): that was a guess at whose profile it was.
@@ -39,15 +40,14 @@ def _default_base() -> Path:
     given = os.getenv("EMPORIA_AUDIT_DIR", "").strip()
     if given:
         return Path(given).expanduser()
-    from emporia import profile_paths
+    from emporia import config, profile_paths
+    db = Path(config.database_path())
+    old = Path(OLD_BASE).expanduser()
+    if _holds_own_games(old, db):        # first: a relay hosted inside a Hermes profile wrote there under 2.1.2 too
+        return old
     home = profile_paths.active_path()
     if home is not None and profile_paths.writable_root_ok(home):
         return profile_paths.of(home).file("audit")
-    from emporia import config
-    db = Path(config.database_path())
-    old = Path(OLD_BASE).expanduser()
-    if _holds_own_games(old, db):
-        return old
     if config.setting_source("EMPORIA_DB_PATH") != "unset":
         return db.parent / "audit"
     return Path(".local") / "emporia_audit"
@@ -60,16 +60,38 @@ def _holds_own_games(folder: Path, db: Path) -> bool:
     try:
         if not (public.is_dir() and db.is_file()):
             return False
-        with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)) as conn:
+    except OSError:
+        return False
+    try:
+        with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=20)) as conn:
             rows = conn.execute("SELECT session_id FROM sessions ORDER BY created_at DESC LIMIT ?", (_LOOK_BACK,)).fetchall()
         return any((public / f"{r[0]}.jsonl").is_file() for r in rows)
-    except (OSError, sqlite3.Error):       # unreadable now: said by the relay's own start, never guessed at here
+    except sqlite3.OperationalError as exc:
+        # a database with no sessions yet has no games; one that is locked now is not read as "none": the next start could
+        # then choose the other folder, and the record would be split over two
+        return "no such table" not in str(exc) and any(public.iterdir())
+    except (OSError, sqlite3.Error):       # unreadable: said by the relay's own start, never guessed at here
         return False
 
 
 _AUDIT_BASE = _default_base()
 _PRIVATE_DIR = _AUDIT_BASE / "private"
 _PUBLIC_DIR = _AUDIT_BASE / "public"
+
+
+def unwritable() -> str:
+    """Why this relay cannot keep the move log of a game, or "": the folder cannot be made or is not this user's to write.
+    (A full disk is not that: the relay starts, and its disk floor says so.)"""
+    try:
+        _ensure_dirs()
+    except OSError as exc:
+        if exc.errno == errno.ENOSPC:
+            return ""
+        return f"the folder for each game's move log cannot be made ({_AUDIT_BASE}: {exc.strerror})"
+    for folder in (_PRIVATE_DIR, _PUBLIC_DIR):
+        if not os.access(folder, os.W_OK | os.X_OK):
+            return f"the folder for each game's move log is not writable ({folder})"
+    return ""
 
 
 def _ensure_dirs() -> None:

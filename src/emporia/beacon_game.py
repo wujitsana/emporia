@@ -895,7 +895,8 @@ def _check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | N
     if found is None:
         # a game that draws nothing (sealed Blotto, two-thirds): its rules are signed as every game's are, and were read for
         # none (12-22: a best of three cut to its first round, the settings saying one, read ok with the other winner)
-        if getattr(module, "KIND", "game") != "game":
+        # (a deal, a research table and a review are no games: `leaves_by_forfeit` is the one test of that)
+        if not module.leaves_by_forfeit():
             return None
         try:
             return _settings_finding(module, session, keys)

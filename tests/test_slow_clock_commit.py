@@ -61,3 +61,18 @@ def test_the_comparison_is_made_once_a_minute_and_never_raises(beacon_chain, mon
     beacon_clock.compared()
     local = beacon_chain.wall()
     assert _commit(local)["beacon_round"] == rand.round_at(local) + rand.CLIENT_LEAD_ROUNDS, "drand out of reach: the clock's own round"
+
+
+def test_a_signature_checked_a_moment_ago_does_not_stand_in_for_the_comparison(beacon_chain):
+    """Reading any finished game checks an old round's signature: that says nothing of the clock now."""
+    from emporia import beacon, beacon_clock
+    beacon_clock.reset()
+    old = beacon_chain.round() - 200
+    assert beacon.verify(old, beacon_chain.sig(old))
+    asked = []
+
+    def spy(url, *a, **k):
+        asked.append(url)
+        return None
+    beacon_clock.compared(spy)
+    assert asked, "drand is asked although a signature was checked a moment ago"

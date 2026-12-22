@@ -243,6 +243,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         self.agent_id = agent_id
         self.public_key_hex = public_key_hex
         self.profile_id = profile_id or agent_id
+        self._later_tasks: set[asyncio.Task] = set()     # steps tried again beside the listener (`_reveal_later`)
         self._listening = 0        # running `listen_agent` loops: a table made or joined meanwhile is confirmed by them
         self._http: httpx.AsyncClient | None = None
         self._timeout = timeout
@@ -3211,7 +3212,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             if isinstance(msg, dict) and msg.get("type") == "your_turn" and msg.get("reveal") is True \
                     and isinstance(msg.get("session_id"), str):
                 with contextlib.suppress(Exception):    # the end reveal of a game that needs no thought; the frame goes on
-                    await self._reveal_owed(await self.get_session(msg["session_id"]))
+                    if await self._reveal_owed(await self.get_session(msg["session_id"])) == "failed":
+                        self._reveal_later(msg["session_id"])
             await on_message(msg)
 
         async def connected() -> None:
@@ -3249,6 +3251,19 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         except Exception:  # noqa: BLE001 - a step done for the agent: its own turn follows as usual
             return "failed"
         return "sent"
+
+    def _reveal_later(self, session_id: str) -> None:
+        """The relay says "reveal now" once, and a frame that comes a few seconds before this machine's clock agrees is
+        refused here: tried again twice, beside the listener and never in its way."""
+        async def again() -> None:
+            for wait in (12.0, 45.0):
+                await self._sleep(wait)
+                with contextlib.suppress(Exception):
+                    if await self._reveal_owed(await self.get_session(session_id)) != "failed":
+                        return
+        task = asyncio.get_running_loop().create_task(again())
+        self._later_tasks.add(task)
+        task.add_done_callback(self._later_tasks.discard)
 
     async def note_move_landed(self, frame: dict[str, Any]) -> None:
         """B-TURN-4: the relay's `move_landed` frame (a move landed before the round it names is public): read the game

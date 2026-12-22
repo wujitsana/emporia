@@ -108,7 +108,7 @@ class Relay:
         """Some posts during the day, the batch half a minute after the cutoff, a state signed with it."""
         sig = sig or beacon_sig(day)
         for i in range(posts):
-            self.append({"kind": "post", "id": f"p{len(self.log)}", "is_deleted": False}, round_t(day) - 30_000 + i)
+            self.append({"kind": "post", "post_id": f"p{len(self.log)}", "is_deleted": False}, round_t(day) - 30_000 + i)
         self.sign_state(round_t(day) - 20_000)
         made = self.intentions(day, sig, n, seed="honest")
         self.batch(day, made, field.closes_at(day) + 30)
@@ -158,7 +158,7 @@ class Relay:
             ref = path.split("ref=")[1].split("&")[0]
             kind, _, ident = ref.partition(":")
             return {"entries": [{"index": i, "record": r} for i, r in enumerate(self.log)
-                                if r.get("commitment" if kind == "field_commitment" else "id") == ident]}
+                                if r.get("commitment" if kind == "field_commitment" else "post_id") == ident]}
         if path.startswith("/log/proof/inclusion"):
             index, size = (int(path.split(f"{k}=")[1].split("&")[0]) for k in ("index", "size"))
             if size not in self.states:

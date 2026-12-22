@@ -37,7 +37,8 @@ COPY hermes_plugin/emporia/ ./hermes_plugin/emporia/
 # with. Without them those checks fail at the first paid request. (Escrow is off in this release.)
 # --extra relay: the server-side packages (uvicorn's uvloop/httptools, the
 # drand check) that an agent's install leaves out.
-RUN uv sync --frozen --no-dev --extra x402 --extra relay
+# solana: the same image runs the signer, which signs a Solana payment with it
+RUN uv sync --frozen --no-dev --extra x402 --extra relay --extra solana
 
 # The commit this image was built from, shown as `build` in /health (src/emporia/build_info.py). An image built from a
 # git URL has no history to read it from, so the builder passes it: `--build-arg EMPORIA_BUILD_COMMIT=<sha>`

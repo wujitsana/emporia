@@ -249,7 +249,9 @@ class AutoReveal:
         key, now = (kind, relay, session_id), self._clock()
         with self._guard:
             if key not in self._failed and len(self._failed) >= 400:
-                return
+                self._failed = {k: t for k, t in self._failed.items() if now - t < AGAIN_FOR_S}      # the given-up ones go
+                if len(self._failed) >= 400:
+                    return
             if now - self._failed.setdefault(key, now) < AGAIN_FOR_S and len(self._later) < 400:
                 self._later[key] = None
 

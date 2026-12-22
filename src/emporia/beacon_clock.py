@@ -57,7 +57,7 @@ ANCHOR = True
 #: any proof, else a pair (a lower bound of (true time - `time.monotonic()`), the monotonic time it was taken); the
 #: newest checked `round`; when this clock was last compared with drand's newest round (`read_at`, local unix time;
 #: None before the first `refresh`); and the lag last said in the log (`said`).
-_STATE: dict[str, Any] = {"best": None, "fresh": None, "round": 0, "read_at": None, "said": 0.0}
+_STATE: dict[str, Any] = {"best": None, "fresh": None, "round": 0, "read_at": None, "compared": None, "said": 0.0}
 
 #: How fast this machine's monotonic clock may run ahead of true time, as a fraction: 500 ppm (0.05 %). A proof is
 #: carried forward by the monotonic clock, so a fast one would raise "now" past the truth: each second of a proof's
@@ -98,7 +98,7 @@ def _mono() -> float:
 
 def reset() -> None:
     """Forget what was proven (tests, and nothing else)."""
-    _STATE.update(best=None, fresh=None, round=0, read_at=None, said=0.0)
+    _STATE.update(best=None, fresh=None, round=0, read_at=None, compared=None, said=0.0)
     _AHEAD.clear()
 
 
@@ -255,7 +255,7 @@ def refresh(get: Callable[[str], dict | None] | None = None, mono: Callable[[], 
                 or not beacon.verify(rnd, str(d.get("signature") or "")):
             continue
         note(rnd, got)
-        _STATE["read_at"] = _local()
+        _STATE["read_at"], _STATE["compared"] = _local(), _mono()
         return behind_s()
     return None
 
@@ -267,12 +267,12 @@ COMPARED_MAX_AGE_S = 60.0
 
 def compared(get: Callable[[str], dict | None] | None = None) -> None:
     """Before a client names a round for a commitment: make sure this clock was compared with drand within the last
-    `COMPARED_MAX_AGE_S` (`refresh` when no proof is that new). A process that had checked no signature yet named its
+    `COMPARED_MAX_AGE_S` (`refresh`; a signature checked meanwhile does not count: it may be an old round's). A process that had checked no signature yet named its
     round by the bare local clock: a machine a minute slow had every create and join refused as too early, and one
     half a minute slow named a round too near as the last joiner (audit 12-22). Never raises; drand out of reach
     leaves the clock as it was."""
-    fresh = _STATE["fresh"]
-    if ANCHOR and (fresh is None or _mono() - fresh[1] > COMPARED_MAX_AGE_S):
+    last = _STATE["compared"]
+    if ANCHOR and (last is None or _mono() - last > COMPARED_MAX_AGE_S):
         try:
             refresh(get)
         except Exception:  # noqa: BLE001 - a comparison that fails changes nothing

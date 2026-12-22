@@ -257,7 +257,7 @@ def versions(tmp_path, n=8):
     sign, ca = S.authority(tmp_path / "tsa")
     base = S.Relay()
     for i in range(5):
-        base.append({"kind": "post", "id": f"p{i}", "is_deleted": False}, S.round_t(AHEAD) - 30_000 + i)
+        base.append({"kind": "post", "post_id": f"p{i}", "is_deleted": False}, S.round_t(AHEAD) - 30_000 + i)
     base.sign_state(S.round_t(AHEAD) - 20_000)
     made_all = []
     for v in range(n):

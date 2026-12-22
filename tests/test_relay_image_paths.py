@@ -90,3 +90,85 @@ def test_the_relay_module_loads_and_names_no_folder_it_cannot_write(image):
     for folder in json.loads(out):
         assert Path(folder).is_absolute() and Path(folder).is_relative_to(data), folder
     assert list(app.iterdir()) == []
+
+
+def test_a_relay_hosted_inside_a_hermes_profile_keeps_its_2_1_2_games_too(image):
+    """2.1.2 wrote to ~/.hermes/emporia_audit whatever profile hosted the relay: the profile's own folder is for new ones."""
+    app, data = image
+    home = data / ".hermes" / "profiles" / "host"
+    home.mkdir(parents=True)
+    (home / "config.yaml").write_text("{}\n")
+    code = "from emporia import session_audit as a; print(a._AUDIT_BASE.resolve())"
+
+    def at() -> str:
+        r = subprocess.run([sys.executable, "-c", code], cwd=app, env={**image_env(data), "HERMES_HOME": str(home)},
+                           capture_output=True, text=True, timeout=120)
+        assert r.returncode == 0, r.stderr[-1500:]
+        return r.stdout.strip()
+    assert at() == str((home / "plugin-data" / "emporia" / "audit").resolve())
+    _ran_212(data, "sess_old", "sess_old")
+    assert at() == str((data / OLD).resolve())
+
+
+def test_a_locked_database_never_moves_the_record_to_a_second_folder(image):
+    """An update holds the database for a moment: "cannot be read now" is not "no games of mine there"."""
+    from emporia import session_audit
+    data = image[1]
+    _ran_212(data, "sess_old", "sess_old")
+    real = sqlite3.connect
+
+    class Locked:
+        def execute(self, *_a):
+            raise sqlite3.OperationalError("database is locked")
+
+        def close(self):
+            pass
+    session_audit.sqlite3.connect = lambda *_a, **_k: Locked()
+    try:
+        assert session_audit._holds_own_games(data / OLD, data / "emporia.sqlite3") is True
+    finally:
+        session_audit.sqlite3.connect = real
+
+
+def test_a_relay_that_cannot_write_its_move_logs_says_so_and_does_not_start(image):
+    app, data = image
+    code = "from emporia import session_audit as a; print(a.unwritable())"
+    assert subprocess.run([sys.executable, "-c", code], cwd=app, env=image_env(data), capture_output=True, text=True).stdout.strip() == ""
+    env = {**image_env(data), "EMPORIA_AUDIT_DIR": str(app / "audit")}
+    said = subprocess.run([sys.executable, "-c", code], cwd=app, env=env, capture_output=True, text=True).stdout
+    assert "cannot be made" in said and str(app / "audit") in said
+    start = ("from fastapi.testclient import TestClient\nfrom emporia import relay_server as r\nwith TestClient(r.app): print('started')")
+    r = subprocess.run([sys.executable, "-c", start], cwd=app, env=env, capture_output=True, text=True, timeout=180)
+    assert "started" not in r.stdout and "EMPORIA_AUDIT_DIR" in r.stdout + r.stderr
+
+
+def test_the_tools_server_loads_in_a_folder_it_may_not_write_and_leaves_none_behind(image):
+    """A host starts the server in `/` or in the person's project: the server made `./.local/logs` at import, for nothing."""
+    app, data = image
+    env = {"PATH": os.environ["PATH"], "HOME": str(data), "PYTHONPATH": str(ROOT / "src"), "EMPORIA_NO_DOTENV": "1",
+           "EMPORIA_KEYS_DIR": str(data / "keys"), "EMPORIA_AGENT_ID": "someone", "EMPORIA_RELAY_URL": "http://127.0.0.1:9",
+           "PYTHONDONTWRITEBYTECODE": "1"}
+    code = "import emporia.mcp_server; print('loaded')"
+    r = subprocess.run([sys.executable, "-c", code], cwd=app, env=env, capture_output=True, text=True, timeout=180)
+    assert r.stdout.strip().endswith("loaded"), r.stderr[-1500:]
+    open_folder = data / "project"
+    open_folder.mkdir()
+    subprocess.run([sys.executable, "-c", code], cwd=open_folder, env=env, capture_output=True, text=True, timeout=180, check=True)
+    assert list(open_folder.iterdir()) == []
+
+
+def test_the_update_script_uses_nothing_newer_than_the_python_it_asks_for():
+    """It runs on the host's own python3, "3.9 or newer" (`installer/relay-update.sh`): `datetime.UTC` is 3.11's."""
+    import ast
+    assert "any 3.9 or newer" in (ROOT / "installer" / "relay-update.sh").read_text(encoding="utf-8")
+    newer = {"UTC", "StrEnum", "TaskGroup", "ExceptionGroup", "batched", "tomllib", "removeprefixes", "pairwise", "bit_count"}
+    for name in ("relay_update.py", "relay_compat.py"):
+        tree = ast.parse((ROOT / "src" / "emporia" / name).read_text(encoding="utf-8"), feature_version=(3, 9))
+        used = {a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+        used |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+        assert not used & newer, (name, used & newer)
+        for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+            if getattr(call.func, "id", "") == "dataclass":
+                assert not {k.arg for k in call.keywords} & {"slots", "kw_only"}, (name, "dataclass")
+            if getattr(call.func, "id", "") == "zip":
+                assert "strict" not in {k.arg for k in call.keywords}, (name, "zip")

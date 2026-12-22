@@ -319,7 +319,9 @@ async def create_lab(request: Request, req: LabIn):
     async with _LAB_PROOF_SLOTS:
         proof = await asyncio.to_thread(lab_proof.check, repo, req.branch, req.commit, relay=rs.relay_id(),
                                         slug=req.slug, creator=creator, maintainers=tuple(maintainers),
-                                        allow_file="file" in _hosts())
+                                        allow_file="file" in _hosts(),
+                                        # beside the database: in the hosted stack /tmp is memory, and a big repo would fill it
+                                        workdir=relay_state.DATABASE_PATH.parent)
     verified = bool(proof["represents"])
     if not verified:
         operator = rs._relay_operator_id()      # the pinned operator's name; "" (nobody) when none is pinned

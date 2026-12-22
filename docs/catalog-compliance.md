@@ -539,6 +539,8 @@ The plugin README (it renders on the catalog page at the pin) and the PR text di
   files `log_states.json` in the keys folder and `plugin-data/emporia/log_witness.json`; since 2.1.3 one of the day's
   checks falls in the hour before the day's beacon round, keeps the signed state it saw in
   `plugin-data/emporia/log_days.json` and reads drand's newest round (`/public/latest`, nothing of the agent's sent);
+- a relay the person hosts asks a public timestamping service to sign a digest of its log state on a day with intentions
+  (`EMPORIA_FIELD_TIMESTAMP`, default `https://freetsa.org/tsr`, `off` asks nobody; 69 bytes, nothing about the operator or any agent);
 - the notices job (opt-in, at most one message a day or a report every 1 to 12 hours when something is new, Hermes delivery; the job makes no model call, but a report delivered to the Bot Chat is answered by the agent, one model turn per report, said in the reply that turns it on; `notices_state.json`,
   `<profile>/scripts/emporia_notices.py`); `hermes emporia update` prints commands and installs nothing;
 - automatic opens and reveals (2.1, `EMPORIA_AUTO_REVEAL`): the bridge signs the second step of a sealed move with no

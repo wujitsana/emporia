@@ -165,3 +165,38 @@ def test_the_stored_board_is_the_one_the_signed_moves_give(game):
     line["result"] = {**line["result"], "rounds_won": {"ada": 0, "bob": 3}}
     verdict, said = why(resign(line, relay), relay)
     assert verdict == "fail" and "does not give the board the relay stored" in said
+
+
+def test_a_player_who_changed_its_name_since_still_has_its_board(game):
+    """The board and the moves keep the name a player had; its seat and its signed entry have the one it has now."""
+    keys, relay, line = game
+    for part in ("moves", "result"):
+        assert "ada" in json.dumps(line[part])
+    line["seats"][0]["agent_id"] = "ada_now"
+    line["creation"]["creator"] = "ada_now"
+    line["creation"]["joins"]["ada_now"] = line["creation"]["joins"].pop("ada")
+    line["result"] = json.loads(json.dumps(line["result"]).replace('"ada"', '"ada_now"'))
+    said = why(resign(line, relay), relay)[1]
+    assert "does not give the board the relay stored" not in said, said
+
+
+def test_a_deal_whose_state_carries_its_own_clock_is_not_read_as_forged():
+    """A deal stores a `deadline`, a research table and a review a `timestamp`: a replay stamps its own, so the board rule is
+    for set plays only (every honest deal read "fail" for one evening, 12-22; never released)."""
+    from emporia import verify
+    from emporia.module_sdk import SessionState
+    for name in ("emporia:service:v1", "emporia:research:v1", "emporia:code-review:v1"):
+        module = MODULE_REGISTRY[name]()
+        config = {"module_type": name, "brief": "read this", "deadline_hours": 24, "topic": "a question", "repo": "o/r", "pr_number": 1}
+        try:
+            start = module.initial_state(["ada", "bob"], config)
+        except Exception as exc:  # noqa: BLE001
+            pytest.skip(f"{name}: {exc}")
+        as_kept = start.to_dict()
+        as_kept["data"] = {**as_kept["data"], "deadline": "2026-01-01T00:00:00+00:00", "timestamp": 1.0}
+        stored = SessionState.from_dict(as_kept)
+        session = {"session_id": "s", "module_type": name, "participants": ["ada", "bob"], "config": config, "state": stored.to_dict()}
+        status = verify._replay(module, session, [], {"winner": None, "termination": "completed"}, [])[1]
+        assert status != verify.FAIL, name
+        from emporia import beacon_game
+        assert beacon_game.check_record(module, session, {"ada": "a" * 64, "bob": "b" * 64}) is None, name

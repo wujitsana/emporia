@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import time
+from contextvars import ContextVar
 from typing import Any
 
 from httpx import TransportError       # the class only: every call goes through `ms.httpx`, which tests patch
@@ -33,6 +35,20 @@ from emporia.mcp_tools.turns import (
 
 #: What a refusal on the local legality check knows: nothing was sent, and the game may have moved on because
 #: another turn of the same agent already moved (it is then recorded: the agent reads the game, never repeats it).
+#: True while the bridge makes a step for the agent (`by_bridge`): its reads of the table are not the model being handed its
+#: turn, which is what a seat's signed lapse rests on (B-DUE-3).
+_BY_BRIDGE: ContextVar[bool] = ContextVar("emporia_by_bridge", default=False)
+
+
+@contextlib.contextmanager
+def by_bridge():
+    token = _BY_BRIDGE.set(True)
+    try:
+        yield
+    finally:
+        _BY_BRIDGE.reset(token)
+
+
 #: A move whose witness went stale (409 `table_changed`) is read and signed again this many times, after a short spread
 #: wait (`rand_moves.retry_wait`): the one policy of both clients.
 _WITNESS_RETRIES = rand_moves.ACT_RETRIES
@@ -151,7 +167,7 @@ def submit_action(
     from emporia import turn_witness
     if turn_witness.wants(cls, action_type):      # B-TURN-4: when this head was first read, before any wait for a gate
         with _commitments(ms._rand_file(aid, session_id)) as saved:
-            turn_witness.note(saved, sess, delivered=True)
+            turn_witness.note(saved, sess, delivered=not _BY_BRIDGE.get())
     if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):
         sess = _await_gate(aid, session_id, sess)
         step_number = sess["step_number"]
@@ -237,7 +253,7 @@ def submit_action(
                                           timeout=10).json()          # read the head again, then once more
                 step_number = sess["step_number"]
                 with keeps() as saved:
-                    turn_witness.note(saved, sess, delivered=True)
+                    turn_witness.note(saved, sess, delivered=not _BY_BRIDGE.get())
                 action_payload = bare
                 continue
             body = action_envelope(
@@ -259,7 +275,7 @@ def submit_action(
                                           timeout=10).json()
                 step_number = sess["step_number"]
                 with keeps() as saved:
-                    turn_witness.note(saved, sess, delivered=True)
+                    turn_witness.note(saved, sess, delivered=not _BY_BRIDGE.get())
                 continue
             break
         if r.status_code == 200:
