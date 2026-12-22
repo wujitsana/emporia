@@ -39,7 +39,8 @@ class _Moved:
         return self._body
 
 
-def test_both_clients_share_one_policy_that_seats_a_full_table():
+def test_both_clients_share_one_policy_that_seats_a_full_table(monkeypatch):
+    monkeypatch.setattr(rand_moves, "CONFIRM_WAIT_S", (0.2, 1.0))      # as shipped (the suite sets it to 0)
     from emporia.modules import tesseract as T
     assert moves._WITNESS_RETRIES == agent_sdk._WITNESS_RETRIES == rand_moves.ACT_RETRIES
     assert T.BOUNDS["players"][1] - 1 <= rand_moves.ACT_RETRIES, "the last of six seats acting at once is still taken"

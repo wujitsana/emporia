@@ -636,7 +636,9 @@ log (no `latest` and no `at` are signed: the time of a key is the log entry's, a
 round, `round_gate.confirm_by`). A table whose seats owe a confirmation is closed only with at least
 `rand_confirm.MIN_WINDOW_S` (60 s) left before that cutoff, so the automatic signers are never given seconds: the relay
 refuses the join that would leave less (400, code `round_near`, with `name_round`, the least round to name, and
-`relay_round`, the round its clock reads; nothing is seated and the joiner's client names a later round on its next try). A confirmation witnesses
+`relay_round`, the round its clock reads; nothing is seated and the joiner's client names a later round on its next try). A join that
+would fill a table whose round is more than `rand.MAX_FILL_LEAD_ROUNDS` (200 rounds, ten minutes) ahead is refused too (400,
+code `round_far`, with `round` and `relay_round`): the table stays open and fills once its round is nearer. A confirmation witnesses
 the set and never moves the round: a relay that shows two seats different last commitments cannot give both the
 same record.
 
