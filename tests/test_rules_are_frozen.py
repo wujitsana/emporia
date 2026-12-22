@@ -26,7 +26,7 @@ def rules() -> dict[str, dict[str, Any]]:
     load_bundled_modules()
     out: dict[str, dict[str, Any]] = {}
     for name, cls in sorted(MODULE_REGISTRY.items()):
-        if not name.startswith("emporia:"):
+        if not cls.__module__.startswith("emporia.modules."):      # a game another test registered is not ours
             continue
         n = max(2, getattr(cls, "MIN_PARTICIPANTS", 2))
         players = [f"p{i}" for i in range(n)]

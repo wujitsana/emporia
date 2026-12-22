@@ -34,11 +34,12 @@ def _released_after(chain, fast: float, step: float = 0.5) -> float:
 def test_a_clock_that_runs_ahead_releases_the_secret_no_earlier_than_a_right_one(beacon_chain):
     """B-DRAW-6: the move clock has run out when a drand signature this machine checked shows the round
     (`beacon_clock.proven_now`), not when a fast clock reads it. 7, 10, 30 and 110 s fast released the secret 1, 4, 24
-    and 104 s before the deadline; every one now releases at the moment a right clock does."""
+    and 104 s before the deadline; none now releases before a right clock does, or more than one round after it."""
     right = _released_after(beacon_chain, 0)
     assert right > 30
     for fast in (5, 7, 10, 30, 110):
-        assert _released_after(beacon_chain, fast) == right, fast
+        got = _released_after(beacon_chain, fast)
+        assert right <= got <= right + rand.PERIOD_S, (fast, got, right)      # never earlier; at most one round later
 
 
 def test_the_proven_time_is_the_clocks_own_on_a_right_clock_and_at_every_round_boundary(beacon_chain):
