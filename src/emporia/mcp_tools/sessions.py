@@ -373,7 +373,7 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
         if witness is None:
             return False
         sig = beacon.fetch(rnd, beacon.http_get)          # drand's own servers, not the relay that cannot read it
-        if not sig or not beacon.verify(rnd, sig):
+        if not sig:                                       # (`fetch` gives a signature only once it has checked it)
             return False
         turn_witness.note_attempt(_rand_store(aid, sid), "round-proof", sess.get("step_number"))   # B-DUE-4
         r = ms._bearer_request(

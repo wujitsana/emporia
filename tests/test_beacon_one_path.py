@@ -366,3 +366,15 @@ def test_the_core_does_no_io_and_reads_no_clock():
     called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
     assert not called & {"time", "now", "sleep", "post", "request", "read_text", "write_text", "open"}, \
         "no clock, no sleep, no request and no file in the core"
+
+
+def test_a_round_handed_to_the_relay_is_checked_once():
+    """`beacon.fetch` gives a signature only after it has checked it against the pinned key (tests/test_rand.py), and
+    one check costs a quarter of a second of pure-Python pairing: the hand-over does not check it a second time."""
+    import inspect
+
+    from emporia.mcp_tools import sessions
+    src = inspect.getsource(sessions._hand_over_round)
+    assert "beacon.fetch(" in src and "beacon.verify(" not in src
+    from emporia import beacon
+    assert "verify(round_no" in inspect.getsource(beacon.fetch)
