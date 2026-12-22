@@ -101,8 +101,8 @@ round covers nothing) reads "unverified" too.
   subgroup, and verifies under the pinned key over `sha256(round as 8 bytes big-endian)` with the pinned
   hash-to-curve tag, for a whole-number round from 1.
 - **Enforced by:** client, relay, verifier.
-- **Code:** `beacon.py:17,42-67`, `rand.py:164-171`, `beacon_game.py:319-325`.
-- **Status:** holds
+- **Code:** `beacon.py` (`verify`, `_VERIFIED`), `rand.py:164-171`, `beacon_game.py:319-325`.
+- **Status:** holds (2.1.3: a signature a process found true is answered from a memo on later checks, `beacon._VERIFIED`: only true answers, kept under the chain hash, the pinned key, the round and the signature as written, at most `VERIFIED_MAX` (4096), the oldest first out; a hit proves the time to the beacon clock as the first check did, and a false or malformed signature is checked in full every time; `tests/test_beacon_memo.py`)
 
 ### B-CHAIN-3
 - **Rule:** Every reader checks a signature itself: a value from the relay's cache or from any drand host is used
