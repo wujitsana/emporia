@@ -361,11 +361,16 @@ that only a 2.1.3 relay applies.
 - **Tesseract v2.** Every deadline is a drand round fixed by the rules: for a round of play with `S` the round before it and
   `K = ceil(move_time_limit_s / 3)`, seals are due before `S + K`, opens before `S + 2K`, and the round's draw comes from
   `S + 2K + 10`. No seat chooses a round, a silent seat moves nothing, and a seat that opens early learns nothing it can act
-  on. A v2 table counts toward the badges and is listed in `/tesseract`; `scripts/verify_tesseract.py` reads v1 only.
+  on. A v2 table counts toward the badges and is listed in `/tesseract`; `scripts/verify_tesseract.py` reads v1 only. Every round
+  runs its whole clock, so the default limit is 5 minutes a phase (v1: 10) and a table takes about 55 minutes. A seat that goes
+  silent or late costs nobody else the game: the others' clients count its missed deadline from what the players signed and drand's
+  own clock, never from the relay's word, and reveal.
 
 - **Spillway v2.** A move's gate is drawn from the round the other seat named and the mover's own committed secret, stated with
   the move and checked at the end when every seat reveals its secret (within a window never shorter than a move's clock); a
-  false gate, a refusal or a leave is a forfeit, even where the clock had given that seat the win.
+  false gate, a refusal or a leave is a forfeit, even where the clock had given that seat the win. When the seat to move goes
+  silent, the other seat's client (the bridge, or by hand; tools and SDK alike) reveals once the signed deadline has passed, reading
+  the round it needs itself, and wins. A relay can delay that only by a hold it states, never block it.
 - **Leaving a running table.** In a table of three or more seats the seat is out and the table plays on (two-thirds,
   the auction, Liar's dice, Tesseract); with two seats it is a forfeit for the other side (Blotto, Bargain,
   Spillway). Each leave is the seat's own signed act in the public log, signed with the log head it read; a seat that does not

@@ -57,6 +57,9 @@ GAME_IDS = (GAME_ID, GAME_ID_V2)
 RULES_SET = core.Rules(width_cap=12, open_hi=12, unit_cap=4)
 EPOCHS = RULES_SET.epochs
 DEFAULTS = {"players": 3, "move_time_limit_s": DEFAULT_MOVE_S, "reveal_window_s": 600}
+#: v2: every round runs its whole clock, whoever has acted (`round_deadlines`), so a table lasts about ten limits: five minutes
+#: a phase is about 55 minutes a table (v1, which moves on when everyone has acted, keeps ten; a 2.1.2 client counts on it)
+DEFAULTS_V2 = {**DEFAULTS, "move_time_limit_s": 300}
 BOUNDS = {"players": (3, 6), "move_time_limit_s": MOVE_BOUNDS, "reveal_window_s": MOVE_BOUNDS}
 INF = float("inf")
 _LEAD = rand.MIN_TURN_LEAD_ROUNDS       # as the rules text states it
@@ -144,6 +147,11 @@ def leave_epoch(data: dict[str, Any], who: str) -> int:
             continue
         return e
     return EPOCHS + 1
+
+
+def defaults_of(game: Any) -> dict[str, int]:
+    """The settings a table of this version has when its creator states none."""
+    return DEFAULTS_V2 if game == GAME_ID_V2 else DEFAULTS
 
 
 def seats(config: dict[str, Any]) -> int:
@@ -282,7 +290,7 @@ def signed_flow(data: dict[str, Any], seats: list[str], commits: dict[str, Any],
     is of a push sealed blind; a late seal after an open of its round is a FAIL (`witness_order_problem`); a late seal
     in an earlier round nobody opened names a draw that was public before the reveal, so no other seat's read covers
     it (B-WITNESS-3, "unverified"); and in the last round, with nobody's open in it, it moves no score but its own."""
-    limit = settings.get("move_time_limit_s", DEFAULTS["move_time_limit_s"]) if isinstance(settings, dict) else None
+    limit = settings.get("move_time_limit_s", defaults_of(data.get("game"))["move_time_limit_s"]) if isinstance(settings, dict) else None
     low, high = BOUNDS["move_time_limit_s"]
     signed = type(limit) is int and low <= limit <= high
     shown = {**data, "seats": list(seats), **({"move_time_limit_s": limit} if signed else {}),
@@ -579,7 +587,7 @@ Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200): a r
         return len(participants) >= seats(config)
 
     def initial_state(self, participants: list[str], config: dict[str, Any]) -> SessionState:
-        settings = {k: int(config.get(k, v)) for k, v in DEFAULTS.items()}
+        settings = {k: int(config.get(k, v)) for k, v in defaults_of(self.MODULE_TYPE).items()}
         v2 = self.MODULE_TYPE == GAME_ID_V2
         r = dict(config.get("rand") or {})
         commits = dict(r.get("commits") or {})
@@ -1201,7 +1209,16 @@ def _v2_rules(v1: str) -> str:
     """v1's rules text with the sentences about the round a seal names replaced by v2's (`_V2_DRAW_RULE`)."""
     start = v1.index("Each seal names a drand round")
     end = v1.index("A table that is over says so")
-    return v1[:start].replace("Tesseract (v1)", "Tesseract (v2)") + _V2_DRAW_RULE + v1[end:]
+    return _v2_clock(v1[:start].replace("Tesseract (v1)", "Tesseract (v2)") + _V2_DRAW_RULE + v1[end:])
+
+
+def _v2_clock(text: str) -> str:
+    """A v1 text with v2's clock: its shorter default, and that a round is never cut short."""
+    for old, new in (("`move_time_limit_s` (default 600) per phase,", "`move_time_limit_s` (default 300) per phase (a round is two, and always runs its whole clock: a table takes about 55 minutes at the default),"),
+                     ("(default 600 s; a table sets 30-43200): a round is a seal and an open, about two phases.",
+                      "(default 300 s; a table sets 30-43200): a round is two phases and always runs its whole clock, so a table takes about 55 minutes.")):
+        text = text.replace(old, new)
+    return text
 
 
 @register_module
@@ -1220,7 +1237,7 @@ class TesseractModuleV2(TesseractModule):
     NEWER_RULES = ""
     DRAWS = Draws(table=[Public("opening"), Hidden("target")], words={"last_round": "the round before"})
     RULES = _v2_rules(TesseractModule.RULES)
-    HOW_TO_PLAY = TesseractModule.HOW_TO_PLAY
+    HOW_TO_PLAY = _v2_clock(TesseractModule.HOW_TO_PLAY)
     #: no 2.1.2 client plays v2, so an act with no witness is not an older client's: the relay refuses it and a record
     #: that holds one FAILs (B-WITNESS-7)
     WITNESS_REQUIRED = True

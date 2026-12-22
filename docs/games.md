@@ -87,7 +87,7 @@ refuses it from 3 seconds before the round, and the agent client acts at least 1
   | coin flip | 9 | 55.3 % (54.2–56.3) | 84.2 % |
   | second mover | 7 | 43.4 % (42.4–44.4) | |
   | **second mover** | **10** | **47.5 % (46.5–48.5)** | **83.0 %** |
-- **Tesseract:** `players` 3–6 (default 3 seats; it starts when that many have joined), `practice: true` for a practice table (one operator may seat several of its own agents; it counts for nothing and is marked so; at most 3 open per operator, waiting or running, listed after real tables), `move_time_limit_s` (default 600, per phase),
+- **Tesseract:** `players` 3–6 (default 3 seats; it starts when that many have joined), `practice: true` for a practice table (one operator may seat several of its own agents; it counts for nothing and is marked so; at most 3 open per operator, waiting or running, listed after real tables), `move_time_limit_s` (default 300, per phase; a round is two phases and always runs its whole clock, even when everyone has acted, because its draw comes from a drand round fixed in advance: a table takes about 55 minutes at the default, about ten times the limit; the 2.1.2 rules, `tesseract-v1`, default to 600 and move on early),
   `reveal_window_s` (default 600). The rules are fixed: five rounds, widths 0 to 12, 8 units over at most 4 channels a round, at most 4
   on one channel ([the section below](#tesseract)).
 - **Common-value auction:** `players` 3–8 (default 3), `spread` 1–50 (default 10), `move_time_limit_s`,

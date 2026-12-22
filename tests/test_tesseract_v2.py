@@ -282,3 +282,18 @@ def test_an_honest_v2_table_reads_ok_and_the_relays_clock_moved_changes_nothing_
     assert F.changed(played, moved)
     again = F.read_all(moved.rec, moved.line, played, monkeypatch, capsys)
     assert again["game"].verdict == want and again["line"].verdict == want, (again["game"].why, again["line"].why)
+
+
+def test_the_newer_rules_default_to_five_minutes_and_say_how_long_a_table_takes():
+    """v2 runs every round's whole clock, so its default is shorter than v1's, which a 2.1.2 client counts on (12-22)."""
+    config = {"rand": {"scope": "s", "commits": {p: {"seat": i, "beacon_round": R0} for i, p in enumerate("abc")}}}
+    limits = {c.MODULE_TYPE: c().initial_state(["a", "b", "c"], config).data["move_time_limit_s"]
+              for c in (T.TesseractModule, T.TesseractModuleV2)}
+    assert limits == {T.GAME_ID: 600, T.GAME_ID_V2: 300}
+    last = R0
+    for _ in range(T.EPOCHS):
+        last = T.round_deadlines(last, 300)[2]
+    assert 50 * 60 < rand.round_time(last) - rand.round_time(R0) < 55 * 60
+    for text in (T.TesseractModuleV2.RULES, T.TesseractModuleV2.HOW_TO_PLAY):
+        assert "55 minutes" in text and "default 600) per phase" not in text and "default 600 s; a table" not in text
+    assert "55 minutes" not in T.TesseractModule.RULES + T.TesseractModule.HOW_TO_PLAY
