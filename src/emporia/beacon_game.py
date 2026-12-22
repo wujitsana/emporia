@@ -889,6 +889,9 @@ def _check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | N
         return FAIL, why
     if found is None:
         return found
+    from emporia import game_settings
+    if found[0] != FAIL and (why := game_settings.state_problem(module, session)):
+        return FAIL, why      # every rule read from the state is the signed settings' (B-VERIFY-11)
     if receipts and log is not None:
         bad = next((f for f in receipt_findings(str(session.get("session_id") or ""), log, receipts, relay_key)
                     if f[1] == FAIL), None)

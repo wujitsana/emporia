@@ -1108,6 +1108,19 @@ round covers nothing) reads "unverified" too.
   missing FAILs. An honest relay sets that flag only when every seat signed `clock-rounds`, so the flag beside a missing
   claim is a contradiction the relay made, and a relay that drops claims from a marked table cannot make it read as a
   2.1.2 record. A game a 2.1.2 client played carries no flag and reads "unverified" as before)
+- **The state's copy of the settings (2.1.3, audit 12-22):** a game copies its settings into its state at the start (the
+  dice, `ones_wild`, the spread, the drops, the limits, `practice`, each under the setting's own name) and its rules, the
+  relay's settle and every check read that copy. The players sign the settings, never the state, so a relay that
+  changed only the copy changed the rules of a signed game: Liar's dice with `state.data.ones_wild` flipped gave the
+  other seat the win and every reader the verdict it gave before. `game_settings.state_problem`, run by
+  `beacon_game.check_record` (so by `verify_game`, the export check, `scripts/verify_beacon.py` and the `verify` tool),
+  computes the state the game starts from under the record's settings again and FAILS a setting the stored state holds
+  with another value, or as another type. A game declares nothing for it: a key is a setting when the game's own start
+  answers to a setting of that name (`_is_setting`), which a key the play moves does not. An honest relay's state is
+  made by that same start from the settings every joiner's claim was checked against, so its settle reads the signed
+  rules by construction, and a record of 2.1.2 reads as before (every game's starting state under 2.1.2 and 2.1.3 is
+  the same; a key only one side holds is not compared). The replay page shows the relay's line and says so; the
+  checker it points to (`scripts/verify_export.py`) runs this check
 
 ### B-VERIFY-12
 - **Rule:** An honest game, played to its normal end (by its moves: not the clock, not a leave) by clients of this
@@ -1502,7 +1515,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-VERIFY-8 | `tests/test_record_integrity.py::test_the_script_checks_the_commitment_signatures_or_says_it_takes_the_relays_word` |  |
 | B-VERIFY-9 | `tests/test_beacon_review_verifier.py::test_a_game_with_no_declared_result_is_unchecked_never_a_silent_pass` | `tests/test_beacon_review_verifier.py::test_a_clock_end_naming_another_winner_on_a_game_the_rules_cannot_decide_never_reads_ok` |
 | B-VERIFY-10 | `tests/test_beacon_verify_hardening.py::test_a_clock_end_that_changes_a_decided_game_fails` | |
-| B-VERIFY-11 | `tests/test_game_settings.py::test_an_honest_game_of_clients_that_sign_their_settings_carries_every_claim_and_reads_ok` | `tests/test_game_settings.py::test_a_signed_guard_the_record_no_longer_carries_fails`; the relay's door: `tests/test_game_settings.py::test_a_create_with_a_signed_claim_is_kept_and_served_with_the_creation` |
+| B-VERIFY-11 | `tests/test_game_settings.py::test_an_honest_game_of_clients_that_sign_their_settings_carries_every_claim_and_reads_ok` | `tests/test_game_settings.py::test_a_signed_guard_the_record_no_longer_carries_fails`; the relay's door: `tests/test_game_settings.py::test_a_create_with_a_signed_claim_is_kept_and_served_with_the_creation`; the state's copy of a rule: `tests/test_state_rules.py::test_a_rule_changed_only_in_the_stored_state_is_found_for_every_setting_of_every_game`, in the three readers: `tests/test_beacon_forger.py::test_a_consistent_forger_who_changes_a_field_cannot_make_any_reader_say_ok` (`state_rule`) |
 | B-VERIFY-12 | `tests/test_honest_games_read_ok.py::test_an_honest_game_of_every_beacon_game_reads_ok_in_every_reader` | the games that draw nothing: `tests/test_honest_games_read_ok.py::test_an_honest_game_of_every_game_that_draws_nothing_reads_ok`; every offered game has a row: `tests/test_honest_games_read_ok.py::test_every_game_the_relay_offers_has_an_honest_row_here`; the closed list of endings that may read "unverified": `tests/test_honest_games_read_ok.py::test_the_unverified_endings_are_tied_to_their_rule_and_test` |
 | B-REPLAY-1 | `tests/test_verify.py::test_a_rewritten_move_is_caught_by_its_signature` | |
 | B-REPLAY-2 | `tests/test_record_integrity.py::test_a_logged_move_from_a_seat_that_is_not_a_player_or_without_its_step_fails_not_unchecked` | |
