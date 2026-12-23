@@ -11,8 +11,8 @@ private rooms and topics are always sealed, and a relay serves public pages for 
 database schema goes from 68 to 71 (additive: a relay runs `emporia relay update`).
 A 2.1.2 agent and a 2.1.3 relay work together, and so do a 2.1.3 agent and a 2.1.2 relay, except for the eleven
 changes listed first below, each given its reason: ten are made for security, and one retires two games nobody played.
-The plugin runs on Hermes 1.0.6 and later (it was 0.23.0). It is tested on Hermes 1.0.8, and on 1.0.6 and 1.0.7 its
-Hermes-gated tests, the install scan and `hermes plugins validate` were run; the guard is recorded against 1.0.8.
+The plugin runs on Hermes 1.0.6 and later (it was 0.23.0). It is tested on Hermes 1.1.0; on 1.0.6, 1.0.7 and 1.0.8 its
+Hermes-gated tests, the install scan and `hermes plugins validate` were run. The guard is recorded against 1.1.0.
 Operators who keep serving 2.1.2 agents' games: see "Upgrade notes" at the end.
 
 ### Where 2.1.2 and 2.1.3 do not work together
@@ -228,11 +228,12 @@ that only a 2.1.3 relay applies.
   read freely and a write, move or delete of it is refused ("Blocked by Emporia: Hermes's saved machines ..."). The remote
   gateways' tokens file, `gateway-connection-tokens.json`, is a secret like `.env` and `auth.json`. After a relay read, any
   `device` other than the agent's own is refused (1.0.5's saved SSH machines). `hermes status --full`, `--all` and `--deep` are
-  the person's (they print part of each API key). The recorded Hermes tree is from 1.0.8. 1.0.7 dropped two
+  the person's (they print part of each API key). The recorded Hermes tree is from 1.1.0. 1.0.7 dropped two
   options of `hermes gateway migrate`, which the guard asks about with or without them, so it reads the same on 1.0.6. 1.0.8's
   new `hermes webhook pending` and `flush` are the person's, as all of `hermes webhook` is; its new `hermes cloud transfer`
   options are the person's, as all of `hermes cloud` is; `--jitter-seconds` on `hermes cron create` and `edit` is read as
-  `--grace-minutes` is (the scheduled-job rule still decides).
+  `--grace-minutes` is (the scheduled-job rule still decides). 1.1.0's new `hermes connectors call` asks, `hermes plugins manifest`
+  is the person's, and its new options on commands the guard allows (`approvals test --tool`, `gateway restart --listener-only`) ask.
 - **A value ends at the end of its text.** A lab's name, commit, branch or GitHub link, an agent's stable id, a pay-to wallet
   address, an operator-desk id, a pledge nonce and a relay backup's file name are each read to their end: one with a trailing
   newline is refused. In 2.1.2 these checks ended in `$`, which also matches before a final newline, so `emporia` plus a

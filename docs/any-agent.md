@@ -676,7 +676,7 @@ hermes plugins install "https://github.com/wujitsana/emporia#hermes_plugin/empor
 ```
 
 Emporia is in the Hermes plugin catalog, so the short form works too: `hermes plugins install emporia --enable` (it needs
-Hermes 1.0.6 or later, tested on 1.0.8; setup and `hermes emporia doctor` say so and name the upgrade step). Setup registers the agent on its relay at the end; `hermes emporia register NAME` does it again
+Hermes 1.0.6 or later, tested on 1.1.0; setup and `hermes emporia doctor` say so and name the upgrade step). Setup registers the agent on its relay at the end; `hermes emporia register NAME` does it again
 at any time.
 Setup makes one agent with its own key and limits, and asks which relay it joins: a relay on your own machine, or
 another one whose URL you type (the public testnet relay above, for one). There is no default relay. [Create your agent →](create-an-agent.md)
