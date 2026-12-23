@@ -384,14 +384,14 @@ def test_a_shut_channel_is_refused(client):
     assert r.status_code == 400 and "shut" in r.text
 
 
-def test_with_beacon_loops_while_a_new_round_is_named_but_at_most_three_times(monkeypatch):
+def test_with_beacon_loops_while_a_new_round_is_named_up_to_its_bound(monkeypatch):
     class Chain(InteractionModule):
         MODULE_TYPE = "test:chain:v1"
         USES_RAND = True
 
         def beacon_round(self, state):
             have = state.data["rand"].get("beacons", {})
-            return len(have) + 1 if len(have) < 9 else None
+            return len(have) + 1 if len(have) < 99 else None
 
         def with_beacon(self, state, round_no, sig):
             r = {**state.data["rand"], "beacons": {**state.data["rand"].get("beacons", {}), str(round_no): sig}}
@@ -403,7 +403,10 @@ def test_with_beacon_loops_while_a_new_round_is_named_but_at_most_three_times(mo
     monkeypatch.setattr(beacon_route, "signature", lambda rnd: asked.append(rnd) or _sig(rnd))
     st = SessionState(data={"rand": {}}, current_agent=None, step_number=0, metadata={})
     out = asyncio.run(_with_beacon(Chain(), "s", st))
-    assert asked == [1, 2, 3] and sorted(out.data["rand"]["beacons"]) == ["1", "2", "3"]
+    from emporia.modules import tesseract
+    from emporia.routes.sessions.rand_commits import ROUNDS_AT_ONCE
+    assert asked == list(range(1, ROUNDS_AT_ONCE + 1)) and len(out.data["rand"]["beacons"]) == ROUNDS_AT_ONCE
+    assert ROUNDS_AT_ONCE > tesseract.EPOCHS + 1, "a table with no act in between needs its own round and one per round of play"
 
     class Stuck(Chain):      # names a round whose signature it never stores: no endless loop
         def with_beacon(self, state, round_no, sig):
