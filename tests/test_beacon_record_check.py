@@ -367,6 +367,10 @@ def test_the_recorded_results_are_the_ones_the_base_gave(module_type, case, monk
         # finding the base gave is still there, word for word, and what is added is a failure
         extra = [g for g in got["verify"] if g not in want["verify"]]
         assert all(g[1] == "fail" for g in extra), extra
+        # a draw changed in the record also changes the board the moves give (dealt Blotto's weights): the replay compares the
+        # two since 12-22, so its "ok" for the result alone is a failure now. Only that one finding may go, and only so
+        if any(g[0] == "verdict" for g in extra):
+            want = {**want, "verify": [w for w in want["verify"] if w[:2] != ["verdict", "ok"]]}
         got = {**got, "verify": [g for g in got["verify"] if g not in extra]}
     assert got["verify"] == want["verify"]
     # the forger changes the line's rand block, not the copy in its settings: the line's check of the two (the twin of
@@ -378,6 +382,8 @@ def test_the_recorded_results_are_the_ones_the_base_gave(module_type, case, monk
         extra = [g for g in got["export"] if g not in want["export"]]
         assert all(g[1] == "fail" for g in extra), extra
         got = {**got, "export": [g for g in got["export"] if g not in extra]}
+        if any(g[0] == "verdict" for g in extra):
+            want = {**want, "export": [w for w in want["export"] if w[:2] != ["verdict", "ok"]]}
     assert got["export"] == want["export"]
     _script_keeps(got["script"], want["script"])
 

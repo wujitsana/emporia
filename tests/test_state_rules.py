@@ -21,6 +21,7 @@ from emporia import game_settings
 from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
 
 load_bundled_modules()
+pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
 
 def _commits(n: int) -> dict[str, dict[str, Any]]:

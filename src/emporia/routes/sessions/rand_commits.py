@@ -248,10 +248,10 @@ def keep_table_round(module, state: SessionState) -> asyncio.Task | None:
 async def stop_keeping() -> None:
     """At the relay's shutdown: cancel the table rounds still being waited for (`keep_table_round`), so none is left
     pending when the loop closes. A round not kept is read by whoever needs it, as before."""
-    tasks = [t for t in list(_KEEPING) + list(_CONFIRM_WATCH) if not t.done()]
-    for t in tasks:
-        t.cancel()
     here = asyncio.get_running_loop()
+    tasks = [t for t in list(_KEEPING) + list(_CONFIRM_WATCH) if not t.done() and not t.get_loop().is_closed()]
+    for t in tasks:          # (one left by a loop that is already closed cannot be cancelled: asking it raises)
+        t.cancel()
     for t in tasks:
         if t.get_loop() is here:
             try:

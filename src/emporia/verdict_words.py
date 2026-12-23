@@ -26,6 +26,7 @@ REASONS: dict[str, str] = {
     "result": "the result could not be recomputed from the final board, so it rests on the relay",
     "clock_end": "the game ended on the clock; only the relay saw the time",
     "beacon_bls": "the random-number signatures could not be checked on this machine",
+    "seats": "a seat in this record names no permanent id, so nothing shows which agent played it",
     "leave_mark": "when a player left the table rests on the relay's word",
     "leave_signature": "a player's leave could not be matched to their key",
     "leave_time": "a player's leave could not be placed in time against their join",
