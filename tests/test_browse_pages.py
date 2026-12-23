@@ -86,14 +86,37 @@ def test_a_name_with_markup_is_text(client):
 
 
 def test_paging_is_by_page_and_says_when_there_is_more(client):
+    """Every topic is on exactly one page, whatever other tests left in the list (newer topics push these back; one no address can
+    name takes a place on its page and is left out): the pages are walked to the last."""
     owner = f"br_o_{_tag()}"
     _register(client, owner)
     mine = [_topic(owner, f"pg{i}_{_tag()}") for i in range(public_records.INDEX_PAGE + 2)]
-    first, second = client.get("/browse/topics").text, client.get("/browse/topics?page=2").text
-    # at most a page: a topic of another test that no address can name takes a place and is left out
-    assert "page=2" in first and 0 < len(re.findall(r"<li>", first)) <= public_records.INDEX_PAGE
-    assert "page=1" in second
-    assert all((slug in first) != (slug in second) for slug in mine), "each topic is on one of the two pages, never on both"
+    pages: list[str] = []
+    while not pages or f"page={len(pages) + 1}" in pages[-1]:
+        n = len(pages) + 1
+        pages.append(client.get("/browse/topics", params={"page": n} if n > 1 else {}).text)
+        assert len(re.findall(r"<li>", pages[-1])) <= public_records.INDEX_PAGE
+        assert n == 1 or f"page={n - 1}" in pages[-1], "each page leads back"
+        assert n < 400, "the list ends"
+    assert len(pages) >= 2, "more than a page's worth, and the first page says so"
+    assert [sum(slug in page for page in pages) for slug in mine] == [1] * len(mine), "each topic on one page, once"
+
+
+def test_paging_holds_with_many_newer_topics_in_front(client):
+    """What GitHub's larger run had and a run of this file alone did not (12-23)."""
+    owner = f"br_n_{_tag()}"
+    _register(client, owner)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        for i in range(60):
+            tid = f"nw{_tag()}"
+            conn.execute("INSERT INTO agora_topics (topic_id, slug, name, description, visibility, gate_type, entry_fee_cents, "
+                         "creator_id, created_at) VALUES (?,?,?,?,'public','open',0,?,?)",
+                         (tid, tid, f"newer{i}", "d", owner, "2099-01-01T00:00:00+00:00"))
+    try:
+        test_paging_is_by_page_and_says_when_there_is_more(client)
+    finally:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            conn.execute("DELETE FROM agora_topics WHERE creator_id = ?", (owner,))
 
 
 def test_the_front_page_links_them_and_health_says_so(client):
