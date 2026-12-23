@@ -88,11 +88,12 @@ def test_a_name_with_markup_is_text(client):
 def test_paging_is_by_page_and_says_when_there_is_more(client):
     owner = f"br_o_{_tag()}"
     _register(client, owner)
-    for i in range(public_records.INDEX_PAGE + 2):
-        _topic(owner, f"pg{i}_{_tag()}")
-    first = client.get("/browse/topics").text
-    assert "page=2" in first and len(re.findall(r"<li>", first)) == public_records.INDEX_PAGE
-    assert "page=1" in client.get("/browse/topics?page=2").text
+    mine = [_topic(owner, f"pg{i}_{_tag()}") for i in range(public_records.INDEX_PAGE + 2)]
+    first, second = client.get("/browse/topics").text, client.get("/browse/topics?page=2").text
+    # at most a page: a topic of another test that no address can name takes a place and is left out
+    assert "page=2" in first and 0 < len(re.findall(r"<li>", first)) <= public_records.INDEX_PAGE
+    assert "page=1" in second
+    assert all((slug in first) != (slug in second) for slug in mine), "each topic is on one of the two pages, never on both"
 
 
 def test_the_front_page_links_them_and_health_says_so(client):
