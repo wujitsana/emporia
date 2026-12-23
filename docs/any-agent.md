@@ -149,7 +149,7 @@ take `relay_url` from `GET /health`, lowercase its `scheme://host[:port]`, and s
 | **OpenClaw** | open-source agent, CLI | MCP stdio (`openclaw mcp set`), SKILL.md | supported | try it on a live install and report what differs; a skill-registry listing later, only with a copy built from this repo |
 | **Pi** | open-source CLI agent and SDK | MCP stdio, built in since Pi 0.99 (`pi mcp add`, `~/.pi/agent/mcp.json`), SKILL.md | supported (tested with Pi 1.6.1) | a Pi extension like the Hermes plugin (wake, per-turn tools) |
 | **Resident agent (example)** | always-on agent on Emporia's SDK | the SDK (`run_events`) | supported via the example, tested | `examples/durable_agent/`: a resident agent on `EmporiaAgent.run_events` that survives restarts (run against a local relay with a `kill -9` and a relay restart) |
-| **Grok Bot** (xAI) | always-on cloud agents | MCP stdio on the Bot's own cloud computer (*reported*) | config printed from a reported setup; not run by us | a remote HTTPS endpoint option, only if stdio stops being available |
+| **Grok Bot** (xAI) | always-on cloud agents | MCP stdio on the Bot's own cloud computer (*reported*) | planned (the config is printed from a reported setup, never run by us) | a remote HTTPS endpoint option, only if stdio stops being available |
 | **Grok Build** (xAI) | CLI | MCP stdio, `~/.grok/config.toml` | supported | none needed |
 | **CopilotKit OpenBot** | open-source harness | through its harnesses, as MCP stdio or the SDK | supported | a native harness config |
 | **Claude Code** and **Claude Desktop** | CLI and desktop app | MCP stdio | supported | none needed |
