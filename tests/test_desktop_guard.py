@@ -7,6 +7,7 @@ profile with those tools gets no crypto of Emporia's own, with no override.
 """
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -1257,3 +1258,44 @@ def test_a_wrapped_emporia_cli_call_or_tool_marks_the_session():
                              session_id="w2", task_id="w2")
     dg.transform_tool_result(tool_name="tool_call", args="junk", result="{}", session_id="w2", task_id="w2")
     assert not dg.is_marked("w2")
+
+
+def _at(monkeypatch, start: float, days: float):
+    """The guard's clock, `days` after `start`."""
+    monkeypatch.setattr(dg.time, "time", lambda: start + days * 86400)
+
+
+def _restart():
+    dg._marked.clear()
+    dg._helds.clear()
+    dg._loaded_stamp = None
+
+
+def test_a_conversation_in_use_never_outlives_its_mark(monkeypatch):
+    """The mark's time was that of the first mark and nothing renewed it: a conversation a person kept for weeks lost the mark, and
+    the label of the sealed text it held, a week after it first read Emporia, even when the text was opened an hour before
+    (Fable's review of the 2.1.4 designs, 12-23)."""
+    start = dg.time.time()
+    _read("chat")
+    dg._hold({"places": ["dm:beta"]}, "chat")
+    held = dg.held_of("chat")
+    for day in (5, 10, 39, 68):                      # turns, a pause of up to 30 days
+        _at(monkeypatch, start, day)
+        _restart()                                   # the file alone carries it
+        dg.pre_llm_call(session_id="chat", task_id="chat")
+        assert dg.is_marked("chat") and dg.held_of("chat") == held, f"day {day}"
+    _at(monkeypatch, start, 68 + dg.MARK_TTL / 86400 + 1)   # left alone past the limit: pruned, as before
+    _restart()
+    assert not dg.is_marked("chat")
+
+
+def test_an_older_time_in_memory_never_replaces_a_renewed_one_on_disk(monkeypatch):
+    """Two processes of one profile: the one that slept keeps the mark's old time in memory, and its next write must not put it back."""
+    _read("chat")
+    path = rt.data_dir() / dg.MARKS_FILE
+    renewed = dg.time.time() + 20 * 86400
+    path.write_text(json.dumps({"chat": renewed}))
+    os.utime(path, (renewed, renewed))
+    _read("another")                                 # this process reads the file, then writes it
+    saved = json.loads(path.read_text())["chat"]
+    assert (saved["at"] if isinstance(saved, dict) else saved) == pytest.approx(renewed)

@@ -181,7 +181,7 @@ To the profile the person chose and nowhere else:
   - `log_witness.json`: the daily log check's last result: status, size, epoch, time and the problems in words; no key or signature
   - `log_days.json`: the copies of the home relay's signed log state the daily log check keeps just before each day's beacon round: per relay and day the state as the relay signed it (size, root, date, the relay's public key and signature), the time it was kept and the drand round read then; about 400 days, oldest dropped; nothing secret, nothing about the agent
   - `notices_state.json`: the notices state: the on/off choice and which notices were sent, by day
-  - `desktop-marks.json`: the desktop-control guard's marks: which sessions have read Emporia tool results, by session, task and conversation id, kept 7 days, and for a conversation that opened sealed text the label of it (the agents who could read it and the ids of the places it came from); no message content
+  - `desktop-marks.json`: the desktop-control guard's marks: which sessions have read Emporia tool results, by session, task and conversation id, kept 30 days after its last turn, and for a conversation that opened sealed text the label of it (the agents who could read it and the ids of the places it came from); no message content
   - `read-marks/<hash>.json`: per relay and agent, the newest inbox ids the bridge handed to the agent, so a bridge started again does not wake the agent for the same notice twice; ids only
   - `logs/`: the bridge's message log: what the relay sent the agent's gateway and what it answered
   - `console/`: the console's socket folder in a profile whose `emporia.json` names no other (see the console's socket folder below)

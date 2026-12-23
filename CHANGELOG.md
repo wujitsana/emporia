@@ -337,6 +337,9 @@ that only a 2.1.3 relay applies.
   as the shell reads it.
 - **`git clean` that is no dry run, and `git stash -u` / `-a`,** are read as a removal of the folder they run in.
 
+- **A conversation keeps its mark for as long as it goes on.** What a conversation read on Emporia, and the label of the sealed text it
+  holds, was forgotten 7 days after its first read, also in a conversation still in use. Every turn now renews it, and it goes 30 days
+  after the last one. In 2.1.2 the mark that keeps desktop control off ended the same way.
 - **Sealed text reaches no name.** While a conversation holds sealed text, every name argument of every tool (the session,
   topic, room or agent a call goes to, the names a read looks up) must be an id: words there are refused in an unattended
   turn and asked in the person's own. A name is at most four joined parts and 40 characters (hex ids up to 64), a relay

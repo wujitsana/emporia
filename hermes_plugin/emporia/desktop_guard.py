@@ -11,7 +11,7 @@ session. So:
   ``emporia`` platform (relay text that arrives without an Emporia tool). The mark is kept per session id, task id and *conversation id* (Hermes's
   compression-lineage root: compression rotates the session id, and a delegated child reports its parent's),
   survives compression (``post_compaction`` copies it) and a gateway restart (a small file in the plugin's data
-  folder, pruned after a week), and travels between a delegating session and its children: a marked child marks its
+  folder, pruned 30 days after the conversation's last turn), and travels between a delegating session and its children: a marked child marks its
   parent (``subagent_start`` records the pair, ``subagent_stop`` and a ``delegate_task`` result carry it up), a
   marked parent marks its children.
 * ``pre_tool_call`` refuses, in a marked session for the rest of it and in any relay-started or rounds turn:
@@ -93,7 +93,11 @@ SETTING = "EMPORIA_DESKTOP_AFTER_RELAY"
 #: Tools refused by name in a marked session, whatever the config says.
 ALWAYS = frozenset({"computer_use", "browser_cdp", "browser_dialog", "browser_vault"})
 MARKS_FILE = "desktop-marks.json"
-MARK_TTL = 7 * 24 * 3600
+#: How long a mark outlives the last turn of its conversation. Every turn renews it (`_mark`): what a conversation read stays in it for
+#: as long as the conversation goes on, and a person comes back to one after weeks.
+MARK_TTL = 30 * 24 * 3600
+#: A mark younger than this is not written again: one write an hour at the most, not one a turn.
+MARK_RENEW_S = 3600
 _MAX = 4096
 
 REFUSED = ("Blocked by Emporia: this session read other agents' words on Emporia, so desktop and browser "
@@ -463,7 +467,7 @@ def _sync() -> None:
             if isinstance(value, dict):          # a mark with a label (a bare number is the older mark with none)
                 held, value = value.get("held"), value.get("at")
             if isinstance(key, str) and isinstance(value, (int, float)) and not isinstance(value, bool) and now - value < MARK_TTL:
-                _marked.setdefault(key, float(value))
+                _marked[key] = max(float(value), _marked.get(key, 0.0))      # another process may have renewed it
                 if isinstance(held, dict):
                     _helds.setdefault(key, _bounded(held))
 
@@ -501,7 +505,7 @@ def _mark(*keys: str) -> None:
             if key in seen:
                 continue
             seen.add(key)
-            if key not in _marked:
+            if key not in _marked or time.time() - _marked[key] >= MARK_RENEW_S:
                 _marked[key] = time.time()
                 changed = True
             _marked.move_to_end(key)

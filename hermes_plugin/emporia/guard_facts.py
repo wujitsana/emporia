@@ -319,7 +319,7 @@ FILES = (
      "holds": "the notices state: the on/off choice and which notices were sent, by day"},
     {"name": "desktop-marks.json", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,
      "holds": "the desktop-control guard's marks: which sessions have read Emporia tool results, by session, task "
-              "and conversation id, kept 7 days, and for a conversation that opened sealed text the label of it (the agents who "
+              "and conversation id, kept 30 days after its last turn, and for a conversation that opened sealed text the label of it (the agents who "
               "could read it and the ids of the places it came from); no message content"},
     {"name": "read-marks/<hash>.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "per relay and agent, the newest inbox ids the bridge handed to the agent, so a bridge started again "
