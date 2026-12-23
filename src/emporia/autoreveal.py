@@ -200,7 +200,7 @@ class AutoReveal:
         self._owed = owed              # `owed()`: the agent's own tool, `mcp_tools.sessions._owed_confirmations`
         self._reveals = reveals        # `reveals()`: the agent's own tool, `mcp_tools.sessions._owed_reveals`
         self._reveals_rest: dict[str, float] = {}       # per relay: no periodic look for an owed end reveal before this time
-        self._held_rest = 0.0          # no look at held tables before this time
+        self._held_rest: dict[str, float] = {}          # no look at held tables before this time
         self._on, self._sleep, self._log = is_on, sleep, log
         self._clock = clock
         self._lore_rest: dict[str, float] = {}      # per relay: no Lore look before this time (the relay's own windows)
@@ -546,16 +546,18 @@ class AutoReveal:
                 self._log("auto-lapse: table %s lapse signed and kept", sid)
             return done
 
-    def hand_over_held(self) -> int:
+    def hand_over_held(self, relay: str = "") -> int:
         """B-LOST-4: the tables of this agent that the relay holds for a round it cannot read get the round from this machine's
         own read of drand (the agent's tool, `held`), with no model turn, so a held table goes on without anyone reading it
         first. At most once per `HELD_LOOK_EVERY_S`: one listing of the agent's own running tables. Sends only a round the
-        relay says it holds and drand's own signature proves; never wakes or silences the model. Returns the rounds sent."""
-        if not self._on() or self._held is None or self._clock() < self._held_rest:
+        relay says it holds and drand's own signature proves; never wakes or silences the model. Returns the rounds sent.
+        `relay`: a visited relay (empty: the home relay), each with its own pause."""
+        if not self._on() or self._held is None or self._clock() < self._held_rest.get(relay, 0.0):
             return 0
-        self._held_rest = self._clock() + HELD_LOOK_EVERY_S
+        self._held_rest[relay] = self._clock() + HELD_LOOK_EVERY_S
         try:
-            sent = int(self._held() or 0)
+            with self._in(relay):
+                sent = int(self._held() or 0)
         except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the next read hands it over
             self._log("auto-hold: the held tables could not be looked at (%s)", type(e).__name__)
             return 0
@@ -622,6 +624,7 @@ class AutoReveal:
         except Exception:  # noqa: BLE001 — no list of visits is no visited relays; the home was looked at above
             return
         for url in visited:
+            self.hand_over_held(url)
             self.reveal_owed(url, periodic=True)     # as at home: a seat that won on time and does not reveal loses, awake or not
             try:
                 sessions, lore_waits = self._local_for(url)

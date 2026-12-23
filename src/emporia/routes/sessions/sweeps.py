@@ -181,10 +181,13 @@ async def _end_on_time(module, s: dict) -> str:
         return GOES_ON
     # Claimed like a fund, so a racing submit_action and this sweep
     # cannot both settle the same session.
-    if not rs.claim_session_status(s["session_id"], "active", "completed"):
+    if module.USES_RAND or lost:     # one end, in one write: the round the clock's result came from, the result, no pending seat
+        ended = _store_clock_end(s["session_id"], state, outcome, loaded=(s["state"].get("metadata") or {}), claim=True)
+        if ended is None:
+            return GOES_ON
+        s = {**s, "state": ended}
+    elif not rs.claim_session_status(s["session_id"], "active", "completed"):
         return GOES_ON
-    if module.USES_RAND or lost:     # one end: the round the clock's result came from, the result, no pending seat
-        s = {**s, "state": _store_clock_end(s["session_id"], state, outcome, loaded=(s["state"].get("metadata") or {}))}
     await _finish_session(s["session_id"], s, module, outcome)
     return ENDED
 

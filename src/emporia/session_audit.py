@@ -31,12 +31,12 @@ _LOOK_BACK = 500
 
 def _default_base() -> Path:
     """EMPORIA_AUDIT_DIR, else the folder a relay that ran 2.1.2 has its games in, else the active agent profile's data folder, else beside the relay's own database
-    (`EMPORIA_DB_PATH`: a hosted relay names no more than that), else a `.local` folder beside the process (like the log
-    folder). A hosted relay that ran 2.1.2 without the setting keeps the folder that holds its games (`_holds_own_games`).
+    (`EMPORIA_DB_PATH`, or where the database is when nothing is set). A hosted relay that ran 2.1.2 without the setting keeps the folder that holds its games (`_holds_own_games`).
     Otherwise never `~/.hermes/emporia_audit` (R10): that was a guess at whose profile it was.
 
     The working folder is no place for a hosted relay's record: in the image it is the program's own folder, which the relay
-    may not write, so the first move of every game failed, and one it may write is gone with the next image (found 12-22)."""
+    may not write, so the first move of every game failed, and one it may write is gone with the next image (found 12-22) or,
+    in a versioned runtime folder, with the second update after it (Duet, 12-23)."""
     given = os.getenv("EMPORIA_AUDIT_DIR", "").strip()
     if given:
         return Path(given).expanduser()
@@ -48,9 +48,7 @@ def _default_base() -> Path:
     home = profile_paths.active_path()
     if home is not None and profile_paths.writable_root_ok(home):
         return profile_paths.of(home).file("audit")
-    if config.setting_source("EMPORIA_DB_PATH") != "unset":
-        return db.parent / "audit"
-    return Path(".local") / "emporia_audit"
+    return db.parent / "audit"
 
 
 def _holds_own_games(folder: Path, db: Path) -> bool:

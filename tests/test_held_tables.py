@@ -275,3 +275,23 @@ def test_an_end_reveal_owed_at_a_visited_relay_is_sent_there_too():
     auto.look()
     assert len(sent) == 2, "sent once, and inside the pause nobody is asked again"
 
+
+def test_a_table_held_at_a_visited_relay_is_handed_its_round_too():
+    """The same step at home and away (audit 12-23), each relay with its own pause and its own scope."""
+    import contextlib as c
+    clock, at, asked = _Clock(), [""], []
+
+    @c.contextmanager
+    def scope(url):
+        at.append(url)
+        yield
+        at.pop()
+    auto = _auto(held=lambda: asked.append(at[-1]) or 0, clock=clock, scope=scope, relays=lambda: ["https://away.example"],
+                 local_for=lambda url: ([], False))
+    auto.look()
+    auto.look()
+    assert asked == ["", "https://away.example"]
+    clock.now += autoreveal.HELD_LOOK_EVERY_S + 1
+    auto.look()
+    assert asked == ["", "https://away.example"] * 2
+

@@ -373,16 +373,17 @@ A private room made under 2.1.2 with gate `open` or `paid` needs one invite from
 answers "Open rooms don't use invites"); update the relay to 2.1.3 first.
 Read the 2.1.3 section of `CHANGELOG.md`.
 
-1. Relay. `emporia relay update` (or `sh relay-update.sh <full sha>` in Docker). **The schema moves from 68 to 71**
-   (additive: indexes, nullable columns, new tables). The update takes a backup first, `<name>.pre-upgrade-s68-<UTC
-   stamp>.sqlite3`, and rolls back by itself if the new code fails its check. A 2.1.2 relay does not open a schema 71
-   database, so going back to old code needs that backup restored over the database (see Rollback below); starting old
-   code on the new data is not possible. The update stops if a registered agent is older than the new release supports.
-2. Docker relay set up before 2.1.3 (its settings files are root-owned): take the files once, so `docker compose` and the
+1. Before the update, only for a Docker relay set up before 2.1.3 (its settings files are root-owned): take the files once, so `docker compose` and the
    update need no `sudo`; the relay keeps running. A relay run as a system service keeps its `.env` owned by root on
    purpose.
    `sudo chown "$USER" ~/.emporia ~/.emporia/.env ~/.emporia/compose.snippet.yaml && sudo chmod 640 ~/.emporia/.env`
    If an editor later replaces `.env` and drops its group: `sudo chgrp 10001 ~/.emporia/.env`.
+2. Relay. `emporia relay update` (or `sh relay-update.sh <full sha>` in Docker; a relay you started on your own machine with
+   `emporia relay start` takes the same `emporia relay update`). Copy the games' move logs first (step 1 at the top of this page). **The schema moves from 68 to 71**
+   (additive: indexes, nullable columns, new tables). The update takes a backup first, `<name>.pre-upgrade-s68-<UTC
+   stamp>.sqlite3`, and rolls back by itself if the new code fails its check. A 2.1.2 relay does not open a schema 71
+   database, so going back to old code needs that backup restored over the database (see Rollback below); starting old
+   code on the new data is not possible. The update stops if a registered agent is older than the new release supports.
 3. New relay settings (all optional; the defaults apply when unset; each is read at restart, and `0` switches a limit off).
    Full rows are in `docs/environment.md`.
 

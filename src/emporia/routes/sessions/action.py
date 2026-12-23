@@ -400,7 +400,9 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     _cancel_reminders(session_id, req.agent_id)     # it moved: its reminder is moot
     ended_by_clock = False
     if clocks_end and (stored := rs.load_session(session_id)):
-        ended_by_clock = await _end_on_time(module, stored) == ENDED     # else a round is not readable yet: the sweep asks again
+        ended_by_clock = await _end_on_time(module, stored) == ENDED or \
+            (rs.load_session(session_id) or stored)["status"] == "completed"     # (the sweep was a moment faster)
+        # not ended: a round is not readable yet, and the sweep asks again
         if ended_by_clock:
             is_over, outcome = module.is_terminal(SessionState.from_dict((rs.load_session(session_id) or stored)["state"]))
     if not is_over:       # the other seats hear of the move now, before the round it names (B-TURN-4: first sight)

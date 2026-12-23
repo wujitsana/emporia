@@ -440,3 +440,19 @@ def test_a_window_drawn_from_another_post_than_the_copy_holds_at_that_index_is_c
     row = {"day": DAY, "window": {"units": [{"unit": "u", "records": [{"ref": "post:chosen_later", "log": 0}]}]}}
     line, bad = VO.check_copy(row, relay.get, log_days.records([S.kept_file(tmp_path, URL, copy)]), [relay.key])
     assert bad and "DOES NOT COVER" in line, line
+
+
+def test_a_keepers_fast_clock_never_makes_an_early_copy_a_late_one():
+    """A copy counts against a relay only when it was taken after the day's batch was due in the log. A keeper whose clock runs 25
+    minutes fast took it earlier, and the drand round it had read says so: the copy is no evidence of lateness (Duet, 12-23)."""
+    relay = S.Relay()
+    relay.honest_day()
+    said = log_days.window(DAY)[0] + 60.0
+    honest = relay.copy_now(DAY, said)
+    fast = relay.copy_now(DAY, said, round_read=int((said - 25 * 60 - rand.GENESIS) // rand.PERIOD_S) + 1)
+    unsaid = relay.copy_now(DAY, said, round_read=None)
+
+    def late(copy) -> bool:
+        return log_days.copies_for([copy], DAY, [relay.key])[0]["in_window"]
+    assert late(honest) is True and late(fast) is False and late(unsaid) is True
+

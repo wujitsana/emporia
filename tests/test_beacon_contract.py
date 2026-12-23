@@ -964,3 +964,29 @@ def test_11_a_game_that_ran_out_of_time_verifies_whoever_ends_it(relay, module_t
     if line is not None:
         checked = verify_line(line, line["referee"]["relay_public_key"])
         assert checked["verdict"] != "fail", [f["detail"] for f in checked["findings"] if f["status"] == "fail"]
+
+
+def test_a_relay_killed_as_a_game_ends_never_keeps_it_completed_without_its_end(relay, monkeypatch):
+    """The end and the word that the game is over are one write: with two, a kill between them left a true game that read "fail"."""
+    from emporia.routes.sessions import finish, sweeps
+    t = relay.table(BC.GAMES["emporia:spillway:v2"]).open().deal()
+    assert t.step() is True
+    t.sweep = None
+    raw = relay.raw(t.sid, t.agents[0])
+    relay.chain.advance(int(BC.data_of(raw).get("move_time_limit_s") or 600) + 90.0)
+    relay.chain.advance(int(BC.data_of(raw).get("reveal_window_s") or 600) + 90.0)
+    real = finish.json.dumps
+
+    def killed(value, **kw):
+        if isinstance(value, dict) and isinstance(value.get("metadata"), dict) and value["metadata"].get("clock_end"):
+            raise KeyboardInterrupt("killed as the end is written")
+        return real(value, **kw)
+    monkeypatch.setattr(finish.json, "dumps", killed)
+    with pytest.raises(KeyboardInterrupt):
+        asyncio.run(sweeps._end_on_time(sweeps.get_interaction_module("emporia:spillway:v2"), rs.load_session(t.sid)))
+    monkeypatch.setattr(finish.json, "dumps", real)
+    assert rs.load_session(t.sid)["status"] == "active", "nothing was written: the next look ends it, whole"
+    relay.sweep()
+    ended = relay.raw(t.sid, t.agents[0])
+    assert ended["status"] == "completed" and ended["state"]["metadata"]["clock_end"]["due_round"]
+

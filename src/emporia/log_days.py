@@ -173,11 +173,16 @@ def records(files: Iterable[Path | str]) -> list[dict[str, Any]]:
 
 # ── reading a copy (the verifiers) ────────────────────────────────────────────────────────────────────
 
+#: How far behind the keeper's own time the newest round it had read may lie: drand's three seconds, a slow read and a retry.
+READ_LAG_S = 60.0
+
+
 def copies_for(kept: Iterable[dict[str, Any]], day: str, relay_keys: list[str] | tuple[str, ...]) -> list[dict[str, Any]]:
     """The copies `day` can be held against, largest log first: the records for the day whose state one of
     `relay_keys` signed, taken before the day's round by the keeper's own account (its time, and the drand round it
     read, both before the round). Each gains `in_window`: kept at or after the window opened (`window`), which is
-    when an honest relay has long logged the day's batch and signed it."""
+    when an honest relay has long logged the day's batch and signed it. A copy that says which drand round its keeper had read is
+    held to that too: a clock that runs fast would call an early copy a late one, and an honest relay would fail for it."""
     from emporia import logcheck
     rnd, round_t, start, out = omens.day_round(day), round_time(day), window(day)[0], []
     for r in kept:
@@ -191,7 +196,7 @@ def copies_for(kept: Iterable[dict[str, Any]], day: str, relay_keys: list[str] |
         read = r.get("round_read")
         if at >= round_t or (read is not None and (isinstance(read, bool) or not isinstance(read, int) or read >= rnd)):
             continue
-        out.append({**r, "in_window": at >= start})
+        out.append({**r, "in_window": at >= start and (read is None or rand.round_time(read) >= start - READ_LAG_S)})
     return sorted(out, key=lambda r: -r["state"]["size"])
 
 

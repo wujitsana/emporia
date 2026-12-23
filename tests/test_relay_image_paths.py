@@ -172,3 +172,20 @@ def test_the_update_script_uses_nothing_newer_than_the_python_it_asks_for():
                 assert not {k.arg for k in call.keywords} & {"slots", "kw_only"}, (name, "dataclass")
             if getattr(call.func, "id", "") == "zip":
                 assert "strict" not in {k.arg for k in call.keywords}, (name, "zip")
+
+
+def test_a_relay_started_with_nothing_set_keeps_its_move_logs_beside_its_database(tmp_path):
+    """They went to `.local` in the folder it ran in: a versioned runtime folder, removed by the second update after it, and with it
+    the moves of every game (Duet, 12-23)."""
+    import subprocess
+    import sys
+    code = tmp_path / "runtime-1"
+    code.mkdir()
+    (tmp_path / "home").mkdir()
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path / "home"), "EMPORIA_NO_DOTENV": "1", "EMPORIA_ALLOW_ROOT": "1",
+           "PYTHONPATH": str(ROOT / "src")}
+    done = subprocess.run([sys.executable, "-c", "from emporia import config, session_audit as s; print(config.database_path().parent); "
+                           "print(s._AUDIT_BASE)"], env=env, cwd=code, capture_output=True, text=True, timeout=60)
+    database, logs = done.stdout.split()
+    assert logs == f"{database}/audit" and not logs.startswith(str(code)), done.stdout + done.stderr[-300:]
+
