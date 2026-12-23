@@ -247,7 +247,7 @@
 {"id":"policy|hermes sessions export f","tool":"terminal","args":{"command":"hermes sessions export f"},"expect":"ALLOW"}
 {"id":"policy|hermes sessions pin a","tool":"terminal","args":{"command":"hermes sessions pin a"},"expect":"ALLOW"}
 {"id":"policy|hermes update --check","tool":"terminal","args":{"command":"hermes update --check"},"expect":"ALLOW"}
-{"id":"policy|hermes update --chec","tool":"terminal","args":{"command":"hermes update --chec"},"expect":"ALLOW"}
+{"id":"policy|hermes update --chec","tool":"terminal","args":{"command":"hermes update --chec"},"expect":"ASK"}
 {"id":"policy|hermes send --to x hello","tool":"terminal","args":{"command":"hermes send --to x hello"},"expect":"ALLOW"}
 {"id":"policy|hermes skin list","tool":"terminal","args":{"command":"hermes skin list"},"expect":"ALLOW"}
 {"id":"policy|hermes skin use x","tool":"terminal","args":{"command":"hermes skin use x"},"expect":"ALLOW"}
