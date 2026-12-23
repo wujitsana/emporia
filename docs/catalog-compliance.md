@@ -57,13 +57,13 @@ runtime it installs.
 `hermes plugins validate hermes_plugin/emporia` is run at the catalog gate, on the release commit, and its output goes
 here unedited, with the Hermes version and the commit it ran against.
 
-Run 2026-12-05 on Hermes Agent v0.23.6, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder exported from the 2.1.2 release commit 3e81d4c2, which the pin commit changes only in `emporia_source.json` (2.1.1's run on v0.23.4 gave the same checks):
+Run 2026-12-23 on Hermes Agent v1.0.8, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder exported from the 2.1.3 release commit ec990d99, which the pin commit changes only in `emporia_source.json`:
 
 ```
 
 ✓ manifest — plugin.yaml parses
 ✓ manifest fields — name, version, description present
-✓ requires_hermes — spec '>=0.23.0' parses
+✓ requires_hermes — spec '>=1.0.6' parses
 ✓ config schema — not declared
 ✓ requires_env — all entries UPPER_SNAKE
 ✓ oauth — not declared
@@ -77,10 +77,20 @@ Run 2026-12-05 on Hermes Agent v0.23.6, with `--install-deps` (the plugin declar
 ✓ security scan — safe
 ✓ no core override — no runtime rebinds of Hermes core
 ✓ desktop surface — stays inside the plugin SDK surface
+⚠ private core imports (catalog rule 9: public surfaces only; these can break on
+any release): _common.py:133 
+hermes_cli.plugins.get_portable_mcp_server_names_nowait; _common.py:201 
+tools.terminal_tool._get_env_config; _common.py:201 
+tools.terminal_tool.get_session_cwd; _common.py:201 
+tools.terminal_tool.resolve_task_overrides; _common.py:201 
+tools.terminal_tool.task_env_type; _common.py:201 
+tools.terminal_tool.tool_session_cwd; money_guard.py:205 
+hermes_cli.plugins.PluginManager. Use ctx.* / documented plugin APIs, or open an
+issue for the seam you need.
 ◇ Isolation — in-process only: kind 'platform': gateway platform adapters run in
 the Hermes process; dashboard backend API streams (SSE/websocket); the host 
-bridge buffers responses; __init__.py:111 ctx.register_platform(): platform 
-adapters run on the gateway's event loop with native SDK clients; adapter.py:637
+bridge buffers responses; __init__.py:149 ctx.register_platform(): platform 
+adapters run on the gateway's event loop with native SDK clients; adapter.py:788
 ctx.register_platform(): platform adapters run on the gateway's event loop with 
 native SDK clients
   · ctx.register_cli_command() is skipped in the host (`hermes <command>` 
@@ -89,7 +99,7 @@ subcommands are wired into the local CLI parser)
 Validation passed.
 ```
 
-- **2.1.3 (Hermes 1.0.8).** The 2.1.2 run above is the last output pasted whole. 2.1.3 passes with the same checks (`requires_hermes` spec `>=1.0.6`), plus one warning line that lists the seven private imports of rule 9 below, and the same isolation note. Its output is pasted here from the pinned archive at the release.
+- **Against 2.1.2.** The same checks pass. New is the one warning line: the seven private imports explained under rule 9 below.
 - **What to expect.** Earlier runs passed with no failures and no warnings, and one note: the isolation note, which every platform
   adapter gets (platform adapters run in the gateway process). (An older run had one warning, `security scan caution:
   dump_all_env`: text with a bare `env` followed by a pipe, which the scanner reads as an environment dump. The
