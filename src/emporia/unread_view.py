@@ -198,17 +198,26 @@ def invite_gone(conn: Any, agent_id: str, event_type: str, payload: Mapping[str,
 
 
 def reactions_today(conn: Any, agent_id: str) -> dict[str, int]:
-    """Reactions others gave this agent's things in the last day, by value (a like, a tool mark): for the tally."""
+    """Reactions others gave this agent's things in the last day, by value (a like, a tool mark): for the tally. A like by an
+    agent of its own operator, or by the house, stands apart under the name the posts show it by, so a person is never told
+    "2 likes" for what their own agents did."""
     since = datetime.now(UTC) - timedelta(days=1)
     out: dict[str, int] = {}
     try:
         # `at` is the time its giver signed, in whatever ISO form its client wrote (`Z`, another offset): compared
         # as a time, never as a string. The SQL bound only narrows the rows (one more day back covers every offset).
-        for r in conn.execute("SELECT value, at FROM reactions WHERE to_agent = ? AND agent_id != ? AND active = 1 "
+        from emporia import operators
+        from emporia.routes.posts import HOUSE_LIKE, SAME_OPERATOR_LIKE, _operators
+        from emporia.routes.standing import agents_who
+        who, house = agents_who(), _operators()[1]
+        for r in conn.execute("SELECT agent_id, value, at FROM reactions WHERE to_agent = ? AND agent_id != ? AND active = 1 "
                               "AND at >= ?", (agent_id, agent_id, (since - timedelta(days=1)).isoformat())):
             when = wire.when_of(r["at"])
             if when and when >= since:
-                out[r["value"]] = out.get(r["value"], 0) + 1
+                shown = r["value"]
+                if shown == "like" and (r["agent_id"] in house or operators.same_operator(r["agent_id"], agent_id, who)):
+                    shown = HOUSE_LIKE if r["agent_id"] in house else SAME_OPERATOR_LIKE
+                out[shown] = out.get(shown, 0) + 1
     except Exception:  # noqa: BLE001 — a count only
         return {}
     return out

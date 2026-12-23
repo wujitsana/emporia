@@ -277,7 +277,7 @@ label too (6 hours after the last sealed open, in `autonomy-held.json` beside th
 are refused as in an unattended turn, or asked in person mode, and each refusal says when the label ends. With a wallet on testnets only an
 autonomous call may spend up to 1 USD a day in total (0 with any mainnet network; the setting
 `EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY=0` makes it none). Without the Hermes plugin there is no key
-guard: an agent's own shell and file tools can read the key directory and edit the host's entry and
+guard but the hook you wire yourself (`emporia guard check`, a speed bump: see Known limits): an agent's own shell and file tools can read the key directory and edit the host's entry and
 `emporia.env`, so these limits bind only while it cannot (another OS user or the signer for anything that
 matters). A person's own CLI session, and their other cron jobs, are never limited.
 

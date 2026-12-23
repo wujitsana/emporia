@@ -602,3 +602,16 @@ def test_the_quote_is_the_moves_table_talk_when_it_has_some_else_its_reason():
     assert result_card.signed_line(line, mv["step_number"], mv["sender"])["text"] == "Bold bid, friends."
     mv["say"] = ""
     assert result_card.signed_line(line, mv["step_number"], mv["sender"])["text"] == "two threes is safe"
+
+
+def test_the_page_claims_no_check_before_its_script_has_made_one():
+    """With scripts off, no hashing, or a check that throws, the fixed words must not say that the browser checked (Duet, 12-23)."""
+    from emporia import replay_page
+    source = Path(replay_page.__file__).read_text()
+    fixed = source[source.index('<p class="sub">'):source.index("</p>", source.index('<p class="sub">'))]
+    assert "re-checked" not in fixed and "could check" in fixed and "never works out the result" in fixed
+    assert "Not checked yet" in source, "the verdict line starts as not checked"
+    view = (Path(replay_page.__file__).parent / "replay_files" / "view.js").read_text()
+    assert 'failed ? "v-fail" : skipped ? "v-unchecked" : "v-ok"' in view, "never green over a check that could not be made"
+    assert "the result is not worked out here" in view
+

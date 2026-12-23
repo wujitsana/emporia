@@ -199,7 +199,7 @@ class AutoReveal:
         self._held = held              # `held()`: the agent's own tool, `mcp_tools.sessions._hand_over_held`
         self._owed = owed              # `owed()`: the agent's own tool, `mcp_tools.sessions._owed_confirmations`
         self._reveals = reveals        # `reveals()`: the agent's own tool, `mcp_tools.sessions._owed_reveals`
-        self._reveals_rest = 0.0       # no periodic look for an owed end reveal before this time
+        self._reveals_rest: dict[str, float] = {}       # per relay: no periodic look for an owed end reveal before this time
         self._held_rest = 0.0          # no look at held tables before this time
         self._on, self._sleep, self._log = is_on, sleep, log
         self._clock = clock
@@ -424,9 +424,9 @@ class AutoReveal:
         if not self._on() or self._reveals is None or self._reveal is None:
             return 0
         if periodic:
-            if self._clock() < self._reveals_rest:
+            if self._clock() < self._reveals_rest.get(relay, 0.0):
                 return 0
-            self._reveals_rest = self._clock() + HELD_LOOK_EVERY_S
+            self._reveals_rest[relay] = self._clock() + HELD_LOOK_EVERY_S
         try:
             with self._in(relay):
                 tables = [sid for sid in self._reveals() if isinstance(sid, str)][:LOOK_AT_TABLES * 4]
@@ -622,6 +622,7 @@ class AutoReveal:
         except Exception:  # noqa: BLE001 — no list of visits is no visited relays; the home was looked at above
             return
         for url in visited:
+            self.reveal_owed(url, periodic=True)     # as at home: a seat that won on time and does not reveal loses, awake or not
             try:
                 sessions, lore_waits = self._local_for(url)
             except Exception:  # noqa: BLE001 — one relay's files never stop the next

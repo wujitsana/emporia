@@ -57,11 +57,12 @@
     }
     const out = await emporiaCheck(text);
     const failed = out.findings.filter((f) => f.status === "fail").length;
-    const open = out.findings.filter((f) => f.status === "unchecked").length + out.not_here.length;
-    $("verdict").className = "verdict " + (failed ? "v-fail" : "v-ok");
+    const skipped = out.findings.filter((f) => f.status === "unchecked").length, open = skipped + out.not_here.length;
+    $("verdict").className = "verdict " + (failed ? "v-fail" : skipped ? "v-unchecked" : "v-ok");
     $("verdict").textContent = failed
       ? "A check FAILED: this file does not hold the record it claims (" + failed + " failed)."
-      : "Every check this page can make holds. " + open + " thing(s) are not checked offline, listed below.";
+      : (skipped ? "No check failed, but " + skipped + " could not be made on this record. " : "The signatures, the log and the relay's signed result hold. ")
+        + open + " thing(s) are not checked on this page, listed below: the result is not worked out here.";
     $("hash").textContent = out.sha256;
     $("hash-match").textContent = made.record_sha256
       ? (made.record_sha256 === out.sha256 ? "the same hash the result card shows" : "NOT the hash this file says its card shows (" + made.record_sha256 + ")")

@@ -54,6 +54,9 @@ backup too, but a copy of your own, made while the relay is stopped, is the one 
   Use your volume's name for `emporia-data`, and your container's name for `CONTAINER`.
 
 - Copy the relay's keys and `.env` (or its hosted folder) somewhere safe. Never put them in git.
+- Copy the games' signed move logs too: `emporia relay db backup` holds the database only. They are in the folder `EMPORIA_AUDIT_DIR`
+  names; without it, in `audit/` beside the database, or in `~/.hermes/emporia_audit` for a relay that ran 2.1.2 (in the
+  image: `data/.hermes/emporia_audit`). Without them an old game still shows its result, and nobody can check its moves.
 
 Once the relay is on 2.1 the same job is `emporia relay db backup` (see the note under step 3).
 

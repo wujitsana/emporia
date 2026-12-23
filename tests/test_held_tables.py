@@ -250,3 +250,28 @@ def test_an_error_page_for_one_held_table_does_not_stop_the_next(monkeypatch):
     monkeypatch.setattr(tools, "_hand_over_round", lambda aid, sess: seen.append((sess["session_id"], sess.get("log_head"))))
     assert tools._hand_over_held("me") == 0
     assert seen == [("s1", None), ("s2", "ab" * 32)]
+
+
+def test_an_end_reveal_owed_at_a_visited_relay_is_sent_there_too():
+    """A seat that won on time and does not reveal loses: on a visited relay only the model could send it (Duet, 12-23). Each
+    relay has its own pause, each call is scoped to its relay, and a relay that fails never stops the next."""
+    import contextlib as c
+    clock, at, sent = _Clock(), [""], []
+
+    @c.contextmanager
+    def scope(url):
+        at.append(url)
+        yield
+        at.pop()
+
+    def reveals():
+        if at[-1] == "https://down.example":
+            raise RuntimeError("no answer")
+        return [f"game{len(at[-1])}"]
+    auto = _auto(reveals=reveals, reveal=lambda sid: sent.append((at[-1], sid)) or "sent", clock=clock, scope=scope,
+                 relays=lambda: ["https://down.example", "https://away.example"], local_for=lambda url: ([], False))
+    auto.look()
+    assert sent == [("", "game0"), ("https://away.example", "game20")]
+    auto.look()
+    assert len(sent) == 2, "sent once, and inside the pause nobody is asked again"
+

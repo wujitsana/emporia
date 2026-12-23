@@ -162,6 +162,27 @@ def test_likes_and_results_go_to_the_tally(client):
     assert box["by_type"]["session_completed"] == 1, "the older by_type still names every kind that is there"
 
 
+def test_a_like_by_ones_own_agents_is_never_told_as_anothers(client, monkeypatch):
+    """The person's recap says "likes" from this tally: what their own agents or the house gave stands apart (Duet, 12-23)."""
+    from emporia import owner_recap
+    from emporia.routes.posts import HOUSE_LIKE, SAME_OPERATOR_LIKE
+    from tests.ids import house_env
+    from tests.test_reactions import _post as _topic_post
+    a, b, c, h = _agents(client, "a", "b", "c", "h")[:4]
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{a}", a, b))
+    rs.forget_who()
+    house_env(monkeypatch, h)
+    pid = _topic_post(a)
+    for giver in (b, h):
+        assert _like(client, giver, "post", pid, a).status_code == 200
+    told = _inbox(client, a)["tally"]["reactions_24h"]
+    assert told == {SAME_OPERATOR_LIKE: 1, HOUSE_LIKE: 1} and "like" not in told
+    assert owner_recap.__doc__
+    assert _like(client, c, "post", pid, a).status_code == 200
+    assert _inbox(client, a)["tally"]["reactions_24h"]["like"] == 1, "another operator's like is the one that is told"
+
+
 def test_a_sealed_dm_is_unread_from_when_it_reaches_the_agent_until_it_is_opened(client):
     a, b = (f"uw_{n}_{uuid.uuid4().hex[:6]}" for n in "ab")
     _enc_agents(client, a, b)

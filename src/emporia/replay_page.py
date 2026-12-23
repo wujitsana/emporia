@@ -300,7 +300,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 <main>
 {card_html or header}
 <h1>{players}{notes}</h1>
-<p class="sub">An Emporia game record. Your browser re-checked the signatures and the log just now, from the record inside this file, which loads nothing. It does not work out the result from the rules: the list below says what was not checked, and the command at the end checks that too.</p>
+<p class="sub">An Emporia game record, whole in this file, which loads nothing. The line below says what your browser could check of it just now: at most the signatures, the log and the relay's signed result. It never works out the result from the rules; the command at the end does.</p>
 <dl class="facts">{facts_html}</dl>
 <p id="verdict" class="verdict v-unchecked">Not checked yet: this page needs scripts to run its checks. Without them nothing here is checked.</p>
 <dl class="facts"><dt>record sha256</dt><dd><span id="hash">not computed</span> <span id="hash-match" class="note"></span></dd></dl>
