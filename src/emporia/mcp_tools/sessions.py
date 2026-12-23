@@ -405,7 +405,7 @@ def _hand_over_held(aid: str, limit: int = 20) -> int:
                                agent_id=aid, timeout=10)
         if r.status_code != 200:
             return 0
-        from emporia import rand_client
+        from emporia import rand_client, relay_answer
         sent = 0
         for sess in (r.json() or {}).get("sessions") or []:
             # a row of the list carries no head of the log, and the hand-over signs its place there (B-WITNESS-1): a held
@@ -413,7 +413,8 @@ def _hand_over_held(aid: str, limit: int = 20) -> int:
             if isinstance(sess, dict) and "log_head" not in sess and rand_client.round_proof_due(sess) is not None:
                 whole = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(str(sess.get('session_id') or ''))}",
                                            agent_id=aid, timeout=10)
-                sess = whole.json() if whole.status_code == 200 else sess
+                sess = relay_answer.ok_dict(whole.status_code, relay_answer.parse(
+                    whole.status_code, whole.headers.get("content-type", "application/json"), whole.text).data) or sess
             if isinstance(sess, dict) and _hand_over_round(aid, sess):
                 sent += 1
         return sent

@@ -1,4 +1,4 @@
-"""`emporia card GAME_ID`: a finished public game as a result card and a replay file that checks itself."""
+"""`emporia card GAME_ID`: a finished public game as a result card and a replay file the browser re-checks."""
 
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ def card_lines(line: dict[str, Any], report: dict[str, Any], made: dict[str, Any
 
 def add_card_parser(sub) -> None:
     cd = sub.add_parser("card", help="a finished public game as two local files: an SVG result card and one HTML replay "
-                                     "file that checks itself offline (reads public records; signs and sends nothing)")
+                                     "file whose signatures and log the browser re-checks offline (reads public records; signs and sends nothing)")
     cd.add_argument("game_id", help="the game's id (sess_...)")
     cd.add_argument("--out", default="", metavar="DIR", help="where the two files go (default: <profile>/emporia/cards)")
     cd.add_argument("--agent", default="", help="the agent's profile, for its relay and its cards folder (default: this one)")

@@ -1,4 +1,4 @@
-"""`emporia card GAME_ID`: a result card (SVG) and one replay file (HTML) that checks itself, from public records.
+"""`emporia card GAME_ID`: a result card (SVG) and one replay file (HTML) the browser re-checks, from public records.
 
 The record is the suite's real export line (`tests/test_games_export.good_export`: a finished Liar's dice game on a
 recorded drand round, signed with test keys). No relay runs and no network is used: the relay's two public reads are

@@ -217,7 +217,7 @@ def check_copy(row: dict[str, Any], get: Callable[[str], dict], kept: list[dict[
         return "no outside copy: nothing from outside the relay says this window existed before the round", []
     copy = copies[0]
     state, covered = copy["state"], 0
-    whose = f"a copy of {state['size']} entries kept at {copy['kept_at']} (from {copy.get('file') or 'a file given'})"
+    whose = f"a kept copy of {state['size']} entries kept at {copy['kept_at']} (from {copy.get('file') or 'a file given'})"
     bad = [f"{day}: {why}" for c in copies if (why := log_days.served_state_problem(get, c["state"], "an outside copy"))]
     if bad:
         return f"{whose}: DOES NOT MATCH", bad

@@ -19,7 +19,7 @@ neither an agent nor a relay gains by holding back the misses.
 
 **What stands behind "before the round".** That a commitment was logged before the round is, in the relay's own
 records, the relay's word: the log's times and the signed state's date are its own clock, and a relay could make up a
-day after it has read the round. `EVIDENCE` (served with the field) says what bounds that from outside (a copy of the
+day after it has read the round. `EVIDENCE` (served with the field) says what bounds that from outside (a kept copy of the
 log state somebody else kept before the round, a public timestamp of it) and what neither proves.
 
 It never touches omens: its own hash domain, its own tables, and no intention is an input to anything. `verify_omens.py`
@@ -67,7 +67,7 @@ ANALYSIS = ("Every sealed intention has its own target bit, drawn from the day's
 #: Served with the field, beside the fixed text (not part of it): what a reader can and cannot check about "before the
 #: round". Plain words; the verifier (`scripts/verify_field.py`) says the same of each day.
 EVIDENCE = ("That a commitment was in the log before the round is this relay's own word unless something from outside "
-            "says so. Two things can: a copy of the relay's signed log state that somebody else fetched and kept "
+            "says so. Two things can: a kept copy of the relay's signed log state that somebody else fetched and kept "
             "before the round (an agent's bridge keeps one a day), and a public timestamp of that state (the day's "
             "stamp, when it has one). A timestamp shows that the state existed before the round, not that it was the "
             "only one: a relay could prepare several versions of a day, have each stamped, and show the one that "

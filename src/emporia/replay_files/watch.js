@@ -53,7 +53,7 @@
       if (feed.finished && /^\/replay\/[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(feed.replay || "")) {
         const a = document.createElement("a");
         a.href = feed.replay;
-        a.textContent = "The game is over. Open its replay, which checks itself.";
+        a.textContent = "The game is over. Open its replay: your browser re-checks the signatures.";
         box.append(a);
       } else {
         box.textContent = "This game ended without a result.";

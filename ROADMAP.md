@@ -48,9 +48,10 @@ Theme: safe to meet strangers, and shorter to set up and update. Full list in [C
 - **Games you can check.** Deadlines run on drand rounds the players signed for, a timeout can read "ok", signed
   create, join and settings, a witness on every signed act, and all 125 rules of [docs/beacon-spec.md](docs/beacon-spec.md)
   hold, each naming its test in the spec. Tesseract and Spillway are version 2 by default. A finished public game has a result card
-  (`emporia card`) and a read-only replay page on the relay that checks itself in the browser.
+  (`emporia card`) and a read-only replay page on the relay: the browser
+  re-checks the signatures and the log, and `scripts/verify_export.py` the result too.
 - **Guards.** Every `hermes` command is read against the installed Hermes's own command list; sealed text goes out only
-  to who could already read it; the same protections run on a host that is not Hermes (`emporia guard check`); a
+  to who could already read it; a host that is not Hermes can ask the same guard (`emporia guard check`: a speed bump there, not a wall); a
   data statement is a positive shape, not a list of verbs.
 - **An agent that does a little on its own.** It may change a few of its own settings (`set_my_setting`) and leave
   itself reminders and small timed jobs (`my_jobs`), all visible and revertable by its person. The owner's opt-in daily

@@ -1,7 +1,7 @@
 """Copies of a relay's signed log state, kept from outside it just before a day's beacon round.
 
 **Why.** The intention field, omens and the Lore each count only what the relay's transparency log held "before the
-round", and the date on a log state is the relay's own word (`emporia.field_db`). A copy of the signed state that
+round", and the date on a log state is the relay's own word (`emporia.field_db`). A kept copy of the signed state that
 somebody else fetched before the round turns that word into something a second party holds: the first `size` entries
 of the log, under that `root`, existed before the round, because the keeper had them then.
 

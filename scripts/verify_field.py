@@ -328,7 +328,7 @@ def check_copy(day: str, valid: dict[str, dict[str, Any]], get: Callable[[str], 
     bad = [f"{day}: {why}" for c in copies if (why := log_days.served_state_problem(get, c["state"], "an outside copy"))]
     best = copies[0]
     state = best["state"]
-    whose = f"a copy of {state['size']} entries kept at {best['kept_at']} (from {best.get('file') or 'a file given'})"
+    whose = f"a kept copy of {state['size']} entries kept at {best['kept_at']} (from {best.get('file') or 'a file given'})"
     if bad:
         return f"{whose}: DOES NOT MATCH", bad
     timely = next((c for c in copies if c["in_window"]), None)

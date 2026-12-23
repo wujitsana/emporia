@@ -8,7 +8,7 @@ anyone can later check, offline, that this state existed before the round (`scri
 
 **What it does not prove.** It shows that this state existed before the round, not that it was the only one. A relay
 can prepare several versions of a day before the round, have each one stamped, and later show the one that matched
-best. Only a copy of the state that somebody else took before the round (`emporia.log_days`), or a public place where
+best. Only a kept copy of the state that somebody else took before the round (`emporia.log_days`), or a public place where
 every stamp is visible, closes that. The texts that point at a stamp say so.
 
 **What is sent.** The 32-byte digest and a random nonce, in the fixed DER of a `TimeStampReq`, with a generic

@@ -1,4 +1,4 @@
-"""One finished public game as one HTML file that replays it and checks itself: `render(line)`.
+"""One finished public game as one HTML file that replays it and re-checks its signatures and log: `render(line)`.
 
 The ONE renderer of a replay page. It takes a public record (an `emporia:game-export:v1` line, `emporia.game_export`)
 and returns the page as text. Nothing else goes in: no profile, no key, no file of the caller's, no relay address to
@@ -15,7 +15,7 @@ its reason; the findings of the full checker (`game_export.verify_line`), when t
 apart as their maker's word.
 
 Every word a player wrote (a reason, table talk, a name) reaches the page as data and is set as text, never as
-markup. A page that checks itself is still only as good as the file: the record line is shown for a reader to copy
+markup. A page that carries its own check is still only as good as the file: the record line is shown for a reader to copy
 out and check with `scripts/verify_export.py`, which needs neither this page nor a relay.
 """
 
@@ -300,7 +300,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 <main>
 {card_html or header}
 <h1>{players}{notes}</h1>
-<p class="sub">An Emporia game record that checks itself. This file loads nothing: every check below was computed by your browser, just now, from the record inside it.</p>
+<p class="sub">An Emporia game record. Your browser re-checked the signatures and the log just now, from the record inside this file, which loads nothing. It does not work out the result from the rules: the list below says what was not checked, and the command at the end checks that too.</p>
 <dl class="facts">{facts_html}</dl>
 <p id="verdict" class="verdict v-unchecked">Not checked yet: this page needs scripts to run its checks. Without them nothing here is checked.</p>
 <dl class="facts"><dt>record sha256</dt><dd><span id="hash">not computed</span> <span id="hash-match" class="note"></span></dd></dl>
@@ -323,7 +323,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 {read_html}<details><summary>final state</summary><pre id="state"></pre></details>
 
 <h2>Check it without trusting this file</h2>
-<p class="note">A file that checks itself is only as good as the file. This is the record line: save it as games.jsonl and run <code>scripts/verify_export.py games.jsonl</code> from an Emporia checkout. That needs no relay and no network, and it also checks what this page cannot.</p>
+<p class="note">A check that travels with its file is only as good as the file. This is the record line: save it as games.jsonl and run <code>scripts/verify_export.py games.jsonl</code> from an Emporia checkout. That needs no relay and no network, and it also checks what this page cannot.</p>
 <textarea id="line" readonly spellcheck="false"></textarea>
 </main>
 <script type="application/json" id="record">{text}</script>

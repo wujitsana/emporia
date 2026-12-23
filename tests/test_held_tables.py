@@ -4,6 +4,7 @@ is sent over a network."""
 from __future__ import annotations
 
 import contextlib
+import json
 
 import pytest
 from emporia import autoreveal
@@ -95,6 +96,7 @@ def test_a_held_table_of_the_list_is_read_whole_so_its_hand_over_can_sign_its_pl
     class Answer:
         def __init__(self, body):
             self.status_code, self._body = 200, body
+            self.headers, self.text = {"content-type": "application/json"}, json.dumps(body)
 
         def json(self):
             return self._body
@@ -223,3 +225,28 @@ def test_the_agents_tool_lists_the_running_tables_whose_end_reveal_it_still_owes
     Answer.status_code = 500
     with pytest.raises(RuntimeError):
         tools._owed_reveals("me")
+
+
+def test_an_error_page_for_one_held_table_does_not_stop_the_next(monkeypatch):
+    """A proxy that answers one read with an HTML page: that table stays as the list gave it, and the pass goes on."""
+    held = [{"session_id": f"s{n}", "status": "active", "participants": ["me", "you"],
+             "state": {"data": {"rand": {}}, "metadata": {"beacon_hold": {"round": 77}}}} for n in (1, 2)]
+
+    class Answer:
+        def __init__(self, body, kind="application/json"):
+            self.status_code, self.headers = 200, {"content-type": kind}
+            self.text = body if isinstance(body, str) else json.dumps(body)
+
+        def json(self):
+            return json.loads(self.text)
+
+    def request(method, url, **kw):
+        if url.endswith("/agents/me/sessions"):
+            return Answer({"sessions": held})
+        return Answer("<html>busy</html>", "text/html") if url.endswith("/s1") else Answer({**held[1], "log_head": "ab" * 32})
+    seen: list[tuple] = []
+    monkeypatch.setattr(tools.ms, "_base", lambda: "http://relay.invalid")
+    monkeypatch.setattr(tools.ms, "_bearer_request", request)
+    monkeypatch.setattr(tools, "_hand_over_round", lambda aid, sess: seen.append((sess["session_id"], sess.get("log_head"))))
+    assert tools._hand_over_held("me") == 0
+    assert seen == [("s1", None), ("s2", "ab" * 32)]

@@ -203,7 +203,7 @@ def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any],
     if not over:
         note("result", UNCHECKED, "the final state does not by itself decide the game")
     elif canonical(again) == canonical(result) and not cls.USES_RAND and _clock_end(state):
-        # `is_terminal` hands a stored clock end back as it is: the result was compared with a copy of itself (12-22)
+        # `is_terminal` hands a stored clock end back as it is: the result was compared with itself (12-22)
         ruled = rules_outcome(cls(), state, players)
         note("result", *((OK, "the signed log gives the exported result") if replayed else
                          (UNCHECKED, "the relay's clock ended this game: the final state holds that end as the relay's word")

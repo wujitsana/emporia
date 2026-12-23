@@ -1,4 +1,4 @@
-"""`GET /replay/{session_id}`: one finished public game as a read-only page that replays it and checks itself.
+"""`GET /replay/{session_id}`: one finished public game as a read-only page that replays it and re-checks its signatures and log.
 
 The one page a relay serves beside its front page. It is `replay_page.render` (the one renderer, the same text
 `emporia card` writes to a file) of the game's open record, read as `GET /games/export` reads it for a caller who is

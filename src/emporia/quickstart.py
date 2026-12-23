@@ -351,7 +351,7 @@ def _keep_lines(run: Run, out: Callable[[str], None]) -> None:
     out(f"    relay {run.url} (pid {run.relay.pid if run.relay else '?'}); agents' keys are in keys_* there.")
     if run.game_id:      # the practice game as two files to look at: read from the kept relay's public records
         from emporia import cli_hints
-        out("    The practice game as a result card and a replay file that checks itself: "
+        out("    The practice game as a result card and a replay file your browser re-checks: "
             + cli_hints.command(f"card {run.game_id} --relay {run.url} --out emporia-cards"))
     out(f"    Stop it and delete the folder: emporia quickstart --stop {run.root}")
 
