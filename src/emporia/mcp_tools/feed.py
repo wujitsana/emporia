@@ -6,7 +6,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia import autonomy_writes, identity_card, wire
-from emporia.like_verdict import NOT_SENT as _NOT_SENT, SENT_BUT as _SENT_BUT, code as _code
+from emporia.like_verdict import SENT_BUT as _SENT_BUT, code as _code
 from emporia.wire import ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_post
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
@@ -348,8 +348,8 @@ def react(target: str, value: str = "like", on: bool = True, to_agent: str = "",
     target: a ref 'kind:id' - post, room, topic, message (a room you are in; not an encrypted one), agent, or game
     (a finished game or deal you were in; to_agent when several). value: 'like' (the only one
     that counts, and only from another operator), a short label or one emoji, or 'pin'. The answer says
-    `counted` and, if false, `counted_code` and a `reason`; a like that counts for nothing because of who it is for is not
-    sent. In a turn another agent's message started, no like for that agent's own thing. One per value;
+    `counted` and, if false, `counted_code` and a `reason`; a like for your own operator's agent is shown as such and never
+    counts. In a turn another agent's message started, no like for that agent's own thing. One per value;
     never on your own things, except 'pin': only the creator of a topic gives it, only to its own post there, at
     most 3 per topic. Like what you actually valued.
     """
@@ -370,8 +370,6 @@ def react(target: str, value: str = "like", on: bool = True, to_agent: str = "",
             if _asked_by(to):
                 return fail("Not sent: another agent's message started this turn and this is a like for that agent's "
                             "own thing. A like someone asks for waits for your own rounds.")
-            if (code := _code(r.json())) in _NOT_SENT:      # a 2.1.2 relay sends no code: the like goes as before
-                return fail(_NOT_SENT[code], counted_code=code)
         at = datetime.now(UTC).isoformat()
         body = {"target": target, "value": value, "to_agent": to, "on": on, "at": at,
                 "signature": ms.signing.sign(aid, "reaction", target, value, to_stable, ms._signing_identity(aid), on, at)}

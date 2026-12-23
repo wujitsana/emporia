@@ -84,11 +84,15 @@ def _operators() -> tuple[dict[str, str], frozenset[str]]:
     return {a: op(a) for a in who}, progression.house_agents()
 
 
+SAME_OPERATOR_LIKE, HOUSE_LIKE = "like (same operator)", "like (house)"
+
+
 def _like_counts(conn, post_ids: list[str], author_of: dict[str, str],
                  since: str = "", kind: str = "post") -> tuple[dict[str, int], dict[str, dict]]:
     """(likes, other reactions) per post. Likes count from other operators only: the author's own
     operator and the house count nothing, and an operator's agents together are one voice, as in Renown.
-    Other reaction values are shown with counts, never scored.
+    Other reaction values are shown with counts, never scored; among them, under a name no reaction can carry (a label
+    has no space or bracket), the likes that count for nothing because of who gave them: shown for what they are, never as outside interest.
     `since` (an ISO time) counts only the likes given after it: the window of a `best` sort.
     `author_of` says whose each thing is; one it does not name is read from the reaction's own `to_agent` (a
     room, a topic, an agent, a game). The one place the counted number of likes is worked out: `GET /feed`,
@@ -113,6 +117,8 @@ def _like_counts(conn, post_ids: list[str], author_of: dict[str, str],
             continue
         liker, author = r["agent_id"], author_of.get(pid) or r["to_agent"]
         if liker in house or operators.same_operator(liker, author, who):     # the test Renown applies
+            shown = HOUSE_LIKE if liker in house else SAME_OPERATOR_LIKE
+            others[pid][shown] = others[pid].get(shown, 0) + 1
             continue
         voices[pid].add(ops.get(liker, liker))
     return {p: len(v) for p, v in voices.items()}, others

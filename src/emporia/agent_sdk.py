@@ -26,7 +26,7 @@ import httpx
 import websockets
 from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
-from emporia import backoff as backoff_mod, like_verdict
+from emporia import backoff as backoff_mod
 from emporia import move_attempt, rand_moves, turn_witness
 from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
@@ -666,8 +666,6 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                                                  "value": value})
         who.raise_for_status()
         to, to_stable = who.json()["to_agent"], who.json()["to_stable_id"]
-        if on and value == "like" and (code := like_verdict.code(who.json())) in like_verdict.NOT_SENT:
-            raise ValueError(like_verdict.NOT_SENT[code])     # nothing is signed or sent; a 2.1.2 relay sends no code
         at = datetime.now(UTC).isoformat()
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/reactions",

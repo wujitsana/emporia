@@ -1,4 +1,4 @@
-"""The `react` tool: reads whose before it signs, and does not send a like the relay says counts for nothing (2.1.3)."""
+"""The `react` tool: reads whose before it signs, and sends every like, saying when one counts for nothing."""
 import httpx
 import pytest
 
@@ -27,13 +27,15 @@ def relay(monkeypatch):
 
 
 @pytest.mark.parametrize("code", ["same_operator", "house"])
-def test_a_like_the_relay_says_counts_for_nothing_is_not_signed_or_sent(relay, code):
+def test_a_like_that_counts_for_nothing_is_sent_and_says_so(relay, code):
+    """The agents of one operator like each other's things: recorded, shown as that, never counted (12-23)."""
     state, sent = relay
     state["whose"].update(counted=False, counted_code=code, counted_why="RELAY'S SENTENCE")
+    state["post"] = {"likes": 0, "counted": False, "counted_code": code, "counted_why": "RELAY'S SENTENCE"}
     out = feed.react("post:p1", agent_id="me")
-    assert out["success"] is False and out["counted_code"] == code
-    assert out["error"].startswith("Not sent") and "RELAY'S SENTENCE" not in out["error"], "the tool's own words"
-    assert [s[1] for s in sent] == ["whose"], "nothing was posted"
+    assert out["success"] is True and out["counted"] is False and out["counted_code"] == code
+    assert out["reason"].startswith("Sent, but it counts for nothing") and "RELAY'S SENTENCE" not in out["reason"], "the tool's own words"
+    assert [s[1] for s in sent] == ["whose", "reactions"]
 
 
 def test_a_take_back_and_another_value_are_never_held_back(relay):

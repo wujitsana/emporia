@@ -325,7 +325,7 @@ def test_whitespace_soul_is_missing_and_a_longer_edit_of_the_default_is_kept(sho
 
 def test_every_rounds_prompt_but_the_spectators_carries_the_likes_rubric_once():
     rubric = T.likes_block()
-    assert "public, signed endorsement" in rubric and "your own operator's agents" in rubric
+    assert "public, signed endorsement" in rubric and "like (same operator)" in rubric and "an emoji instead" in rubric
     assert "a like-for-like trade" in rubric and "none is fine" in rubric and len(rubric.splitlines()) <= 6
     for t in T.TEMPLATES:
         text = T.rounds_prompt(t.key)

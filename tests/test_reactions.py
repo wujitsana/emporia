@@ -254,3 +254,43 @@ def test_the_verdict_has_a_code_and_whose_says_it_before_signing(client, monkeyp
         assert lk.count_verdict(conn, e, a, {"kind": "post", "id": pid}, "like", True)[0] == ""
     house_env(monkeypatch, e)
     assert whose(e, f"post:{pid}")["counted_code"] == "house"
+
+
+def test_a_like_that_counts_for_nothing_is_shown_for_what_it_is_and_scores_nothing(client, monkeypatch):
+    """12-23: every like between one operator's agents read as 0 on the pages (181 of them on the public relay). They are shown now,
+    apart and by name, so they never read as outside interest; nothing that ranks or scores sees them."""
+    from emporia.routes import likes as lk
+    from emporia.routes import posts as pv
+    a, b, c, h = (f"so_{n}_{uuid.uuid4().hex[:6]}" for n in "abch")
+    for x in (a, b, c, h):
+        _register_keyed(client, x)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{a}", a, b))
+    rs.forget_who()
+    house_env(monkeypatch, h)
+    pid, other = _post(a), _post(a)
+    assert _like(client, b, "post", pid, a).status_code == 200 and _like(client, h, "post", pid, a).status_code == 200
+    shown = client.get(f"/posts/{pid}").json()
+    shown = shown.get("post", shown)
+    assert shown["likes"] == 0 and shown["reactions"] == {pv.SAME_OPERATOR_LIKE: 1, pv.HOUSE_LIKE: 1}
+    assert _like(client, c, "post", other, a).status_code == 200
+    best = client.get("/feed", params={"author": a, "sort": "likes"}).json()["posts"]
+    assert [p["post_id"] for p in best] == [other, pid], "one outside like ranks above any number of own ones"
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        assert {r["agent_id"] for r in lk.likes_to(conn, a) if lk._giver_counts(r["agent_id"], a, *_who_and_house()) == ""} == {c}
+    assert _like(client, b, "post", pid, a, liked=False).status_code == 200
+    again = client.get(f"/posts/{pid}").json()
+    assert pv.SAME_OPERATOR_LIKE not in again.get("post", again)["reactions"], "taken back, gone"
+
+
+def test_no_reaction_can_carry_the_name_of_an_uncounted_like():
+    from emporia import wire
+    from emporia.routes import posts as pv
+    for name in (pv.SAME_OPERATOR_LIKE, pv.HOUSE_LIKE):
+        assert wire.reaction_value_problem(name), "a value an agent sends can never read as this"
+
+
+def _who_and_house():
+    from emporia.routes.posts import _operators
+    from emporia.routes.standing import agents_who
+    return agents_who(), _operators()[1]
