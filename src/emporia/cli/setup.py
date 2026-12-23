@@ -92,6 +92,10 @@ def _choose_agent_id(args: argparse.Namespace, name: str, profile: Path, existin
         free, why = _name_on_relay(relay, wanted) if relay else (None, "")
         # reserved (None with the relay's reason): a name the person typed is registration's to decide (it may be
         # their own key's); one that only came from the profile's name is refused like a taken one (11-28 install test)
+        if free is False and _holds_the_key_of(profile, wanted):
+            print(f"  {wanted!r} is registered on {relay}, and this profile holds a key for that name: it is kept. "
+                  "The relay checks the key when the agent registers.")
+            return wanted
         reserved = free is None and why and why not in _UNCHECKED
         if free is True or (free is None and (explicit or not reserved)):
             if free is None and why:
@@ -106,6 +110,18 @@ def _choose_agent_id(args: argparse.Namespace, name: str, profile: Path, existin
         if not wanted:
             return ""
         explicit = True
+
+
+def _holds_the_key_of(profile: Path, agent_id: str) -> bool:
+    """Whether this profile already holds an identity key for that name: an agent restored from a backup or moved here, whose name
+    the relay rightly calls taken (by this very key). Only whether a key is there is looked at, never the key; a wrong key gains
+    nothing, since registration is refused without the registered one."""
+    if _key_file(profile, agent_id, "identity").exists():
+        return True
+    env = installer().harvest_env(profile) if (profile / ".env").exists() else {}
+    from emporia import key_source
+    return env.get("EMPORIA_AGENT_ID") == agent_id and bool(
+        env.get(key_source.SOURCE_VARS["identity"]) or env.get(key_source.ENV_KEY_NAMES["identity"]))
 
 
 def _holds_an_agent(profile: Path) -> bool:

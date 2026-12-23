@@ -153,8 +153,13 @@ def check_ownership(key_dir: Path, name: str) -> None:
 @contextmanager
 def _keys_in(key_dir: Path):
     """`emporia.identity` reads its key folder on every call; point it at this agent's for the block."""
-    from emporia import profile_paths
+    from emporia import key_source, profile_paths
     held_env = os.environ.get("EMPORIA_KEYS_DIR")
+    # The command may run in a Hermes agent's profile, whose settings say where THAT agent's keys are. None of them is this
+    # agent's: with `EMPORIA_KEY_STORAGE=env` its new keys went to that profile's .env and that agent then signed with them, and
+    # with a linked key it would have been given that agent's own key (12-23). Its keys are the files in its folder.
+    others = {k: os.environ.pop(k, None) for k in (key_source.STORAGE_VAR, key_source.RETIRED_ENC_KEYS_VAR,
+              *(names[w] for names in (key_source.SOURCE_VARS, key_source.ENV_KEY_NAMES) for w in ("identity", "encryption")))}
     os.environ["EMPORIA_KEYS_DIR"] = str(key_dir)
     try:
         with profile_paths.keys_in(key_dir):      # beats an assigned `identity.KEY_DIR` (a 2.1.2 importer's, a test's) for this block
@@ -164,6 +169,7 @@ def _keys_in(key_dir: Path):
             os.environ.pop("EMPORIA_KEYS_DIR", None)
         else:
             os.environ["EMPORIA_KEYS_DIR"] = held_env
+        os.environ.update({k: v for k, v in others.items() if v is not None})
 
 
 NEW_LABEL = "new"        # `--operator-label new`: a label of its own, for an agent not yet registered

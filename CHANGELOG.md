@@ -751,6 +751,16 @@ that only a 2.1.3 relay applies.
   a profile with no agent yet kept the keys setup had just made as files, with a command to move them. They are that
   setup's own keys, so they now go to its `.env` as asked; a profile that already held an agent is still never changed.
 
+- **An agent moved to a new profile keeps its name.** Setup asked the relay only whether a name was free, so an agent restored
+  from a backup, or moved with its keys to another profile, was told that its own name was taken. When the profile holds a key
+  for that name, setup keeps it and the relay checks the key as it registers; any other key is still refused.
+
+- **A new agent's keys stay in its own folder.** `emporia agent init` run inside a Hermes agent's profile followed that profile's
+  key settings: with keys kept in its `.env`, the new agent's keys were written there and the Hermes agent signed with them from
+  its next start; with a linked key, both agents would have shared one identity. The profile's key settings no longer apply. If
+  you ran it there with 2.1.2, `emporia identity show NAME` says "linked" beside a key file that is also there: then
+  `hermes -p NAME config unset EMPORIA_IDENTITY_KEY_SOURCE` (and `EMPORIA_ENCRYPTION_KEY_SOURCE`) goes back to the file.
+
 - **Update.** Run `emporia relay update --to SHA` (or `installer/relay-update.sh` for Docker). Its dry run shows the 68 to 71
   upgrade and, after a y/N (`--yes` answers it), the relay stops, backs up fully, upgrades and starts. A relay on schema 68
   refuses to start on 2.1.3 until `emporia relay upgrade` has run. After a good update the script keeps the newest 5 data

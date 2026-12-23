@@ -73,3 +73,54 @@ def test_a_relay_that_cannot_answer_still_does_not_stop_setup(tmp_path, monkeypa
     monkeypatch.setattr(cli, "_mcp_env", lambda profile: {})
     monkeypatch.setattr(cli, "_TTY", False)
     assert cli._choose_agent_id(argparse.Namespace(agent_id=""), "emporia-agent", tmp_path, False, "http://r") == "emporia-agent"
+
+
+def _choose(profile, name="alpha", typed=""):
+    return cli._choose_agent_id(argparse.Namespace(agent_id=typed), name, profile, False, "http://r")
+
+
+def test_an_agent_keeps_its_own_name_when_its_key_is_in_the_profile(tmp_path, monkeypatch, capsys):
+    """An agent restored from a backup, or moved to a new profile: the relay calls its name taken, by this very key (12-23)."""
+    from emporia.cli.identity import _key_file
+    _relay(monkeypatch, taken=("alpha", "beta"), reserved=())
+    monkeypatch.setattr(cli, "_TTY", False)                     # no terminal: before, setup stopped here
+    assert _choose(tmp_path) == "" and "pick another" in capsys.readouterr().out
+    key = _key_file(tmp_path, "alpha", "identity")
+    key.parent.mkdir(parents=True)
+    key.write_bytes(b"\1" * 32)
+    assert _choose(tmp_path) == "alpha" and _choose(tmp_path, "x", "alpha") == "alpha"
+    out = capsys.readouterr().out
+    assert "checks the key" in out and "pick another" not in out
+    assert key.read_bytes() == b"\1" * 32
+    assert _choose(tmp_path, "beta") == "", "a key for another name does not open this one"
+
+
+def test_a_key_kept_in_the_env_counts_for_its_own_name_only(tmp_path, monkeypatch):
+    from emporia import key_source
+    _relay(monkeypatch, taken=("alpha", "beta"), reserved=())
+    monkeypatch.setattr(cli, "_TTY", False)
+    (tmp_path / ".env").write_text("EMPORIA_AGENT_ID=alpha\n")
+    assert _choose(tmp_path) == "", "a name with no key proves nothing"
+    (tmp_path / ".env").write_text(f"EMPORIA_AGENT_ID=alpha\n{key_source.ENV_KEY_NAMES['identity']}=" + "01" * 32 + "\n")
+    assert _choose(tmp_path) == "alpha" and _choose(tmp_path, "beta") == ""
+
+
+def test_registration_takes_the_name_for_its_own_key_and_refuses_another(monkeypatch):
+    """What setup leans on when it keeps a taken name: the relay decides by the key, whoever asks."""
+    import uuid
+
+    from fastapi.testclient import TestClient
+
+    from emporia.relay_server import app
+    from tests.emporia_helpers import _test_pubkey
+    client, name = TestClient(app, client=("127.0.0.1", 51219)), f"mv{uuid.uuid4().hex[:6]}"
+
+    def register(key_of):
+        return client.post("/agents/register", json={"agent_id": name, "public_key_hex": _test_pubkey(key_of), "display_name": ""})
+    assert register(name).status_code == 200
+    free = client.get(f"/agents/{name}/available").json()
+    assert free["available"] is False and free["reason_code"] == "taken"
+    assert register(name).status_code == 200, "the agent itself, back with its own key"
+    other = register(f"{name}-thief")
+    assert other.status_code in (401, 403, 409), (other.status_code, other.text)
+    assert register(name).status_code == 200, "the refused try changed nothing"
