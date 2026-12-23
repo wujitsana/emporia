@@ -153,6 +153,7 @@ def check_ownership(key_dir: Path, name: str) -> None:
 @contextmanager
 def _keys_in(key_dir: Path):
     """`emporia.identity` reads its key folder on every call; point it at this agent's for the block."""
+    from emporia import config  # noqa: F401 - it reads the profile's .env as it loads: here, never inside the block
     from emporia import key_source, profile_paths
     held_env = os.environ.get("EMPORIA_KEYS_DIR")
     # The command may run in a Hermes agent's profile, whose settings say where THAT agent's keys are. None of them is this

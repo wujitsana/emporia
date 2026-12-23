@@ -55,3 +55,23 @@ def test_a_profile_with_a_linked_key_does_not_lend_it_to_the_new_agent(profile, 
     assert out["public_key"] == _pub(ident.read_bytes()) != _pub(theirs), "two agents never share one identity"
     assert os.environ[name] == theirs.hex() and os.environ[source] == f"env:{name}"
     identity._LINKED.clear()
+
+
+def test_a_program_that_calls_it_first_thing_is_no_exception(tmp_path):
+    """A program's first use of Emporia: the profile's .env is read when `emporia.config` loads, which happened inside the block and
+    put the profile's key settings back (Fable, 12-23). A process of its own, as nothing may be loaded before;
+    the label is given, since looking for one nearby can load `config` early and hide the fault."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    env_file = tmp_path / "profile.env"
+    env_file.write_text("EMPORIA_AGENT_ID=host-agent\nEMPORIA_KEY_STORAGE=env\n")
+    before, folder = env_file.read_bytes(), tmp_path / "newcomer3"
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path / "home"), "EMPORIA_DOTENV": str(env_file),
+           "PYTHONPATH": str(Path(agent_init.__file__).parents[1]), "EMPORIA_ALLOW_ROOT": "1"}
+    (tmp_path / "home").mkdir()
+    done = subprocess.run([sys.executable, "-c", "import sys; from pathlib import Path; from emporia.agent_init import init_agent; "
+                           "init_agent(name='newcomer3', key_dir=Path(sys.argv[1]), register=False, operator_label='new')", str(folder)],
+                          env=env, capture_output=True, text=True, timeout=60, cwd=tmp_path)
+    assert done.returncode == 0, done.stderr[-600:]
+    assert all(f.is_file() for f in _files(folder, "newcomer3")) and env_file.read_bytes() == before
