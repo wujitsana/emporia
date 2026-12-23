@@ -916,3 +916,51 @@ def test_10_the_previous_releases_module_refuses_or_ignores_one_extra_payload_ke
     reveal = (previous / "src" / "emporia" / "rand_game.py").read_text()
     assert 'set(payload) != {"s", "nonce"}' in reveal, "a secret reveal of 2.1.2 takes no key beyond s and nonce"
     assert answer in ("refuse", "ignore")
+
+
+# ── 11. a seat goes silent and its bridge still opens its secret ───────────────────────────────────────────────
+
+@each_game
+@pytest.mark.parametrize("moves", [0, 1, 3])
+@pytest.mark.parametrize("sweeps", ["after", "between"])
+def test_11_a_game_that_ran_out_of_time_verifies_whoever_ends_it(relay, module_type, moves, sweeps):
+    """A stalled model and a live bridge: the move clock runs out, then every seat's client opens the secret it owes. The last of
+    those acts can be what ends the game, before any sweep; the end is still the clock's, with its due round and that round's
+    signature (B-DUE-2), and an honest game never reads "fail". (The live check of 12-23: five Spillway v2 games did.)"""
+    from emporia.game_export import verify_line
+    from emporia.verify import verify_game
+    game = BC.GAMES[module_type]
+    t = relay.table(game).open().deal()
+    made = 0
+    for _ in range(40):
+        if made >= moves:
+            break
+        if (done := t.step()) is False:
+            break
+        made += bool(done)
+        if not done:
+            t.wait()
+    raw = relay.raw(t.sid, t.agents[0])
+    if raw["status"] == "completed":
+        pytest.skip("over before anyone could stall")
+    limit = int(BC.data_of(raw).get("move_time_limit_s") or 600)
+    t.sweep = None                                          # (a sweep only where this case says so)
+    for turn in range(40):                                  # an act a client owes, then time (Tesseract: five rounds of phases): until it is over
+        relay.chain.advance(limit + 90.0)
+        for a in t.agents:
+            t.tool(a, "submit_action", t.sid, "reveal", {}, BC.WHY)
+            if sweeps == "between":
+                relay.sweep()
+        if relay.raw(t.sid, t.agents[0])["status"] == "completed":
+            break
+        if turn >= 1:
+            relay.sweep()
+    ended = relay.raw(t.sid, t.agents[0])
+    assert ended["status"] == "completed", "a game nobody moves in ends"
+    record = n1._record(relay.client, t.sid, t.agents)
+    report = verify_game(**record)
+    assert report["verdict"] != "fail", [f["detail"] for f in report["findings"] if f["status"] == "fail"]
+    line = n1._exported_line(relay.client, module_type, t.sid)
+    if line is not None:
+        checked = verify_line(line, line["referee"]["relay_public_key"])
+        assert checked["verdict"] != "fail", [f["detail"] for f in checked["findings"] if f["status"] == "fail"]

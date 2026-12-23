@@ -323,6 +323,12 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
 
     new_state = result.new_state
     is_over, outcome = module.is_terminal(new_state)
+    # The last secret of a play that ran out of time (a stalled seat's bridge still reveals for it): an end on a move deadline is
+    # the clock's, which stamps its due round (B-DUE-2), so the act is stored here and that one path ends the game below. Ended
+    # here it carried no round, and an honest game read "fail" (found by the live check, 12-23).
+    clocks_end = is_over and _is_move_clock_end(module, new_state, outcome)
+    if clocks_end:
+        is_over, outcome = False, {}
     new_status = "completed" if is_over else "active"
     _require_step_still(session_id, s["step_number"])
     say_flags = ({"say_dropped": True, "say_note": f"move taken; your line was not posted ({say_why})"}
@@ -392,6 +398,11 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     if rs._session_visibility(s) == "public":
         await rs.broadcast_global(action_event)
     _cancel_reminders(session_id, req.agent_id)     # it moved: its reminder is moot
+    ended_by_clock = False
+    if clocks_end and (stored := rs.load_session(session_id)):
+        ended_by_clock = await _end_on_time(module, stored) == ENDED     # else a round is not readable yet: the sweep asks again
+        if ended_by_clock:
+            is_over, outcome = module.is_terminal(SessionState.from_dict((rs.load_session(session_id) or stored)["state"]))
     if not is_over:       # the other seats hear of the move now, before the round it names (B-TURN-4: first sight)
         await _tell_move_landed(session_id, s, module, req.agent_id, s["step_number"] + 1, block_hash)
 
@@ -400,7 +411,8 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
                    **({"say": said["content"]} if said else {})}
     told: set[str] = {req.agent_id}
     if is_over:
-        settlement_record = await _finish_session(session_id, s, module, outcome)
+        if not ended_by_clock:       # (that path finished it and told everyone)
+            settlement_record = await _finish_session(session_id, s, module, outcome)
         told = set(s["participants"])  # everyone hears the result; the line is in the record
     elif not module.TURN_ORDER:
         # P136: everyone may move; when a phase opens, tell everyone it waits on.
@@ -521,6 +533,7 @@ from emporia.routes.sessions.chat import _announce_chat, _check_chat, _require_s
 from emporia.routes.sessions.clocks import _CLOCK_TOLD, _watch_table
 from emporia.routes.sessions.finish import _finish_session
 from emporia.routes.sessions.rand_commits import _with_beacon, end_unconfirmed
+from emporia.routes.sessions.sweeps import ENDED, _end_on_time, _is_move_clock_end
 from emporia.routes.sessions.reminders import (
     _cancel_reminders,
     _draw_pending,

@@ -355,6 +355,12 @@ that only a 2.1.3 relay applies.
 
 ### Games and the beacon
 
+- **A game that ran out of time ends one way.** When a player stopped moving, its bridge still opened its secret; if that was the
+  last act owed, it ended the game without the deadline's drand round, and `verify` read the honest winner's game as "fail"
+  (Spillway v2). Every end on a move deadline now goes through the one path that stores the round and its signature.
+
+- **A Tesseract table where every player stopped ends on its clock.** The relay read at most 3 drand rounds at a look, and such a
+  table needs up to 6, so it sat until the 24-hour idle rule abandoned it with no result.
 - **A copied sealed move is refused.** A commitment the table already holds for another seat is refused in Blotto,
   two-thirds, the auction and Tesseract, a Lore pick sealed with another agent's commitment too, and the relay-wide game
   kit refuses it for every world game (a seventh storage hook, `seals_in`, which `register` requires): a copy would open

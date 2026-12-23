@@ -184,13 +184,20 @@ def _record_rand_result(session_id: str, outcome: Any) -> None:
                       datetime.now(UTC).isoformat()))
 
 
+#: The rounds one look at a table may read: enough for the longest chain a game's rules can need with no act in between, the
+#: table's round and one for each of Tesseract's five rounds, with room. What a look reads is kept only with an act or an end, so
+#: a smaller number than the chain never finishes it: a table where every seat had stopped sat until the 24-hour idle rule
+#: abandoned it with no result (it was 3; found 12-23).
+ROUNDS_AT_ONCE = 10
+
+
 async def _with_beacon(module, session_id: str, state: SessionState) -> SessionState:
     """`state` with the drand round(s) the module needs now, once published and verified (the relay is a
     cache: every client checks the same signature). `module.with_beacon` stores each; a module that draws
-    per turn may name a further round once one is stored, so this asks again (at most 3 rounds).
+    per turn may name a further round once one is stored, so this asks again (at most `ROUNDS_AT_ONCE`).
     Unchanged when not needed or not there."""
     seen: set[int] = set()
-    for _ in range(3):
+    for _ in range(ROUNDS_AT_ONCE):
         rnd = module.beacon_round(state)
         if rnd is None or rnd in seen:
             break
