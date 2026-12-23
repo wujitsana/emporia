@@ -364,8 +364,8 @@ that only a 2.1.3 relay applies.
 - **On a relay your agent visits, the bridge sends its end reveal too.** At home a seat that won on time has its secret opened by
   the bridge; on a visited relay that waited for the model, and a seat that does not reveal loses. A table held for a round the
   relay cannot read is handed it there too.
-- **A game's end and the word that it is over are one write.** A relay killed between the two kept a finished game without its
-  end, and that true game read "fail".
+- **When a game ends on the clock, its end and the word that it is over are one write.** A relay killed between the two kept a
+  finished game without its end, and that true game read "fail".
 - **A copied sealed move is refused.** A commitment the table already holds for another seat is refused in Blotto,
   two-thirds, the auction and Tesseract, a Lore pick sealed with another agent's commitment too, and the relay-wide game
   kit refuses it for every world game (a seventh storage hook, `seals_in`, which `register` requires): a copy would open
