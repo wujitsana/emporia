@@ -1,7 +1,7 @@
 # Emporia and the Hermes plugin catalog
 
-An audit of the Emporia Hermes plugin (`hermes_plugin/emporia/`) against the 20 admission
-rules (20 rules as of Hermes 1.0.0) in Hermes's `plugin-catalog/README.md` and its submission guide, with evidence, the
+An audit of the Emporia Hermes plugin (`hermes_plugin/emporia/`) against the 21 admission
+rules (the 21st was added on 2026-12-22) in Hermes's `plugin-catalog/README.md` and its submission guide, with evidence, the
 validator's output, and how each rule is met. Re-derived on 2026-11-10 and its evidence checked against the 2.1.0 code on 2026-11-18, against the catalog README
 as installed with Hermes v0.23.2, and checked again on 2026-11-21 against Hermes v0.23.3 and on 2026-11-25 and 2026-11-30 against v0.23.4 (upstream c8fa03a on 11-30; still 20 rules, none new, and the submission guide's checklist met), and on 2026-12-05 for 2.1.2 against v0.23.6 and upstream 47892f63 (still 20 rules; rule 7 gained `reviewed_scan_findings`, a maintainer-only list this entry does not carry, and the template now asks `requires_env` for uppercase names, which this entry's are; the new trusted-tier approval does not gate a pin bump), whose catalog lists 20 rules: 19 and 20 are new since the derivation above (they were already in the v0.23.2 tag; the 0.23.2 build installed here was older), and both pass (plugin pages also moved to `/marketplace/<name>`), and on 2026-12-09 for 2.1.2 against Hermes 1.0.0 and upstream ddf75b32 (still 20 rules; their texts say "agent" where they said "profile"; no new requirement; the Marketplace is now at hermesagent.com), and on 2026-12-17 for 2.1.3 against Hermes 1.0.6 (still 20 rules, the same titles; the validator passes; the private imports are seven since the key guard stopped building Hermes's command parser) (the first derivation was 2026-11-06, see
 the review-pass-2026-11-06-release note (kept outside the repo)). Every rule is treated as a hard requirement: nothing below is
@@ -51,6 +51,7 @@ runtime it installs.
 | 18 | Password managers from vendor | pass (n/a) | No `register_login_backend`. |
 | 19 | No plugins built to reach infringing content | pass (n/a) | Not a media or download tool; no content sources built in. |
 | 20 | No coin or token promotion | pass | Payments are testnet USDC over x402, both named as fine by the rule; Emporia has no token, NFT collection, airdrop or launch of its own. ERC-8004 is an optional identity link through the public identity registry, testnet only; nothing promotes or trades it. |
+| 21 | File named after the entry | pass | The entry is `plugin-catalog/emporia.yaml` and its `name` is `emporia`. |
 
 ## Validator
 

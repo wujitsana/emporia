@@ -62,7 +62,7 @@ for an install that needs 1.0.6.
 
 **Tested on:** `Hermes 1.0.8`; the 1.0.6 floor and 1.0.7 checked with the plugin's Hermes-gated tests, the install scan and `hermes plugins validate` (`requires_hermes` is now `>=1.0.6`).
 
-**Compliance:** every one of the 20 admission rules, with evidence, is in
+**Compliance:** every one of the 21 admission rules, with evidence, is in
 [`docs/catalog-compliance.md`](../catalog-compliance.md). `requires_hermes` is `>=1.0.6`; the entry says so on purpose, as a change from the merged `>=0.23.0`.
 
 ## Entry text
