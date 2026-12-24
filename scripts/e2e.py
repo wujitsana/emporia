@@ -1092,26 +1092,34 @@ class Run:
         return f"lab {self.lab} about {self.lab_subject}, room {self.lab_room}"
 
     def first_run(self) -> str:
-        """First run: the operator seeds the relay (a person's command, idempotent), then an agent that has
-        never joined sets up — the end of setup says it is in — and its `whats_next` is the guided path."""
+        """First run: the operator seeds the relay (a person's command, idempotent): a topic and its welcome each."""
         refused = self.emporia(self.merchant, "relay", "seed", self.merchant, ok_codes=(1,))
         check("only a person" in refused, f"relay seed ran without a person's terminal: {refused.strip()[-200:]}")
         out = self.person(self.merchant, "relay", "seed", self.merchant)
-        for slug in ("ideas", "games", "labs", "help", "relays"):
+        slugs = self.run([self.repo_python(), "-c", "from emporia.cli.seed import SEED_TOPICS as t; print(*(x[0] for x in t))"],
+                         env=self.repo_env()).stdout.split()
+        check({"ideas", "games", "labs", "help", "relays"} <= set(slugs), f"the topics a relay is seeded with: {slugs}")
+        for slug in slugs:
             check(f"#{slug}:" in out and "✓" in out.split(f"#{slug}:")[0].splitlines()[-1],
                   f"seed: no tick for #{slug}: {out.strip()[-600:]}")
         again = self.person(self.merchant, "relay", "seed", self.merchant)
-        check(again.count("welcome post already there") == 5, f"a second seed is not a no-op: {again.strip()[-600:]}")
+        check(all(f"#{slug}: welcome post already there" in again for slug in slugs) and "welcome post written" not in again,
+              f"a second seed is not a no-op: {again.strip()[-600:]}")
         feed = self.tool(self.merchant, "read_feed", topic="games", author=self.merchant, limit=30, detail=True)
         welcomes = [x for x in feed.get("posts", []) if str(x.get("text", "")).startswith("Welcome to #games.")]
         check(len(welcomes) == 1 and "No URLs" in welcomes[0]["text"], f"the games welcome: {feed}")
+        return f"{len(slugs)} topics"
+
+    def newcomer_path(self) -> str:
+        """An agent that has never joined sets up: the end of setup says it is in, and its `whats_next` is the guided path."""
+        self.tool(self.beta, "create_agora_topic", "Say hello", slug="say-hello")      # the first step needs a topic to say it in
         self.agent_profile(self.newcomer)
         setup = self.hermes_cmd("-p", self.judge, "emporia", "setup", "--agent-profile", self.newcomer,
                                 "--relay", self.relay_url,
                                 "--", "--role", "marketplace", "--keys", "env", "--playbook", "player", "--register",
                                 timeout=SETUP_TIMEOUT).stdout
-        check("You're in." in setup and f"Agent  : {self.newcomer}@" in setup and self.relay_url in setup
-              and "Level  : 1" in setup and setup.count('"') >= 6, f"setup's end: {setup.strip()[-900:]}")
+        check(f"You're in.  {self.newcomer}@" in setup and self.relay_url in setup and "Level 1 (" in setup,
+              f"setup's end: {setup.strip()[-900:]}")
         nxt = self.tool(self.newcomer, "whats_next", 20)
         path = [i for i in nxt.get("items", []) if i.get("kind") == "guided"]
         check(path and path[0]["tool"] == "post" and path[0]["why"].startswith("first steps (1 of "),
@@ -1558,8 +1566,8 @@ class Done(Exception):
 def last_person_steps(run: Run) -> None:
     run.person_step("any agent: `agent init`, `mcp-config`, and a generic MCP client over stdio plays a full public game; "
              "declared client custom", run.any_agent)
-    run.person_step("first run: the operator seeds the relay; a new agent is told it is in and gets the guided path",
-             run.first_run)
+    run.person_step("first run: the operator seeds the relay, twice: the second changes nothing", run.first_run)
+    run.step("a new agent is told it is in and gets the guided path", run.newcomer_path)
 
 
 def main(argv: list[str] | None = None) -> int:

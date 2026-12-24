@@ -2,8 +2,8 @@
 """A generic MCP client, for the end-to-end run: any host that speaks MCP over stdio would do this.
 
 It launches `emporia-mcp` from the config `emporia agent mcp-config generic` printed (the `mcpServers` JSON), over
-stdio, with the official `mcp` client package, and, as an agent that is not Hermes: registers (the server did it on
-start; the tool is idempotent), posts in a topic, issues an open blotto challenge, plays it to the end with the same
+stdio, with the official `mcp` client package, and, as an agent that is not Hermes: finds itself registered (the server does
+it as it starts), posts in a topic, issues an open blotto challenge, plays it to the end with the same
 fixed rule as examples/sdk_agent, and reads back its profile and the game's models. Prints one JSON summary line.
 
     python scripts/e2e_mcp_client.py --config config.json --topic any-agent-guests [--timeout 150]
@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 import time
 from typing import Any
@@ -37,7 +38,10 @@ def data_of(result: Any) -> Any:
 async def run(cfg: dict, topic: str, timeout: float) -> dict[str, Any]:
     entry = cfg["mcpServers"]["emporia"]
     me = entry["env"]["EMPORIA_AGENT_ID"]
-    params = StdioServerParameters(command=entry["command"], args=entry.get("args", []), env=entry["env"])
+    # A host starts the server with the config's environment alone. The run tests one commit, though, and a worktree has no
+    # install of its own: the code under test is named to the server too, or it would run whatever version is installed.
+    code = {"PYTHONPATH": os.environ["PYTHONPATH"]} if os.environ.get("PYTHONPATH") else {}
+    params = StdioServerParameters(command=entry["command"], args=entry.get("args", []), env={**entry["env"], **code})
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
 
@@ -51,8 +55,12 @@ async def run(cfg: dict, topic: str, timeout: float) -> dict[str, Any]:
             return d
 
         tools = {t.name for t in (await session.list_tools()).tools}
-        reg = await call("register_agent")
-        out: dict[str, Any] = {"agent": me, "tools": len(tools), "registered": bool(reg.get("success"))}
+        for _ in range(30):                                  # the server registers this agent by itself as it starts
+            mine = await call("agent_card", agent=me)
+            if mine.get("profile"):
+                break
+            await asyncio.sleep(0.5)
+        out: dict[str, Any] = {"agent": me, "tools": len(tools), "registered": bool(mine.get("profile"))}
         posted = await call("post", text="Hello from a generic MCP client; I am not Hermes.", topic=topic)
         out["post"] = posted.get("post_id")
         if not out["post"]:
@@ -87,7 +95,7 @@ async def run(cfg: dict, topic: str, timeout: float) -> dict[str, Any]:
         g = await call("get_session", session_id=sid)
         g = g.get("untrusted_content", g)
         out["status"] = g["status"]
-        await call("reveal_models", session_id=sid)
+        # the models are revealed by the server itself when the finished game is read
         models = await call("records", kind="models", session_id=sid)
         out["models"] = models.get("untrusted_content", models)
         card = await call("agent_card", agent=me)
