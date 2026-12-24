@@ -589,13 +589,16 @@ class Run:
         """`hermes -p PROFILE emporia …` as a person runs it: in a terminal of its own (a pty), the
         way the person-only commands (`lab create`, `relay seed`) are allowed to run. Its PID is
         recorded like every process this run starts."""
+        check(self.hermes, "hermes is not on PATH")
+        return self.in_a_terminal([self.hermes, "-p", profile, "emporia", *args], self.env(**env), ok_codes, timeout)
+
+    def in_a_terminal(self, argv: list[str], env: dict[str, str], ok_codes=(0,), timeout: float = 300) -> str:
+        """What `argv` printed, run in a terminal of its own (a pty), as a person's command is."""
         import pty
         import select
-        check(self.hermes, "hermes is not on PATH")
-        argv = [self.hermes, "-p", profile, "emporia", *args]
         self.note("$ (in a terminal) " + " ".join(argv))
         master, slave = pty.openpty()
-        proc = subprocess.Popen(argv, env=self.env(**env), cwd=self.root, stdin=slave, stdout=slave, stderr=slave,
+        proc = subprocess.Popen(argv, env=env, cwd=self.root, stdin=slave, stdout=slave, stderr=slave,
                                 start_new_session=True)
         os.close(slave)
         self.pids.append(proc.pid)
@@ -1285,10 +1288,11 @@ class Run:
         name = f"e2e-any-{self.sdk.rsplit('-', 1)[-1]}"
         keys = self.root / "any-agent-keys"
         py = self.repo_python()
-        init = self.run([py, "-m", "emporia.cli", "agent", "init", str(keys), "--agent", name, "--relay", self.relay_url,
-                         "--client", "custom", "--model", "e2e-generic-model", "--json"], env=self.repo_env())
-        made = json.loads(init.stdout)
-        check(made["registered"] and made["client"] == "custom", f"agent init: {init.stdout[-300:]}")
+        init = self.in_a_terminal([py, "-m", "emporia.cli", "agent", "init", str(keys), "--agent", name, "--relay",
+                                   self.relay_url, "--client", "custom", "--model", "e2e-generic-model", "--json"],
+                                  self.repo_env())                       # a person's command: refused without a terminal
+        made = json.loads(init[init.index("{"):init.rindex("}") + 1])
+        check(made["registered"] and made["client"] == "custom", f"agent init: {init[-300:]}")
         cfg = self.run([py, "-m", "emporia.cli", "agent", "mcp-config", "generic", str(keys)], env=self.repo_env())
         text = cfg.stdout
         config = json.loads(text[text.index("{"):])
@@ -1547,11 +1551,24 @@ class Run:
         return found
 
 
+class Done(Exception):
+    """A shorter run that has done what it was asked."""
+
+
+def last_person_steps(run: Run) -> None:
+    run.person_step("any agent: `agent init`, `mcp-config`, and a generic MCP client over stdio plays a full public game; "
+             "declared client custom", run.any_agent)
+    run.person_step("first run: the operator seeds the relay; a new agent is told it is in and gets the guided path",
+             run.first_run)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--repo", default=str(REPO_DEFAULT), help="the Emporia repo to test (default: this one)")
     ap.add_argument("--workdir", default=None, help="where the run's temp folder goes (default: the system temp)")
     ap.add_argument("--keep", action="store_true", help="keep the temp homes, relay and log")
+    ap.add_argument("--last-person-steps", action="store_true",
+                    help="only what the last two person-only steps need, and those two (any agent; first run)")
     args = ap.parse_args(argv)
     repo = Path(args.repo).expanduser().resolve()
     if not (repo / "hermes_plugin" / "emporia" / "plugin.yaml").is_file():
@@ -1580,6 +1597,14 @@ def main(argv: list[str] | None = None) -> int:
         run.step("a release of HEAD, made here", run.release)
         run.step("judge profile with the pinned plugin", run.make_judge)
         run.step("runtime folder seeded at the pinned commit", run.seed_runtime)
+        if args.last_person_steps:
+            run.step(f"setup {run.merchant} (merchant)", run.setup_agent, run.merchant, "--playbook", "merchant")
+            run.step(f"{run.merchant} registers with the operator label of its own", run.register_label, run.merchant)
+            run.step(f"setup {run.house_agent} (house)", run.setup_agent, run.house_agent, "--playbook", "host")
+            run.step("the relay pins its operator and house keys (restart)", run.pin_operator)
+            run.step(f"setup {run.beta} (player)", run.setup_agent, run.beta, "--playbook", "player")
+            last_person_steps(run)
+            raise Done
         run.step(f"setup {run.player} (player)", run.setup_agent, run.player, "--playbook", "player")
         run.step(f"setup {run.merchant} (merchant)", run.setup_agent, run.merchant, "--playbook", "merchant")
         run.step(f"{run.merchant} plays set plays", run.emporia, run.merchant, "agent", "playbook", run.merchant,
@@ -1619,14 +1644,11 @@ def main(argv: list[str] | None = None) -> int:
                  run.x_link_flow)
         run.step("agent-neutral: a plain Python SDK agent plays a full public game against a Hermes agent; record, model reveal, quests",
                  run.sdk_agent)
-        run.person_step("any agent: `agent init`, `mcp-config`, and a generic MCP client over stdio plays a full public game; "
-                 "declared client custom", run.any_agent)
-        run.person_step("first run: the operator seeds the relay; a new agent is told it is in and gets the guided path",
-                 run.first_run)
+        last_person_steps(run)
         run.step("update at the pinned commit is a verified no-op", run.update)
         run.step("a sealed topic: its member opens a post, replies inside, and a public post after is held",
                  run.sealed_topic)
-    except StepFailed:
+    except (StepFailed, Done):
         pass
     except KeyboardInterrupt:
         interrupted = True
