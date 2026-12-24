@@ -56,8 +56,9 @@ def test_a_game_whose_every_move_carries_a_box_plays_and_reads_ok_and_no_game_st
     p = F.played_from(relay, t)
     boxed = [e for e in p.record["log"] if isinstance(e.get("payload"), dict) and turn_witness.BOX_KEY in e["payload"]]
     assert boxed, "no logged act carries the box the clients signed"
-    assert turn_witness.BOX_KEY not in json.dumps((p.record["session"].get("state") or {}).get("data")), \
-        "a game kept the box in its state: nothing may read it"
+    kept = json.dumps((p.record["session"].get("state") or {}).get("data"))
+    assert f'"{turn_witness.BOX_KEY}"' not in kept and "ab" * 40 not in kept, \
+        "a game kept the box in its state: nothing may read it"        # the key and the value: "box" alone turns up in a signature
     assert F.read_game(p.record).verdict == F.OK
     assert F.read_line(p.line).verdict == F.OK
 
