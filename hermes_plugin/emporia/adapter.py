@@ -622,6 +622,8 @@ class EmporiaAdapter(BasePlatformAdapter):
     async def _restore_held(self) -> None:
         """Offer the notices the adapter before this one kept, through the usual gates (wake mode, limits, the hold)."""
         for notice in self._take_held():
+            # Hermes hands a rebuilt adapter the ids the one before it had seen, these among them: they were seen and never handed over
+            self._dedup.discard(str(notice.get("id") or ""))
             await self._dispatch(notice)
 
     def _unattended_live(self) -> bool:
@@ -630,8 +632,8 @@ class EmporiaAdapter(BasePlatformAdapter):
         moment is read as an interruption, which cancels the notice's own turn (seen live, 12-24)."""
         now = time.monotonic()
         self._in_hermes = {k: at for k, at in self._in_hermes.items() if now - at < IN_HERMES_MAX_S}
-        if self._in_hermes or now - self._hermes_done < FINISH_S:
-            return True
+        if self._in_hermes or now - self._hermes_done < FINISH_S or now - self._model_done < FINISH_S:
+            return True          # (the model's end counts by itself too: a Hermes that gave no signal still gets its second)
         if not self.profile_home:
             return False
         return turn_flight.unattended_live(_common.data_of(self.profile_home))
@@ -643,7 +645,13 @@ class EmporiaAdapter(BasePlatformAdapter):
 
     async def on_processing_complete(self, event: MessageEvent, outcome: Any) -> None:
         """Hermes is done with it, but for its last cleaning up (`FINISH_S`): what waits goes on after that."""
-        await super().on_processing_complete(event, outcome)
+        try:
+            await super().on_processing_complete(event, outcome)
+        finally:
+            self.on_processing_abandoned(event)
+
+    def on_processing_abandoned(self, event: MessageEvent) -> None:
+        """Hermes dropped the turn without finishing it (a shutdown): it is no longer live either."""
         self._in_hermes.pop(id(event), None)
         self._hermes_done = time.monotonic()
         self._poke()

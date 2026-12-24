@@ -1076,14 +1076,27 @@ def test_first_setup_from_the_default_profile_fetches_the_runtime_into_the_agent
 
 
 @pytest.mark.root_not_allowed
-def test_setup_here_in_the_root_and_quickstart_there_say_the_way_to_an_agent_profile_and_write_nothing(_root_home, capsys):
+def test_setup_here_in_the_root_says_the_way_to_an_agent_profile_and_writes_nothing(_root_home, capsys):
     root, fetched, ran = _root_home
     assert setup_cli.cmd_setup(_args(here=True)) == 1
     out = capsys.readouterr().out
     assert "--agent-profile NAME" in out and "Traceback" not in out
-    assert setup_cli.dispatch(argparse.Namespace(emporia_command="quickstart", cli_args=[])) == 1
-    assert "--agent-profile NAME" in capsys.readouterr().out
     assert fetched == [] and ran == [] and list(root.iterdir()) == []
+
+
+@pytest.mark.root_not_allowed
+@pytest.mark.parametrize("extra", [[], ["--keep"]])
+def test_quickstart_is_the_first_command_a_new_person_types_and_it_works_in_the_root_profile(_root_home, capsys, extra):
+    """after-install.md names it first, and it answered with a refusal there (Fable's review of the release, 12-24). The runtime goes
+    into a temporary folder; the root profile stays as it was, and nothing is left unless the trial is kept."""
+    root, fetched, ran = _root_home
+    assert setup_cli.dispatch(argparse.Namespace(emporia_command="quickstart", cli_args=extra)) == 0
+    out = capsys.readouterr().out
+    assert ran == [("quickstart", *extra)] and len(fetched) == 1 and root not in fetched[0].parents
+    assert list(root.iterdir()) == [], "the root profile is not touched"
+    trial = next(p for p in fetched[0].parents if p.name.startswith("emporia-trial-"))
+    assert trial.exists() is bool(extra) and (str(trial) in out) is bool(extra)
+    assert "hermes emporia setup" in out or extra
 
 
 @pytest.mark.root_not_allowed

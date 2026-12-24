@@ -845,7 +845,8 @@ def real_io(*, ask=None, health=None, say=print) -> IO:
             r = subprocess.run(argv, capture_output=True, text=True, cwd=cwd, timeout=1800)
         except (OSError, subprocess.SubprocessError) as e:
             return 127, str(e)
-        return r.returncode, (r.stdout or "") + (r.stderr or "")
+        # An answer is read from stdout alone: docker compose prints its progress and warnings on stderr. A failure keeps both.
+        return r.returncode, (r.stdout or "") + ((r.stderr or "") if r.returncode else "")
 
     def on_github(slug, sha):
         try:

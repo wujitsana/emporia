@@ -174,12 +174,13 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
         log_public_receipt(session_id, leavers.LEAVE_SENDER, kind, act, signature)
     event = {"type": "participant_left", "session_id": session_id, "agent_id": leaver, "running": True,
              "table": "ended" if over else "goes_on", "result": result}
-    if over and not rs.claim_session_status(session_id, "active", "completed"):
-        return None          # the sweep or a move ended it first: the mark stays in the record
     if over:
-        if result == "forfeit" or module.USES_RAND:       # one end: the result, and the rounds it was read on
+        if result == "forfeit" or module.USES_RAND:       # one end, in one write with "completed", as the clock's (R-K1)
             end_state = marked if result == "forfeit" else await _with_beacon(module, session_id, marked)
-            _store_clock_end(session_id, end_state, outcome)
+            if _store_clock_end(session_id, end_state, outcome, loaded=(marked.metadata or {}), claim=True) is None:
+                return None          # the sweep or a move ended it first: the mark stays in the record
+        elif not rs.claim_session_status(session_id, "active", "completed"):
+            return None
         s = rs.load_session(session_id) or s
         await rs.broadcast_to_session(session_id, event)
         await _finish_session(session_id, s, module, outcome)

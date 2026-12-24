@@ -375,6 +375,26 @@ def test_a_signed_leave_does_the_same_for_a_running_table_and_the_creator_may_le
     assert rs.load_session(sid)["state"]["metadata"]["clock_end"]["winner"] == c
 
 
+def test_a_relay_killed_as_a_leave_ends_a_game_never_keeps_it_completed_without_its_end(client, monkeypatch):
+    """The end by a leave is one write with "completed", as the clock's end is (Fable, 12-24): with two, a kill between them left a
+    completed game with no result, which then read "fail"."""
+    from emporia.routes.sessions import finish
+    sid, (a, b, c) = _table(client)
+    assert _leave(client, sid, a).status_code == 200
+    real = finish.json.dumps
+
+    def killed(value, **kw):
+        if isinstance(value, dict) and isinstance(value.get("metadata"), dict) and value["metadata"].get("clock_end"):
+            raise RuntimeError("killed as the end is written")
+        return real(value, **kw)
+    monkeypatch.setattr(finish.json, "dumps", killed)
+    with pytest.raises(RuntimeError, match="killed"):
+        _leave(client, sid, b)
+    monkeypatch.setattr(finish.json, "dumps", real)
+    left = rs.load_session(sid)
+    assert left["status"] == "active" and "clock_end" not in left["state"]["metadata"], "nothing half done is kept"
+
+
 def test_a_table_of_three_that_loses_two_seats_ends_for_the_one_that_stayed(client):
     sid, (a, b, c) = _table(client)
     assert _quit(client, sid, a).json()["table"] == "goes_on"

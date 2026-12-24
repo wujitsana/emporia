@@ -681,3 +681,14 @@ def test_a_failed_env_rewrite_leaves_the_file_untouched_and_no_temp(tmp_path):
     env.write_text("A=1\n")
     r = subprocess.run(ru.env_rewrite_cmd(str(env), "this is not sed"), capture_output=True, text=True)
     assert r.returncode != 0 and env.read_text() == "A=1\n" and [p.name for p in folder.iterdir()] == [".env"]
+
+
+def test_what_a_command_answered_is_not_mixed_with_what_it_says_on_the_side():
+    """`docker compose run` prints "Container ... Creating" and its warnings on stderr. Read as part of the answer they made the relay's
+    own data folder look like another one, and the update of every Docker relay stopped (Fable's go-live review, 12-24)."""
+    import sys
+    io = ru.real_io()
+    talk = "import sys; print(' Container x-run-1 Creating', file=sys.stderr); print('12 34'); sys.exit({})"
+    assert io.run([sys.executable, "-c", talk.format(0)]) == (0, "12 34\n")
+    rc, out = io.run([sys.executable, "-c", talk.format(3)])
+    assert rc == 3 and "12 34" in out and "Creating" in out, "a failure keeps both: the reason is usually on stderr"

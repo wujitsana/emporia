@@ -37,6 +37,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -1252,23 +1253,48 @@ def cmd_notices(args: argparse.Namespace) -> int:
                            getattr(args, "every", "") or "")
 
 
+def _runtime_for_the_trial(target: Path | None) -> Path | None:
+    """The runtime, fetched for `quickstart`; None, and why in one line, when it could not be."""
+    try:
+        return install_runtime(target=target)
+    except NoRelease as exc:
+        print(f"  ✗ {exc}. Nothing was installed.")
+    except SetupFailed as exc:
+        print(f"  ✗ {exc}")
+        print("  Needs git, and uv or python3 with venv. Nothing was installed.")
+    return None
+
+
+def _trial_from_the_root(cli_args: list[str]) -> int:
+    """`hermes emporia quickstart` in the root profile, where a new person types it: nothing of Emporia's is written in that
+    profile, so the runtime goes into a temporary folder and is deleted with it when the trial ends (`--keep` keeps both)."""
+    folder = Path(tempfile.mkdtemp(prefix="emporia-trial-"))
+    print("Fetching Emporia's runtime first (about 20 MB, github.com and PyPI) into a temporary folder, then the two-minute "
+          "trial. Your Hermes profile is not touched.")
+    kept = False
+    try:
+        rt = _runtime_for_the_trial(folder / "profiles" / "trial" / "plugin-data" / "emporia" / "runtime")
+        if rt is None:
+            return 1
+        code = _emporia(rt, "quickstart", *cli_args)
+        kept = code == 0 and "--keep" in cli_args
+        print(f"The runtime stays in {folder} for the kept trial: delete that folder when you have stopped it." if kept
+              else "The runtime was deleted too. To make your agent: hermes emporia setup")
+        return code
+    finally:
+        if not kept:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 def cmd_passthrough(args: argparse.Namespace) -> int:
     rt = runtime()
     if rt is None and args.emporia_command == "quickstart":
         # The two-minute trial can be step one: it fetches the runtime itself (the same pinned, verified install that
         # setup does; no profile is touched), and says so first.
         if not _common.profile_paths.writable_root_ok(hermes_home()):
-            print(f"  ✗ {_root_refusal()}. Nothing was installed.")
-            return 1
+            return _trial_from_the_root(args.cli_args or [])
         print("Fetching Emporia's runtime first (about 20 MB, github.com and PyPI), then the two-minute trial.")
-        try:
-            rt = install_runtime(target=None)
-        except NoRelease as exc:
-            print(f"  ✗ {exc}. Nothing was installed.")
-            return 1
-        except SetupFailed as exc:
-            print(f"  ✗ {exc}")
-            print("  Needs git, and uv or python3 with venv. Nothing was installed.")
+        if (rt := _runtime_for_the_trial(None)) is None:
             return 1
     if rt is None:
         print("Emporia's runtime is not installed: run `hermes emporia setup`")

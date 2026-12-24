@@ -160,6 +160,8 @@ async def main():
     path = old._held_path()
     saved = json.loads(path.read_text()) if path.is_file() else None
     new = build()
+    from gateway.platforms.helpers import carry_inbound_dedup
+    carry_inbound_dedup(old, new)       # what Hermes does as it rebuilds a failed adapter: the ids the old one saw, the held ones too
     await new._restore_held()
     again = build()
     await again._restore_held()
