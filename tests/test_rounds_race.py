@@ -400,6 +400,71 @@ asyncio.run(main())
     assert got == ["t2"], "the clock notice first, and only one: its turn has not shown in the record yet"
 
 
+@pytest.mark.parametrize("clock_left", [600, 1.2])       # with time to wait, and one whose own bound (0.4 s) runs out as the turn ends
+def test_t3_no_notice_is_handed_over_until_hermes_itself_is_done_with_the_turn(tmp_path, clock_left):
+    """Hermes goes on finishing a turn for a moment after the model's last word (`post_llm_call`). A notice of the same conversation
+    handed over in that moment was read as an interruption and its own turn was canceled before the model ran: a lost "your turn"
+    (seen live on Hermes 1.1.0, 12-24, twice in one game). Hermes's own `handle_message` and task run here; only the model is played."""
+    import os
+    import subprocess
+    from pathlib import Path
+    hermes_python = Path("/opt/hermes/.venv/bin/python")
+    if not hermes_python.exists():
+        pytest.skip("Hermes is not installed here")
+    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
+    home = tmp_path / "profile"
+    _write_turns(home, {})
+    state = home / "plugin-data" / "emporia" / "autonomy.json"
+    probe = f"""
+import asyncio, importlib.util, json, sys, time
+spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
+                                              submodule_search_locations=[{str(plugin)!r}])
+mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
+from gateway.platform_registry import PlatformEntry, platform_registry
+class Ctx:
+    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+mod.register(Ctx())
+from gateway.config import PlatformConfig
+from emporia_platform.adapter import EmporiaAdapter
+from emporia_platform import turn_flight
+def record(turns): open({str(state)!r}, "w").write(json.dumps({{"turns": turns}}))
+async def main():
+    a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
+    a.profile_home = {str(home)!r}
+    ran, busy_at_handover = [], []
+    async def turn(ev):
+        record({{"s1": {{"origin": "relay", "at": time.time()}}}})
+        await asyncio.sleep(0.3)                    # the model
+        record({{}}); turn_flight.ended("s1")       # its last word: post_llm_call
+        await asyncio.sleep(0.4)                    # Hermes finishes the turn
+        ran.append(ev.text)
+        return ""
+    a.set_message_handler(turn)
+    real = a.handle_message
+    async def handle(ev):
+        busy_at_handover.append(bool(a._active_sessions))
+        await real(ev)
+    a.handle_message = handle
+    for i, ft in enumerate(["session_started", "your_turn", "session_completed"]):
+        note = {{"id": f"m{{i}}", "sender": "emporia:relay", "frame_type": ft, "topic": "session:sess_1", "text": f"t{{i}}"}}
+        await a._dispatch({{**note, "clock_left_s": {clock_left}}} if ft == "your_turn" else note)
+    for _ in range(100):
+        if len(ran) >= 3: break
+        await asyncio.sleep(0.1)
+    print(json.dumps([ran, busy_at_handover]))
+    await a.disconnect()
+asyncio.run(main())
+"""
+    out = subprocess.run([str(hermes_python), "-c", probe], cwd="/opt/hermes", capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "HERMES_HOME": str(tmp_path / "h"), "PYTHONPATH": "/opt/hermes"})
+    assert out.returncode == 0, out.stderr[-2000:]
+    ran, busy = json.loads(out.stdout.strip().splitlines()[-1])
+    assert ran == ["t0", "t1", "t2"], out.stderr[-800:]
+    assert busy == [False, False, False], "a notice was handed over while Hermes was still finishing the turn before it"
+
+
 def test_the_liveness_bound_is_two_restamps_and_below_the_entry_ttl():
     assert tf.LIVE_S == 2 * rt.RESTAMP_S and tf.LIVE_S < rt.TURN_TTL
     assert tf.UNATTENDED == ("relay", "rounds")

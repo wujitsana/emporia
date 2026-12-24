@@ -67,6 +67,12 @@ logger = logging.getLogger(__name__)
 LINE_PROTOCOL_VERSION = 1
 BRIDGE_MODULE = "emporia.plugins.platforms.emporia.bridge"
 _MAX_BACKOFF = 60.0
+#: Hermes's cleaning up after it says it is done with a notice (`on_processing_complete`): the next one waits this long.
+FINISH_S = 1.0
+#: How long a notice whose own bound ran out still waits for Hermes to finish a turn whose model is done.
+FINISHING_MAX_S = 5.0
+#: A notice Hermes never says it is done with stops counting after this long (a turn's own limit, `turn_table.TURN_TTL`).
+IN_HERMES_MAX_S = 20 * 60
 #: Notices a stopping adapter was still holding for a live turn (`turn_flight.Hold`): the bridge had already marked them read, so
 #: the relay will not send them again. The adapter that replaces it (Hermes rebuilds it when this plugin is updated, and a
 #: gateway restart starts a new one) takes them from this file and offers them again, with the time they had already waited
@@ -316,6 +322,9 @@ class EmporiaAdapter(BasePlatformAdapter):
         self._hold_task: asyncio.Task | None = None
         self._hold_wake: asyncio.Event | None = None
         self._hold_loop: asyncio.AbstractEventLoop | None = None
+        self._in_hermes: dict[int, float] = {}            # the notices Hermes is working on: event -> when it began
+        self._hermes_done = -FINISH_S                     # when it was last done with one
+        self._model_done = -FINISHING_MAX_S               # when a turn's model was last done
         self._stopping = False
 
     @property
@@ -616,10 +625,38 @@ class EmporiaAdapter(BasePlatformAdapter):
             await self._dispatch(notice)
 
     def _unattended_live(self) -> bool:
-        """A relay or rounds turn of this profile is live (the record `relay_turn` keeps). Unreadable: none."""
+        """A relay or rounds turn of this profile is live (the record `relay_turn` keeps; unreadable: none), or Hermes is not
+        done with a notice yet: it goes on finishing a turn after the model's last word, and a notice handed over in that
+        moment is read as an interruption, which cancels the notice's own turn (seen live, 12-24)."""
+        now = time.monotonic()
+        self._in_hermes = {k: at for k, at in self._in_hermes.items() if now - at < IN_HERMES_MAX_S}
+        if self._in_hermes or now - self._hermes_done < FINISH_S:
+            return True
         if not self.profile_home:
             return False
         return turn_flight.unattended_live(_common.data_of(self.profile_home))
+
+    async def on_processing_start(self, event: MessageEvent) -> None:
+        """Hermes begins to work on a notice (its own signal to every adapter)."""
+        self._in_hermes[id(event)] = time.monotonic()
+        await super().on_processing_start(event)
+
+    async def on_processing_complete(self, event: MessageEvent, outcome: Any) -> None:
+        """Hermes is done with it, but for its last cleaning up (`FINISH_S`): what waits goes on after that."""
+        await super().on_processing_complete(event, outcome)
+        self._in_hermes.pop(id(event), None)
+        self._hermes_done = time.monotonic()
+        self._poke()
+
+    def _model_ended(self) -> None:
+        self._model_done = time.monotonic()
+        self._poke()
+
+    def _finishing(self) -> bool:
+        """The model is done and Hermes is not: the moment in which a hand-over cancels itself. A notice whose own bound ran out
+        waits for it too, a few seconds at the most."""
+        now = time.monotonic()
+        return now - self._hermes_done < FINISH_S or (bool(self._in_hermes) and now - self._model_done < FINISHING_MAX_S)
 
     def _poke(self) -> None:
         """A turn ended (called from the hook, any thread): the release loop looks again now, not at its next tick."""
@@ -633,7 +670,7 @@ class EmporiaAdapter(BasePlatformAdapter):
             return
         self._hold_loop = asyncio.get_running_loop()
         self._hold_wake = asyncio.Event()
-        turn_flight.on_end(self._poke)
+        turn_flight.on_end(self._model_ended)
         self._hold_task = asyncio.ensure_future(self._release_loop())
 
     async def _release_loop(self) -> None:
@@ -644,7 +681,7 @@ class EmporiaAdapter(BasePlatformAdapter):
                 with contextlib.suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(wake.wait(), timeout=1.0)
                 wake.clear()
-            for item in self._hold.due():
+            for item in self._hold.due(force=not self._finishing()):
                 try:
                     await self.handle_message(item["event"])
                 except Exception:

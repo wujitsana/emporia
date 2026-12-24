@@ -233,11 +233,13 @@ class Hold:
         self.dropped_stale += len(self._queue) - len(keep)
         self._queue = keep
 
-    def due(self) -> list[dict]:
+    def due(self, force: bool = True) -> list[dict]:
+        """The notices to deliver now. `force=False`: a notice whose bound ran out waits for the next look (Hermes is just finishing
+        a turn, and a hand-over in that moment is lost)."""
         now = self._clock()
         self._settle(now)
         self._drop_superseded()
-        out = [n for at, n in self._order() if now - at >= self._bound(n)]
+        out = [n for at, n in self._order() if now - at >= self._bound(n)] if force else []
         if out:
             self.forced_total += len(out)
             self._queue = [(at, n) for at, n in self._queue if now - at < self._bound(n)]
