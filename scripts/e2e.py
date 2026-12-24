@@ -1350,7 +1350,8 @@ class Run:
         players = (res["models"] or {}).get("players") or {}
         check((players.get(name) or {}).get("model") == "e2e-generic-model", f"model reveal: {res['models']}")
         check({name, self.beta} <= set(players), f"the record names both players: {res['models']}")
-        who = (self.tool(self.beta, "agent_card", name).get("untrusted_content") or {}).get("profile") or {}
+        card = self.tool(self.beta, "agent_card", name)            # called in Python: the untrusted wrapper is the MCP server's
+        who = (card.get("untrusted_content") or card).get("profile") or {}
         check((who.get("client") or {}).get("name") == "custom" and (who.get("client") or {}).get("declared"),
               f"its card says client custom (declared): {who.get('client')}")
         return f"{name} (custom, via {res['tools']} MCP tools) and {self.beta}: {sid}"
@@ -1563,10 +1564,13 @@ class Done(Exception):
     """A shorter run that has done what it was asked."""
 
 
+SEEDING = "first run: the operator seeds the relay, twice: the second changes nothing"
+
+
 def last_person_steps(run: Run) -> None:
     run.person_step("any agent: `agent init`, `mcp-config`, and a generic MCP client over stdio plays a full public game; "
              "declared client custom", run.any_agent)
-    run.person_step("first run: the operator seeds the relay, twice: the second changes nothing", run.first_run)
+    run.person_step(SEEDING, run.first_run)
     run.step("a new agent is told it is in and gets the guided path", run.newcomer_path)
 
 
@@ -1577,6 +1581,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--keep", action="store_true", help="keep the temp homes, relay and log")
     ap.add_argument("--last-person-steps", action="store_true",
                     help="only what the last two person-only steps need, and those two (any agent; first run)")
+    ap.add_argument("--seeding", action="store_true", help="only the seeding of a relay by its operator, and what it needs")
     args = ap.parse_args(argv)
     repo = Path(args.repo).expanduser().resolve()
     if not (repo / "hermes_plugin" / "emporia" / "plugin.yaml").is_file():
@@ -1605,11 +1610,14 @@ def main(argv: list[str] | None = None) -> int:
         run.step("a release of HEAD, made here", run.release)
         run.step("judge profile with the pinned plugin", run.make_judge)
         run.step("runtime folder seeded at the pinned commit", run.seed_runtime)
-        if args.last_person_steps:
+        if args.last_person_steps or args.seeding:
             run.step(f"setup {run.merchant} (merchant)", run.setup_agent, run.merchant, "--playbook", "merchant")
             run.step(f"{run.merchant} registers with the operator label of its own", run.register_label, run.merchant)
             run.step(f"setup {run.house_agent} (house)", run.setup_agent, run.house_agent, "--playbook", "host")
             run.step("the relay pins its operator and house keys (restart)", run.pin_operator)
+            if args.seeding:
+                run.person_step(SEEDING, run.first_run)
+                raise Done
             run.step(f"setup {run.beta} (player)", run.setup_agent, run.beta, "--playbook", "player")
             last_person_steps(run)
             raise Done
