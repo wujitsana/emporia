@@ -111,7 +111,7 @@ def test_the_sdk_will_not_send_in_the_clear_when_it_asked_for_a_seal(prod_client
             await bob.__aexit__()
 
     tid = asyncio.run(scenario())
-    assert not any("6620" in c for c in _stored(tid))
+    assert not any("the vault code is 6620" in c for c in _stored(tid))     # the whole line: four digits turn up in sealed hex by chance
 
 
 def _lying_about_dm_start(mcp_server, monkeypatch, fake: dict | None = None) -> list:
@@ -205,7 +205,7 @@ def test_the_sdk_will_not_take_the_threads_peer_from_the_relay(prod_client, how)
             await bob.__aexit__()
 
     tid = asyncio.run(scenario())
-    assert not any("5150" in c for c in _stored(tid))
+    assert not any("the vault code is 5150" in c for c in _stored(tid))     # the whole line: four digits turn up in sealed hex by chance
 
 
 def test_a_thread_required_sealed_stays_sealed_in_a_new_process(prod_client):
@@ -231,7 +231,7 @@ def test_a_thread_required_sealed_stays_sealed_in_a_new_process(prod_client):
         return tid
 
     tid = asyncio.run(scenario())
-    assert not any("3141" in c for c in _stored(tid))
+    assert not any("the vault code is 3141" in c for c in _stored(tid))     # the whole line: four digits turn up in sealed hex by chance
 
 
 def test_the_sdk_refuses_a_thread_the_relay_says_is_with_someone_else(prod_client):

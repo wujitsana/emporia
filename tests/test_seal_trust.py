@@ -72,7 +72,7 @@ def test_sdk_refuses_a_plaintext_thread_it_did_not_ask_for(prod_client):
             await alice.__aexit__()
             await bob.__aexit__()
     tid = asyncio.run(scenario())
-    assert not any("3318" in c for c in _stored(tid))
+    assert not any("the vault code is 3318" in c for c in _stored(tid))     # the whole line: four digits turn up in sealed hex by chance
 
 
 # -- S-9b: rooms ------------------------------------------------------------------------
