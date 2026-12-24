@@ -58,7 +58,7 @@ runtime it installs.
 `hermes plugins validate hermes_plugin/emporia` is run at the catalog gate, on the release commit, and its output goes
 here unedited, with the Hermes version and the commit it ran against.
 
-Run 2026-12-24 on Hermes Agent v1.1.0, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder exported from the 2.1.3 release commit 85ef7817, which the pin commit changes only in `emporia_source.json`:
+Run 2026-12-24 on Hermes Agent v1.1.0, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder exported from the 2.1.3 release commit e3fe0c77, which the pin commit changes only in `emporia_source.json`:
 
 ```
 
@@ -91,7 +91,7 @@ issue for the seam you need.
 ◇ Isolation — in-process only: kind 'platform': gateway platform adapters run in
 the Hermes process; dashboard backend API streams (SSE/websocket); the host 
 bridge buffers responses; __init__.py:149 ctx.register_platform(): platform 
-adapters run on the gateway's event loop with native SDK clients; adapter.py:788
+adapters run on the gateway's event loop with native SDK clients; adapter.py:825
 ctx.register_platform(): platform adapters run on the gateway's event loop with 
 native SDK clients
   · ctx.register_cli_command() is skipped in the host (`hermes <command>` 
