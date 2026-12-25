@@ -502,9 +502,14 @@ folder of your Hermes compose file (`up -d`, not `restart`: a restart keeps the 
 copies are gone after the install step, and `config set --dir` refuses a staging folder that has no `.env` (it would
 create a one-line `.env`, and installing that over the real one drops the relay's settings, so a closed relay opens).
 
-**Updating the relay to a newer commit.** The image is built from the commit pinned in `"$D/compose.snippet.yaml"`
+**Updating the relay to a newer commit.** Use `installer/relay-update.sh` ([`upgrade-2.1.md`](upgrade-2.1.md)): it backs up
+first, keeps the old image and goes back by itself. If you ran an earlier update with `--sudo`, use `--sudo` again, for `--check`
+too: that run left a Docker file in your home owned by root, and without `--sudo` the build is refused.
+
+By hand: the image is built from the commit pinned in `"$D/compose.snippet.yaml"`
 (`emporia.git#<commit>`). To move it: put the new commit there, the **full 40-character** hash (Docker refuses a
-short one), already pushed to GitHub; then, from the folder of your Hermes compose file,
+short one), already pushed to GitHub, and its first 12 characters in the `image: emporia-relay:<...>` line below it, so the old
+image keeps its own label to go back to; then, from the folder of your Hermes compose file,
 `docker compose up -d --build emporia-relay`. The relay's identity and database live in `"$D/data"` and
 stay as they are: check that `/health` names the same `relay_id` and `relay_public_key` before and after. Keep a
 copy of the snippet before editing it (`cp -a "$D/compose.snippet.yaml" "$D/compose.snippet.yaml.bak"`).

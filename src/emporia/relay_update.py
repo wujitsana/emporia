@@ -7,13 +7,16 @@ back by itself when the new code does not pass. One implementation of the steps 
 
 Steps (a problem before the stop changes nothing; after it the relay is put back by itself):
 
-    1 the commit is checked (full sha, on GitHub, on the main branch)      6 upgrade the database (y/N, only when the
-    2 this install, the relay as it is (identity, build, schema, log)        schema changes)
+    1 the commit is checked (full sha, on GitHub, on the main branch)      5 stop, full backup
+    2 this install, the relay as it is (identity, build, schema, log)      6 upgrade the database (when the schema changes)
     3 fetch / build the new code while the old relay keeps serving         7 the new code goes in place
     4 dry runs with the new code: the schema plan, and who is connected    8 the new code starts on a SIDE port and is
       against what the target supports (stops when an agent is older          checked; no agent can reach it
-      than that; --allow-older goes on)                                    9 start for real; same relay, new build
-    5 stop, full backup
+      than that; --allow-older goes on); then the one question (y/N),      9 start for real; same relay, new build
+      while the old relay still serves
+
+Ctrl-C, a closed terminal and a `kill` are a stop like any other: before step 5 nothing has changed, after it the old
+relay is put back.
 
 Step 8 or 9 failing (and a failed upgrade or a failed swap) rolls back by itself: old code or image tag, the data
 restored from this run's backup when the schema upgrade ran (the failed folder is moved aside, never deleted), the old
@@ -30,9 +33,11 @@ import argparse
 import json
 import os
 import re
+import signal
 import sys
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -169,6 +174,7 @@ class Ctx:
         self.started_new = False      # the real relay was started on the new code
         self.schema_attempted = False  # the database upgrade was begun
         self.need_upgrade = False
+        self.done = False             # the new relay runs and was checked: only tidying up is left
 
     def change(self, argv: list[str], what: str, *, cwd: Path | None = None) -> tuple[int, str]:
         """A command that changes something: printed, and run unless --check."""
@@ -379,7 +385,9 @@ class DockerBackend:
         for f in c.o.files:
             files += ["-f", f]
         self.sudo = pre
-        self.compose = [*pre, "env", f"HOME={home}", "docker", "compose", *files]
+        self.docker_home = [*pre, "env", f"HOME={home}"]
+        self.compose = [*self.docker_home, "docker", "compose", *files]
+        self.label = ""
         self.vol = ""
         self.old_image_ok = True
         self.db_arg = "/data/emporia.sqlite3"
@@ -453,6 +461,8 @@ class DockerBackend:
         if rc != 0 or not m:
             raise Stop(f"no pinned commit (emporia.git#<sha>) in {self.snippet}")
         self.pinned = m.group(1)
+        m = re.search(r"\bimage:\s*[\"']?emporia-relay:([\w.-]+)", text)
+        self.label = m.group(1) if m else self.pinned[:12]
         h = self.health() or {}
         if self.pinned == self.o.to:
             if h.get("build") == self.o.to[:8]:
@@ -465,19 +475,28 @@ class DockerBackend:
 
     def prepare(self) -> None:
         c, o = self.c, self.o
-        old12, new12 = self.pinned[:12], o.to[:12]
+        # The label the running image has in the snippet, which a pin moved by hand leaves behind: read, never assumed from the
+        # pin, or the new build takes the old image's label and a way back starts the new code (seen live, 12-25).
+        old, new12 = self.label, o.to[:12]
         self.bak = f"{self.snippet}.bak-{c.stamp}"
-        rc, _ = c.io.run([*self.sudo, "docker", "image", "inspect", f"emporia-relay:{old12}"]) if not o.check else (0, "")
-        self.old_image_ok = rc == 0
+        if old != self.pinned[:12]:
+            c.say(f"   the running image is labeled emporia-relay:{old}, not after its commit: it keeps that label, the new one "
+                  f"gets its own")
+        rc, _ = c.io.run([*self.sudo, "docker", "image", "inspect", f"emporia-relay:{old}"])
+        self.old_image_ok = rc == 0 and old != new12
         if not self.old_image_ok:
-            c.say(f"   the previous image tag emporia-relay:{old12} is not on this machine: a rollback would build it again")
+            c.say(f"   the previous image emporia-relay:{old} is not kept on this machine: a rollback would build it again")
+        rc, text = c.io.run([*self.docker_home, "docker", "buildx", "ls"])
+        if rc != 0 and "permission denied" in text.lower():
+            raise Stop(f"Docker cannot build as this user: {text.strip()[:200]}\n     Nothing was changed. If the last update "
+                       f"was run with --sudo, run this one with --sudo too")
         c.change([*self.sudo, "cp", "-a", str(self.snippet), self.bak], "the snippet backup")
         if o.check:
-            c.say(f"   would run: sed -i s/emporia.git#{self.pinned}/emporia.git#{o.to}/ and emporia-relay:{old12} -> "
+            c.say(f"   would run: sed -i s/emporia.git#{self.pinned}/emporia.git#{o.to}/ and emporia-relay:{old} -> "
                   f"emporia-relay:{new12} in {self.snippet}")
         else:
             rc, _ = c.io.run([*self.sudo, "sed", "-i", f"s/emporia.git#{self.pinned}/emporia.git#{o.to}/g; "
-                              f"s/emporia-relay:{old12}/emporia-relay:{new12}/g", str(self.snippet)])
+                              f"s/emporia-relay:{re.escape(old)}/emporia-relay:{new12}/g", str(self.snippet)])
             rc2, text = c.io.run([*self.sudo, "cat", str(self.snippet)])
             if rc != 0 or f"emporia.git#{o.to}" not in text:
                 self.restore_code()
@@ -579,14 +598,20 @@ class DockerBackend:
         out.append(f"  3. only if the database upgrade ran: move the data aside and untar the backup into it "
                    f"({self.vol or '<data volume or folder>'}, {self.bdir}/emporia-data-{c.stamp}.tgz)")
         out.append(f"  4. {cp} build --build-arg EMPORIA_BUILD_COMMIT={c.old or '<old sha>'} {self.o.service} && "
-                   f"{cp} up -d --force-recreate {self.o.service}   (the old image tag is still there: no build is "
-                   f"needed unless the first command says so)")
+                   f"{cp} up -d --force-recreate {self.o.service}"
+                   + ("   (the old image is still here: the build is quick)" if self.old_image_ok else
+                      "   (both commands: the old image is not here, so it has to be built)"))
         return out
 
 
 # ─── the one order of steps ─────────────────────────────────────────────────────────────────────────────────────
 
 def update(o: Options, io: IO) -> int:
+    with signals(_interrupt):
+        return _update(o, io)
+
+
+def _update(o: Options, io: IO) -> int:
     c = Ctx(o, io)
     say = io.say
     be = DockerBackend(c) if o.layout == "docker" else ServiceBackend(c)
@@ -734,13 +759,20 @@ def update(o: Options, io: IO) -> int:
                               if rep.get("window_days") else ""))
             elif rep.get("older"):
                 say("   --allow-older: going on although some agents are older than the target supports")
+        if o.check:
+            say("   would ask: apply the upgrade shown by the dry run? [y/N]   (only when it shows one; --yes answers it)")
+        elif c.need_upgrade and not o.yes and not io.ask("Stop the relay for some minutes, back it up and apply the upgrade shown above?"):
+            be_restore_pin_if_needed(be, c)
+            say("Stopped: not a yes. The relay was not stopped and its database is as it was.")
+            return EXIT_STOP
 
         step("5. stop the relay and take a full backup of its data")
+        c.stopped = not o.check           # (before the command: an interrupt in the middle of it finds the relay down)
         rc, _ = be.stop()
         if rc != 0:
+            c.stopped = False
             be_restore_pin_if_needed(be, c)
             raise Stop("could not stop the relay; the pin is restored and nothing else changed")
-        c.stopped = not o.check
         try:
             c.backup = be.take_backup()
         except Stop:
@@ -749,15 +781,8 @@ def update(o: Options, io: IO) -> int:
 
         step("6. upgrade the database, only if the schema changes")
         if o.check:
-            say("   would ask: apply the upgrade shown by the dry run? [y/N]   (only when step 4 shows one; --yes answers it)")
-            say(f"   would run: {' '.join([*upgrade, '--yes'])}")
+            say(f"   would run: {' '.join([*upgrade, '--yes'])}   (only when step 4 shows an upgrade)")
         elif c.need_upgrade:
-            if not (o.yes or io.ask("Apply the upgrade shown above?")):
-                code = back_out("stopped before changing the database", data=False, code=EXIT_STOP)
-                say(f"Stopped before changing the database; the old relay ({c.old[:8]}) is started again.")
-                for line in be.manual_rollback():
-                    say(line)
-                return code
             c.schema_attempted = True
             rc, out = io.run([*upgrade, "--yes"])
             if rc != 0:
@@ -801,6 +826,7 @@ def update(o: Options, io: IO) -> int:
         say(f"   build:  {(after or {}).get('build')} (wanted {o.to[:8]})")
         if not same:
             return back_out("NOT AS EXPECTED: the relay's identity or its build differs from what was checked", data=True)
+        c.done = True
         say(f"SAME RELAY, NEW BUILD - DONE. Backup: {c.backup}")
         be.prune()
         for line in be.manual_rollback():
@@ -814,6 +840,39 @@ def update(o: Options, io: IO) -> int:
             for line in be.manual_rollback():
                 say(line)
         return EXIT_STOP
+    except KeyboardInterrupt:
+        with signals(signal.SIG_IGN):         # a second Ctrl-C must not stop the way back
+            if c.done:
+                return 0
+            if c.stopped or c.started_new:
+                return back_out("interrupted; do not press anything", data=True)
+            if o.check:
+                say("Interrupted. --check: nothing was changed.")
+                return EXIT_STOP
+            be_restore_pin_if_needed(be, c)
+            say("Interrupted: the relay was not stopped and its database is as it was.")
+            return EXIT_STOP
+
+
+@contextmanager
+def signals(handler):
+    """Ctrl-C, a `kill` and a closed terminal go to `handler` inside the block (only the main thread can set that)."""
+    kept = {}
+    try:
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+            if sig := getattr(signal, name, None):
+                kept[sig] = signal.signal(sig, handler)
+    except ValueError:
+        pass
+    try:
+        yield
+    finally:
+        for sig, old in kept.items():
+            signal.signal(sig, old if old is not None else signal.SIG_DFL)
+
+
+def _interrupt(*_: object) -> None:
+    raise KeyboardInterrupt
 
 
 def be_restore_pin_if_needed(be, c: Ctx) -> None:
@@ -830,6 +889,18 @@ def _fetch(url: str, accept: str = "") -> str:
                                  else {"User-Agent": "emporia-relay-update"})
     with urllib.request.urlopen(req, timeout=20) as r:
         return r.read().decode()
+
+
+#: What a terminal sends beside the keys: escape sequences (arrows, focus, pasted-text marks, reports) and control characters.
+_TERMINAL_NOISE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bO.|[\x00-\x1f\x7f-\x9f]")
+
+
+def read_answer(text: str) -> bool | None:
+    """A person's y or n (an empty answer is no) without what their terminal added; None when it is neither."""
+    word = _TERMINAL_NOISE.sub("", text).strip().lower()
+    if word in ("y", "yes"):
+        return True
+    return False if word in ("n", "no") or not text.strip() else None
 
 
 def real_io(*, ask=None, health=None, say=print) -> IO:
@@ -884,13 +955,24 @@ def real_io(*, ask=None, health=None, say=print) -> IO:
             return None
 
     def default_ask(q):
+        for _ in range(3):
+            try:
+                said = read_answer(input(f"{q} [y/N] "))
+            except EOFError:
+                return False
+            if said is not None:
+                return said
+            say("   That was not readable as an answer: type y or n, then Enter (--yes skips this question).")
+        return False
+
+    def careful_say(text=""):
         try:
-            return input(f"{q} [y/N] ").strip().lower() in ("y", "yes")
-        except EOFError:
-            return False
+            say(text)
+        except (OSError, ValueError):
+            pass                # the terminal is gone: the way back goes on without words
 
     return IO(run=run, health=health or default_health, ask=ask or default_ask, on_github=on_github, on_main=on_main,
-              latest=latest, own_commit=own_commit, say=say, sleep=time.sleep,
+              latest=latest, own_commit=own_commit, say=careful_say, sleep=time.sleep,
               stamp=lambda: datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
               writable=lambda p: os.access(p, os.R_OK | os.W_OK))
 

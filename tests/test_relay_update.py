@@ -308,14 +308,16 @@ def test_yes_flag_answers_the_question(tmp_path):
     assert any("--yes" in c for c in fk.cmds())
 
 
-def test_no_leaves_the_old_code_and_starts_the_old_relay_again(tmp_path):
-    fk = Sim(tmp_path, need_upgrade=True, answer=False)
-    assert fk.go() == 1
+@pytest.mark.parametrize("layout", ["service", "docker"])
+def test_no_is_asked_before_the_stop_and_leaves_the_relay_running(tmp_path, layout):
+    fk = Sim(tmp_path, layout=layout, need_upgrade=True, answer=False)
+    assert fk.go() == 1 and fk.asked == 1
     cmds = fk.cmds()
-    assert not any("--yes" in c for c in cmds)
-    assert not any("checkout" in c for c in cmds) and not any("uv sync" in c for c in cmds)
-    assert index(cmds, "systemctl stop") < index(cmds, "systemctl start")
-    assert "started again" in fk.out()
+    assert not any("--yes" in c or "checkout" in c or "uv sync" in c for c in cmds)
+    assert not any("systemctl stop" in c or "compose stop" in c for c in cmds)
+    assert "was not stopped" in fk.out() and not fk.running_new()
+    if layout == "docker":
+        assert any(fk._restore(c) for c in fk.calls)          # the pin is put back
 
 
 def test_a_refused_database_stops_before_the_relay_is_stopped(tmp_path):
@@ -692,3 +694,128 @@ def test_what_a_command_answered_is_not_mixed_with_what_it_says_on_the_side():
     assert io.run([sys.executable, "-c", talk.format(0)]) == (0, "12 34\n")
     rc, out = io.run([sys.executable, "-c", talk.format(3)])
     assert rc == 3 and "12 34" in out and "Creating" in out, "a failure keeps both: the reason is usually on stderr"
+
+
+# ─── what went wrong on a real server (12-25): an old label, Ctrl-C at the question, a noisy terminal ─────────────
+
+LABEL = "3df6901d0d9f"
+
+
+class OldLabel(Sim):
+    """A snippet whose pin was once moved by hand: the image keeps another commit's label."""
+
+    def run(self, argv, cwd=None):
+        rc, out = super().run(argv, cwd)
+        if out.startswith("x: emporia.git#"):
+            out += f"    image: emporia-relay:{LABEL}\n"
+        return rc, out
+
+
+def test_docker_an_image_labeled_after_another_commit_keeps_its_label_and_the_new_one_gets_its_own(tmp_path):
+    dk = OldLabel(tmp_path, layout="docker", preflight_rc=1)
+    assert dk.go() == 3
+    cmds = dk.cmds()
+    sed = next(c for c in cmds if f"emporia.git#{OLD}/emporia.git#{NEW}" in c)
+    assert f"s/emporia-relay:{LABEL}/emporia-relay:{NEW[:12]}/g" in sed
+    assert any(f"docker image inspect emporia-relay:{LABEL}" in c for c in cmds)
+    assert "it keeps that label" in dk.out() and "ROLLED BACK" in dk.out()
+
+
+def test_docker_the_printed_way_back_says_when_the_old_image_must_be_built(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    gone, kept = Sim(tmp_path / "a", layout="docker", image_present=False), Sim(tmp_path / "b", layout="docker")
+    assert gone.go() == 0 and kept.go() == 0
+    assert "it has to be built" in gone.out() and "it has to be built" not in kept.out()
+    assert "no build is needed" not in gone.out() + kept.out()
+
+
+def test_docker_that_cannot_build_is_found_by_check_before_anything_changes(tmp_path):
+    class Denied(Sim):
+        def run(self, argv, cwd=None):
+            rc, out = super().run(argv, cwd)
+            return (1, "open /home/x/.docker/buildx/current: permission denied") if "buildx" in argv else (rc, out)
+    for check in (True, False):
+        (tmp_path / str(check)).mkdir()
+        dk = Denied(tmp_path / str(check), layout="docker")
+        assert dk.go(check=check) == 1
+        assert "--sudo too" in dk.out() and not any("sed -i" in c or "compose stop" in c or " build " in c for c in dk.cmds())
+
+
+class Interrupted(Sim):
+    """Ctrl-C while the command that holds `at` runs (or at the question)."""
+    at = "?"
+
+    def _ask(self, q):
+        if self.at == "?":
+            raise KeyboardInterrupt
+        return super()._ask(q)
+
+    def run(self, argv, cwd=None):
+        got = super().run(argv, cwd)
+        if self.at in " ".join(argv) and not getattr(self, "hit", False):
+            self.hit = True
+            raise KeyboardInterrupt
+        return got
+
+
+@pytest.mark.parametrize("layout", ["service", "docker"])
+def test_ctrl_c_at_the_question_leaves_the_relay_running(tmp_path, layout):
+    fk = Interrupted(tmp_path, layout=layout, need_upgrade=True)
+    assert fk.go() == 1
+    assert not any("systemctl stop" in c or "compose stop" in c for c in fk.cmds())
+    assert "was not stopped" in fk.out() and not fk.running_new()
+
+
+@pytest.mark.parametrize("at", ["compose stop", "network none", "upgrade --db /data/emporia.sqlite3 --yes", "relay preflight",
+                                "up -d --force-recreate"])
+def test_ctrl_c_after_the_stop_puts_the_old_relay_back(tmp_path, at):
+    dk = Interrupted(tmp_path, layout="docker", need_upgrade=True)
+    dk.at = at
+    assert dk.go(yes=True) == 3, dk.out()
+    cmds = dk.cmds()
+    assert "ROLLED BACK" in dk.out() and not dk.running_new()
+    assert "up -d --force-recreate" in cmds[-1] or any("up -d --force-recreate" in c for c in cmds[index(cmds, at) + 1:])
+    begun = at not in ("compose stop", "network none")
+    assert any("tar xzf" in c for c in cmds) is begun          # the data goes back only when the upgrade was begun
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP", "SIGINT"])
+def test_a_kill_or_a_closed_terminal_is_an_interrupt_and_the_handlers_are_put_back(tmp_path, name):
+    import os
+    import signal
+    sig = getattr(signal, name)
+    before = signal.getsignal(sig)
+
+    class Killed(Sim):
+        def run(self, argv, cwd=None):
+            got = super().run(argv, cwd)
+            if "relay preflight" in " ".join(argv):
+                os.kill(os.getpid(), sig)
+            if "tar xzf" in " ".join(argv):
+                os.kill(os.getpid(), sig)                      # again, during the way back: not heard
+            return got
+    dk = Killed(tmp_path, layout="docker", need_upgrade=True)
+    assert dk.go(yes=True) == 3
+    assert "ROLLED BACK" in dk.out() and signal.getsignal(sig) == before
+
+
+@pytest.mark.parametrize("typed,said", [
+    ("y", True), ("YES ", True), ("\x1b[Iy", True), ("\x1b[200~y\x1b[201~", True), ("\x1b]11;rgb:0/0/0\x07y", True), ("\x1bOAy\x7f", True),
+    ("", False), ("n", False), ("No", False), ("\x1b[A", None), ("maybe", None), ("yy", None)])
+def test_an_answer_is_read_without_what_the_terminal_added(typed, said):
+    assert ru.read_answer(typed) is said
+
+
+def test_an_unreadable_answer_is_asked_again_and_never_taken_for_yes(monkeypatch):
+    said, typed = [], iter(["\x1b[A", "\x1b[Iy"])
+    monkeypatch.setattr("builtins.input", lambda _q: next(typed))
+    assert ru.real_io(say=said.append).ask("Go?") is True and "not readable" in said[0]
+    monkeypatch.setattr("builtins.input", lambda _q: "??")
+    assert ru.real_io(say=said.append).ask("Go?") is False
+
+
+def test_a_terminal_that_is_gone_does_not_stop_the_way_back():
+    def gone(_text):
+        raise OSError(5, "Input/output error")
+    ru.real_io(say=gone).say("words")

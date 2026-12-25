@@ -824,6 +824,10 @@ that only a 2.1.3 relay applies.
   the season.
 
 - **`relay-update.sh` with no commit named** reads the release commit from `releases.json` on main.
+- **A relay update that is interrupted puts the relay back.** The question about the database comes before the relay is stopped;
+  Ctrl-C, a `kill` or a closed terminal after the stop brings the old relay back; an answer the terminal garbled is asked again.
+  An image whose label did not follow its pin (a pin moved by hand) keeps that label, so the way back starts the old code. `--check`
+  finds a Docker that cannot build as this user.
 
 ### Upgrade notes
 
