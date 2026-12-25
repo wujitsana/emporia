@@ -378,8 +378,12 @@ Read the 2.1.3 section of `CHANGELOG.md`.
    purpose.
    `sudo chown "$USER" ~/.emporia ~/.emporia/.env ~/.emporia/compose.snippet.yaml && sudo chmod 640 ~/.emporia/.env`
    If an editor later replaces `.env` and drops its group: `sudo chgrp 10001 ~/.emporia/.env`.
-2. Relay. `emporia relay update` (or `sh relay-update.sh <full sha>` in Docker; a relay you started on your own machine with
-   `emporia relay start` takes the same `emporia relay update`). Copy the games' move logs first (step 1 at the top of this page). **The schema moves from 68 to 71**
+2. Relay. **Docker:** `sh relay-update.sh <full sha>`, with the script fetched at that commit (`docs/deploy-relay.md`, "Updating the relay to a newer commit").
+   **System service:** run the new release's own updater, not the `emporia relay update` 2.1.2 installed, which cannot cross this schema change and goes
+   back to 2.1.2 (it needs `uv`; add `--check` first to change nothing):
+   `uvx --from git+https://github.com/wujitsana/emporia@<full sha> emporia relay update --to <full sha> --dir ~/emporia-relay`
+   **A relay you started with `emporia relay start`:** `emporia relay update` is not for it. Update Emporia on that machine (step 4), then
+   `emporia relay stop`, `emporia relay upgrade` (it makes a backup first) and `emporia relay start`. For all three: copy the games' move logs first (step 1 at the top of this page). **The schema moves from 68 to 71**
    (additive: indexes, nullable columns, new tables). The update takes a backup first, `<name>.pre-upgrade-s68-<UTC
    stamp>.sqlite3`, and rolls back by itself if the new code fails its check. A 2.1.2 relay does not open a schema 71
    database, so going back to old code needs that backup restored over the database (see Rollback below); starting old

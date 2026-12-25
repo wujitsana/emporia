@@ -766,7 +766,8 @@ that only a 2.1.3 relay applies.
 - **A relay run as a system service can now be updated across a schema change.** `emporia relay update` planned and ran the
   database upgrade with the service's own checkout, which is still the old code at that point: it answered "nothing to do", the new
   code then refused the old database on its side port, and the update rolled back every time. The service's user now gets the new
-  release's source for those two steps. Docker relays were never affected.
+  release's source for those two steps. Docker relays were never affected. The updater 2.1.2 installed still has the fault, so go
+  from 2.1.2 with the new release's own: `uvx --from git+https://github.com/wujitsana/emporia@SHA emporia relay update --to SHA`.
 - **`emporia relay update` never says "the relay was not stopped" when it may be.** Once the relay was told to stop, every way out
   (a start that fails, an unexpected error, Ctrl-C, a `kill`) brings the old relay back and checks it, or prints the steps by hand.
   A running command is let finish before an interrupt counts, nothing interrupts the way back, `nohup` is respected, Esc at the
@@ -794,7 +795,8 @@ that only a 2.1.3 relay applies.
   you ran it there with 2.1.2, `emporia identity show NAME` says "linked" beside a key file that is also there: then
   `hermes -p NAME config unset EMPORIA_IDENTITY_KEY_SOURCE` (and `EMPORIA_ENCRYPTION_KEY_SOURCE`) goes back to the file.
 
-- **Update.** Run `emporia relay update --to SHA` (or `installer/relay-update.sh` for Docker). Its dry run shows the 68 to 71
+- **Update.** Run `installer/relay-update.sh` for Docker, or the new release's `emporia relay update --to SHA` for a system service
+  (the `uvx` line above). Its dry run shows the 68 to 71
   upgrade and, after a y/N (`--yes` answers it), the relay stops, backs up fully, upgrades and starts. A relay on schema 68
   refuses to start on 2.1.3 until `emporia relay upgrade` has run. After a good update the script keeps the newest 5 data
   backups (`--keep-backups N`, `EMPORIA_UPDATE_KEEP_BACKUPS`; 0 keeps all). Run the relay as one worker process.

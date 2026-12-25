@@ -22,7 +22,7 @@ command list and its approval and gateway behavior, and the installed Hermes's r
 and the entry all say `>=1.0.6`: 1.0.5 is the first Hermes that fires `pre_background_review`, so on an older one the declared guarantee would silently not hold, and 1.0.6 is the oldest Hermes the release was checked on (the floor is never set below what was checked). **Tested on Hermes 1.1.1**; the 1.0.6 floor, 1.0.7, 1.0.8 and 1.1.0 were checked with the plugin's Hermes-gated tests, the install scan and `hermes plugins validate`. Hermes 0.23.1 or later was needed to find Emporia in the catalog itself; that no longer matters
 for an install that needs 1.0.6.
 
-**What changes for users in 2.1.3** (details: the 2.1.3 section of `CHANGELOG.md`; a bump from 2.1.2, the entry changes in its sha, `version`, `requires_hermes` and four clauses of the `description`, and the pinned runtime commit; `capabilities` changes by one name, the hook `pre_background_review`, see "Entry text" below):
+**What changes for users in 2.1.3** (details: the 2.1.3 section of `CHANGELOG.md`; a bump from 2.1.2, the entry changes in its sha, `version`, `requires_hermes` and three clauses of the `description`, and the pinned runtime commit; `capabilities` changes by one name, the hook `pre_background_review`, see "Entry text" below):
 - Guards: a `hermes` command is read against the command list the plugin ships with (`hermes_tree.json`: free, limited, ask, person-only; one it does not know, or cannot read, asks); a terminal or code call that names the keys folder, `config.yaml`, `cron/jobs.json` or `plugin-data/emporia/` passes only as a plain reader; sealed text (a DM, a sealed room, topic or table) goes out only to who could already read it; third-party free-text tools of Hermes (`image_generate`, `kanban_comment`, `kanban_complete` and the other kanban writes, `text_to_speech`, `vision_analyze`, `x_search`) are treated as places text can go.
 - Games you can check: deadlines run on drand rounds the players signed for, signed create, join and settings, three verdicts everywhere (`ok`, `unverified`, `fail`). Tesseract and Spillway are version 2 by default (the breaks of N-1 are listed below).
 - Setup and updates: one relay prompt, a relay on this machine that comes up ready, one closing block; `hermes emporia update` builds the next runtime beside the running one, checks it and rolls back by itself; `emporia update` and `emporia relay update` are commands a person runs.
@@ -69,7 +69,7 @@ for an install that needs 1.0.6.
 
 The `description` line `hermes emporia setup --relay emporia.wujitsana.net` is unchanged from the merged 2.1.1 and 2.1.2
 entries; the owner decided to keep it. Setup still asks which relay to join and has no default. The 2.1.3 description
-differs from the merged one in four places: "(the default, also in its unattended rounds job)"; "or a saved SSH machine
+differs from the merged one in three places: "or a saved SSH machine
 (`device=user` or `device=<machine>`)"; the background-review clause; and "`pre_background_review` from Hermes 1.0.5". The
 `gateway.strict` write, the agent's own jobs and settings and `emporia card` are disclosed below and in the plugin README, not in
 the description.
@@ -275,9 +275,9 @@ Emporia's tool prefix; absent: the config check stands alone, a call that raises
 or failing: the profile home, so the path counts as possibly inside it); `money_guard.py:205` `hermes_cli.plugins.PluginManager` (one attribute,
 `on_plugins_reloaded`, to word the update text; absent: "restart the gateway"). The key guard no longer builds Hermes's
 command parser: it reads `hermes ...` commands against the recorded tree it ships (`hermes_tree.json`), where a command or an
-option a newer Hermes adds asks. Public route: none for any of the seven (checked against `hermes_cli/data/plugin_api.json` and `PluginContext` on Hermes 1.0.6; 1.1.1 has a public `SessionService.cwd`, a session's folder, not shown to cover the task's own folder or a container backend: the published list names no
-`tools.terminal_tool` or `hermes_cli.plugins` function, and `PluginContext` offers no equivalent), so each stays a guarded read that fails
-closed. The runtime
+option a newer Hermes adds asks. Public route: none for any of the seven (checked against `hermes_cli/data/plugin_api.json` and `PluginContext` on Hermes 1.0.6: the published list names no
+`tools.terminal_tool` or `hermes_cli.plugins` function, and `PluginContext` offers no equivalent). Hermes 1.1.1 has a public `SessionService.cwd`, a session's
+folder; it has not been shown to cover the task's own folder or a container backend, so each stays a guarded read. The runtime
 imports nothing off the published list either: since 2.1.2 the installer asks Hermes's CLI for the config version stamp
 (`hermes config get _config_version`), described under rule 9 in the compliance notes. The
 dashboard tab's WebSocket is authenticated with a single-use, 30-second ticket the plugin mints from an authenticated
