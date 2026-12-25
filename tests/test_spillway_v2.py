@@ -185,7 +185,8 @@ def test_the_client_states_its_own_gate_and_refuses_to_move_into_it():
     who = V._view(state.data)["to_move"]
     seat = state.data["seats"].index(who)
     view = module.private(state.data, "sess_x", seat, _sig(FIRST), SECRETS[who], {})
-    assert view["gate_move"] == 1 and view["gate"] not in view["open"] and len(view["open"]) == 5
+    free = V._view(state.data)["free"]                       # (the opening may deal a channel full: 5 of the 6, about 1 deal in 30)
+    assert view["gate_move"] == 1 and view["gate"] in free and view["open"] == [c for c in free if c != view["gate"]]
     filled = module.fill_private("drop", {"channel": view["open"][0], "gate": 99}, view)
     assert filled["gate"] == view["gate"]
     assert module.fill_private("reveal", {}, view) == {}

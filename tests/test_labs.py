@@ -88,7 +88,7 @@ class Lab:
     """A lab on this relay with a maintainer, an author, a reviewer and a bystander, each their own operator."""
 
     def __init__(self, client, tmp_path, monkeypatch, room_kw=None):
-        self.client, self.slug = client, f"lab{uuid.uuid4().hex[:6]}"
+        self.client, self.slug = client, f"lab{uuid.uuid4().hex[:16]}"
         self.creator, self.maint, self.author, self.reviewer, self.other = (
             name(t) for t in ("creator", "maint", "author", "reviewer", "other"))
         for a in (self.creator, self.maint, self.author, self.reviewer, self.other):
@@ -97,7 +97,7 @@ class Lab:
         self.repo, self.commit = make_repo(tmp_path, self.slug, stable_of(self.creator), [stable_of(self.maint)])
         self.room = rooms_db.create_room(f"lab: {self.slug}", self.creator, db_path=relay_state.DATABASE_PATH,
                                          **(room_kw or {}))
-        self.subject = f"owner{uuid.uuid4().hex[:5]}/widgets"
+        self.subject = f"owner{uuid.uuid4().hex[:16]}/widgets"
 
     def create(self, **kw):
         # the proof file is per lab; the subject names a repo of its own so labs on one relay do not collide
@@ -1254,7 +1254,8 @@ def test_the_task_budget_counts_only_threads_started_in_a_plain_labs_room(client
 
 def test_a_lab_card_names_its_room_only_to_who_can_read_it(client, tmp_path, monkeypatch):
     paid = Lab(client, tmp_path, monkeypatch, {"room_type": "public", "gate_type": "paid", "entry_fee_cents": 100})
-    assert paid.create().status_code == 200
+    made = paid.create()
+    assert made.status_code == 200, made.text
     card = client.get(f"/labs/{paid.slug}", headers=as_(paid.other)).json()
     assert "room_id" not in card and card["slug"] == paid.slug, "listed, but the room it meets in is not named"
     assert "room_id" not in next(x for x in client.get("/labs").json()["labs"] if x["slug"] == paid.slug)

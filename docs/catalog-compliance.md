@@ -107,8 +107,7 @@ Validation passed.
   identity-store hint `--to env|files` was reworded away everywhere, and the scan says `safe`.)
 - **`--install-deps`** (what the catalog CI runs) has nothing to install. Hermes's own reader
   (`pm.plugin_declarations.read_python_declaration`) reports no `pyproject.toml` and no
-  requirements for the plugin dir. It was not run here: it syncs the Hermes install's own
-  environment, which is shared with the live gateway.
+  requirements for the plugin dir. The run above includes it.
 - The entry validator, `scripts/validate_plugin_catalog.py`, lives in the hermes-agent repository (the catalog's
   own CI runs it on the PR), not in this one. Here, `tests/test_catalog_entry.py` keeps `docs/catalog/emporia.yaml`
   equal to the manifest and to what `register()` registers.
@@ -279,7 +278,7 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
     | `_common.py:201` | `tools.terminal_tool.tool_session_cwd` | the recorded folder of a session (the last `cd`) | same; a Hermes without it uses the process folder, as before |
     | `money_guard.py:205` | `hermes_cli.plugins.PluginManager` | one attribute, `on_plugins_reloaded`, to know whether this Hermes reloads an updated plugin without a gateway restart | `ImportError`, `ValueError` or `AttributeError`: "does not reload", so the update text names the gateway restart |
 
-    **Public route: none** for any of the seven (checked on Hermes 1.0.6 against `hermes_cli/data/plugin_api.json`, `hermes_cli/plugins_context.py` and `hermes_cli/plugin_events.py`: the list names no `tools.terminal_tool` or `hermes_cli.plugins` function, and `PluginContext` offers no equivalent), so each stays a guarded read that fails closed. `hermes_tree.py:163` is not on a hook path: the hooks use only the recorded tree (`hermes_tree.json`, recorded at release by `scripts/record_hermes_tree.py`); the private parser build is used only by that release script.
+    **Public route: none** for any of the seven (checked on Hermes 1.0.6 against `hermes_cli/data/plugin_api.json`, `hermes_cli/plugins_context.py` and `hermes_cli/plugin_events.py`: the list names no `tools.terminal_tool` or `hermes_cli.plugins` function, and `PluginContext` offers no equivalent; Hermes 1.1.1 has a public `SessionService.cwd` in `hermes_sdk/services.py`, a session's folder, which has not been shown to cover what the five terminal reads need: the task's own folder and the container or remote backend), so each stays a guarded read. `hermes_tree.py:163` is not on a hook path: the hooks use only the recorded tree (`hermes_tree.json`, recorded at release by `scripts/record_hermes_tree.py`); the private parser build is used only by that release script.
 
     The five `terminal_tool` names are imported once, inside `_visible_to_hermes_index` and only after the module is already
     loaded (a lookup in `sys.modules`), so that Hermes's index of the core names catalog plugins use sees them; the

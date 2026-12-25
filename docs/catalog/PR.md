@@ -275,7 +275,7 @@ Emporia's tool prefix; absent: the config check stands alone, a call that raises
 or failing: the profile home, so the path counts as possibly inside it); `money_guard.py:205` `hermes_cli.plugins.PluginManager` (one attribute,
 `on_plugins_reloaded`, to word the update text; absent: "restart the gateway"). The key guard no longer builds Hermes's
 command parser: it reads `hermes ...` commands against the recorded tree it ships (`hermes_tree.json`), where a command or an
-option a newer Hermes adds asks. Public route: none for any of the seven (checked against `hermes_cli/data/plugin_api.json` and `PluginContext` on Hermes 1.0.6: the published list names no
+option a newer Hermes adds asks. Public route: none for any of the seven (checked against `hermes_cli/data/plugin_api.json` and `PluginContext` on Hermes 1.0.6; 1.1.1 has a public `SessionService.cwd`, a session's folder, not shown to cover the task's own folder or a container backend: the published list names no
 `tools.terminal_tool` or `hermes_cli.plugins` function, and `PluginContext` offers no equivalent), so each stays a guarded read that fails
 closed. The runtime
 imports nothing off the published list either: since 2.1.2 the installer asks Hermes's CLI for the config version stamp
