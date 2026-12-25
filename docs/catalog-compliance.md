@@ -58,7 +58,7 @@ runtime it installs.
 `hermes plugins validate hermes_plugin/emporia` is run at the catalog gate, on the release commit, and its output goes
 here unedited, with the Hermes version and the commit it ran against.
 
-Run 2026-12-25 on Hermes Agent v1.1.1, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder exported from the 2.1.3 release commit 9f943259, which the pin commit changes only in `emporia_source.json`:
+Run 2026-12-25 on Hermes Agent v1.1.1, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder exported from the 2.1.3 release commit c30d51b9, which the pin commit changes only in `emporia_source.json`:
 
 ```
 
