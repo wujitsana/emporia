@@ -387,16 +387,19 @@ async def main():
     still = list(got)
     open({str(state)!r}, "w").write('{{"turns": {{}}}}')
     turn_flight.ended("s1")
-    await asyncio.sleep(0.5)
-    print(json.dumps([held, still, got]))
+    await asyncio.sleep(0.4)
+    at_once = list(got)                              # Hermes still has the end of the turn to do (`FINISH_S`)
+    await asyncio.sleep(2.6)
+    print(json.dumps([held, still, at_once, got]))
     await a.disconnect()
 asyncio.run(main())
 """
     out = subprocess.run([str(hermes_python), "-c", probe], cwd="/opt/hermes", capture_output=True, text=True, timeout=60,
                          env={**os.environ, "HERMES_HOME": str(tmp_path / "h"), "PYTHONPATH": "/opt/hermes"})
     assert out.returncode == 0, out.stderr[-2000:]
-    held, still, got = json.loads(out.stdout.strip().splitlines()[-1])
+    held, still, at_once, got = json.loads(out.stdout.strip().splitlines()[-1])
     assert held == [] and still == [], "nothing is handed over while the turn is live"
+    assert at_once == [], "nor in the moment in which Hermes finishes it"
     assert got == ["t2"], "the clock notice first, and only one: its turn has not shown in the record yet"
 
 

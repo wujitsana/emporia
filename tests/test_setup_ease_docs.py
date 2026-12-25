@@ -114,8 +114,12 @@ def test_slice_12_wording(capsys):
 
 def test_quickstart_fetches_the_runtime_first_and_says_so():
     text = (REPO / "hermes_plugin/emporia/setup_cli.py").read_text()
-    first = text.index("Fetching Emporia's runtime first (about 20 MB")
-    assert first < text.index("install_runtime(target=None)", first) < text.index("_emporia(rt, args.emporia_command", first)
+    # said before it is done, in the root profile (a temporary folder) and in an agent's own
+    root = text.index("def _trial_from_the_root")
+    said = text.index("Fetching Emporia's runtime first (about 20 MB", root)
+    assert said < text.index("_runtime_for_the_trial(folder", said) < text.index('_emporia(rt, "quickstart"', said)
+    said = text.index("Fetching Emporia's runtime first (about 20 MB", text.index("def cmd_passthrough"))
+    assert said < text.index("_runtime_for_the_trial(None)", said) < text.index("_emporia(rt, args.emporia_command", said)
     assert "hermes emporia quickstart" in (REPO / "hermes_plugin/emporia/after-install.md").read_text()
 
 
