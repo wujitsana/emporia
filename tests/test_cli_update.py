@@ -130,7 +130,7 @@ def test_without_uv_the_packages_go_in_with_pip_for_the_python_running_emporia(c
 
 def test_a_relay_whose_database_needs_an_upgrade_is_left_running_and_told_how(calls, monkeypatch, tmp_path, capsys):
     """Audit 12-19: a restart onto an older schema is refused at start, so the relay stayed down until `emporia relay
-    upgrade` was run by hand. Now it keeps running the code it started with, and the two commands are printed."""
+    upgrade` was run by hand. Now it keeps running the code it started with, and the commands are printed (an upgrade needs the relay stopped)."""
     from emporia import schema_upgrade
     pid = tmp_path / "relay.pid"
     pid.write_text("1")
@@ -139,7 +139,7 @@ def test_a_relay_whose_database_needs_an_upgrade_is_left_running_and_told_how(ca
     monkeypatch.setattr(cli, "cmd_relay", lambda a: pytest.fail("must not restart onto a database it cannot open"))
     assert cli.main(["update", "--no-pull"]) == 0
     out = capsys.readouterr().out
-    assert "schema 70" in out and "emporia relay upgrade" in out and "emporia relay restart" in out
+    assert "schema 70" in out and out.index("emporia relay stop") < out.index("emporia relay upgrade") < out.index("emporia relay start")
 
 
 def test_a_relay_whose_database_is_current_is_restarted(calls, monkeypatch, tmp_path):

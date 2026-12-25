@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -61,6 +62,14 @@ def _find(get: Get, game_id: str, module: str, since: str) -> tuple[dict[str, An
     return None, ""
 
 
+def _just_before(at: str) -> str:
+    """The ISO time one microsecond before `at`, in the same form, or "" (from the first game) for a text that is no time."""
+    try:
+        return (datetime.fromisoformat(at) - timedelta(microseconds=1)).isoformat()
+    except (ValueError, OverflowError):
+        return ""
+
+
 def read_record(get: Get, game_id: str) -> dict[str, Any]:
     """{"line": the export line} or {"error": the plain reason}. Never raises for what a relay answers."""
     if not isinstance(game_id, str) or not GAME_ID.fullmatch(game_id):
@@ -84,12 +93,12 @@ def read_record(get: Get, game_id: str) -> dict[str, Any]:
                          "of a finished game",
                 "live": session.get("status") in ("active", "waiting")}
     module = str(session.get("module_type") or "")
-    # the export lists games that ended AFTER `since`, compared as text: a time without its last character is
-    # just before it. The time the game was made is the wider second look (a row touched since it ended).
+    # the export lists games that ended AFTER `since`, compared as text, and take only a real time.
+    # The time the game was made is the wider second look (a row touched since it ended).
     for at in (str(session.get("updated_at") or ""), str(session.get("created_at") or "")):
         if not at:
             continue
-        line, why = _find(get, game_id, module, at[:-1])
+        line, why = _find(get, game_id, module, _just_before(at))
         if why:
             return {"error": why}
         if line is not None:

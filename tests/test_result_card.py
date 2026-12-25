@@ -50,6 +50,10 @@ def relay(lines, *, status="completed", session_status=200, page=50, touched="",
             return 200, json.dumps({"session_id": sid, "status": status, "module_type": line["module"],
                                     "created_at": line["created_at"], "updated_at": touched or line["ended_at"]}), {}
         assert path == "/games/export"
+        from emporia import relay_server  # noqa: F401 - the routes import through it
+        from emporia.routes import games_export
+        if params["since"] and not games_export._is_time(params["since"]):     # the relay's own check, not a stand-in's
+            return 400, "{}", {}
         after = sorted((x for x in lines if x["ended_at"] > params["since"] and x.get("exported", True)),
                        key=lambda x: x["ended_at"])[:min(page, params["limit"])]
         body = "".join(json.dumps({k: v for k, v in x.items() if k != "exported"}, sort_keys=True) + "\n" for x in after)

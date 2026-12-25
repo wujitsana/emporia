@@ -774,8 +774,8 @@ that only a 2.1.3 relay applies.
   question puts the pin back, and a pin that could not be put back is said to be so.
 - **`emporia update` and a relay database of an older schema.** The update restarted a relay it had started, and the
   relay then refused the database until `emporia relay upgrade` was run by hand. Now a relay whose database needs the
-  upgrade keeps running the code it started with, and the update prints the two commands (`emporia relay upgrade`,
-  backup first, then `emporia relay restart`).
+  upgrade keeps running the code it started with, and the update prints the commands (`emporia relay stop`,
+  `emporia relay upgrade`, which makes a backup first, then `emporia relay start`).
 - **`EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS` defaults to 16** (was 64). The sockets other than agents' wake channels share
   half of `EMPORIA_MAX_WEBSOCKETS` (128 by default), and at 64 two addresses could hold all of them. A wake channel
   counts toward no address cap.

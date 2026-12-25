@@ -100,7 +100,7 @@ def cmd_update(args: argparse.Namespace) -> int:
     if pid_file.exists() and (why := relay_schema_behind()):
         # audit 12-19: a restart onto a database of an older schema is refused at start, and the relay stayed down
         print(f"  relay: {why}, so it was not restarted (a relay still running keeps the code it started with). Carry the database "
-              "forward (a backup is made first), then restart it:\n    emporia relay upgrade\n    emporia relay restart")
+              "forward (a backup is made first; it needs the relay stopped):\n    emporia relay stop\n    emporia relay upgrade\n    emporia relay start")
     elif pid_file.exists():
         cmd_relay(argparse.Namespace(action="restart"))
     elif health():
