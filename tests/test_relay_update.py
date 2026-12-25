@@ -478,8 +478,13 @@ def test_the_dry_run_under_sudo_uses_the_services_own_interpreter(tmp_path):
     fk = Sim(tmp_path)
     assert _as_service_user(fk, sudo_out=f"database: x\n{ru.NOTHING_TO_DO}\n") == 0
     dry = next(c for c in fk.calls if "--dry-run" in c)
-    assert dry[:4] == ["sudo", "-u", "emporia-relay", str(fk.repo / ".venv" / "bin" / "python")]
-    assert dry[4:6] == ["-m", "emporia"] or dry[4] == "-c"
+    target = fk.repo / ".git" / f"emporia-update-{NEW[:12]}"
+    assert dry[:7] == ["sudo", "-u", "emporia-relay", "env", f"PYTHONPATH={target / 'src'}", "PYTHONDONTWRITEBYTECODE=1",
+                       str(fk.repo / ".venv" / "bin" / "python")]            # its interpreter, never its old code
+    cmds = fk.cmds()
+    assert index(cmds, "archive") < index(cmds, "--dry-run") and cmds[-1] == f"rm -rf {target}"
+    pre = next(c for c in fk.calls if "preflight" in c)
+    assert not any("PYTHONPATH" in w for w in pre)                           # after step 7 the checkout is the new code
 
 
 def test_a_dry_run_that_could_not_start_is_not_called_a_refused_database(tmp_path):
@@ -819,3 +824,157 @@ def test_a_terminal_that_is_gone_does_not_stop_the_way_back():
     def gone(_text):
         raise OSError(5, "Input/output error")
     ru.real_io(say=gone).say("words")
+
+
+# ─── nothing leaves a relay down, or on the wrong code, without saying so (second reader, 12-25) ───────────────────
+
+class Failing(Sim):
+    """The first command that holds `at` answers `rc`; `then` runs once with it."""
+    at, rc, then = "?", 1, None
+
+    def run(self, argv, cwd=None):
+        got = super().run(argv, cwd)
+        if self.at in " ".join(argv) and not getattr(self, "hit", False):
+            self.hit = True
+            if self.then:
+                self.then()
+            return self.rc, "no"
+        return got
+
+
+def _failing(tmp_path, at, *, layout="docker", rc=1, then=None, **kw):
+    fk = Failing(tmp_path, layout=layout, **kw)
+    fk.at, fk.rc, fk.then = at, rc, then
+    return fk
+
+
+@pytest.mark.parametrize("layout,start", [("docker", "up -d --force-recreate"), ("service", "systemctl start")])
+def test_a_start_that_fails_stops_what_it_started_and_brings_the_old_relay_back(tmp_path, layout, start):
+    fk = _failing(tmp_path, start, layout=layout, need_upgrade=True)
+    assert fk.go(yes=True) == 3
+    cmds, first = fk.cmds(), index(fk.cmds(), start)
+    stop = index(cmds, " stop ", first)
+    data = index(cmds, "tar xzf" if layout == "docker" else ".failed-STAMP", first)
+    assert first < stop < data < index(cmds, start, first + 1)              # never the data moved under a running relay
+    assert "ROLLED BACK" in fk.out() and "was not stopped" not in fk.out()
+
+
+def test_an_interrupt_on_the_way_back_is_not_heard(tmp_path):
+    import os
+    import signal
+
+    class Twice(Sim):
+        def run(self, argv, cwd=None):
+            got = super().run(argv, cwd)
+            if self.running_new() is False and any("force-recreate" in c for c in self.cmds()):
+                os.kill(os.getpid(), signal.SIGINT)
+            return got
+    dk = Twice(tmp_path, layout="docker", need_upgrade=True, after=IDENT | {"build": "ffffffff"})
+    assert dk.go(yes=True) == 3
+    assert dk.out().count("rolling back by itself") == 1 and "ROLLED BACK" in dk.out()
+    assert sum("tar xzf" in c for c in dk.cmds()) == 1
+
+
+def test_a_command_is_let_finish_before_an_interrupt_is_acted_on():
+    import os
+    import signal
+    done = []
+
+    def run(argv, cwd=None):
+        os.kill(os.getpid(), signal.SIGTERM)
+        done.append(argv)
+        return 0, "ok"
+    heard = ru.Interrupts(run)
+    with ru.signals(heard):
+        with pytest.raises(KeyboardInterrupt):
+            heard.run(["x"])
+        heard.off = True
+        assert heard.run(["y"]) == (0, "ok")
+    assert done == [["x"], ["y"]]
+
+
+@pytest.mark.parametrize("layout", ["service", "docker"])
+def test_a_stop_that_fails_is_told_by_what_the_relay_answers(tmp_path, layout):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    word = "systemctl stop" if layout == "service" else "compose stop"
+    runs = _failing(tmp_path / "a", word, layout=layout)
+    assert runs.go() == 1 and "it still runs, on the old code" in runs.out() and not runs.running_new()
+    down = _failing(tmp_path / "b", word, layout=layout)
+    state = down.state
+    down.state = lambda: state() if any(" start " in f" {c} " or "force-recreate" in c for c in down.cmds()) or not getattr(
+        down, "hit", False) else None
+    assert down.go() == 1 and "ROLLED BACK" in down.out() and "still runs" not in down.out()
+
+
+def test_a_cancelled_question_puts_the_pin_back(tmp_path):
+    class Cancelled(Exception):
+        pass
+
+    class Esc(Sim):
+        def _ask(self, _q):
+            raise Cancelled
+    dk = Esc(tmp_path, layout="docker", need_upgrade=True)
+    with pytest.raises(Cancelled):
+        dk.go()
+    assert any(dk._restore(c) for c in dk.calls) and "the pin is restored" in dk.out()
+    assert not any("compose stop" in c for c in dk.cmds())
+
+
+def test_an_unexpected_error_after_the_stop_brings_the_old_relay_back(tmp_path):
+    def broken():
+        raise RuntimeError("bug")
+    dk = _failing(tmp_path, "relay preflight", then=broken, need_upgrade=True)
+    assert dk.go(yes=True) == 3 and "ROLLED BACK" in dk.out() and "bug" in dk.out()
+
+
+@pytest.mark.parametrize("layout,at", [("docker", "sed -i s/emporia.git#"), ("service", "checkout --quiet --detach " + NEW)])
+def test_an_interrupt_as_the_code_moves_moves_it_back(tmp_path, layout, at):
+    fk = Interrupted(tmp_path, layout=layout)
+    fk.at = at
+    assert fk.go() in (1, 3)
+    cmds = fk.cmds()
+    back = "checkout --quiet --detach " + OLD if layout == "service" else ".bak-STAMP"
+    assert back in " ".join(cmds[index(cmds, at) + 1:]) and not fk.running_new()
+
+
+def test_a_pin_that_cannot_be_put_back_is_not_called_restored(tmp_path):
+    class NoWayBack(Sim):
+        def run(self, argv, cwd=None):
+            got = super().run(argv, cwd)
+            return (1, "read-only") if self._restore(argv) else got
+    dk = NoWayBack(tmp_path, layout="docker", need_upgrade=True, answer=False)
+    assert dk.go() == 1
+    assert "could NOT be put back" in dk.out() and "the pin is restored" not in dk.out() and "Rollback" in dk.out()
+
+
+def test_a_snippet_that_cannot_be_copied_stops_before_the_pin_moves(tmp_path):
+    dk = _failing(tmp_path, "compose.snippet.yaml.bak-STAMP")
+    assert dk.go() == 1 and not any("sed -i" in c for c in dk.cmds()) and "Rollback" not in dk.out()
+
+
+def test_an_image_line_of_another_shape_is_said_and_built_again_on_the_way_back(tmp_path):
+    class Registry(Sim):
+        def run(self, argv, cwd=None):
+            rc, out = super().run(argv, cwd)
+            return rc, out + "    image: registry.example/relay\n" if out.startswith("x: emporia.git#") else out
+    dk = Registry(tmp_path, layout="docker", preflight_rc=1)
+    assert dk.go() == 3 and f"built emporia-relay:{NEW[:12]}" not in dk.out()
+    assert any(f"EMPORIA_BUILD_COMMIT={OLD}" in c and " build " in c for c in dk.cmds()) and "ROLLED BACK" in dk.out()
+
+
+def test_a_signal_the_caller_ignores_stays_ignored():
+    import signal
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with ru.signals(ru.Interrupts(None)):
+            assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGHUP, before)
+
+
+def test_an_old_relay_that_reports_no_build_is_not_mistaken_for_the_new_one(tmp_path):
+    dk = Sim(tmp_path, layout="docker", preflight_rc=1)
+    old = {k: v for k, v in IDENT.items() if k != "build"}
+    dk.state = lambda: old if not any("force-recreate" in c for c in dk.cmds()) else IDENT | {"build": NEW[:8]}
+    assert dk.go() == 4 and "ROLLED BACK" not in dk.out() and "MAY BE STOPPED" in dk.out()

@@ -16,7 +16,7 @@ Steps (a problem before the stop changes nothing; after it the relay is put back
       while the old relay still serves
 
 Ctrl-C, a closed terminal and a `kill` are a stop like any other: before step 5 nothing has changed, after it the old
-relay is put back.
+relay is put back. A command that is running is let finish first, and nothing interrupts the way back.
 
 Step 8 or 9 failing (and a failed upgrade or a failed swap) rolls back by itself: old code or image tag, the data
 restored from this run's backup when the schema upgrade ran (the failed folder is moved aside, never deleted), the old
@@ -38,7 +38,7 @@ import sys
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 SHA_RE = re.compile(r"[0-9a-f]{40}")
@@ -169,9 +169,11 @@ class Ctx:
         self.before_build = ""
         self.log_size = 0
         self.backup = ""              # this run's data backup (a path, once taken)
-        self.stopped = False          # the relay was stopped by this run and not yet started again
-        self.code_changed = False     # the pin / checkout moved to the target
-        self.started_new = False      # the real relay was started on the new code
+        # Both are set BEFORE the command they are about, so an interrupt or a failure in the middle of it is never read as
+        # "nothing happened".
+        self.touched = False          # the relay was told to stop: until `done` it may be down, or be the new one
+        self.code_changed = False     # the pin / checkout may have moved to the target
+        self.going_back = False       # the way back has begun: it is never begun twice
         self.schema_attempted = False  # the database upgrade was begun
         self.need_upgrade = False
         self.done = False             # the new relay runs and was checked: only tidying up is left
@@ -267,11 +269,18 @@ class ServiceBackend:
             if rc != 0:
                 raise Stop(f"the commit {self.o.to} did not arrive in {self.repo} (nothing was changed)")
             c.say("   fetched")
+            if not c.io.writable(self.db):
+                rc, _ = c.change(["sh", "-c", 'umask 022; rm -rf "$3" && mkdir -p "$3" && git -C "$1" archive "$2" src | '
+                                  'tar -x -C "$3"', "sh", str(self.repo), self.o.to, str(self.target)], "unpacking the new code")
+                if rc != 0:
+                    raise Stop("the new code could not be unpacked beside the old one (nothing was changed)")
 
     def tool(self, *args: str, swapped: bool = False) -> list[str]:
         """`emporia relay ...` with the target's code, as the person who can write the database. The caller's own code
-        is the target (run from it); the service's checkout is the target once step 7 moved it. Never as root: a unit
-        without `User=` stops the update instead."""
+        is the target (run from it); the service's checkout is the target once step 7 moved it. Before that the service's
+        user, who cannot read the caller's code, gets the target's source from `self.target` with the service's own
+        interpreter: its checkout alone is the OLD code, which knows no newer schema and would answer "nothing to do".
+        Never as root: a unit without `User=` stops the update instead."""
         io = self.c.io
         py = self.repo / ".venv" / "bin" / "python" if self.repo else None
         if io.writable(self.db):
@@ -281,7 +290,17 @@ class ServiceBackend:
             raise Stop(f"the service unit has no User= line and you cannot write {self.db}; run this as the user that "
                        f"owns the data (nothing was changed)")
         interpreter = [str(py)] if py and io.exists(py) else [io.schema_cmd[0]]
-        return [*_sudo([], self.user), *interpreter, *io.schema_cmd[1:], "relay", *args]
+        code = [] if swapped else ["env", f"PYTHONPATH={self.target / 'src'}", "PYTHONDONTWRITEBYTECODE=1"]
+        return [*_sudo([], self.user), *code, *interpreter, *io.schema_cmd[1:], "relay", *args]
+
+    @property
+    def target(self) -> Path:
+        """Where the target's source is unpacked until step 7 (inside `.git`: the service's user reads it, git ignores it)."""
+        return self.repo / ".git" / f"emporia-update-{self.o.to[:12]}"
+
+    def tidy(self) -> None:
+        if self.repo and not self.o.check and self.c.old and self.c.old != self.o.to and not self.c.io.writable(self.db):
+            self.c.io.run(["rm", "-rf", str(self.target)])
 
     db_arg = property(lambda self: str(self.db))
 
@@ -324,9 +343,9 @@ class ServiceBackend:
 
     def activate(self) -> bool:
         c = self.c
+        c.code_changed = not self.o.check
         rc, _ = c.change(["git", "-C", str(self.repo), "checkout", "--quiet", "--detach", self.o.to], "the checkout")
         if rc == 0:
-            c.code_changed = True
             rc, _ = c.change(["uv", "sync", "--frozen", "--no-dev", "--extra", "x402", "--extra", "relay"],
                              "the install of its packages", cwd=self.repo)
         if rc == 0 and not self.o.check:
@@ -490,24 +509,33 @@ class DockerBackend:
         if rc != 0 and "permission denied" in text.lower():
             raise Stop(f"Docker cannot build as this user: {text.strip()[:200]}\n     Nothing was changed. If the last update "
                        f"was run with --sudo, run this one with --sudo too")
-        c.change([*self.sudo, "cp", "-a", str(self.snippet), self.bak], "the snippet backup")
+        rc, _ = c.change([*self.sudo, "cp", "-a", str(self.snippet), self.bak], "the snippet backup")
+        if rc != 0:
+            raise Stop("the compose snippet could not be copied first (nothing was changed)")
         if o.check:
             c.say(f"   would run: sed -i s/emporia.git#{self.pinned}/emporia.git#{o.to}/ and emporia-relay:{old} -> "
                   f"emporia-relay:{new12} in {self.snippet}")
         else:
+            c.code_changed = True
             rc, _ = c.io.run([*self.sudo, "sed", "-i", f"s/emporia.git#{self.pinned}/emporia.git#{o.to}/g; "
                               f"s/emporia-relay:{re.escape(old)}/emporia-relay:{new12}/g", str(self.snippet)])
             rc2, text = c.io.run([*self.sudo, "cat", str(self.snippet)])
             if rc != 0 or f"emporia.git#{o.to}" not in text:
-                self.restore_code()
-                raise Stop("the pin did not change")
-            c.code_changed = True
+                be_restore_pin_if_needed(self, c)
+                raise Stop("the pin did not change; the relay was not stopped")
+            if re.search(r"^\s*image:", text, re.M) and f"emporia-relay:{new12}" not in text:
+                new12, self.old_image_ok = "", False
+                c.say("   the snippet's image: line is not emporia-relay:<commit>, so the new build takes the old image's name and "
+                      "a way back builds the old code again")
         rc, _ = c.change([*self.compose, "build", "--build-arg", f"EMPORIA_BUILD_COMMIT={o.to}", o.service], "the build")
         if rc != 0:
-            self.restore_code()
-            raise Stop("the build failed (the pin is restored; the relay was not stopped)")
+            be_restore_pin_if_needed(self, c)
+            raise Stop("the build failed; the relay was not stopped")
         if not o.check:
-            c.say(f"   built emporia-relay:{new12}; pinned {o.to}")
+            c.say(f"   built {'emporia-relay:' + new12 if new12 else 'the image'}; pinned {o.to}")
+
+    def tidy(self) -> None:
+        """Nothing was unpacked: the new code is an image."""
 
     def tool(self, *args: str, swapped: bool = False) -> list[str]:
         return [*self.compose, "run", "--rm", "--no-deps", self.o.service, "emporia", "relay", *args]
@@ -607,11 +635,12 @@ class DockerBackend:
 # ─── the one order of steps ─────────────────────────────────────────────────────────────────────────────────────
 
 def update(o: Options, io: IO) -> int:
-    with signals(_interrupt):
-        return _update(o, io)
+    heard = Interrupts(io.run)
+    with signals(heard):
+        return _update(o, replace(io, run=heard.run), heard)
 
 
-def _update(o: Options, io: IO) -> int:
+def _update(o: Options, io: IO, heard: Interrupts) -> int:
     c = Ctx(o, io)
     say = io.say
     be = DockerBackend(c) if o.layout == "docker" else ServiceBackend(c)
@@ -622,7 +651,7 @@ def _update(o: Options, io: IO) -> int:
 
     def verify_same(h: dict | None, build: str) -> tuple[bool, str]:
         shown = f"{h.get('relay_id')} {h.get('relay_public_key')}" if h else ""
-        return bool(h) and shown == c.before and (not build or h.get("build") == build), shown
+        return bool(h) and shown == c.before and (h.get("build") == build if build else h.get("build") != o.to[:8]), shown
 
     def wait_health() -> dict | None:
         h = None
@@ -642,14 +671,12 @@ def _update(o: Options, io: IO) -> int:
         shrank", and once the log grows past what it kept, "will not prove one grew from the other", every day, until
         a restore starts a new log with a signed hand-over (a later release). Step 8 is the last step a rollback from
         loses no signed state."""
+        heard.off = c.going_back = True          # nothing interrupts the way back, and it is begun once
         say(f"!!! {reason}")
         say("   rolling back by itself")
-        was_down, code_was = c.stopped or c.started_new, c.code_changed
-        if was_down:
-            be.stop()
-            c.started_new = False
+        be.stop()
         ok = True
-        if code_was:
+        if c.code_changed:
             ok = be.restore_code()
             say("   old code is back" if ok else "   the old code could not be put back")
         if data and c.schema_attempted:
@@ -661,19 +688,17 @@ def _update(o: Options, io: IO) -> int:
             else:
                 ok = False
                 say("   no data backup exists to restore")
-        if not was_down:
-            if ok:
-                say("   the relay was not stopped; nothing else changed")
-                return code
-        elif ok:
-            rc, _ = be.start()
-            c.stopped = False
-            h = wait_health() if rc == 0 else None
-            same, shown = verify_same(h, c.before_build)
+        if ok:
+            be.start()                           # (what counts is what answers, not what the command said)
+            same, shown = verify_same(wait_health(), c.before_build)
             if same:
                 say(f"ROLLED BACK: the relay runs {c.old[:8]} again, same relay_id and key. Backup kept: {c.backup or '(none)'}")
                 return code
             say(f"!!! the old relay did not come back as it was (identity {shown or 'not answering'}). Delete nothing.")
+        return by_hand()
+
+    def by_hand() -> int:
+        say("   THE RELAY MAY BE STOPPED. These steps bring the old one back:")
         for line in be.manual_rollback():
             say(line)
         return EXIT_ROLLBACK_FAILED
@@ -767,12 +792,14 @@ def _update(o: Options, io: IO) -> int:
             return EXIT_STOP
 
         step("5. stop the relay and take a full backup of its data")
-        c.stopped = not o.check           # (before the command: an interrupt in the middle of it finds the relay down)
+        c.touched = not o.check
         rc, _ = be.stop()
         if rc != 0:
-            c.stopped = False
+            if not verify_same(be.health(), c.before_build)[0]:
+                return back_out("the relay did not stop cleanly", data=False, code=EXIT_STOP)
+            c.touched = False
             be_restore_pin_if_needed(be, c)
-            raise Stop("could not stop the relay; the pin is restored and nothing else changed")
+            raise Stop("could not stop the relay: it still runs, on the old code, and its database is as it was")
         try:
             c.backup = be.take_backup()
         except Stop:
@@ -817,8 +844,6 @@ def _update(o: Options, io: IO) -> int:
 
         step("9. start the new relay for real, and check it is the same relay")
         rc, _ = be.start()
-        c.stopped = False
-        c.started_new = rc == 0
         after = wait_health() if rc == 0 else None
         same, shown = verify_same(after, o.to[:8])
         say(f"   before: {c.before}")
@@ -833,34 +858,66 @@ def _update(o: Options, io: IO) -> int:
             say(line)
         return 0
     except Stop as e:
+        if c.touched and not c.done:
+            return by_hand() if c.going_back else back_out(str(e), data=True)
         say(f"STOP: {e}")
-        if c.stopped:
-            say("   The relay is stopped.")
-        if c.backup or c.old:
-            for line in be.manual_rollback():
-                say(line)
         return EXIT_STOP
     except KeyboardInterrupt:
-        with signals(signal.SIG_IGN):         # a second Ctrl-C must not stop the way back
-            if c.done:
-                return 0
-            if c.stopped or c.started_new:
-                return back_out("interrupted; do not press anything", data=True)
-            if o.check:
-                say("Interrupted. --check: nothing was changed.")
-                return EXIT_STOP
-            be_restore_pin_if_needed(be, c)
-            say("Interrupted: the relay was not stopped and its database is as it was.")
+        heard.off = True
+        if c.done:
+            return 0
+        if c.touched:
+            return by_hand() if c.going_back else back_out("interrupted; do not press anything", data=True)
+        if o.check:
+            say("Interrupted. --check: nothing was changed.")
             return EXIT_STOP
+        be_restore_pin_if_needed(be, c)
+        say("Interrupted: the relay was not stopped and its database is as it was.")
+        return EXIT_STOP
+    except Exception as e:             # a question that was cancelled (Esc in the CLI's own prompt), or a bug of this file
+        if c.touched and not c.done:
+            return by_hand() if c.going_back else back_out(f"unexpected: {e!r}", data=True)
+        be_restore_pin_if_needed(be, c)
+        raise
+    finally:
+        be.tidy()
+
+
+class Interrupts:
+    """The handler of Ctrl-C, a `kill` and a closed terminal. While a command runs it only takes note, and `run` raises when the
+    command has ended: a command cut off half way (or, under sudo, one that cannot be cut off) leaves nobody knowing what it did.
+    `off`: not heard any more."""
+
+    def __init__(self, run):
+        self._run, self.busy, self.heard, self.off = run, False, False, False
+
+    def __call__(self, *_: object) -> None:
+        if self.off:
+            return
+        self.heard = True
+        if not self.busy:
+            raise KeyboardInterrupt
+
+    def run(self, argv, cwd=None):
+        self.busy = True
+        try:
+            got = self._run(argv, cwd=cwd)
+        finally:
+            self.busy = False
+        if self.heard and not self.off:
+            raise KeyboardInterrupt
+        return got
 
 
 @contextmanager
 def signals(handler):
-    """Ctrl-C, a `kill` and a closed terminal go to `handler` inside the block (only the main thread can set that)."""
+    """Ctrl-C, a `kill` and a closed terminal go to `handler` inside the block (only the main thread can set that). One the
+    caller already ignores stays ignored: `nohup` means go on."""
     kept = {}
     try:
         for name in ("SIGINT", "SIGTERM", "SIGHUP"):
-            if sig := getattr(signal, name, None):
+            sig = getattr(signal, name, None)
+            if sig and signal.getsignal(sig) != signal.SIG_IGN:
                 kept[sig] = signal.signal(sig, handler)
     except ValueError:
         pass
@@ -871,15 +928,17 @@ def signals(handler):
             signal.signal(sig, old if old is not None else signal.SIG_DFL)
 
 
-def _interrupt(*_: object) -> None:
-    raise KeyboardInterrupt
-
-
 def be_restore_pin_if_needed(be, c: Ctx) -> None:
     """A stop after the new code was fetched or built but before the relay was stopped: put the pin back."""
-    if c.code_changed and be.name == "docker":
-        be.restore_code()
+    if not c.code_changed or be.name != "docker":
+        return
+    if be.restore_code():
         c.io.say("   (the pin is restored; the relay was not stopped)")
+        return
+    c.io.say("!!! The relay still runs, but its old pin or image could NOT be put back: a restart now would start the new code on "
+             "the old database. Do steps 2 and 4 below first.")
+    for line in be.manual_rollback():
+        c.io.say(line)
 
 
 # ─── real effects (stdlib only), for the CLI and for installer/relay-update.sh ───────────────────────────────────

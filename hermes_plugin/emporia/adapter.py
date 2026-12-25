@@ -748,8 +748,8 @@ class EmporiaAdapter(BasePlatformAdapter):
 
     def resolved_allowlist_user_ids(self) -> set[str]:
         """Senders the gateway admits besides EMPORIA_ALLOWED_USERS: those whose notice the wake mode
-        let through within a day, for a kind it still lets through now (a person who narrowed it is obeyed at once, also for
-        what waits). The gateway authorizes per sender and cannot say "challenges from anyone, DMs from nobody"; the adapter
+        let through within a day, for a kind it still lets through now (narrowing it takes effect at once: a sender with
+        no kind left is out, also for what waits). The gateway authorizes per sender and cannot say "challenges from anyone, DMs from nobody"; the adapter
         decides per kind of event before it hands anything over, with no allow-all switch."""
         now = time.time()
         return {s for s, row in self._admitted.items() if row["until"] > now
