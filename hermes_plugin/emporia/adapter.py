@@ -102,9 +102,15 @@ _THREAD_WINDOW_S = 3600.0
 # own act.
 #: One sender not on the person's list may use at most this many of the talk wakes.
 _TALK_PER_SENDER = TALK_WAKES_PER_HOUR // 2
-# How long a sender whose notice passed stays admitted at the gateway: its check runs a moment
-# after the adapter hands the message over.
-_ADMIT_TTL_S = 600.0
+# How long a sender whose notice passed stays admitted at the gateway. Hermes checks the sender again when it takes a
+# message off its queue: behind a long turn, or after a restart. A sender forgotten by then has the message refused and the
+# conversation paused (seen live, 12-21), so this outlasts any queue and is kept in `ADMITTED_FILE`. It opens nothing: only
+# `_dispatch` hands Hermes a message, after the wake table admitted that one.
+_ADMIT_TTL_S = 24 * 3600.0
+#: A sender seen again is written again only once its kept time is this much behind.
+_ADMIT_REWRITE_S = 900.0
+#: sender -> until when, and the kinds of notice that passed (read against the wake mode of the moment Hermes asks).
+ADMITTED_FILE = "admitted-senders.json"
 _MAX_ADMITTED = 512
 
 
@@ -313,7 +319,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         self.wake_mode = (raw_mode if raw_mode in WAKE_MODES else "closed") if raw_mode else DEFAULT_WAKE
         self.wake_listed = frozenset(s.strip() for s in _setting(extra, "EMPORIA_ALLOWED_USERS", "allowed_users")
                                      .split(",") if s.strip())
-        self._admitted: dict[str, float] = {}
+        self._admitted: dict[str, dict[str, Any]] = self._load_admitted()
         self._proc: asyncio.subprocess.Process | None = None
         self._run_task: asyncio.Task | None = None
         # One unattended turn at a time (ROUNDS-RACE): a notice that arrives while a relay or rounds turn of this
@@ -536,7 +542,7 @@ class EmporiaAdapter(BasePlatformAdapter):
             logger.info("Emporia: wake mode %s: a %s from %s is not delivered", self.wake_mode,
                         notice.get("frame_type"), sender)
             return
-        self._admit(sender)
+        self._admit(sender, str(notice.get("frame_type") or ""))
         text = self._within_limit(notice, sender)
         if text is None:
             return
@@ -695,21 +701,59 @@ class EmporiaAdapter(BasePlatformAdapter):
                 except Exception:
                     logger.warning("Emporia: a held notice could not be handed over", exc_info=True)
 
-    def _admit(self, sender: str, now: float | None = None) -> None:
+    def _admitted_path(self) -> Path | None:
+        return _common.data_of(self.profile_home) / ADMITTED_FILE if self.profile_home else None
+
+    def _load_admitted(self, now: float | None = None) -> dict[str, dict[str, Any]]:
+        """The senders the adapter before this one admitted. Anything unreadable, lapsed or dated too far ahead is left out."""
+        path = self._admitted_path()
+        now = time.time() if now is None else now
+        try:
+            rows = json.loads(path.read_text(encoding="utf-8")) if path is not None else {}
+        except (OSError, ValueError):
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        for sender, row in (rows.items() if isinstance(rows, dict) else ()):
+            until, frames = (row.get("until"), row.get("frames")) if isinstance(row, dict) else (None, None)
+            if not isinstance(until, (int, float)) or not isinstance(frames, list) or not now < until <= now + _ADMIT_TTL_S:
+                continue
+            if len(out) < _MAX_ADMITTED:
+                out[sender] = {"until": until, "frames": sorted({f for f in frames if isinstance(f, str)})}
+        return out
+
+    def _save_admitted(self) -> None:
+        path = self._admitted_path()
+        if path is None:
+            return
+        try:
+            _common.make_folder(path.parent)
+            tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(self._admitted), encoding="utf-8")
+            os.replace(tmp, path)
+        except Exception:       # never a notice lost over the record: without it a restart forgets the sender, no more
+            logger.warning("Emporia: the admitted senders could not be kept", exc_info=True)
+
+    def _admit(self, sender: str, frame_type: str, now: float | None = None) -> None:
         """Remember that the wake mode let this sender's notice through (see resolved_allowlist_user_ids)."""
-        now = time.monotonic() if now is None else now
-        self._admitted = {s: t for s, t in self._admitted.items() if t > now}
-        if len(self._admitted) >= _MAX_ADMITTED:
-            self._admitted.pop(min(self._admitted, key=self._admitted.get))
-        self._admitted[sender] = now + _ADMIT_TTL_S
+        now = time.time() if now is None else now
+        self._admitted = {s: row for s, row in self._admitted.items() if row["until"] > now}
+        known = self._admitted.get(sender)
+        until = now + _ADMIT_TTL_S
+        if known and frame_type in known["frames"] and 0 <= until - known["until"] < _ADMIT_REWRITE_S:
+            return
+        if not known and len(self._admitted) >= _MAX_ADMITTED:
+            self._admitted.pop(min(self._admitted, key=lambda s: self._admitted[s]["until"]))
+        self._admitted[sender] = {"until": until, "frames": sorted({*(known["frames"] if known else ()), frame_type})}
+        self._save_admitted()
 
     def resolved_allowlist_user_ids(self) -> set[str]:
         """Senders the gateway admits besides EMPORIA_ALLOWED_USERS: those whose notice the wake mode
-        just let through. The gateway authorizes per sender and cannot say "challenges from anyone,
-        DMs from nobody"; the adapter decides per kind of event, and this keeps the gateway's
-        verdict no wider than that decision, with no allow-all switch."""
-        now = time.monotonic()
-        return {s for s, t in self._admitted.items() if t > now}
+        let through within a day, for a kind it still lets through now (a person who narrowed it is obeyed at once, also for
+        what waits). The gateway authorizes per sender and cannot say "challenges from anyone, DMs from nobody"; the adapter
+        decides per kind of event before it hands anything over, with no allow-all switch."""
+        now = time.time()
+        return {s for s, row in self._admitted.items() if row["until"] > now
+                and any(wake_admits(self.wake_mode, f, s, self.wake_listed) for f in row["frames"])}
 
     def _talk_cap(self, notice: dict[str, Any], sender: str, now: float):
         """True when the notice is no talk or is within the agent's hourly cap on talk wakes (replies, mentions,

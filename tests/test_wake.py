@@ -156,7 +156,7 @@ def test_the_playbook_still_bounds_what_the_mode_admits(monkeypatch):
 def test_the_adapters_copy_of_the_table_equals_the_bridges(tmp_path):
     harness = tmp_path / "h.py"
     harness.write_text(f'''
-import importlib.util, json, sys
+import importlib.util, json, sys, time
 from pathlib import Path
 d = Path({str(REPO / "hermes_plugin" / "emporia")!r})
 spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py", submodule_search_locations=[str(d)])
@@ -179,9 +179,9 @@ def adapter(extra):
     return EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "a", "python": "/x", **extra}}))
 modes = [adapter({{}}).wake_mode, adapter({{"wake": "open"}}).wake_mode, adapter({{"wake": "bogus"}}).wake_mode]
 a = adapter({{}})
-a._admit("stranger", now=-10000.0)
+a._admit("stranger", "challenge", now=time.time() - 2 * 86400)
 lapsed = sorted(a.resolved_allowlist_user_ids())
-a._admit("stranger")
+a._admit("stranger", "challenge")
 print(json.dumps({{"table": table, "modes": modes, "lapsed": lapsed, "now": sorted(a.resolved_allowlist_user_ids())}}))
 ''')
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
@@ -193,7 +193,7 @@ print(json.dumps({{"table": table, "modes": modes, "lapsed": lapsed, "now": sort
         for sender, types in per.items():
             assert set(types) == {t for t in FRAME_TYPES if wake.admits(mode, t, sender, LISTED)}, (mode, sender)
     assert r["modes"] == ["direct", "open", "closed"]
-    assert r["lapsed"] == [] and r["now"] == ["stranger"], "a sender passes the gateway only just after its notice did"
+    assert r["lapsed"] == [] and r["now"] == ["stranger"], "a sender passes the gateway for a day after its notice did"
 
 
 # -- person-only: the key guard holds wake and rounds from an agent's tools ---------

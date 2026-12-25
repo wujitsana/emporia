@@ -232,6 +232,9 @@ FILES = (
      "holds": "the untracked-host write record, only on a host that cannot say which turn a call is in: the times "
               "of the agent's recent writes, and per new DM the time and the peer's id, kept 10 minutes to a day; "
               "no message text"},
+    {"name": "admitted-senders.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
+     "holds": "the senders whose notice the wake mode let through in the last day (id, until when, the kinds of notice), so "
+              "Hermes still takes their message after a long turn or a restart; no message text"},
     {"name": "held-notices.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the notices still held for a live turn (the notice and how long it has waited), kept so the adapter that replaces "
               "this one offers them; removed when nothing is held"},
