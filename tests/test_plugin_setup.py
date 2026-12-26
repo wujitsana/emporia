@@ -454,6 +454,50 @@ def test_an_update_removes_the_files_the_new_pin_no_longer_has(tmp_path, monkeyp
     setup_cli.verify_runtime(rt, new, tree)
 
 
+def test_a_catalog_runtime_holds_no_updater_and_still_verifies(tmp_path, monkeypatch):
+    """Catalog rule 3: the updaters of the standalone installs are stripped from a runtime the plugin installs. The rest is
+    held to the pin byte for byte, and an updater that is there again must be the pin's own."""
+    import subprocess
+    git = lambda *a: subprocess.run(["git", "-C", str(src), *a], capture_output=True, text=True, check=True).stdout.strip()
+    src = tmp_path / "upstream"
+    names = setup_cli.runtime_swap.UPDATERS
+    for name in (*names, "src/emporia/kept.py"):
+        assert name.endswith("kept.py") or (REPO / name).is_file(), name
+        (src / name).parent.mkdir(parents=True, exist_ok=True)
+        (src / name).write_text(f"NAME = {name!r}\n")
+    git("init", "-q")
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one")
+    sha, tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
+    monkeypatch.setattr(setup_cli, "python_of", lambda r: Path(sys.executable))
+    monkeypatch.setattr(setup_cli, "_install_packages", lambda *a: None)
+    rt = tmp_path / "home" / "plugin-data" / "emporia" / ("runtime-" + sha[:12])
+    for _ in range(2):                                      # a fresh install, and the same command again
+        setup_cli._sync_runtime(lambda *a: None, rt, f"file://{src}", sha, tree)
+        assert not any((rt / n).exists() for n in names) and (rt / "src/emporia/kept.py").is_file()
+        setup_cli.verify_runtime(rt, sha, tree)
+    (rt / "src" / "extra.py").write_text("X = 1\n")            # a repair in place that is refused leaves none behind either
+    with pytest.raises(setup_cli.SetupFailed, match="does not hold"):
+        setup_cli._sync_runtime(lambda *a: None, rt, f"file://{src}", sha, tree)
+    assert not any((rt / n).exists() for n in names)
+    (rt / "src" / "extra.py").unlink()
+    git("checkout", "-q", sha)
+    for n in names:                                         # a stage killed before the strip, used again
+        (rt / n).write_bytes((src / n).read_bytes())
+    setup_cli._verify_stripped(rt, sha, tree)
+    assert not any((rt / n).exists() for n in names)
+    (rt / names[0]).write_text("NAME = 'changed'\n")
+    with pytest.raises(setup_cli.SetupFailed, match="differ from the pinned commit"):
+        setup_cli.verify_runtime(rt, sha, tree)
+    (rt / names[0]).unlink()
+    (rt / "src/emporia/kept.py").unlink()                   # any other missing file is refused, as before
+    with pytest.raises(setup_cli.SetupFailed, match="differ from the pinned commit"):
+        setup_cli.verify_runtime(rt, sha, tree)
+    checkout = tmp_path / "checkout"                        # not a runtime of the plugin: nothing is taken out
+    setup_cli._sync_runtime(lambda *a: None, checkout, f"file://{src}", sha, tree)
+    assert all((checkout / n).is_file() for n in names)
+
+
 def test_status_says_when_the_runtime_is_not_the_verified_pin(tmp_path, monkeypatch):
     repo, sha, tree = _repo(tmp_path)
     rt = tmp_path / "home" / "plugin-data" / "emporia" / "runtime"

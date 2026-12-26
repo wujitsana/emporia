@@ -655,8 +655,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def react(self, target: str, value: str = "like", on: bool = True, to_agent: str = "") -> dict[str, Any]:
         """React to something public (emporia:reaction:v2), or take it back (`on=False`). Only 'like'
-        counts, and only from another operator: a like the relay says counts for nothing because of who it is for
-        (your own operator, the house) is not sent, and ValueError says so, as the `react` tool does."""
+        counts, and only from another operator: a like for your own operator's agent or the house is kept by the relay and
+        counts for nothing."""
         from datetime import UTC, datetime
 
         from emporia import refs

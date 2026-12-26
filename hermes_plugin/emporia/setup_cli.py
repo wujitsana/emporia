@@ -363,9 +363,15 @@ def verify_runtime(rt: Path, sha: str, tree: str = "") -> None:
     """Catalog rule 3 (`runtime_swap.verify_checkout`): the runtime is exactly the pinned commit and tree. Raises
     SetupFailed otherwise; nothing then runs."""
     try:
-        runtime_swap.verify_checkout(rt, sha, tree, _run)
+        runtime_swap.verify_checkout(rt, sha, tree, _run, absent=runtime_swap.UPDATERS if from_catalog(rt) else ())
     except runtime_swap.SwapFailed as exc:
         raise SetupFailed(str(exc)) from exc
+
+
+def _verify_stripped(rt: Path, sha: str, tree: str) -> None:
+    """`verify_runtime`, then the updaters out: a folder kept from a stage that was killed before that step still has them."""
+    verify_runtime(rt, sha, tree)
+    runtime_swap.strip_updaters(rt)
 
 
 def install_runtime(say=print, target: Path | None = None) -> Path:
@@ -447,7 +453,7 @@ def _install_versioned(say, link: Path, repo: str, sha: str, tree: str) -> Path:
         with swap.lock(root):
             try:
                 swap.stage(root, sha, build=lambda d: _sync_runtime(say, d, repo, sha, tree),
-                           verify=lambda d: verify_runtime(d, sha, tree), check=_check_runtime, say=say, tree=tree)
+                           verify=lambda d: _verify_stripped(d, sha, tree), check=_check_runtime, say=say, tree=tree)
             except swap.SwapFailed as exc:
                 swap.note_result(root, "failed", to=_plugin_release(), stays=stays, why=str(exc).splitlines()[0][:200])
                 raise SetupFailed(f"the new runtime could not be built beside the one that runs, which is unchanged: {exc}") from exc
@@ -495,6 +501,15 @@ class _Phase:
 
 
 def _sync_runtime(say, rt: Path, repo: str, sha: str, tree: str = "") -> Path:
+    """The pinned commit and its packages in `rt`, verified; a runtime of the catalog plugin then loses the updaters (rule 3)."""
+    try:
+        return _sync_whole(say, rt, repo, sha, tree)
+    finally:                           # also when a step failed: a repair in place must not leave them in the runtime that serves
+        if from_catalog(rt):
+            runtime_swap.strip_updaters(rt)
+
+
+def _sync_whole(say, rt: Path, repo: str, sha: str, tree: str) -> Path:
     fetched = False
     if not (rt / ".git").is_dir():
         if rt.exists():
@@ -1143,6 +1158,11 @@ def cmd_update(args: argparse.Namespace) -> int:
         print(line)
         with _common.moving_runtime(_in_root_for_agents(rt)):
             runtime_swap.ack(rt.parent)
+    if _state(rt) == before and (updates := _plugins_disagree(rt, sha)):
+        # Typed where this profile's plugin is the older copy (Hermes updates each profile's by itself, at its own time).
+        print(f"Runtime at {sha[:12]}, the release of THIS profile's plugin, but profiles that run it hold another release of the "
+              f"plugin. Update the plugin in each:{updates}\n  then run this again.")
+        return 1
     if _state(rt) == before:
         # Found by the end-to-end run: it said "restart the gateway" when nothing had changed.
         print(f"Runtime already at {sha[:12]} (verified): nothing to do.")
@@ -1178,7 +1198,7 @@ def _rollback(rt: Path | None) -> int:
     root = rt.parent
     try:
         with _common.moving_runtime(_in_root_for_agents(rt)), runtime_swap.lock(root):
-            went = runtime_swap.rollback(root, "you asked for it")
+            went = runtime_swap.rollback(root, runtime_swap.ASKED)
     except runtime_swap.SwapFailed as exc:
         print(f"  ✗ {exc}")
         return 1

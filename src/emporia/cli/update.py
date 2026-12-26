@@ -33,7 +33,7 @@ def cmd_update(args: argparse.Namespace) -> int:
     dashboard are restarted by the person, as the last lines say."""
     import shutil
     # Catalog rule 3: a runtime the catalog plugin installed follows that plugin's pinned
-    # commit only. It is never pulled, synced or refreshed here — before anything is done.
+    # commit only. It is never pulled, synced or refreshed here — before anything is done. (The updaters below are not in it.)
     if installer().from_catalog():
         print("update: this Emporia came with the catalog plugin, and moves only with it: "
               "`hermes plugins update emporia`, then `hermes emporia update`. Nothing was changed.")
@@ -50,25 +50,9 @@ def cmd_update(args: argparse.Namespace) -> int:
         from emporia import update_managed
         return update_managed.cmd(args)
     if not args.no_pull:
-        git = shutil.which("git")
-        if not git or not (REPO / ".git").exists():
-            print(f"update: {REPO} is not a git checkout — update it the way it was installed, "
-                  f"then run `emporia update --no-pull`")
+        from emporia import update_checkout
+        if not update_checkout.pull(REPO, _run):
             return 1
-        dirty = subprocess.run([git, "status", "--porcelain", "--untracked-files=no"], cwd=REPO,
-                               capture_output=True, text=True).stdout.strip()
-        if dirty:
-            print("update: this checkout has changes of its own; commit or stash them first:\n" + dirty)
-            return 1
-        before = subprocess.run([git, "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
-        if not _run([git, "pull", "--ff-only"], REPO):
-            print("update: the pull did not go through (see above); nothing else was changed")
-            return 1
-        after = subprocess.run([git, "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
-        if before == after:
-            print("  already up to date with its branch")
-        else:
-            print(f"  was at {before[:12]}: `git checkout {before[:12]}` goes back")
         # The rest runs as the code just pulled, not as this process's copy of it.
         return subprocess.run([sys.executable, "-m", "emporia.cli", "update", "--no-pull"]).returncode
 

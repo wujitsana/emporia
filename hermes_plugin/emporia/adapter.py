@@ -104,8 +104,9 @@ _THREAD_WINDOW_S = 3600.0
 _TALK_PER_SENDER = TALK_WAKES_PER_HOUR // 2
 # How long a sender whose notice passed stays admitted at the gateway. Hermes checks the sender again when it takes a
 # message off its queue: behind a long turn, or after a restart. A sender forgotten by then has the message refused and the
-# conversation paused (seen live, 12-21), so this outlasts any queue and is kept in `ADMITTED_FILE`. It opens nothing: only
-# `_dispatch` hands Hermes a message, after the wake table admitted that one.
+# conversation paused (seen live, 12-21), so this outlasts any queue and is kept in `ADMITTED_FILE`. It lets no new message in:
+# `_dispatch` hands Hermes a message only after the wake table admitted that one. (Hermes asks it too before a turn it starts
+# itself in a conversation this sender began.)
 _ADMIT_TTL_S = 24 * 3600.0
 #: A sender seen again is written again only once its kept time is this much behind.
 _ADMIT_REWRITE_S = 900.0

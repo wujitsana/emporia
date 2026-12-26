@@ -64,7 +64,7 @@ class Sim:
             t = " ".join(c)
             if f"checkout --quiet --detach {NEW}" in t or (f"s/emporia.git#{OLD}/emporia.git#{NEW}/" in t):
                 pending = True
-            if f"checkout --quiet --detach {OLD}" in t or self._restore(c):
+            if f"checkout --quiet --force --detach {OLD}" in t or self._restore(c):
                 pending = False
             if "systemctl start" in t or "up -d --force-recreate" in t:
                 running = pending
@@ -374,7 +374,7 @@ def test_a_failed_side_port_check_rolls_back_before_the_real_port_serves_anythin
     assert "did not pass its check on the side port" in out and "ROLLED BACK" in out
     cmds = fk.cmds()
     pre = index(cmds, "relay preflight")
-    assert f"checkout --quiet --detach {OLD}" in " ".join(cmds[pre:])
+    assert f"checkout --quiet --force --detach {OLD}" in " ".join(cmds[pre:])
     assert index(cmds, "systemctl start", pre) > pre
     assert not any(".failed-STAMP" in c for c in cmds)                                    # no schema ran: data untouched
     assert not fk.running_new()
@@ -404,7 +404,7 @@ def test_a_failed_install_of_the_new_code_puts_the_old_code_back_and_starts_the_
     fk = Sim(tmp_path, sync_fail_first=True)
     assert fk.go() == 3
     cmds = fk.cmds()
-    assert any(f"checkout --quiet --detach {OLD}" in c for c in cmds)
+    assert any(f"checkout --quiet --force --detach {OLD}" in c for c in cmds)
     assert any(c.startswith("sudo systemctl start") for c in cmds) and not fk.running_new()
     assert "ROLLED BACK" in fk.out()
 
@@ -427,7 +427,7 @@ def test_a_rollback_that_does_not_verify_prints_the_manual_steps(tmp_path):
     real = fk.run
 
     def run(argv, cwd=None):
-        if "uv" in argv[:1] and any(f"checkout --quiet --detach {OLD}" in " ".join(c) for c in fk.calls):
+        if "uv" in argv[:1] and any(f"checkout --quiet --force --detach {OLD}" in " ".join(c) for c in fk.calls):
             fk.calls.append(list(argv))
             return 1, "no network"
         return real(argv, cwd)
@@ -934,7 +934,7 @@ def test_an_interrupt_as_the_code_moves_moves_it_back(tmp_path, layout, at):
     fk.at = at
     assert fk.go() in (1, 3)
     cmds = fk.cmds()
-    back = "checkout --quiet --detach " + OLD if layout == "service" else ".bak-STAMP"
+    back = "checkout --quiet --force --detach " + OLD if layout == "service" else ".bak-STAMP"
     assert back in " ".join(cmds[index(cmds, at) + 1:]) and not fk.running_new()
 
 
@@ -978,3 +978,19 @@ def test_an_old_relay_that_reports_no_build_is_not_mistaken_for_the_new_one(tmp_
     old = {k: v for k, v in IDENT.items() if k != "build"}
     dk.state = lambda: old if not any("force-recreate" in c for c in dk.cmds()) else IDENT | {"build": NEW[:8]}
     assert dk.go() == 4 and "ROLLED BACK" not in dk.out() and "MAY BE STOPPED" in dk.out()
+
+
+def test_on_the_way_back_the_commands_started_ignore_a_ctrl_c_and_the_callers_handlers_return():
+    """A Ctrl-C at the terminal goes to the whole group: a child of the way back (a `cp`, a `docker`) must not die of it."""
+    import signal
+    import subprocess
+    import sys
+    before = signal.getsignal(signal.SIGINT)
+    heard = ru.Interrupts(lambda argv, cwd=None: (0, ""))
+    child = [sys.executable, "-c", "import signal; print(signal.getsignal(signal.SIGHUP) == signal.SIG_IGN, "
+                                   "signal.getsignal(signal.SIGINT) == signal.SIG_IGN)"]
+    with ru.signals(heard):
+        assert "True" not in subprocess.run(child, capture_output=True, text=True).stdout
+        heard.stop_hearing()
+        assert subprocess.run(child, capture_output=True, text=True).stdout.split() == ["True", "True"]
+    assert signal.getsignal(signal.SIGINT) == before

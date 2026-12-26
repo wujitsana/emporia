@@ -68,6 +68,13 @@ def test_a_session_folder_that_is_the_home_reads_like_a_workdir_of_the_home(worl
         assert here != "allow", command
 
 
+@pytest.mark.parametrize("command", ["rm -rf plug*", "echo x > .env"])
+def test_a_hermes_without_the_session_folder_call_is_read_as_in_the_home(world, monkeypatch, command):
+    hermes_stub(monkeypatch, session=world.work)
+    monkeypatch.delattr(sys.modules["tools.terminal_tool"], "tool_session_cwd")
+    assert action(world.guard, command) == action(world.guard, command, workdir=world.home) != "allow"
+
+
 @pytest.mark.parametrize("command", ["rm -rf plug*", "cat config.yaml", "echo x > .env"])
 def test_the_same_call_with_no_session_folder_is_read_in_the_gateways_folder(world, monkeypatch, command):
     hermes_stub(monkeypatch, session=None)

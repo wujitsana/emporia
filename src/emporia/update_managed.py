@@ -93,7 +93,7 @@ def cmd(args: argparse.Namespace, *, fetch: Callable[[str], str] = release_sourc
             return 1
         try:
             with rs.lock(root):
-                went = rs.rollback(root, "you asked for it", say)
+                went = rs.rollback(root, rs.ASKED, say)
         except rs.SwapFailed as exc:
             say(f"update: {exc}")
             return 1

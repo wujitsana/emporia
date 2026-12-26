@@ -17,7 +17,6 @@ HERMES = Path("/opt/hermes")
 
 #: The names this plugin reads from Hermes at run time without importing them at load.
 LAZY = {
-    ("hermes_cli.plugins", "PluginManager"),
     *(("tools.terminal_tool", n) for n in ("tool_session_cwd", "get_session_cwd", "resolve_task_overrides", "_get_env_config",
                                            "task_env_type")),
 }

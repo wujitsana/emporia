@@ -443,6 +443,10 @@ def prune(root: Path, busy: Callable[[Path], bool] = in_use, say: Callable[[str]
 
 # ── What a person reads ──────────────────────────────────────────────────────
 
+#: Why a rollback ran when the person typed it (any other reason is a check that failed).
+ASKED = "you asked for it"
+
+
 def notice(state: dict, command: str = "hermes emporia update") -> str:
     """The one update line (fixed words from `update-state.json`), "" when there is nothing to say or it was read."""
     last = state.get("last") or {}
@@ -456,7 +460,9 @@ def notice(state: dict, command: str = "hermes emporia update") -> str:
         if pending:
             return (f"Emporia updated to {to}{came}: runtime verified against the plugin's pin{ran}. "
                     f"One step left, yours: {'; '.join(pending)}")
-        return f"Emporia updated to {to}{came}: runtime verified against the plugin's pin{ran}. Nothing to do."
+        return f"Emporia updated to {to}{came}: runtime verified against the plugin's pin{ran}."
+    if result == "rolled_back" and last.get("why") == ASKED:
+        return f"Emporia went back to {to}{came}, as you asked."
     if result == "rolled_back":
         return (f"Emporia went back to {to}: {frm or 'the new release'} did not pass its check ({last.get('why', 'it failed')}). "
                 f"Nothing to do; `{command.replace('update', 'doctor')}` has the detail.")
@@ -483,6 +489,17 @@ def ack(root: Path) -> None:
 
 LOCKED_REQUIREMENTS = Path("installer") / "runtime-requirements.txt"
 _IMPORT_ROOTS = ("src", "installer")
+#: The code that moves an install to another commit by itself, for installs outside the catalog. Catalog rule 3: it is stripped
+#: from a runtime the plugin installs (`strip_updaters`), and `verify_checkout(absent=...)` lets these be missing, never changed.
+UPDATERS = ("src/emporia/release_source.py", "src/emporia/update_checkout.py", "src/emporia/update_managed.py")
+
+
+def strip_updaters(folder: Path) -> None:
+    """Take the updaters out of a runtime the catalog plugin installed. One that cannot be removed stays (`emporia update`
+    refuses in such a runtime before it reaches them) and is still held to the pin's bytes."""
+    for name in UPDATERS:
+        with contextlib.suppress(OSError):
+            (Path(folder) / name).unlink()
 
 
 def fetch_checkout(folder: Path, repo: str, sha: str, run: Callable[..., str]) -> None:
@@ -523,12 +540,14 @@ def _not_as_pinned(folder: Path, sha: str, run: Callable[..., str]) -> list[str]
     return out
 
 
-def verify_checkout(folder: Path, sha: str, tree: str, run: Callable[..., str]) -> None:
+def verify_checkout(folder: Path, sha: str, tree: str, run: Callable[..., str], absent: tuple[str, ...] = ()) -> None:
     """Catalog rule 3: the folder is exactly the reviewed code. Its HEAD is the pinned commit (a full sha names one commit;
     no branch, tag or ref is followed), that commit's tree is `tree` when one is named, no tracked file differs from it (by
     the files' own bytes, not only what the index says), and no code beside it would be imported (an editable install puts
-    `src` on sys.path; the CLI loads `installer/` by path; a cache in `__pycache__` is not code). Raises SwapFailed."""
+    `src` on sys.path; the CLI loads `installer/` by path; a cache in `__pycache__` is not code). A file named in `absent` may be missing; there, it is held to its bytes like every
+    other. Raises SwapFailed."""
     folder = Path(folder)
+    gone = {p for p in absent if not os.path.lexists(folder / p)}
 
     def git(*args: str) -> str:
         try:
@@ -542,7 +561,8 @@ def verify_checkout(folder: Path, sha: str, tree: str, run: Callable[..., str]) 
         raise SwapFailed(f"the pinned {sha[:12]} is not a commit in {folder}")
     if tree and git("rev-parse", f"{sha}^{{tree}}") != tree:
         raise SwapFailed(f"the runtime's tree at {sha[:12]} is not the one the pin records ({tree[:12]}): refusing to run it")
-    changed = git("status", "--porcelain", "--untracked-files=no") or "\n".join(_not_as_pinned(folder, sha, run))
+    status = [s for s in git("status", "--porcelain", "--untracked-files=no").splitlines() if s.strip() not in {f"D {p}" for p in gone}]
+    changed = "\n".join(status) or "\n".join(p for p in _not_as_pinned(folder, sha, run) if p not in gone)
     if changed:
         raise SwapFailed(f"the runtime at {folder} has files that differ from the pinned commit:\n{changed[:500]}")
     listed = run(["git", "-C", str(folder), "ls-files", "--others", "-z", "--", *_IMPORT_ROOTS])

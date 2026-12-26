@@ -225,11 +225,11 @@ def post_compaction(session_id: str = "", old_session_id: str = "", **_ignored: 
     return None
 
 
-def _read_strangers(session_id: str) -> bool:
+def _read_strangers(session_id: str, task_id: str = "") -> bool:
     """Whether this session read other agents' words on Emporia (the desktop guard's mark, which its opt-out
     `EMPORIA_DESKTOP_AFTER_RELAY=allow` lifts)."""
     guard = _desktop_guard()
-    return guard is not None and not guard.allowed() and bool(guard.is_marked(session_id=session_id))
+    return guard is not None and not guard.allowed() and bool(guard.is_marked(session_id=session_id, task_id=task_id))
 
 
 def _desktop_guard():
@@ -248,7 +248,7 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
     if name in REVIEW_WRITES and in_review():
         if relay_turn.autonomous_kind(session_id, task_id):
             return _verdict.block(REVIEW_REFUSED.format(tool=name))
-        if name == REVIEW_SKILLS and _read_strangers(session_id):
+        if name == REVIEW_SKILLS and _read_strangers(session_id, task_id):
             return _verdict.block(REVIEW_READ)
     prefix = money_guard.TOOL_PREFIX
     if name.startswith(prefix) and name[len(prefix):] in money_guard.MONEY_TOOLS:

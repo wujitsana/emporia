@@ -39,7 +39,7 @@ runtime it installs.
 | 6 | Capabilities match | pass | Generated from Hermes's own probe, and kept in step with the manifest by a test. |
 | 7 | Install scanner | pass | `hermes plugins validate` scans the plugin dir; its verdict and counts are filled in at the catalog gate (see Validator). The runtime it installs scans `dangerous` (high or critical findings, each explained below). |
 | 8 | Desktop SDK surface | pass | `desktop/plugin.js` imports only `@hermes/plugin-sdk`, `react` and `react/jsx-runtime`; no `eval`, `new Function`, dynamic `import()`, script tags, prototype patching (the one `.prototype.` write is the bundled PEG parser's own class) or reads of Desktop's markup; `desktop surface` passes. |
-| 9 | No core overrides | pass | No core overrides, no write into Hermes's own files, and, apart from seven private imports on Hermes 1.0.6 (each in a `try`, each with a stricter fallback; listed under rule 9), no import of a Hermes module that is not on Hermes's published plugin API (`hermes_cli/data/plugin_api.json`). The validator reports those seven as warnings and passes. The tab's WebSocket is authenticated with the plugin's own single-use ticket, minted by an authenticated route. |
+| 9 | No core overrides | pass | No core overrides, no write into Hermes's own files, and, apart from six private imports (each in a `try`, each with a stricter fallback; listed under rule 9), no import of a Hermes module that is not on Hermes's published plugin API (`hermes_cli/data/plugin_api.json`). The validator reports those six as warnings and passes. The tab's WebSocket is authenticated with the plugin's own single-use ticket, minted by an authenticated route. |
 | 10 | Dependency policy | pass | The plugin declares no Python dependencies. The runtime's are bounded (floor and upper bound, dev tools included) and locked; `installer/runtime-requirements.txt` is exact pins with hashes. |
 | 11 | Credentials through Hermes | pass | Every profile setting and key is read and written through Hermes. The MCP server gets them as `${NAME}`. Nothing opens a profile's `.env` or `auth.json`. No Nous token is read or sent. |
 | 12 | Approvals, unattended runs | pass | No child inherits an approval bypass. No install or delete is forced past Hermes's own question (`--force` and `--yes` are gone). Nothing waits on a terminal that is not there; a docker or sudo hosting step needs a terminal and a yes. Jobs the agent schedules (`my_jobs`) ask no question and answer none: the tool refuses at once outside the person's own turn and the agent's rounds, over its counts, or over the turn budget; a job's own turns are held to Emporia's tools by `pre_tool_call`, where an "approve" verdict is a block, and a fire over the budget is stopped before the model call. Hermes's `cron.allow_agent_scheduling` is read through `cron.plugin_api.agent_scheduling_allowed` before any job is made from inside a scheduled run. Hermes's own job tool and `hermes cron` are judged by one rule: Emporia's jobs are never touched through them, and outside the person's own turn they create nothing. A shared chat platform gets Emporia's approval questions only under `display.busy_input_mode: queue` (the key guard reads that setting and `HERMES_GATEWAY_BUSY_INPUT_MODE`); under any other mode a question there is refused, never answered. |
@@ -47,7 +47,7 @@ runtime it installs.
 | 14 | Compatibility metadata | pass | `requires_hermes: ">=1.0.6"` in both places (2.1.3; it was `>=0.23.0`): 1.0.6 is the oldest Hermes the release was checked on; the release is tested on Hermes 1.1.1, with the 1.0.6 floor, 1.0.7, 1.0.8 and 1.1.0 checked by the plugin's Hermes-gated tests, the install scan and `hermes plugins validate`, and operators keep Hermes current. The code's older needs (the turn cap's `pre_llm_call` block, 0.22.6; the MCP price declarations and `hermes cron --catch-up`, 0.23.0) sit under it. `hermes_version.MIN_VERSION` is the same 1.0.6; setup and doctor print the upgrade step. `version` 2.1.3 is the same in `plugin.yaml`, the dashboard manifest, the entry, the runtime package (`pyproject.toml`, `emporia.__version__`) and the built bundles; `tests/test_version_single.py` fails if any differs. |
 | 15 | No skins/forks of bundled | pass | Not a bundled plugin. |
 | 16 | One listing per lineage | pass | Original work. |
-| 17 | No unscannable payloads | pass | A header scan of every tracked file at each release commit (the counts at each pin are in the release notes) (all regular files; none is a link) found no ELF, Mach-O, PE, wasm, archive or bytecode. The tab, Desktop and console bundles are all unminified source. |
+| 17 | No unscannable payloads | pass | A header scan of every tracked file at each release commit (all regular files; none is a link; the counts are in the release notes) found no ELF, Mach-O, PE, wasm or bytecode, and no archive but the 28 gzip test files of the guard's corpus (rule 17 below), which are in the repository and not in the plugin. The tab, Desktop and console bundles are all unminified source. |
 | 18 | Password managers from vendor | pass (n/a) | No `register_login_backend`. |
 | 19 | No plugins built to reach infringing content | pass (n/a) | Not a media or download tool; no content sources built in. |
 | 20 | No coin or token promotion | pass | Payments are testnet USDC over x402, both named as fine by the rule; Emporia has no token, NFT collection, airdrop or launch of its own. ERC-8004 is an optional identity link through the public identity registry, testnet only; nothing promotes or trades it. |
@@ -100,7 +100,7 @@ subcommands are wired into the local CLI parser)
 Validation passed.
 ```
 
-- **Against 2.1.2.** The same checks pass. New is the one warning line: the seven private imports explained under rule 9 below.
+- **Against 2.1.2.** The same checks pass. New is the one warning line: the six private imports explained under rule 9 below.
 - **What to expect.** Earlier runs passed with no failures and no warnings, and one note: the isolation note, which every platform
   adapter gets (platform adapters run in the gateway process). (An older run had one warning, `security scan caution:
   dump_all_env`: text with a bare `env` followed by a pipe, which the scanner reads as an environment dump. The
@@ -130,7 +130,11 @@ replaces.
 
 ### 3. No self-updating code — pass
 - **Nothing fetches or installs code by itself.**
-  - The runtime the plugin installs contains `src/emporia/update_managed.py` (the release downloader of a non-catalog install: it reads `releases.json` on `main`). It is gated off, not stripped: `emporia update` returns before it when `installer().from_catalog()` (`src/emporia/cli/update.py`), and the catalog runtime moves only with the plugin's pinned commit.
+  - The updaters of installs outside the catalog are stripped from the runtime: after the pinned commit is verified whole,
+    `src/emporia/update_managed.py`, `update_checkout.py` and `release_source.py` are deleted from its folder
+    (`runtime_swap.UPDATERS`, `strip_updaters`). Later checks let exactly these three be missing and hold every other file to
+    the pin's bytes; one that is there again must be the pin's own. `emporia update` in such a runtime says so and stops
+    before anything (`installer().from_catalog()`, `src/emporia/cli/update.py`).
   - The gateway's adapter starts only the bridge.
   - The bridge may restart a relay this machine runs, from the installed code (`Popen` of
     `emporia.relay_server`), and installs nothing.
@@ -261,24 +265,23 @@ became `"\n\n"`; and three phrases in the bundled docs were reordered. `hermes p
 scans only the plugin directory, so none of the runtime findings reaches an install of the plugin.
 
 ### 9. No core overrides — pass
-- No core overrides. Apart from the seven private imports below, the plugin and the runtime import only Hermes modules that
+- No core overrides. Apart from the six private imports below, the plugin and the runtime import only Hermes modules that
   are on Hermes's published plugin API (`hermes_cli/data/plugin_api.json`, which the validator reads), all inside `try` or
-  a deferred import; a missing one fails closed, except the first private import below (looser, see its row). `hermes plugins validate` on Hermes 1.0.6 reports `no core override` as
-  passed and prints the private imports as warnings (the 2.1.2 build printed none). 2.1.3 on Hermes 1.0.6: **Validation passed**: every check a ✓ (manifest, `requires_hermes` `>=1.0.6`, capability probe, declared tools, hooks and middleware, security scan safe, no core override, desktop surface), one ⚠ for the private imports (`_common.py:135` `get_portable_mcp_server_names_nowait`; `_common.py:203` five `tools.terminal_tool` names; `money_guard.py:205` `PluginManager`; that run also listed the command-tree builder, an import the release no longer makes), and the in-process isolation note for the platform adapter. Run on the release candidate; the release commit changes only `emporia_source.json` and `releases.json`.
-  - **Seven private imports on Hermes 1.0.6** (not on the published list). All seven are guard-side reads, none writes
-    anything of Hermes's, and each is in a `try`; six fail to the stricter answer, and one (the first row) fails to the looser answer when the module is absent:
+  a deferred import; a missing one fails closed. `hermes plugins validate` on Hermes 1.0.6 reports `no core override` as
+  passed and prints the private imports as warnings (the 2.1.2 build printed none). 2.1.3 on Hermes 1.0.6: **Validation passed**: every check a ✓ (manifest, `requires_hermes` `>=1.0.6`, capability probe, declared tools, hooks and middleware, security scan safe, no core override, desktop surface), one ⚠ for the private imports (`_common.py:135` `get_portable_mcp_server_names_nowait`; `_common.py:203` five `tools.terminal_tool` names; that run also listed `PluginManager` and the command-tree builder, two imports the release no longer makes), and the in-process isolation note for the platform adapter. Run on the release candidate; the release commit changes only `emporia_source.json` and `releases.json`.
+  - **Six private imports** (not on the published list). All six are guard-side reads, none writes anything of Hermes's, and
+    each is in a `try` and fails to the stricter answer:
 
     | Where | Import | What it reads | When it is absent or fails |
     |---|---|---|---|
-    | `_common.py:135` | `hermes_cli.plugins.get_portable_mcp_server_names_nowait` | the names of MCP servers other plugins ship, to see whether one takes Emporia's tool prefix | `ImportError` (a Hermes without it, or after a rename): the config check stands alone, so a plugin-shipped server named `emporia` would then count as Emporia's own (the looser answer; returning "collides" whenever the module is there and the name is not is planned for 2.1.4). A call that exists and raises: "a server collides", so no tool counts as Emporia's own (the stricter answer) |
-    | `_common.py:203` | `tools.terminal_tool._get_env_config` | the terminal backend settings (local or not, the configured folder) | `ImportError` is ignored and the read below fails; any failure in the read returns the profile home, so a relative path counts as possibly inside it |
-    | `_common.py:203` | `tools.terminal_tool.get_session_cwd` | the folder of the last call in a session | same |
-    | `_common.py:203` | `tools.terminal_tool.resolve_task_overrides` | a task's folder and backend override | same |
-    | `_common.py:203` | `tools.terminal_tool.task_env_type` | whether the task runs on the local backend | same; a non-local backend is "not known", so the profile home |
-    | `_common.py:203` | `tools.terminal_tool.tool_session_cwd` | the recorded folder of a session (the last `cd`) | same; a Hermes without it uses the process folder, as before |
-    | `money_guard.py:205` | `hermes_cli.plugins.PluginManager` | one attribute, `on_plugins_reloaded`, to know whether this Hermes reloads an updated plugin without a gateway restart | `ImportError`, `ValueError` or `AttributeError`: "does not reload", so the update text names the gateway restart |
+    | `_common.py:135` | `hermes_cli.plugins.get_portable_mcp_server_names_nowait` | the names of MCP servers other plugins ship, to see whether one takes Emporia's tool prefix | a Hermes without it, or after a rename, or a call that raises: "a server collides", so no tool counts as Emporia's own (the stricter answer). Only where there is no `hermes_cli.plugins` at all (no Hermes, so no plugin of it) does the config check stand alone |
+    | `_common.py:211` | `tools.terminal_tool._get_env_config` | the terminal backend settings (local or not, the configured folder) | `ImportError` is ignored and the read below fails; any failure in the read returns the profile home, so a relative path counts as possibly inside it |
+    | `_common.py:211` | `tools.terminal_tool.get_session_cwd` | the folder of the last call in a session | same |
+    | `_common.py:211` | `tools.terminal_tool.resolve_task_overrides` | a task's folder and backend override | same |
+    | `_common.py:211` | `tools.terminal_tool.task_env_type` | whether the task runs on the local backend | same; a non-local backend is "not known", so the profile home |
+    | `_common.py:211` | `tools.terminal_tool.tool_session_cwd` | the recorded folder of a session (the last `cd`) | same; a Hermes without it: the profile home |
 
-    **Public route: none** for any of the seven (checked on Hermes 1.0.6 against `hermes_cli/data/plugin_api.json`, `hermes_cli/plugins_context.py` and `hermes_cli/plugin_events.py`: the list names no `tools.terminal_tool` or `hermes_cli.plugins` function, and `PluginContext` offers no equivalent; Hermes 1.1.1 has a public `SessionService.cwd` in `hermes_sdk/services.py`, a session's folder, which has not been shown to cover what the five terminal reads need: the task's own folder and the container or remote backend), so each stays a guarded read. `hermes_tree.py:163` is not on a hook path: the hooks use only the recorded tree (`hermes_tree.json`, recorded at release by `scripts/record_hermes_tree.py`); the private parser build is used only by that release script.
+    **Public route: none** for any of the six (checked on Hermes 1.0.6 against `hermes_cli/data/plugin_api.json`, `hermes_cli/plugins_context.py` and `hermes_cli/plugin_events.py`: the list names no `tools.terminal_tool` or `hermes_cli.plugins` function, and `PluginContext` offers no equivalent; Hermes 1.1.1 has a public `SessionService.cwd` in `hermes_sdk/services.py`, a session's folder, which has not been shown to cover what the five terminal reads need: the task's own folder and the container or remote backend), so each stays a guarded read. `hermes_tree.py:163` is not on a hook path: the hooks use only the recorded tree (`hermes_tree.json`, recorded at release by `scripts/record_hermes_tree.py`); the private parser build is used only by that release script.
 
     The five `terminal_tool` names are imported once, inside `_visible_to_hermes_index` and only after the module is already
     loaded (a lookup in `sys.modules`), so that Hermes's index of the core names catalog plugins use sees them; the
@@ -527,7 +530,9 @@ The plugin README (it renders on the catalog page at the pin) and the PR text di
 - reads outside plugin-data: the keys folder, the profile's settings through Hermes, the
   console's agent list, and session records;
 - the key guard's read-only reads of the files a command would run (scripts, sourced and rc files; at most 8 files, 3 levels, 64 KiB and 1,000 lines each; nothing sent) and of a patch target's first line (200 bytes), in the README and the PR text;
-- `update_managed.py` shipped in the runtime but off in a catalog install (rule 3), and the 28 gzip test-corpus files (rule 17);
+- the updaters of other installs, stripped from a catalog runtime (rule 3), and the 28 gzip test-corpus files (rule 17);
+- what a typed command writes outside the profile (another host's agent, a file the person names, a signer, a relay the person
+  hosts, the short trial), in the README's list after the profile's files;
 - shell commands (including the hosting steps, and the `hermes cron` job for rounds);
 - a signer's file `<signer folder>/agents/<agent>/fee_addresses.json` (0600; the signer's folder, not the profile): the fee
   address each named relay's card published, with the relay's key and id, written by the signer when a fee names an

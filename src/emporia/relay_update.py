@@ -354,7 +354,7 @@ class ServiceBackend:
 
     def restore_code(self) -> bool:
         c = self.c
-        rc, _ = c.io.run(["git", "-C", str(self.repo), "checkout", "--quiet", "--detach", c.old])
+        rc, _ = c.io.run(["git", "-C", str(self.repo), "checkout", "--quiet", "--force", "--detach", c.old])      # a checkout cut off half way left files of both
         if rc == 0:
             rc, _ = c.io.run(["uv", "sync", "--frozen", "--no-dev", "--extra", "x402", "--extra", "relay"], cwd=self.repo)
         c.code_changed = rc != 0
@@ -671,7 +671,8 @@ def _update(o: Options, io: IO, heard: Interrupts) -> int:
         shrank", and once the log grows past what it kept, "will not prove one grew from the other", every day, until
         a restore starts a new log with a signed hand-over (a later release). Step 8 is the last step a rollback from
         loses no signed state."""
-        heard.off = c.going_back = True          # nothing interrupts the way back, and it is begun once
+        c.going_back = True                      # begun once, and nothing interrupts it
+        heard.stop_hearing()
         say(f"!!! {reason}")
         say("   rolling back by itself")
         be.stop()
@@ -897,6 +898,15 @@ class Interrupts:
         self.heard = True
         if not self.busy:
             raise KeyboardInterrupt
+
+    def stop_hearing(self) -> None:
+        """From here on a Ctrl-C or a closed terminal reaches neither this program nor the commands it starts (a child keeps an
+        ignored signal ignored). `signals` puts the caller's own handlers back at the end."""
+        self.off = True
+        for name in ("SIGINT", "SIGHUP"):
+            sig = getattr(signal, name, None)
+            if sig and signal.getsignal(sig) is self:
+                signal.signal(sig, signal.SIG_IGN)
 
     def run(self, argv, cwd=None):
         self.busy = True

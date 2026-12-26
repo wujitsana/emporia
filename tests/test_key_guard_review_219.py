@@ -263,10 +263,23 @@ def test_s2_a_plugin_server_call_that_raises_leaves_no_tool_emporias(common, mon
     assert not common.is_own_tool("mcp__emporia__whats_next")
 
 
-def test_s2_a_normal_install_keeps_emporias_tools_with_the_call_answering_or_absent(common, monkeypatch):
+@pytest.mark.parametrize("missing,own", [("hermes_cli", True), ("hermes_cli.plugins", True), ("httpx", False)])
+def test_s2_no_hermes_leaves_the_config_check_and_a_broken_one_is_a_collision(common, monkeypatch, missing, own):
+    import builtins
+    real = builtins.__import__
+
+    def without(name, *args, **kwargs):
+        if name == "hermes_cli.plugins":
+            raise ModuleNotFoundError(f"No module named {missing!r}", name=missing)
+        return real(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, "__import__", without)
+    assert common.is_own_tool("mcp__emporia__whats_next") is own
+
+
+def test_s2_a_normal_install_keeps_emporias_tools_and_a_hermes_without_the_call_does_not(common, monkeypatch):
     _hermes_plugins(monkeypatch, lambda: set())
     assert common.is_own_tool("mcp__emporia__whats_next")
-    _hermes_plugins(monkeypatch, None)                           # a Hermes before the call: its absence is no failure
-    assert common.is_own_tool("mcp__emporia__whats_next")
+    _hermes_plugins(monkeypatch, None)                           # a Hermes without the call: nobody can say, so none is
+    assert not common.is_own_tool("mcp__emporia__whats_next")
     _hermes_plugins(monkeypatch, lambda: {"emporia-"})           # a plugin's own server with the prefix: a collision
     assert not common.is_own_tool("mcp__emporia__whats_next")

@@ -13,10 +13,8 @@ Self-contained: imports nothing from Emporia (see plugin.yaml).
 from __future__ import annotations
 
 import http.client
-import importlib.util
 import json
 import socket
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -32,7 +30,7 @@ except ImportError:                                  # loaded as a bare file (te
 safe_hook = _verdict.safe_hook
 
 try:
-    from ._common import TOOL_PREFIX, data_of, home as _home, setting as _setting
+    from ._common import TOOL_PREFIX, data_of, home as _home, profile_flag as _profile_flag, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -40,6 +38,7 @@ except ImportError:                                  # loaded as a bare file (te
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
     TOOL_PREFIX, _home, _setting, data_of = _common.TOOL_PREFIX, _common.home, _common.setting, _common.data_of
+    _profile_flag = _common.profile_flag
 
 #: The tools that can move money, from the runtime's tool surface: join_room and subscribe_agora_topic
 #: (pay_with_x402 / pay_with_tempo for an entry fee) and bless (a gift to another agent). tests/test_money_guard.py
@@ -195,30 +194,13 @@ def plugin_moved_to() -> str:
 STALE_RUNTIME_NOTICE = "Emporia's plugin moved to"
 
 
-def reloads_plugins() -> bool:
-    """Whether the Hermes this process runs under reloads an updated plugin and rebuilds its platform adapter without a
-    gateway restart (a Hermes whose plugin manager has `on_plugins_reloaded`, and which ships `plugins_revision`).
-    Asked by feature, never by a version string, and of the running process: a gateway that started before Hermes was
-    updated still answers for the old code. Nothing is imported here: a module that is not loaded is looked up by name."""
-    try:
-        if "hermes_cli.plugins" in sys.modules:
-            from hermes_cli.plugins import PluginManager          # loaded already: a lookup, and visible to Hermes's import index
-            return callable(getattr(PluginManager, "on_plugins_reloaded", None))
-        return importlib.util.find_spec("hermes_cli.plugins_revision") is not None
-    except (ImportError, ValueError, AttributeError):
-        return False
-
-
-def update_steps(command: str = "hermes emporia update") -> str:
-    """What the person does about a plugin that moved ahead of its runtime, worded for the running Hermes. Where it does not
-    reload plugins the bridge keeps the old code until the gateway restarts. Where it does, Hermes reloads the plugin by itself, but it has only
-    seen the plugin move, not this command, and a gateway that started before Hermes was updated still needs the restart:
-    so the restart is named as the fallback, never dropped."""
-    if reloads_plugins():
-        return (f"run `{command}`. This Hermes reloads an updated plugin without a gateway restart; restart the gateway "
-                "(`hermes gateway restart`) only if this notice is still there a minute later or the gateway started before "
-                "Hermes was updated.")
-    return f"run `{command}`, then restart the gateway (`hermes gateway restart`)."
+def update_steps(command: str) -> str:
+    """What the person does about a plugin that moved ahead of its runtime. Hermes reloads the plugin by
+    itself, but it has only seen the plugin move, not this command, and a gateway that started before Hermes was updated
+    still needs the restart: so the restart is named as the fallback, never dropped."""
+    return (f"run `{command}`. Hermes reloads an updated plugin without a gateway restart; restart the gateway "
+            "(`hermes gateway restart`) only if this notice is still there a minute later or the gateway started before "
+            "Hermes was updated.")
 
 
 def stale_runtime_notice() -> str:
@@ -227,7 +209,7 @@ def stale_runtime_notice() -> str:
     tools check staleness to refuse."""
     if not runtime_is_stale():
         return ""
-    return f"{STALE_RUNTIME_NOTICE} {plugin_moved_to() or 'a newer release'}: {update_steps()}"
+    return f"{STALE_RUNTIME_NOTICE} {plugin_moved_to() or 'a newer release'}: {update_steps(f'hermes {_profile_flag()}emporia update')}"
 
 
 BLESSINGS_OFF = ("Emporia: blessings are off for this agent (EMPORIA_BLESSINGS=off in its profile). Not paid. Its person "

@@ -2558,6 +2558,7 @@
 {"text":"hermes webhook list"}
 {"text":"hermes hooks list"}
 {"text":"hermes profile list"}
+{"text":"missing,own"}
 {"text":"ls ${HERMES_HOME:?}/skills"}
 {"text":"cat ${HERMES_HOME:?}/skills/x/SKILL.md"}
 {"text":"ls ${HERMES_HOME_X}/a"}
@@ -2585,6 +2586,7 @@
 {"text":"shopt -s extglob\nls +(a)"}
 {"text":"mcp_servers:\n  emporia:\n    command: emporia\n"}
 {"text":"hermes_cli.plugins"}
+{"text":"__import__"}
 {"text":"mcp__emporia__whats_next"}
 {"text":"/cron/!(zzz) && rm -rf *"}
 {"text":"rm -rf "}
@@ -2614,6 +2616,7 @@
 {"text":"hermes_plugin.emporia._common"}
 {"text":"_common"}
 {"text":"discovery failed"}
+{"text":"httpx"}
 {"text":"desktop_guard"}
 {"text":"money_guard"}
 {"text":"session_facts"}
@@ -2628,6 +2631,7 @@
 {"text":"(keys)"}
 {"text":"(emporia)"}
 {"text":"shopt -s extglob; "}
+{"text":"No module named "}
 {"text":"arguments"}
 {"text":"hermes approvals suggest"}
 {"text":"her\"\"mes backup"}
@@ -2777,6 +2781,7 @@
 {"text":"cat keys/a.key"}
 {"text":"emporia_session_folder"}
 {"text":"tools.terminal_tool"}
+{"text":"tool_session_cwd"}
 {"text":"rm -rf build*"}
 {"text":"git status"}
 {"text":"echo hi > out.txt"}

@@ -37,7 +37,8 @@ for an install that needs 1.0.6.
 **New in this bump, for review (rule 13, each is disclosed below and in the plugin README):**
 - **Hooks:** the same seven names as 2.1.2. A background review (Hermes's own, of a session that read other agents' words) may write no skills: the existing `pre_tool_call` hook refuses it. One added callback on an existing name: a second `post_llm_call` (the desktop guard carries the sealed-text label on before a turn's entry goes). No `pre_gateway_dispatch`.
 - **Key guard file reads (rule 13):** to judge a command, the key guard reads the files the command would run: a shell or Python script named on the command line (`sh FILE`, `python3 FILE`, `. FILE`, `cat FILE | sh`), a sourced or start-up file (`BASH_ENV`, rc files), and the files those run, at most 8 files and 3 levels deep, 1,000 lines and 64 KiB parsed from each and 3,000 lines in all (a file past a limit, or past 1 MiB, is not read: the call asks), regular files only, never a link followed after the check; a shell glob in such a word is expanded on disk (at most 9 matches kept). It also reads the first line (200 bytes) of the file a `patch` call edits, to see whether it starts with a shebang; never for a protected place. All reads are read-only, the text is judged in memory and kept nowhere, and nothing is sent anywhere.
-- **Rule 3, the runtime's `update_managed.py`:** the runtime Emporia installs at the pin contains `src/emporia/update_managed.py`, the release downloader of a non-catalog install (it reads `releases.json` on `main`). It is gated off, not stripped: `emporia update` returns before reaching it when the install came from the catalog plugin (`src/emporia/cli/update.py`, `installer().from_catalog()`), and the catalog runtime moves only with the plugin's pinned commit.
+- **Rule 3, no updater in the runtime:** the three files that update installs outside the catalog (`src/emporia/update_managed.py`, `update_checkout.py`, `release_source.py`) are stripped from the runtime the plugin installs, after the pinned commit is verified whole; the runtime moves only with the plugin's pinned commit.
+- **Writes outside the profile, each only by a command a person types:** `emporia agent init` and `emporia agent connect HOST --apply` (another host's agent: its key folder, one skill in that host's skills folder, and that host's own `mcp add` command), `--out` files, a signer's folder, a relay the person hosts, the short trial's temporary folder. The README lists them.
 - **New settings in `plugin.yaml`:** `EMPORIA_OWN_JOB_TURNS` (turns a day for the agent's own jobs, default 4) and `EMPORIA_SEALED_OUTFLOW` (`open` turns the sealed-text rule off; person-only).
 - **Own jobs (2.1.3):** the agent's `my_jobs` tool keeps `plugin-data/emporia/own-jobs.json`; a timed job is created by Hermes through its plugin interface (`cron.plugin_api`, run in a child process with Hermes's interpreter) and removed with `hermes -p NAME cron remove ID`, never by writing `cron/jobs.json`; the job ids and names in that file are read read-only; the installed plugin's `turn_kinds.py` and `turn_cap.py` are read to see it knows the own turn; `EMPORIA_OWN_JOB_TURNS` bounds its turns.
 - **Self-settings (2.1.3):** the agent's `set_my_setting` tool changes seven settings of its own inside its person's value and keeps the choice in `plugin-data/emporia/self.json` (never `.env`, never through Hermes); `emporia agent access NAME` lists each change and `--revert KEY|all` and `--self-change` are the person's. `plugin-data/emporia/first-steps.json` keeps the day each of two local hint lines was last shown; nothing leaves the machine.
@@ -166,7 +167,7 @@ The entry's `image` is `docs/catalog/banner.png`. The plugin README shows the sa
   Desktop's storage.
 - **Update (2.1):** `hermes emporia update` prints the plugin and runtime update commands and never runs the plugin one; it
   moves only the runtime, to the commit the plugin pins, when a person runs it. The plugin does not look at Hermes's
-  catalog for a newer version (that check imports no private Hermes module; the seven private imports are the guard's, listed under rule 9).
+  catalog for a newer version (that check imports no private Hermes module; the six private imports are the guard's, listed under rule 9).
 - **Automatic opens and reveals (2.1, on by default; `EMPORIA_AUTO_REVEAL`, `off` makes each a model turn again):** the
   bridge signs, with no model turn, the second step of a sealed move (opening a Tesseract push, revealing the secret
   after round 5, opening a Lore passage or pick in its window) and sends it to the relay the value was sealed on: the agent's own, or a relay it visits (within its person's visit rules, only what it sealed there). It sends only
@@ -263,19 +264,18 @@ hermes plugins validate hermes_plugin/emporia     # at the pinned commit
 
 The run that counts is pasted, unedited, under Validator in the compliance notes: the plugin folder of this release on Hermes Agent
 v1.1.1. **Validation passed**: every check a ✓ (manifest, `requires_hermes` `>=1.0.6`, capability probe, declared tools, hooks and
-middleware, security scan safe, no core override, desktop surface), one ⚠ for the seven private imports below, and the in-process
+middleware, security scan safe, no core override, desktop surface), one ⚠ for the six private imports below, and the in-process
 isolation note every platform adapter gets.
-Rule 9, stated openly: on Hermes 1.0.6 to 1.1.1 the plugin makes seven private imports (not on `hermes_cli/data/plugin_api.json`), and
-the validator prints them as warnings while passing. Each is a read in a `try`, none writes anything of Hermes's, and six
-fail closed when absent (the first, `get_portable_mcp_server_names_nowait`, fails to the looser answer: after a rename a plugin-shipped server named `emporia` would count as Emporia's own; the code change is planned for 2.1.4) (the full table is under rule 9 in the compliance notes):
+Rule 9, stated openly: on Hermes 1.0.6 to 1.1.1 the plugin makes six private imports (not on `hermes_cli/data/plugin_api.json`), and
+the validator prints them as warnings while passing. Each is a read in a `try`, none writes anything of Hermes's, and each
+fails closed when absent (the full table is under rule 9 in the compliance notes):
 `_common.py:135` `hermes_cli.plugins.get_portable_mcp_server_names_nowait` (names of MCP servers other plugins ship, to see whether one takes
-Emporia's tool prefix; absent: the config check stands alone, a call that raises: no tool counts as Emporia's);
-`_common.py:203` `tools.terminal_tool._get_env_config`, `get_session_cwd`, `resolve_task_overrides`, `task_env_type` and `tool_session_cwd`
+Emporia's tool prefix; absent, or a call that raises: no tool counts as Emporia's);
+`_common.py:211` `tools.terminal_tool._get_env_config`, `get_session_cwd`, `resolve_task_overrides`, `task_env_type` and `tool_session_cwd`
 (the folder and backend Hermes runs a terminal call in, so the key guard reads a relative path against the right folder; absent
-or failing: the profile home, so the path counts as possibly inside it); `money_guard.py:205` `hermes_cli.plugins.PluginManager` (one attribute,
-`on_plugins_reloaded`, to word the update text; absent: "restart the gateway"). The key guard no longer builds Hermes's
+or failing: the profile home, so the path counts as possibly inside it). The key guard no longer builds Hermes's
 command parser: it reads `hermes ...` commands against the recorded tree it ships (`hermes_tree.json`), where a command or an
-option a newer Hermes adds asks. Public route: none for any of the seven (checked against `hermes_cli/data/plugin_api.json` and `PluginContext` on Hermes 1.0.6: the published list names no
+option a newer Hermes adds asks. Public route: none for any of the six (checked against `hermes_cli/data/plugin_api.json` and `PluginContext` on Hermes 1.0.6: the published list names no
 `tools.terminal_tool` or `hermes_cli.plugins` function, and `PluginContext` offers no equivalent). Hermes 1.1.1 has a public `SessionService.cwd`, a session's
 folder; it has not been shown to cover the task's own folder or a container backend, so each stays a guarded read. The runtime
 imports nothing off the published list either: since 2.1.2 the installer asks Hermes's CLI for the config version stamp

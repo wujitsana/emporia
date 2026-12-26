@@ -54,16 +54,16 @@ def test_screenshots_are_raw_github_urls_pinned_to_the_entrys_sha():
 
 def test_the_pr_explains_rule_3_and_names_every_private_import_the_plugin_makes():
     """The plugin makes private Hermes imports (not on `plugin_api.json`) and the PR says so, each by name: the one
-    from `hermes_cli.plugins`, the five from `tools.terminal_tool` and `PluginManager`. The command-tree builder
+    from `hermes_cli.plugins` and the five from `tools.terminal_tool`. The command-tree builder
     (`hermes_cli.main._build_cli_parser`) is no longer one: no plugin file names it.
     Each name must also be a real import in the plugin, so the list cannot drift from the code."""
     pr = (REPO / "docs" / "catalog" / "PR.md").read_text()
     assert "## Why the runtime is not a self-updater" in pr
-    private = {"hermes_cli.plugins": ("get_portable_mcp_server_names_nowait", "PluginManager"),
+    private = {"hermes_cli.plugins": ("get_portable_mcp_server_names_nowait",),
                "tools.terminal_tool": ("_get_env_config", "get_session_cwd", "resolve_task_overrides", "task_env_type",
                                        "tool_session_cwd")}
     code = "\n".join(p.read_text() for p in sorted(PLUGIN.glob("*.py")))
-    assert "seven private imports" in pr and sum(len(v) for v in private.values()) == 7
+    assert "six private imports" in pr and sum(len(v) for v in private.values()) == 6
     for module, names in private.items():
         assert module in pr, module
         for name in names:

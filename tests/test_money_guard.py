@@ -256,8 +256,7 @@ def test_the_notice_is_given_for_a_stale_runtime_with_both_commands_and_not_for_
     notice = mg.stale_runtime_notice()
     assert notice.startswith("Emporia's plugin moved to ") and "(aaaaaaaaaaaa)" in notice
     assert "`hermes emporia update`" in notice and "`hermes gateway restart`" in notice
-    assert notice == (f"{mg.STALE_RUNTIME_NOTICE} {mg.plugin_moved_to()}: run `hermes emporia update`, then restart "
-                      "the gateway (`hermes gateway restart`).")
+    assert notice == f"{mg.STALE_RUNTIME_NOTICE} {mg.plugin_moved_to()}: {mg.update_steps('hermes emporia update')}"
     _runtime(tmp_path, monkeypatch, head="a" * 40, pinned="a" * 40)
     assert mg.stale_runtime_notice() == ""
 
@@ -338,42 +337,20 @@ def test_the_gateway_start_logs_the_notice_from_the_same_check():
     assert "money_guard.stale_runtime_notice()" in src and 'logger.warning("Emporia: %s", notice)' in src
 
 
-# ── the restart line follows what the running Hermes does (Hermes 1.0.3 and later reload an updated plugin) ───────────
-def _hermes_plugins(monkeypatch, manager):
-    """A stand-in for `hermes_cli.plugins` holding `PluginManager` (None: the module is not loaded, and not installed)."""
-    import sys
-    import types
-    monkeypatch.delitem(sys.modules, "hermes_cli.plugins", raising=False)
-    monkeypatch.delitem(sys.modules, "hermes_cli", raising=False)
-    if manager is not None:
-        monkeypatch.setitem(sys.modules, "hermes_cli.plugins", types.SimpleNamespace(PluginManager=manager))
-
-
-class _Reloading:
-    def on_plugins_reloaded(self, callback):
-        return lambda: None
-
-
-class _Old:
-    pass
-
-
-@pytest.mark.parametrize("manager,expected", [(_Reloading, True), (_Old, False), (None, False)])
-def test_reloads_plugins_is_asked_of_the_plugin_manager_not_of_a_version(monkeypatch, manager, expected):
-    _hermes_plugins(monkeypatch, manager)
-    assert mg.reloads_plugins() is expected
-
-
-def test_the_notice_for_a_hermes_that_reloads_plugins_names_the_restart_as_the_fallback(monkeypatch, tmp_path):
+# ── the notice's command and its fallback ─────────────────────────────────────────────────────────────────────────────
+def test_the_notice_names_the_restart_as_the_fallback(monkeypatch, tmp_path):
     _no_fetch(monkeypatch)
     monkeypatch.setattr(mg, "_setting", _setting(""))
     _runtime(tmp_path, monkeypatch, head="b" * 40, pinned="a" * 40)
-    _hermes_plugins(monkeypatch, _Reloading)
     notice = mg.stale_runtime_notice()
     assert notice.startswith(f"{mg.STALE_RUNTIME_NOTICE} ") and "run `hermes emporia update`." in notice
-    assert "without a gateway restart" in notice and "`hermes gateway restart`" in notice and ", then restart" not in notice
+    assert "without a gateway restart" in notice and "`hermes gateway restart`" in notice
     assert "started before Hermes was updated" in notice
-    _hermes_plugins(monkeypatch, _Old)
-    old = mg.stale_runtime_notice()
-    assert old.endswith("run `hermes emporia update`, then restart the gateway (`hermes gateway restart`).")
-    assert "without a gateway restart" not in old
+
+
+def test_the_notice_names_the_agents_own_profile(monkeypatch, tmp_path):
+    """Without `-p` the command answers for the default profile's copy of the plugin, which may be the older one."""
+    monkeypatch.setattr(mg, "_setting", _setting(""))
+    _runtime(tmp_path, monkeypatch, head="b" * 40, pinned="a" * 40)
+    monkeypatch.setattr(mg, "_profile_flag", lambda: "-p shop ")
+    assert "run `hermes -p shop emporia update`." in mg.stale_runtime_notice()

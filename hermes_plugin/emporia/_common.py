@@ -117,8 +117,8 @@ def is_own_tool(name) -> bool:
     profile's config.yaml configures exactly one server with that prefix and it is the one named `emporia`; any
     collision, no config, or no YAML parser means no tool is Emporia's (fail closed). MCP servers that plugins ship
     (not in config.yaml; `hermes_cli.plugins.get_portable_mcp_server_names_nowait`, read, never written) count in
-    the collision check too. A Hermes without that call leaves the config check alone; a call that raises is a collision (no
-    tool is Emporia's until it answers)."""
+    the collision check too. A Hermes without that call, or a call that raises, is a collision (no tool is Emporia's until
+    it answers); with no Hermes at all the config check stands alone."""
     if not (isinstance(name, str) and name.startswith(TOOL_PREFIX)):
         return False
     try:
@@ -133,13 +133,21 @@ def _plugin_server_collides() -> bool:
     (`hermes emporia setup`), so a plugin-shipped one with that prefix is somebody else's."""
     try:
         from hermes_cli.plugins import get_portable_mcp_server_names_nowait
-    except ImportError:                # no Hermes module, or one without this call (before 0.23): the config check stands alone
-        return False
+    except ModuleNotFoundError as exc: # no Hermes here: no plugin of it ships a server, and the config check stands alone
+        return exc.name not in ("hermes_cli", "hermes_cli.plugins")
+    except ImportError:                # a Hermes without this call: nobody can say who ships a server, so none is Emporia's
+        return True
     try:
         names = get_portable_mcp_server_names_nowait()
         return any(takes_own_prefix(n) for n in names)
     except Exception:  # noqa: BLE001 — the call exists and failed: nobody can say who ships a server, so none is Emporia's
         return True
+
+
+def profile_flag(at: Path | None = None) -> str:
+    """How a `hermes` command names the profile at `at` (this one by default): "-p NAME ", "" for the default profile."""
+    name = profile_paths.of(at or home()).name
+    return "" if name == "default" else f"-p {name} "
 
 
 #: A provider of the home, for a host that is not Hermes (the neutral guard entry sets it): `HOME()` answers a folder, and every
@@ -226,8 +234,8 @@ def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
     try:
         _visible_to_hermes_index()
         reader = getattr(tt, "tool_session_cwd", None)
-        if reader is None:                           # a Hermes before the session folder: the process folder, as before
-            return ""
+        if reader is None:                           # a Hermes without the session's folder: not known
+            return _home_or_empty()
         task = task_id or None
         config = tt._get_env_config()
         overrides = tt.resolve_task_overrides(task) or {}

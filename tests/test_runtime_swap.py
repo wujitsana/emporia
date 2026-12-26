@@ -105,6 +105,16 @@ def test_settle_rolls_back_when_the_new_runtime_fails_its_health_check(tmp_path)
     assert "went back to 2.1.2" in rs.notice(rs.read_state(tmp_path))
 
 
+def test_a_rollback_the_person_asked_for_is_not_called_a_failed_check(tmp_path):
+    _live(tmp_path)
+    _folder(tmp_path, B, "2.1.3")
+    rs.swap(tmp_path, B, say=lambda m: None)
+    rs.settle(tmp_path, health=lambda: (True, ""), say=lambda m: None)
+    assert rs.rollback(tmp_path, rs.ASKED, say=lambda m: None)
+    line = rs.notice(rs.read_state(tmp_path))
+    assert "went back to 2.1.2" in line and "as you asked" in line and "check" not in line
+
+
 def test_settle_records_the_repairs_and_a_failing_repair_never_rolls_back(tmp_path):
     _live(tmp_path)
     _folder(tmp_path, B, "2.1.3")
@@ -115,7 +125,7 @@ def test_settle_records_the_repairs_and_a_failing_repair_never_rolls_back(tmp_pa
     last = rs.settle(tmp_path, health=lambda: (True, ""), repairs=repairs, say=lambda m: None)
     assert last["result"] == "updated" and os.readlink(tmp_path / "runtime") == "runtime-" + B[:12]
     line = rs.notice(rs.read_state(tmp_path))
-    assert line.startswith("Emporia updated to 2.1.3 (from 2.1.2)") and line.endswith("Nothing to do.")
+    assert line.startswith("Emporia updated to 2.1.3 (from 2.1.2)") and line.endswith("pin.")
 
 
 def test_the_notice_is_one_fixed_line_shown_once_and_names_a_step_that_is_the_persons(tmp_path):

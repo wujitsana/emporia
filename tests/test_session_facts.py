@@ -180,8 +180,8 @@ class Marks:
     def allowed(self):
         return self.allow
 
-    def is_marked(self, session_id=""):
-        return session_id in self.marked
+    def is_marked(self, session_id="", task_id=""):
+        return session_id in self.marked or task_id in self.marked
 
 
 def test_a_review_of_a_persons_session_that_read_relay_content_writes_no_skill_unless_opted_out(monkeypatch):
@@ -192,6 +192,13 @@ def test_a_review_of_a_persons_session_that_read_relay_content_writes_no_skill_u
     assert call("memory", ids) is None                    # Hermes's own approval holds this one
     monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks(marked={"s1"}, allow=True))
     assert call("skill_manage", ids) is None
+
+
+def test_a_review_known_only_by_its_task_is_held_to_the_mark_too(monkeypatch):
+    ids = turn("cli", Ctx(None, ""))
+    sf.bind(Ctx(None, "background_review"))
+    monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks(marked={"t-marked"}))
+    assert call("skill_manage", {**ids, "task_id": "t-marked"}) == {"action": "block", "message": sf.REVIEW_READ}
 
 
 def test_the_rule_is_the_reviews_only_and_leaves_an_ordinary_persons_session_alone(monkeypatch):

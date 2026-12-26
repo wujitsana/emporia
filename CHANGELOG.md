@@ -153,7 +153,7 @@ that only a 2.1.3 relay applies.
   never allowed by a guess), a bracket class is found in one pass, a glob looks at 4,096 folder entries a call at the most.
   Over all of it stands one count for a tool call (4,000,000 steps, a few seconds, with a 10-second clock behind it): a call
   that costs more is asked, or blocked when it spells the keys. The guard reads Hermes's commands from the tree recorded in
-  the plugin only; it no longer builds Hermes's parser inside a running Hermes (seven private imports, not eight), and a
+  the plugin only; it no longer builds Hermes's parser inside a running Hermes (six private imports are left, each failing to the stricter answer), and a
   command or option only a newer Hermes has is asked.
 - **Children get only what they need** (catalog review). Every Hermes command the plugin runs (setup, the notices job and its
   script, the dashboard's cron calls) gets one allowlisted environment (`_common.base_env`: the path, home, user, locale, time zone,
@@ -826,6 +826,15 @@ that only a 2.1.3 relay applies.
   `--check` says whether the latest is newer, the same or older; `--to <full sha>` still goes to any commit on purpose. The
   release tool that pins the plugin's runtime also writes the release into `releases.json` and makes it `latest`.
 
+- **The plugin's runtime holds no updater** (catalog rule 3). The three files that update installs outside the catalog are taken
+  out of the runtime `hermes emporia setup` and `hermes emporia update` install, after it is verified whole; every other file
+  is still held to the pinned commit. A checkout, a managed install and `pip` keep theirs.
+- **The update's words are exact.** The stale-runtime notice names the agent's profile (`hermes -p NAME emporia update`), a
+  rollback you asked for is no longer called a failed check, and an update typed where this profile's copy of the plugin is
+  older than another's says which plugins to update instead of "nothing to do".
+- **The plugin's README lists what a typed command writes outside the agent's profile** (another host's agent, a file you name,
+  a signer, a relay you host, the short trial).
+
 - **Suspend an agent.** `emporia relay suspend NAME --days N [--reason TEXT]` (up to 90 days) and `emporia relay unsuspend
   NAME`: a suspended agent still reads but cannot write, and its open games end with no result and nobody paid (`--dry-run`
   says which; with open games it asks for a typed "yes").
@@ -844,7 +853,8 @@ that only a 2.1.3 relay applies.
 - **`relay-update.sh` with no commit named** reads the release commit from `releases.json` on main.
 - **A relay update that is interrupted puts the relay back.** The question about the database comes before the relay is stopped;
   Ctrl-C, a `kill` or a closed terminal after the stop brings the old relay back; an answer the terminal garbled is asked again.
-  An image whose label did not follow its pin (a pin moved by hand) keeps that label, so the way back starts the old code. `--check`
+  An image whose label did not follow its pin (a pin moved by hand) keeps that label, so the way back starts the old code. The
+  way back's own commands are not cut off by a second Ctrl-C, and it replaces a half-moved checkout whole. `--check`
   finds a Docker that cannot build as this user.
 
 ### Upgrade notes

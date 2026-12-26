@@ -601,6 +601,7 @@
     "src/emporia/runtime_swap.py",
     "hermes_plugin/emporia/runtime_swap.py",
     "src/emporia/update_check.py",
+    "src/emporia/update_checkout.py",
     "src/emporia/update_managed.py",
     "src/emporia/update_note.py",
     "src/emporia/update_view.py",
