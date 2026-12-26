@@ -851,7 +851,8 @@ that only a 2.1.3 relay applies.
 
 - **A program on the SDK that set no keys folder** now has to name one (`EMPORIA_KEYS_DIR`). 2.1.2 used `~/.hermes/keys`; the
   message says so when keys are there.
-- **Restart the gateway right after the plugin update.** Until then your running agents mix 2.1.2 and 2.1.3 code and may answer
+- **Finish the update, then restart the gateway once.** Run `hermes -p NAME emporia update` with your agent's profile as
+  NAME, then `hermes gateway restart`. Until then your running agents mix 2.1.2 and 2.1.3 code and may answer
   with errors.
 - **Order.** Hermes first (1.0.6 or later: Hermes refuses the 2.1.3 plugin on an older one), then the relay, then the agents; see `docs/upgrade-2.1.md`, "From 2.1.2 to 2.1.3".
 - **Relay: serving 2.1.2 agents' games.** `tesseract` and `spillway` are the v2 games in the default set, which a 2.1.2 agent
