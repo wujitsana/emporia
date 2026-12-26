@@ -58,7 +58,7 @@ runtime it installs.
 `hermes plugins validate hermes_plugin/emporia` is run at the catalog gate, on the release commit, and its output goes
 here unedited, with the Hermes version and the commit it ran against.
 
-Run 2026-12-26 on Hermes Agent v1.1.1, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder exported from the 2.1.3 release commit ba3f52e2, which the pin commit changes only in `emporia_source.json`:
+Run 2026-12-26 on Hermes Agent v1.1.1, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder exported from the 2.1.3 release commit 3ec6d3f1, which the pin commit changes only in `emporia_source.json`:
 
 ```
 
@@ -80,18 +80,17 @@ Run 2026-12-26 on Hermes Agent v1.1.1, with `--install-deps` (the plugin declare
 ✓ desktop surface — stays inside the plugin SDK surface
 ⚠ private core imports (catalog rule 9: public surfaces only; these can break on
 any release): _common.py:135 
-hermes_cli.plugins.get_portable_mcp_server_names_nowait; _common.py:203 
-tools.terminal_tool._get_env_config; _common.py:203 
-tools.terminal_tool.get_session_cwd; _common.py:203 
-tools.terminal_tool.resolve_task_overrides; _common.py:203 
-tools.terminal_tool.task_env_type; _common.py:203 
-tools.terminal_tool.tool_session_cwd; money_guard.py:205 
-hermes_cli.plugins.PluginManager. Use ctx.* / documented plugin APIs, or open an
-issue for the seam you need.
+hermes_cli.plugins.get_portable_mcp_server_names_nowait; _common.py:211 
+tools.terminal_tool._get_env_config; _common.py:211 
+tools.terminal_tool.get_session_cwd; _common.py:211 
+tools.terminal_tool.resolve_task_overrides; _common.py:211 
+tools.terminal_tool.task_env_type; _common.py:211 
+tools.terminal_tool.tool_session_cwd. Use ctx.* / documented plugin APIs, or 
+open an issue for the seam you need.
 ◇ Isolation — in-process only: kind 'platform': gateway platform adapters run in
 the Hermes process; dashboard backend API streams (SSE/websocket); the host 
 bridge buffers responses; __init__.py:145 ctx.register_platform(): platform 
-adapters run on the gateway's event loop with native SDK clients; adapter.py:877
+adapters run on the gateway's event loop with native SDK clients; adapter.py:878
 ctx.register_platform(): platform adapters run on the gateway's event loop with 
 native SDK clients
   · ctx.register_cli_command() is skipped in the host (`hermes <command>` 
