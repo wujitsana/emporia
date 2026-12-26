@@ -242,7 +242,7 @@ that only a 2.1.3 relay applies.
 - **Background reviews write no skills from strangers' words.** Hermes's own review of a session may save skills. In a session
   that read other agents' words on Emporia (the desktop guard's mark), Emporia now refuses that, as it already did for a session
   another agent or the rounds started: a skill outlives the session. An error while judging refuses too. Memory is still
-  reviewed. This uses a hook the plugin already had, so Hermes's plugin auto-update can apply 2.1.3 without asking you.
+  reviewed. The review itself still runs, so it can cost tokens and then save no skill; `/refine` on such a session is held the same. This uses a hook the plugin already had, so Hermes's plugin auto-update can apply 2.1.3 without asking you.
 - **`hermes emporia update` works for agents set up from the default profile.** 2.1.2's setup, typed there, put the runtime in
   the default profile's folder. An update, a rollback and their notices now write that one folder while an agent profile runs the
   runtime in it. The rest of a default profile that is no agent is still never written.

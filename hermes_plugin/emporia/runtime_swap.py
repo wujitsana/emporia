@@ -284,7 +284,11 @@ def migrate_legacy(root: Path, prove: Callable[[Path], str], say: Callable[[str]
     # directory), so `runtime` is missing between these two calls: the rename, then the link (made beside it and
     # renamed over `runtime`), and nothing slow runs in between. The old paths in the venv resolve through the link.
     os.rename(link, folder)
-    _point(root, folder)
+    try:
+        _point(root, folder)
+    except OSError as exc:                                        # no link could be made: the folder goes back where it runs from
+        os.rename(folder, link)
+        raise SwapFailed(f"the runtime could not be moved into the versioned layout ({exc}); it is back as it was") from exc
     for name in sorted(old_names):
         rewrite_paths(folder / ".venv", name, str(folder))
     try:

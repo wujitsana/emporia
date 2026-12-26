@@ -15,7 +15,7 @@ Three rules, all refusals, never a grant:
 * A background review (`fork_origin() == "background_review"`) of a session another agent or the rounds started may not
   write memory or skills: what it would save came from text the person never read. In a review of a person's session that
   read other agents' words, skills may not be written: a skill outlives the session, so a steered edit would steer every
-  later one (Hermes's own approval prompt, with nobody to answer, holds memory there). Hermes 1.0.5's
+  later one (memory there goes to Hermes's own approval, which refuses with nobody to answer unless the person turned approvals off). Hermes 1.0.5's
   `pre_background_review` hook could skip that work earlier; it is not used, because a hook an update adds makes Hermes
   hold the update for a person's yes, and the refusal here keeps the same writes out.
 * A turn Hermes put into a local chat without any attached client sending it is not the person typing either
@@ -161,6 +161,16 @@ def fork_origin() -> str:
     return _ask("fork_origin")
 
 
+def in_review() -> bool:
+    """Whether this call is a background review's. A Hermes that has the fact but fails to tell it counts as one: only the
+    review's save tools ask, and only in a session that is another agent's, the rounds', or read strangers' words."""
+    fn = _facts.get("fork_origin")
+    try:
+        return fn is not None and fn() == REVIEW_FORK
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def started_by(session_id: str = "", task_id: str = "") -> str:
     """What Hermes's latest turn in this session was started by ("" for a turn a person sent): the origin Hermes names
     now, else the one recorded when the turn began (`DELIVERY` for a turn Hermes put into the chat)."""
@@ -235,7 +245,7 @@ def _desktop_guard():
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", **_ignored: Any) -> dict | None:
     """Refuse a payment tool in a turn Hermes started, and memory or skill writes in a review of an unattended session."""
     name = tool_name.lower() if isinstance(tool_name, str) else ""
-    if name in REVIEW_WRITES and fork_origin() == REVIEW_FORK:
+    if name in REVIEW_WRITES and in_review():
         if relay_turn.autonomous_kind(session_id, task_id):
             return _verdict.block(REVIEW_REFUSED.format(tool=name))
         if name == REVIEW_SKILLS and _read_strangers(session_id):

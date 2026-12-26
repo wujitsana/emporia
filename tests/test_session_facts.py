@@ -211,3 +211,14 @@ def test_an_error_while_judging_a_review_refuses_the_skill_write(monkeypatch):
     sf.bind(Ctx(None, "background_review"))
     monkeypatch.setattr(sf, "_desktop_guard", boom)
     assert call("skill_manage", ids)["action"] == "block"
+
+
+def test_a_review_fact_that_fails_counts_as_a_review(monkeypatch):
+    def boom():
+        raise RuntimeError("x")
+    ids = turn("cli", Ctx(None, ""))
+    sf._facts["fork_origin"] = boom
+    monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks(marked={"s1"}))
+    assert call("skill_manage", ids)["action"] == "block"
+    monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks())
+    assert call("skill_manage", ids) is None              # an ordinary session is untouched

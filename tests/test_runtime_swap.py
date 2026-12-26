@@ -274,3 +274,16 @@ def test_a_failed_check_with_no_earlier_runtime_is_a_failure_and_never_nothing_i
     line = rs.notice(rs.read_state(tmp_path))
     assert "did not pass its check (the guard did not answer)" in line and "stays in place and may not work" in line
     assert "Nothing is broken" not in line and "still runs" not in line
+
+
+def test_a_legacy_move_that_cannot_make_its_link_puts_the_folder_back(tmp_path, monkeypatch):
+    """Second read of the 12-26 fix: a failure between the rename and the link left no `runtime` at all."""
+    _url, _rel, root, sha = _legacy(tmp_path)
+
+    def full(*_a, **_k):
+        raise OSError("no space left on device")
+    monkeypatch.setattr(rs.os, "symlink", full)
+    with pytest.raises(rs.SwapFailed, match="back as it was"):
+        rs.migrate_legacy(root, _prove, say=lambda m: None)
+    assert rs.kind(root) == "legacy" and not rs.folder_for(root, sha).exists()
+    assert fk.imported_from(root / "runtime").is_relative_to(root / "runtime")
