@@ -268,9 +268,9 @@ isolation note every platform adapter gets.
 Rule 9, stated openly: on Hermes 1.0.6 to 1.1.1 the plugin makes seven private imports (not on `hermes_cli/data/plugin_api.json`), and
 the validator prints them as warnings while passing. Each is a read in a `try`, none writes anything of Hermes's, and six
 fail closed when absent (the first, `get_portable_mcp_server_names_nowait`, fails to the looser answer: after a rename a plugin-shipped server named `emporia` would count as Emporia's own; the code change is planned for 2.1.4) (the full table is under rule 9 in the compliance notes):
-`_common.py:133` `hermes_cli.plugins.get_portable_mcp_server_names_nowait` (names of MCP servers other plugins ship, to see whether one takes
+`_common.py:135` `hermes_cli.plugins.get_portable_mcp_server_names_nowait` (names of MCP servers other plugins ship, to see whether one takes
 Emporia's tool prefix; absent: the config check stands alone, a call that raises: no tool counts as Emporia's);
-`_common.py:201` `tools.terminal_tool._get_env_config`, `get_session_cwd`, `resolve_task_overrides`, `task_env_type` and `tool_session_cwd`
+`_common.py:203` `tools.terminal_tool._get_env_config`, `get_session_cwd`, `resolve_task_overrides`, `task_env_type` and `tool_session_cwd`
 (the folder and backend Hermes runs a terminal call in, so the key guard reads a relative path against the right folder; absent
 or failing: the profile home, so the path counts as possibly inside it); `money_guard.py:205` `hermes_cli.plugins.PluginManager` (one attribute,
 `on_plugins_reloaded`, to word the update text; absent: "restart the gateway"). The key guard no longer builds Hermes's
