@@ -5,6 +5,8 @@ loaded as a package module or, in tests and by the dashboard, as a bare file.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import os
 import re
 import sys
@@ -283,11 +285,32 @@ def data_of(base: Path | str | None = None) -> Path:
     return profile_paths.of(base if base is not None else home()).data
 
 
+#: The folder of the runtime a person's command is moving (`moving_runtime`), for this call only.
+_MOVING: contextvars.ContextVar[Path | None] = contextvars.ContextVar("emporia_moving_runtime", default=None)
+
+
+@contextlib.contextmanager
+def moving_runtime(folder: Path | None):
+    """While a person's `hermes emporia update` (or setup, or `--rollback`) moves the runtime in `folder`
+    (`plugin-data/emporia`), `make_folder` makes that folder and what is in it, in the root profile too: 2.1.2's setup put the
+    runtime there, for agents that have profiles of their own. None gives nothing away. The caller has checked who runs it."""
+    token = _MOVING.set(Path(folder) if folder is not None else None)
+    try:
+        yield
+    finally:
+        _MOVING.reset(token)
+
+
 def make_folder(path: Path | str) -> Path:
     """Create `path` (parents too, as `mkdir(parents=True, exist_ok=True)` does) in a Hermes profile that may be written:
     the root profile is refused unless Emporia is set up in it (`profile_paths.writable`), and Hermes 0.23.3 and later
     refuse to bring back the home of a deleted or renamed named profile (`mkdir_under_hermes_home`): a gateway still
     bound to a profile that is gone must not recreate `plugin-data/emporia/`."""
+    moving = _MOVING.get()
+    if moving is not None:
+        p = Path(os.path.abspath(path))
+        if p == moving or moving in p.parents:
+            return profile_paths._mkdir(p)
     return profile_paths.ensure_path(path)
 
 

@@ -382,14 +382,17 @@ def install_runtime(say=print, target: Path | None = None) -> Path:
     if not (repo.startswith("https://") and _is_sha(sha) and (not tree or _is_sha(tree))):
         raise SetupFailed(f"{SOURCE_FILE.name} names no pinned commit (repo {repo!r}, sha {sha!r})")
     rt = target if target is not None and from_catalog(target) else runtime_dir()
-    if not _common.profile_paths.writable_root_ok(rt.parent.parent.parent):
-        # The root profile is no place for it (nothing of Emporia is written there): it goes into an agent's profile.
+    shared = _in_root_for_agents(rt)
+    if shared is None and not _common.profile_paths.writable_root_ok(rt.parent.parent.parent):
+        # The root profile is no place for a new one (nothing of Emporia is written there): it goes into an agent's profile.
+        # One already there that agent profiles run (2.1.2's setup, started from the root, put it there) is moved where it is.
         raise NoAgentProfile(_root_refusal())
     if _git_head(rt) not in ("", sha) and (updates := _plugins_disagree(rt, sha)):
         # Each agent profile holds its own copy of the plugin: moving the runtime they share would undo another's release.
         raise NoRelease("profiles that run this runtime hold different releases of the plugin (each has its own "
                         f"copy), and the runtime can be at only one. Update the plugin in each:{updates}\n  then run this again")
-    return _install_versioned(say, rt, repo, sha, tree)
+    with _common.moving_runtime(shared):
+        return _install_versioned(say, rt, repo, sha, tree)
 
 
 def _plugin_release() -> str:
@@ -976,7 +979,8 @@ def _update_notice(rt: Path | None, ack: bool = True) -> str:
     try:
         line = runtime_swap.notice(runtime_swap.read_state(rt.parent))
         if line and ack:
-            runtime_swap.ack(rt.parent)
+            with _common.moving_runtime(_in_root_for_agents(rt)):
+                runtime_swap.ack(rt.parent)
         return line
     except Exception:                                         # noqa: BLE001 — a notice never breaks `status`
         return ""
@@ -1137,7 +1141,8 @@ def cmd_update(args: argparse.Namespace) -> int:
     line = runtime_swap.notice(runtime_swap.read_state(rt.parent))
     if line:
         print(line)
-        runtime_swap.ack(rt.parent)
+        with _common.moving_runtime(_in_root_for_agents(rt)):
+            runtime_swap.ack(rt.parent)
     if _state(rt) == before:
         # Found by the end-to-end run: it said "restart the gateway" when nothing had changed.
         print(f"Runtime already at {sha[:12]} (verified): nothing to do.")
@@ -1172,7 +1177,7 @@ def _rollback(rt: Path | None) -> int:
         return 1
     root = rt.parent
     try:
-        with runtime_swap.lock(root):
+        with _common.moving_runtime(_in_root_for_agents(rt)), runtime_swap.lock(root):
             went = runtime_swap.rollback(root, "you asked for it")
     except runtime_swap.SwapFailed as exc:
         print(f"  ✗ {exc}")
@@ -1220,6 +1225,15 @@ def _read(path: Path) -> str:
         return path.read_text()
     except OSError:
         return ""
+
+
+def _in_root_for_agents(rt: Path) -> Path | None:
+    """The folder of `rt` when it is an installed catalog runtime in a root profile that is no agent, and an agent profile's
+    MCP server runs it (2.1.2's setup, typed in the default profile): the one place in such a root an update writes."""
+    folder = rt.parent
+    if not (from_catalog(rt) and _is_emporia(rt)) or _common.profile_paths.writable_root_ok(folder.parent.parent):
+        return None
+    return folder if any(n != "default" for n in _profiles_running(rt)) else None
 
 
 def _profiles_running(rt: Path) -> list[str]:

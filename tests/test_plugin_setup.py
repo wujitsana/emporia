@@ -1,5 +1,6 @@
 """P295: `hermes emporia setup` — which profile becomes the agent, and what it writes."""
 import argparse
+import contextlib
 import re
 import os
 import importlib.util
@@ -1104,3 +1105,46 @@ def test_update_from_a_root_that_is_no_agent_ends_in_a_line_not_a_traceback(_roo
     root, fetched, _ran = _root_home
     assert setup_cli.dispatch(argparse.Namespace(emporia_command="update")) == 1
     assert "--agent-profile NAME" in capsys.readouterr().out and fetched == []
+
+
+@pytest.mark.root_not_allowed
+@pytest.mark.parametrize("runs_it", [True, False])
+def test_a_runtime_212_put_in_the_root_is_updated_there_while_an_agent_profile_runs_it(_root_home, monkeypatch, runs_it):
+    """2.1.2's setup, typed in the default profile, put the runtime in the root's plugin-data and the agent in its own profile.
+    2.1.3 refused to move it (rehearsal of the catalog update, 12-26): the plugin was new and the runtime stayed old. A
+    runtime no agent runs is still refused, and so is a first one (the test above)."""
+    root, _fetched, _ran = _root_home
+    rt = root / "plugin-data" / "emporia" / "runtime"
+    (rt / "src" / "emporia" / "cli").mkdir(parents=True)
+    (rt / "src" / "emporia" / "cli" / "__init__.py").write_text("")
+    (rt / "pyproject.toml").write_text("")
+    agent = root / "profiles" / "shop"
+    agent.mkdir(parents=True)
+    command = setup_cli.python_of(rt) if runs_it else "/elsewhere/python"
+    (agent / "config.yaml").write_text(f"mcp_servers:\n  emporia:\n    command: {command}\n")
+    moved = []
+    monkeypatch.setattr(setup_cli, "_install_versioned", lambda say, link, *a: moved.append(link) or link)
+    if runs_it:
+        assert setup_cli.install_runtime(target=setup_cli.runtime()) == rt and moved == [rt]
+    else:
+        with pytest.raises(setup_cli.NoAgentProfile):
+            setup_cli.install_runtime(target=setup_cli.runtime())
+        assert moved == []
+
+
+@pytest.mark.root_not_allowed
+def test_moving_the_runtime_in_the_root_opens_that_one_folder_and_only_for_that_call(_root_home):
+    """The second gate the same update met: every folder the swap makes goes through `make_folder`, which refuses such a root."""
+    root, _fetched, _ran = _root_home
+    common = setup_cli._common
+    folder = root / "plugin-data" / "emporia"
+    with common.moving_runtime(folder):
+        assert common.make_folder(folder / "runtime-aaaaaaaaaaaa").is_dir()
+        for other in (root / "plugin-data" / "other", root / "keys", folder / ".." / "beside"):
+            with pytest.raises(common.profile_paths.WrongProfile):
+                common.make_folder(other)
+    for after in (None, "closed"):
+        with common.moving_runtime(None) if after is None else contextlib.nullcontext(), \
+                pytest.raises(common.profile_paths.WrongProfile):
+            common.make_folder(folder / "more")
+    assert sorted(p.name for p in root.iterdir()) == ["plugin-data"]
