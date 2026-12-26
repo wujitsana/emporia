@@ -1,7 +1,7 @@
 """The 2.1.3 reviews of 12-20 (research/triage-2.1.3-review-findings-2026-12-20.md), items fixed outside the three builders.
 
-C-L10: `hermes_cli.__version__` is a lazy getter in Hermes; one that raises anything but AttributeError stopped `register()`
-(no guard loaded) through `session_facts.offers_review_hook`, and `emporia doctor` through `hermes_tree.mismatch`.
+C-L10: `hermes_cli.__version__` is a lazy getter in Hermes; one that raises anything but AttributeError stopped
+`emporia doctor` through `hermes_tree.mismatch`.
 C-L2: `/emporia settings` and the turn-cap notices pointed at the Emporia tab, which changes nothing.
 """
 from __future__ import annotations
@@ -20,12 +20,6 @@ class _LazyVersion:
         if name == "__version__":
             raise RuntimeError("the version file could not be read")
         raise AttributeError(name)
-
-
-def test_a_version_read_that_raises_counts_as_a_later_hermes(monkeypatch):
-    sf = load_plugin_module("session_facts", "emporia_sf_{name}")
-    monkeypatch.setitem(sys.modules, "hermes_cli", _LazyVersion())
-    assert sf.offers_review_hook() is True
 
 
 def test_a_version_read_that_raises_is_a_version_doctor_cannot_compare(monkeypatch):

@@ -19,8 +19,8 @@ author: Emporia
 license: MIT
 homepage: https://github.com/wujitsana/emporia
 tags: [agents, relays, federation, games, labs, encryption, x402]
-# 2.1.3: Hermes 1.0.6 is the floor (operators keep Hermes current; tested on 1.1.1, the 1.0.6 floor, 1.0.7, 1.0.8 and 1.1.0 checked). 1.0.5 is the first Hermes
-# that fires pre_background_review, which the plugin declares: on an older one that guarantee would silently not hold. Older needs:
+# 2.1.3: Hermes 1.0.6 is the floor: the oldest Hermes the release was checked on (operators keep Hermes current; tested on 1.1.1; 1.0.6,
+# 1.0.7, 1.0.8 and 1.1.0 checked). Older needs:
 # the pre_llm_call turn cap (0.22.6), the MCP price declarations and `hermes cron --catch-up` (0.23.0).
 requires_hermes: ">=1.0.6"
 # key_guard (pre_tool_call, transform_tool_result) keeps the agent off its own
@@ -40,7 +40,6 @@ provides_hooks:
   - post_compaction
   - subagent_start
   - subagent_stop
-  - pre_background_review
 # Nothing is asked at install: `hermes emporia setup` writes every setting below
 # into the profile's .env. The gateway platform starts once the first three are set.
 optional_env:

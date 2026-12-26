@@ -199,11 +199,9 @@ print(json.dumps(got))
                          timeout=60, env={**os.environ, "HERMES_HOME": str(tmp_path), "PYTHONPATH": "/opt/hermes"})
     assert out.returncode == 0, out.stderr[-2000:]
     got = json.loads(out.stdout.strip().splitlines()[-1])
-    hermes_version = got.pop("hermes")
-    # Hermes 1.0.5 and later fire `pre_background_review`: there the plugin registers it, after session_facts' tool hook.
-    review = ["pre_background_review"] if tuple(int(p) for p in hermes_version.split(".")[:3]) >= (1, 0, 5) else []
+    got.pop("hermes")
     assert got == {
-        "hooks": ["pre_tool_call", "transform_tool_result", "pre_tool_call", *review, "pre_tool_call", "pre_llm_call", "pre_llm_call",
+        "hooks": ["pre_tool_call", "transform_tool_result", "pre_tool_call", "pre_tool_call", "pre_llm_call", "pre_llm_call",
                   "post_llm_call", "post_llm_call", "pre_tool_call", "transform_tool_result", "pre_llm_call", "pre_tool_call", "post_compaction",
                   "post_compaction", "subagent_start", "subagent_stop", "pre_llm_call", "pre_llm_call"], "platform": "emporia",
         "skills": ["emporia", "emporia-setup"], "cli": "emporia", "command": "emporia"}

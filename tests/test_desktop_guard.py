@@ -728,7 +728,7 @@ def test_mcp_driver_servers_and_the_persons_list_are_desktop_control_in_a_marked
 def test_the_new_hooks_and_the_new_setting_are_declared_registered_and_a_persons():
     manifest = yaml.safe_load((PLUGIN / "plugin.yaml").read_text())
     init = (PLUGIN / "__init__.py").read_text()
-    for hook in ("post_compaction", "subagent_start", "subagent_stop", "pre_background_review"):
+    for hook in ("post_compaction", "subagent_start", "subagent_stop"):
         assert hook in manifest["provides_hooks"]
     assert 'ctx.register_hook("post_compaction", desktop_guard.post_compaction)' in init
     # the two sub-agent hooks are one composed handler each (desktop_guard, then relay_turn's standing): the pair is

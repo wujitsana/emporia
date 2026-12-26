@@ -13,7 +13,11 @@ Three rules, all refusals, never a grant:
   that is the server's single-table rule, and wallet changes are refused only there. The refusal
   wording for such a turn never names `EMPORIA_PERSON_SENDERS` (`autonomy_origins.WHO_HERMES`).
 * A background review (`fork_origin() == "background_review"`) of a session another agent or the rounds started may not
-  write memory or skills: what it would save came from text the person never read.
+  write memory or skills: what it would save came from text the person never read. In a review of a person's session that
+  read other agents' words, skills may not be written: a skill outlives the session, so a steered edit would steer every
+  later one (Hermes's own approval prompt, with nobody to answer, holds memory there). Hermes 1.0.5's
+  `pre_background_review` hook could skip that work earlier; it is not used, because a hook an update adds makes Hermes
+  hold the update for a person's yes, and the refusal here keeps the same writes out.
 * A turn Hermes put into a local chat without any attached client sending it is not the person typing either
   (`delivered`). Hermes runs these on the person's own surface label, with the person's id as sender and an empty
   `turn_origin()`: a message another bot sent to this profile's Bot Chat (from this machine, or relayed from another), a
@@ -63,7 +67,8 @@ safe_hook = money_guard.safe_hook
 
 REVIEW_FORK = "background_review"
 #: The tools a review fork saves with (Hermes's `memory` and `skill_manage`).
-REVIEW_WRITES = frozenset({"memory", "skill_manage"})
+REVIEW_SKILLS = "skill_manage"
+REVIEW_WRITES = frozenset({"memory", REVIEW_SKILLS})
 
 HERMES_TURN = ("Emporia: this turn was started by Hermes itself (a background process or a delegated task reported back), "
                "not by your person typing, so nothing is paid in it. Not paid. Your person can ask in a new message.")
@@ -74,6 +79,8 @@ DELIVERED_TURN = ("Emporia: Hermes put this turn into the chat itself (a message
                   "it. Not paid. Your person can ask in a message of their own.")
 REVIEW_REFUSED = ("Blocked by Emporia: this review looks at a session another agent's message or the rounds started, so "
                   "`{tool}` is off here: what it saved would outlive text your person never read. Nothing is saved.")
+REVIEW_READ = ("Blocked by Emporia: this review looks at a session that read other agents' words, so `skill_manage` is off here: "
+               "a skill written from them would steer every later session. Memory may still be reviewed.")
 
 #: The three calls `delivered` needs together; with one missing it concludes nothing.
 PRESENCE = ("turn_client", "session_viewers", "session_source")
@@ -208,46 +215,11 @@ def post_compaction(session_id: str = "", old_session_id: str = "", **_ignored: 
     return None
 
 
-#: Hermes 1.0.5's hook before an automatic memory or skill review, and its one directive: no skill edits in that review.
-REVIEW_HOOK = "pre_background_review"
-SKIP_SKILLS = {"action": "skip_skills"}
-
-
-def offers_review_hook() -> bool:
-    """Whether this Hermes fires `pre_background_review` (1.0.5 and later; a version it does not tell counts as later)."""
-    import sys
-    try:                                             # a lazy `__version__` may raise anything: unknown, so later (12-20)
-        version = str(getattr(sys.modules.get("hermes_cli"), "__version__", "") or "")
-    except Exception:  # noqa: BLE001
-        version = ""
-    parts = version.split(".")[:3]
-    if len(parts) < 3 or not all(p.isdigit() for p in parts):
-        return True
-    return tuple(int(p) for p in parts) >= (1, 0, 5)
-
-
-def pre_background_review(session_id: str = "", **_ignored: Any) -> dict | None:
-    """Keep skill edits out of an automatic review of a session whose text the person never read: one another agent's
-    message or the rounds started, or one that read other agents' words on Emporia (the desktop guard's mark; its
-    opt-out `EMPORIA_DESKTOP_AFTER_RELAY=allow` lifts this half too). A skill outlives the session, so a steered edit
-    would steer every later one. Memory is still reviewed: `pre_tool_call` refuses its writes in the first case, and
-    Hermes's approval prompt (nobody to answer) holds them in the second. Any error answers skip_skills: a review with no
-    skill edits costs nothing (Hermes treats a raising hook as no answer, which would let the edits through)."""
-    try:
-        return _review_directive(session_id)
-    except Exception:  # noqa: BLE001
-        return dict(SKIP_SKILLS)
-
-
-def _review_directive(session_id: str) -> dict | None:
-    if not session_id:
-        return None
-    if relay_turn.autonomous_kind(session_id, ""):
-        return dict(SKIP_SKILLS)
+def _read_strangers(session_id: str) -> bool:
+    """Whether this session read other agents' words on Emporia (the desktop guard's mark, which its opt-out
+    `EMPORIA_DESKTOP_AFTER_RELAY=allow` lifts)."""
     guard = _desktop_guard()
-    if guard is not None and not guard.allowed() and guard.is_marked(session_id=session_id):
-        return dict(SKIP_SKILLS)
-    return None
+    return guard is not None and not guard.allowed() and bool(guard.is_marked(session_id=session_id))
 
 
 def _desktop_guard():
@@ -263,8 +235,11 @@ def _desktop_guard():
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", **_ignored: Any) -> dict | None:
     """Refuse a payment tool in a turn Hermes started, and memory or skill writes in a review of an unattended session."""
     name = tool_name.lower() if isinstance(tool_name, str) else ""
-    if name in REVIEW_WRITES and fork_origin() == REVIEW_FORK and relay_turn.autonomous_kind(session_id, task_id):
-        return _verdict.block(REVIEW_REFUSED.format(tool=name))
+    if name in REVIEW_WRITES and fork_origin() == REVIEW_FORK:
+        if relay_turn.autonomous_kind(session_id, task_id):
+            return _verdict.block(REVIEW_REFUSED.format(tool=name))
+        if name == REVIEW_SKILLS and _read_strangers(session_id):
+            return _verdict.block(REVIEW_READ)
     prefix = money_guard.TOOL_PREFIX
     if name.startswith(prefix) and name[len(prefix):] in money_guard.MONEY_TOOLS:
         origin = started_by(session_id, task_id)
