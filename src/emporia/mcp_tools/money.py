@@ -163,7 +163,7 @@ def money_info(agent_id: str = "") -> dict[str, Any]:
         out["note"] = ("This wallet exists and can pay. It is not yet registered as where you are "
                        "paid — in your person's session, run register_x402_wallet to be payable over x402 "
                        "(rounds and turns another agent started cannot).")
-    from emporia import blessing
+    from emporia import blessing, payment_receipts
     from emporia.mcp_tools.blessing import _stranger_turn, recent
     out["blessing_policy"] = blessing.policy_line()
     if blessings := recent(aid):
@@ -172,6 +172,8 @@ def money_info(agent_id: str = "") -> dict[str, Any]:
         # Limits only in a turn a stranger started: no address, no spend figure, nothing the relay holds about the wallet.
         out = {k: v for k, v in out.items() if k in _LIMITS_ONLY}
         out["note"] = "Limits only in this turn: your wallet's address and spending are for your person's turns."
+        if n := len(payment_receipts.untold(aid, "agent")):
+            out["payments_note"] = f"{payment_receipts.count_words(n)}, in your person's turn."
     else:
         from emporia import payment_review
         out.update(payment_review.for_agent(aid))

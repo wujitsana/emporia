@@ -176,14 +176,15 @@ def cmd_wallet(args: argparse.Namespace) -> int:
         offered = [label(n) for n in h.get("x402_networks") or []]
         print(f"  relay   takes USDC on {', '.join(offered) or 'no network'}"
               + (f"; Tempo on {label(h['tempo_network'])}" if h.get("tempo_network") else ""))
-    _payments(_key_file(profile, agent_id, "identity").parent, agent_id, args.offline)
+    _payments(profile, _key_file(profile, agent_id, "identity").parent, agent_id, args.offline)
     return 0
 
 
-def _payments(key_dir: Path, agent_id: str, offline: bool) -> None:
-    from emporia import identity, payment_review
+def _payments(profile: Path, key_dir: Path, agent_id: str, offline: bool) -> None:
+    from emporia import autonomy, identity, payment_review, profile_paths
     with identity.keys_in(key_dir):
-        payment_review.print_for_person(agent_id, offline)
+        payment_review.print_for_person(agent_id, offline,
+                                        told=_persons_terminal() and autonomy.none_live(profile_paths.of(profile).data))
 
 
 def _finish_wallet(profile: Path, name: str) -> None:

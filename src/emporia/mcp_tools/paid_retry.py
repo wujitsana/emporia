@@ -114,6 +114,7 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
     if why := payee.within_signed_fee(amount, max_cents):
         raise payee.PayeeError(why)
     request = offer.get("request") or {}
+    agent_wallet.check_tempo_fields(offer)          # before any of it is written down
     earlier = payment_review.stop(aid, key, ms._base(), buys, coin="in stablecoin")
     paid_inflight.begin(aid, key, payee=request.get("recipient") or "", amount=amount,
                         ref=(request.get("methodDetails") or {}).get("memo") or "", hold=True,
@@ -121,7 +122,7 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
                                  "network": str(offer.get("network") or ""), "token": str(request.get("currency") or "")})
     with paid_inflight.unsent(aid, key, tempo.TempoNotSent, agent_wallet.AgentWalletError), agent_wallet.paid_before(earlier):
         header = agent_wallet.pay_tempo(aid, offer)
-    paid_inflight.keep_credential(aid, key, header)
+    paid_inflight.keep_credential(aid, key, header, mined=True)
     return _tempo_present(aid, key, method, url, header, check or _PAID_CHECK, proves, **kwargs)
 
 

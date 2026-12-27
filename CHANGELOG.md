@@ -59,7 +59,7 @@
   second one. A payment whose answer was lost counts toward the daily limit.
 - **Payments (security).** An agent signs only for well-formed addresses and its own spelling of the token, and sends no
   payment it could not record: a relay that wrote the USDC contract as `0X...` could be paid more than once.
-- **Payment receipts.** An agent keeps what it paid for and is told, once, before it pays for the same thing again or at a changed price.
+- **Payment receipts.** An agent keeps what it paid for and is told before it pays for the same thing again or at a changed price. Outside its person's own turn it never pays again by itself: `emporia wallet release` allows one more payment.
 - **Payments (security).** Only the chain, never this host's clock, says that a payment a relay showed as done is over,
   on Solana too; a Tempo transfer is held from before it is sent, so a process killed while paying never pays twice; a
   payment signed but never sent is not counted; and a signer is not asked to sign for a malformed address.

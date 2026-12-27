@@ -23,7 +23,11 @@ DAY = 86400
 
 @pytest.fixture(autouse=True)
 def _money_on(monkeypatch, wallet_env):  # noqa: F811
+    from emporia import payment_review
     monkeypatch.setenv("EMPORIA_FEATURES", "all")
+    for whose in ("", "RELAY_"):            # what an unattended turn may spend at all
+        monkeypatch.setenv(f"EMPORIA_PLAYBOOK_AUTONOMOUS_{whose}SPEND_CENTS_PER_DAY", "1000")
+    monkeypatch.setattr(payment_review, "_UNWRITTEN", {}, raising=False)
 
 
 class Clock:
@@ -198,11 +202,12 @@ def test_a_crash_after_the_record_is_written_loses_nothing(chain):
 
 
 @pytest.mark.parametrize("how", ["damaged", "a folder in its place"])
-def test_a_receipt_that_cannot_be_written_stops_no_purchase(chain, how):
+def test_receipts_that_cannot_be_read_are_said_once_and_stop_no_purchase(chain, how):
     p = receipts.path("rc_payer")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("{not json") if how == "damaged" else p.mkdir()
-    assert join(Relay(chain))["success"] is True
+    out, relay = join(Relay(chain)), Relay(chain)
+    assert _stops(out) and "what was paid before" in out["error"] and join(relay)["success"] is True
     assert "cannot be read" in receipts.trouble("rc_payer")
     assert how != "damaged" or p.read_text() == "{not json", "what a person may still want to look at is not written over"
 
@@ -386,7 +391,7 @@ def test_a_look_reads_five_and_begins_with_the_ones_not_looked_at(chain):
 
 
 @pytest.mark.parametrize("said,state,moved", [
-    ("mined", "settled", "500000"), ("more", "settled", "510000"), ("another payee", "settled", "0"),
+    ("mined", "settled", "500000"), ("more", "settled", "510000"), ("another payee", "signed", None),
     ("failed", "unused", None), ("no receipt", "signed", None)])
 def test_a_tempo_transfer_is_read_by_its_hash_once(monkeypatch, said, state, moved):
     from emporia import tempo
@@ -410,7 +415,7 @@ def test_a_tempo_transfer_is_read_by_its_hash_once(monkeypatch, said, state, mov
     out = _review("rc_t")
     assert calls == [(tempo.PUBLIC_RPC[42431], "eth_getTransactionReceipt", ["0x" + "5a" * 32])]
     r = only("rc_t")
-    assert (r["state"], r.get("moved")) == (state, moved) and bool(out) is (said == "no receipt")
+    assert (r["state"], r.get("moved")) == (state, moved) and bool(out) is (said in ("no receipt", "another payee"))
     assert paid_inflight.held_credential("rc_t", key), "the transfer is still handed in again: only a 200 or its person ends it"
 
 
@@ -488,9 +493,12 @@ def test_a_third_payment_waits_for_the_person_and_the_refusal_names_the_way_out(
         assert _stops(out) and "already paid twice" in out["error"] and "with no end date" in out["error"]
         assert f"emporia wallet release NAME --route '{ROUTE}'" in out["error"]
     assert relay.signed() == 2 and paid_inflight._read("rc_payer") == {}
-    assert paid_inflight.release("rc_payer", ROUTE) is True and paid_inflight.release("rc_payer", ROUTE) is False
+    assert paid_inflight.release("rc_payer", ROUTE) is True
     assert join(relay)["success"] is True and relay.signed() == 3
-    assert receipts.notices("rc_payer") == [], "what its person let go is not brought up again"
+    clock.ahead = 3 * LATER
+    for _ in range(2):
+        assert "already paid 3 times" in join(relay)["error"], "one release, one payment, and the count is kept"
+    assert relay.signed() == 3 and paid_inflight.release("rc_payer", "POST http://relay/other") is False
 
 
 def test_a_stop_is_told_again_when_it_is_old_and_seen_by_another_process(chain, clock):
@@ -509,19 +517,30 @@ def test_a_stop_is_told_again_when_it_is_old_and_seen_by_another_process(chain, 
     other.join(60)
 
 
-def test_a_turn_nobody_started_is_told_the_same_and_not_asked_to_call_again(chain, clock, monkeypatch):
+@pytest.mark.parametrize("origin", ["relay", "rounds", "guest", "unknown"])
+def test_a_turn_that_is_not_its_persons_never_pays_again(chain, clock, monkeypatch, origin):
     from emporia import autonomy
-    relay = Relay(chain)
+    relay = Relay(chain, days=30)
     join(relay)
     clock.ahead = LATER
-    monkeypatch.setattr(autonomy, "unattended_live", lambda *a, **k: "rounds")
+    person = autonomy.current
+    monkeypatch.setattr(autonomy, "current", lambda *a: autonomy.Turn(True, origin))
     out = join(relay)
     assert "you already paid 0.50 USDC for the room r1" in out["error"] and "Call again" not in out["error"]
-    assert out["error"].endswith("Nothing needs to be paid now: leave it, and tell your person.")
+    assert out["error"].endswith("Nothing needs to be paid now: leave it, and tell your person. Paying again is theirs to allow, "
+                                 f"in their own terminal: emporia wallet release NAME --route '{ROUTE}'")
     assert join(relay)["error"] == out["error"] and relay.signed() == 1, "calling again is no way round it"
-    monkeypatch.setattr(autonomy, "unattended_live", lambda *a, **k: "")
+    if origin == "guest":
+        return                              # such a turn has no allowance to pay with at all
+    assert paid_inflight.release("rc_payer", ROUTE)
+    out = join(relay)
+    assert out["success"] is True and relay.signed() == 2, out
+    clock.ahead = 40 * DAY
+    assert join(relay)["success"] is True and relay.signed() == 3, "a renewal after the period needs nobody"
+    clock.ahead += LATER
+    monkeypatch.setattr(autonomy, "current", person)
     assert "Call again" in join(relay)["error"], "its person's own turn is told, and may go on"
-    assert join(relay)["success"] is True and relay.signed() == 2
+    assert join(relay)["success"] is True and relay.signed() == 4
 
 
 def test_a_turn_nobody_started_may_still_pay_a_changed_price(chain, clock, monkeypatch):
@@ -529,7 +548,7 @@ def test_a_turn_nobody_started_may_still_pay_a_changed_price(chain, clock, monke
     relay = Relay(chain, days=1)
     join(relay)
     relay.cents, clock.ahead = 75, DAY + 60
-    monkeypatch.setattr(autonomy, "unattended_live", lambda *a, **k: "rounds")
+    monkeypatch.setattr(autonomy, "current", lambda *a: autonomy.Turn(True, "rounds"))
     assert "Call again to pay 0.75." in join(relay)["error"]
     assert join(relay)["success"] is True and relay.signed() == 2
 
@@ -556,12 +575,12 @@ def test_two_calls_made_together_are_both_told(chain, clock, monkeypatch):
     assert len(stops) == 2 and all(s.startswith("Not paid: you already paid") for s in stops), stops
 
 
-def test_a_stop_that_cannot_be_written_is_no_trap(chain, clock, monkeypatch):
+def test_a_stop_that_cannot_be_written_is_told_once_and_is_no_trap(chain, clock, monkeypatch):
     relay = Relay(chain)
     join(relay)
     clock.ahead = LATER
     monkeypatch.setattr(receipts, "_save", lambda *a: (_ for _ in ()).throw(OSError("read-only")))
-    assert join(relay)["success"] is True and relay.signed() == 2
+    assert _stops(join(relay)) and join(relay)["success"] is True and relay.signed() == 2
 
 
 def _old_pin(relay):
@@ -598,8 +617,7 @@ def _case_kicked(relay, clock):
 
 def _case_old_pin_hidden(relay, clock):
     clock.ahead = LATER
-    return [join(relay), join(relay), (setattr(clock, "ahead", 2 * LATER), join(relay))[1],
-            join(relay), (setattr(clock, "ahead", 3 * LATER), join(relay))[1], join(relay)]
+    return [join(relay), join(relay), (setattr(clock, "ahead", 2 * LATER), join(relay))[1], join(relay)]
 
 
 def _case_old_pin_shown(relay, clock):
@@ -615,8 +633,7 @@ FOLLOWS = {
     "the same authorization handed in again": (_case_same_handed_in, 30, False, [False, False], 1, False),
     "this host's clock was ahead: one stop, a repeat pays": (_case_clock_ahead, 30, False, [True, False], 2, True),
     "kicked and let in again: one stop, a repeat pays": (_case_kicked, 30, False, [True, False], 2, True),
-    "old pin, terms withheld: one stop for each earlier payment, no paid twice, no third refused": (
-        _case_old_pin_hidden, 30, True, [True, False, True, False, True, False], 4, False),
+    "old pin, terms withheld: no end is known, so a third is refused": (_case_old_pin_hidden, 30, True, [True, False, True, True], 2, True),
     "old pin, terms shown again: the ordinary rule": (_case_old_pin_shown, 30, True, [True, False], 2, True),
 }
 
@@ -636,10 +653,8 @@ def test_what_follows_a_payment(chain, clock, case):
     _review()
     assert any("paid twice" in str(o.get("payment_notice")) for o in outs) is twice
     assert any(n["id"].startswith("twice") for n in receipts.notices("rc_payer")) is twice
-    if old and not twice:
-        assert outs[0]["error"].endswith(", and how long that lasts is not known here. Call again if you want to pay again.")
-        assert receipts.notices("rc_payer") == []
-        assert [o["error"].count("0.50 USDC") for o in outs if _stops(o)] == [1, 1, 1], "each earlier payment is told of once"
+    if relay.hides:
+        assert outs[0]["error"].endswith(", with no end date known here. Call again if you want to pay a second time.")
 
 
 def test_a_period_past_any_calendar_is_no_end_and_still_stops(chain, clock):
@@ -649,33 +664,150 @@ def test_a_period_past_any_calendar_is_no_end_and_still_stops(chain, clock):
     assert "with no end date" in join(relay)["error"]
 
 
-@pytest.mark.parametrize("state", ["unused", "unread"])
-def test_an_earlier_payment_unused_or_unread_on_chain_stops_nothing(chain, clock, state):
-    """No period is unknown here: what the chain does not show paid is not called paid."""
+def test_only_the_chains_word_for_unused_stops_nothing_and_a_maybe_counts_as_paid(chain, clock):
     relay = Relay(chain, days=30, settles=False)
     join(relay)
     clock.ahead = LATER
-    if state == "unread":
-        paid_inflight._forget("rc_payer", ROUTE)         # as 2.1.3 does on a 200: nothing holds the route
-        chain.down = True
     out = join(relay)
-    assert out["success"] is True and "payment_notice" not in out and relay.signed() == 2
+    assert out["success"] is True and "payment_notice" not in out and relay.signed() == 2, "the first is unused on chain"
+    chain.down = True
+    for n in (1, 2):
+        paid_inflight._forget("rc_payer", ROUTE)         # nothing holds the route, and the chain cannot be read
+        out = join(relay)
+        assert _stops(out) and "which may have gone through" in out["error"]
+        assert ("signed a payment of 0.50" if n == 1 else "signed a payment twice") in out["error"]
+        assert join(relay)["success"] is (n == 1), "a maybe counts toward the third"
 
 
-def test_with_the_period_unknown_one_that_may_have_gone_through_stops_once_too(chain, clock):
-    relay = Relay(chain, days=30)
-    _old_pin(relay)
-    relay.hides = True
-    join(relay)
-    paid_inflight._forget("rc_payer", ROUTE)
-    clock.ahead, chain.down = LATER, True
-    out = join(relay)
-    assert _stops(out) and "signed a payment of 0.50 USDC" in out["error"] and "could not be read" in out["error"]
+def _split(relay):
+    """The relay asks for its own fee too: a second authorization beside the creator's."""
+    post = relay.post
+
+    def with_fee(url, headers=None, **kw):
+        r = post(url, headers, **kw)
+        if r.status_code == 402 and "x402" in r.json():
+            entry = r._body["x402"]["accepts"][0]
+            r._body["x402_fee"] = {"x402Version": 2, "accepts": [{**entry, "amount": "5000", "payTo": "0x" + "fe" * 20}]}
+        return r
+    relay.post, relay.asked = with_fee, 495_000
+
+
+@pytest.mark.parametrize("leg", [0, 1])
+def test_a_relay_that_collects_one_leg_and_asks_again_gets_no_second_entry(chain, clock, monkeypatch, leg):
+    """R1: the shown record goes only when nothing of it can be collected any more."""
+    from emporia import payee
+    monkeypatch.setattr(payee, "fee_leg_problem", lambda *a: "")
+    relay = Relay(chain, days=30, settles=False)
+    _split(relay)
     assert join(relay)["success"] is True
+    legs = [x["nonce"] for x in paid_inflight._read("rc_payer")[ROUTE]["evm"]["legs"]]
+    assert len(legs) == 2
+    chain.used.add(legs[leg])
+    relay.answer = lambda n: 402
+    for _ in range(2):
+        assert "can be collected until" in join(relay)["error"] and relay.signed() == 1
+    clock.ahead = LATER
+    out = join(relay)                       # its window is over on the chain: the record goes, and the receipt stops it
+    assert _stops(out) and relay.signed() == 1, out
+    assert only()["part"] == ("payee", "fee")[leg] and paid_inflight._read("rc_payer") == {}
+    assert ("may have gone through" in out["error"]) is (leg == 1)
 
 
-def test_two_blessings_are_two_purchases(chain):
+def _tempo_join(monkeypatch, memo, name="rc_tempo", fails=False):
+    """One paid call of a Tempo entry through the real path, its transfer and the payee check stood in for."""
+    from emporia import tempo
+    sent = []
+    offer = {"network": "eip155:42431", "payee": {}, "request": {"recipient": "0x" + "ab" * 20, "amount": "500000",
+             "currency": "0x" + "20" * 20, "methodDetails": {"memo": memo, "chainId": 42431}}}
+    monkeypatch.setattr(mcp_server, "_check_payee_pinned", lambda *a, **k: None)
+    monkeypatch.setattr(mcp_server, "_bearer_request", lambda *a, **k: _Resp(200, {"status": "joined", "room_id": "r1"}))
+    monkeypatch.setattr(agent_wallet, "pay_tempo", lambda aid, o: sent.append(o) or tempo._credential(o, "0x" + "5a" * 32))
+    monkeypatch.setattr(paid_inflight, "_evm_rpc", lambda *a: (_ for _ in ()).throw(OSError("down")))
+
+    def call():
+        return mcp_server._tempo_paid_retry(_Resp(402, {"tempo": offer}), name, "post", "http://127.0.0.1:9/rooms/r1/join",
+                                            max_cents=50, proves=paid_inflight.room_joined("r1"), buys=("room", "r1"))
+    return call, sent
+
+
+def test_a_tempo_transfer_seen_mined_is_settled_and_stops_with_the_chain_unread(monkeypatch):
+    """R2: paying it waited for it, so nothing has to be looked up later."""
     from emporia import payment_review
+    call, sent = _tempo_join(monkeypatch, "0x" + "1a" * 32)
+    assert call().status_code == 200 and only("rc_tempo")["state"] == "settled"
+    with pytest.raises(payment_review.PaymentStopped, match="you already paid 0.50 in stablecoin"):
+        call()
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize("memo", ["1a" * 32, "0x" + "1a" * 31, "0X" + "1a" * 32, "0x" + "1a " * 32, "", None, 7, "0x" + "1a" * 32 + "\n"])
+def test_a_loosely_written_memo_is_refused_before_anything_is_written_or_signed(monkeypatch, memo):
+    """R3 and R11: it is what the transfer is found by on chain."""
+    call, sent = _tempo_join(monkeypatch, memo)
+    with pytest.raises(agent_wallet.AgentWalletError, match="is not 0x and 64 hex digits"):
+        call()
+    assert sent == [] and receipts.of("rc_tempo") == [] and paid_inflight._read("rc_tempo") == {}
+
+
+def _spoil(how):
+    p = receipts.path("rc_payer")
+    if how == "whole file":
+        return p.write_text("{not json")
+    data = json.loads(p.read_text())
+    data["receipts"]["later"] = {"id": "later", "route": "x" if how == "another route" else ROUTE, "at": 1, "until": "2027-01-01"}
+    if how == "this route":
+        data["receipts"] = {"later": data["receipts"]["later"]}
+    p.write_text(json.dumps(data))
+
+
+@pytest.mark.parametrize("alone", [True, False])
+@pytest.mark.parametrize("how", ["another route", "this route", "whole file"])
+def test_a_receipt_that_cannot_be_read_does_not_turn_the_stop_off(chain, clock, monkeypatch, how, alone):
+    """R5: the bad one is passed over and kept, the rest still count; what may be about this route stops too."""
+    from emporia import autonomy
+    relay = Relay(chain, days=30)
+    join(relay)
+    clock.ahead = LATER
+    _review()
+    _spoil(how)
+    monkeypatch.setattr(autonomy, "current", lambda *a: autonomy.Turn(alone, "rounds" if alone else "person"))
+    out = join(relay)
+    assert _stops(out) and ("you already paid 0.50" if how == "another route" else "cannot be read") in out["error"]
+    assert join(relay)["success"] is not alone and relay.signed() == (1 if alone else 2)
+    assert "cannot be read" in receipts.trouble("rc_payer")
+    assert ("later" if how != "whole file" else "{not json") in receipts.path("rc_payer").read_text(), "it is never written over"
+
+
+@pytest.mark.parametrize("alone", [True, False])
+def test_an_ordinary_purchase_and_a_renewal_are_never_stopped(chain, clock, monkeypatch, alone):
+    from emporia import autonomy
+    monkeypatch.setattr(autonomy, "current", lambda *a: autonomy.Turn(alone, "relay" if alone else "person"))
+    relay = Relay(chain, days=30)
+    for n in range(4):
+        clock.ahead = n * (30 * DAY + 60)
+        out = join(relay)
+        assert out["success"] is True, out
+        assert "payment_notice" not in out and relay.signed() == n + 1
+    _review()
+    assert receipts.notices("rc_payer") == []
+
+
+def test_receipts_checked_by_hand_do_not_keep_the_others_from_a_look(chain):
+    """R10"""
+    for n in range(5):
+        paid_inflight.begin("rc_hand", f"POST http://relay/{n}", payee="0xa", amount=1, ref=str(n), hold=True)
+    leg = {"asset": USDC, "from": "0x" + "cd" * 20, "to": "0x" + "ab" * 20, "value": "1", "nonce": "n", "valid_before": int(time.time()) + 300}
+    paid_inflight.begin("rc_hand", "POST http://relay/evm", payee="0xa", amount=1, ref="n", valid_before=leg["valid_before"],
+                        evm={"network": NET, "valid_before": leg["valid_before"], "legs": [leg], "headers": {}})
+    _review("rc_hand")
+    _review("rc_hand")
+    assert chain.reads == 1
+
+
+@pytest.mark.parametrize("alone", [True, False])
+def test_two_blessings_are_two_purchases(chain, monkeypatch, alone):
+    from emporia import autonomy, payment_review
+    monkeypatch.setattr(autonomy, "current", lambda *a: autonomy.Turn(alone, "rounds" if alone else "person"))
     leg = {"asset": USDC, "from": "0x" + "cd" * 20, "to": "0x" + "ab" * 20, "value": "30000", "valid_before": int(time.time()) - 900}
     route = "POST http://relay/agents/ann/blessings"
     for bid in ("bls_1", "bls_2"):
@@ -728,6 +860,8 @@ def test_the_look_says_how_many_and_money_info_tells_each_once(chain, clock, mon
     payment_review.print_for_person("rc_payer")
     out = capsys.readouterr().out
     assert "never showed you as in. Check the room.\n" in out and "tell your person" not in out
+    assert len(receipts.untold("rc_payer", "person")) == 1, "whoever ran it was not its person"
+    payment_review.print_for_person("rc_payer", told=True)
     assert receipts.untold("rc_payer", "person") == []
 
 
@@ -738,6 +872,41 @@ def test_the_sdk_stops_and_tells_the_same(chain, clock):
     assert _pays(relay, "sdk", "rc_sdk_stop") == (False, 500_000)
     assert _pays(relay, "tool", "rc_sdk_stop") == (True, 1_000_000), "the tool of the same agent goes on from the SDK's stop"
     assert relay.signed() == 2
+
+
+def test_a_strangers_turn_gets_a_count_and_uses_nothing_up(chain, clock, monkeypatch):
+    """R8"""
+    from emporia import autonomy, payment_review
+    relay = Relay(chain, answer=lambda n: 500)
+    join(relay)
+    clock.ahead = LATER
+    _review()
+    person = autonomy.current
+    monkeypatch.setattr(autonomy, "current", lambda *a: autonomy.Turn(True, "relay"))
+    assert payment_review.after_paying("rc_payer", ROUTE) == {
+        "payment_notice": "1 payment needs a look: money_info in your person's turn says what."}
+    with patch.object(mcp_server, "httpx", relay), patch.object(mcp_server, "_dashboard_bearer_headers", return_value={}):
+        out = mcp_server.money_info("rc_payer")
+    assert out["payments_note"] == "1 payment needs a look, in your person's turn." and "r1" not in json.dumps(out)
+    monkeypatch.setattr(autonomy, "current", person)
+    assert len(receipts.untold("rc_payer", "agent")) == 1
+
+
+@pytest.mark.parametrize("terminal,turns,used_up", [(True, {}, True), (False, {}, False), (True, {"t": "person"}, False),
+                                                    (True, {"t": "guest"}, False), (True, None, False)])
+def test_only_its_persons_own_terminal_with_no_turn_live_marks_them_told(tmp_path, monkeypatch, terminal, turns, used_up):
+    """R8: `emporia wallet show`"""
+    from emporia import payment_review, profile_paths
+    from emporia.cli import wallet_cmd
+    data = profile_paths.of(tmp_path).data
+    data.mkdir(parents=True)
+    (data / "autonomy.json").write_text("{damaged" if turns is None else json.dumps(
+        {"turns": {k: {"origin": o, "at": time.time()} for k, o in turns.items()}}))
+    monkeypatch.setattr(wallet_cmd, "_persons_terminal", lambda: terminal)
+    said = []
+    monkeypatch.setattr(payment_review, "print_for_person", lambda aid, offline, told: said.append(told))
+    wallet_cmd._payments(tmp_path, tmp_path, "rc_payer", True)
+    assert said == [used_up]
 
 
 @pytest.mark.parametrize("stranger", [False, True])
@@ -842,7 +1011,7 @@ def test_the_person_gets_a_count_and_the_command_until_they_looked(chain, clock,
     assert said(seen["payments"]) == ["1 payment of alpha's needs a look. In your terminal: `emporia wallet show alpha`"]
     for odd in (None, {"count": 0, "mark": "a" * 12}, {"count": "1", "mark": "a" * 12}, {"count": 1, "mark": "see http://x"}):
         assert said(odd) == []
-    payment_review.print_for_person("rc_payer")
+    payment_review.print_for_person("rc_payer", told=True)
     capsys.readouterr()
     assert peek()["payments"]["count"] == 0
 
@@ -876,3 +1045,9 @@ def test_a_record_lost_to_a_relays_answer_still_gives_one_stop_and_one_notice(ch
     assert out["success"] is True, out
     assert out["payment_notice"].count("You have now paid twice") == 1
     assert "payment_notice" not in join(relay) and [n["id"].split(":")[0] for n in receipts.notices("rc_payer")].count("twice") == 1
+
+
+def test_a_long_route_is_compared_whole():
+    route = "POST http://relay/rooms/" + "r" * 500 + "/join"
+    paid_inflight.begin("rc_long", route, payee="0xa", amount=1, ref="n")
+    assert len(receipts.covering("rc_long", route)) == 1 and receipts.covering("rc_long", route[:400]) == []

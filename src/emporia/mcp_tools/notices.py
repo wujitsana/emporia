@@ -236,7 +236,7 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
         from emporia import payment_receipts
         from emporia.mcp_tools.blessing import _stranger_turn
         if (n := len(payment_receipts.untold(aid, "agent"))) and not _stranger_turn():
-            out["payments_note"] = f"{n} payment{'s need' if n != 1 else ' needs'} a look: call money_info"
+            out["payments_note"] = f"{payment_receipts.count_words(n)}: call money_info"
     except Exception:  # noqa: BLE001 — a notice never breaks the look
         pass
     if not out.get("partial"):

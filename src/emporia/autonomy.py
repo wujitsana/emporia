@@ -429,6 +429,15 @@ def unattended_live(folder: Path | None = None, now: float | None = None) -> str
     return ""
 
 
+def none_live(folder: Path | None) -> bool:
+    """Whether no turn of any kind is live in a profile's plugin-data folder: for a person's command, whose output must
+    not have been an agent's to read. A record that cannot be read may hold one."""
+    try:
+        return folder is None or not _live(turn_entries(folder) or {}, time.time())
+    except ValueError:
+        return False
+
+
 def is_autonomous() -> bool:
     return current().autonomous
 

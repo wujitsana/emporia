@@ -164,7 +164,8 @@ def test_behind_a_signer_mainnet_is_asked_here_before_the_hand_over(monkeypatch,
     signer, seen = _Signer(mainnet), []
     monkeypatch.setattr(agent_wallet, "remote", lambda: signer)
     monkeypatch.setattr(agent_wallet, "APPROVER", lambda m: seen.append(m) or True)
-    offer = {"network": "eip155:42431", "request": {"amount": "1000", "currency": "0x20c0" + "0" * 36, "recipient": "0x" + "ab" * 20}}
+    offer = {"network": "eip155:42431", "request": {"amount": "1000", "currency": "0x20c0" + "0" * 36, "recipient": "0x" + "ab" * 20,
+                                                       "methodDetails": {"memo": "0x" + "1a" * 32}}}
     assert agent_wallet.pay_tempo("agent_a", offer) == "h"
     if mainnet:
         assert "0x" + "ab" * 20 in seen[0] and "Tempo" in seen[0]
@@ -182,7 +183,8 @@ def test_behind_a_signer_a_declined_or_unaskable_mainnet_payment_is_never_handed
         monkeypatch.setattr(agent_wallet, "APPROVER", approver)
         with pytest.raises(agent_wallet.AgentWalletError, match=text):
             agent_wallet.pay_tempo("agent_a", {"network": "eip155:42431", "request": {
-                "amount": "1000", "currency": "0x20c0" + "0" * 36, "recipient": "0x" + "ab" * 20}})
+                "amount": "1000", "currency": "0x20c0" + "0" * 36, "recipient": "0x" + "ab" * 20,
+                "methodDetails": {"memo": "0x" + "1a" * 32}}})
     assert signer.called == []
 
 

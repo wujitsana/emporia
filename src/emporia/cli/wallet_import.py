@@ -378,7 +378,7 @@ def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> i
             print("wallet release: only a person releases a held payment: run it in your own terminal "
                   "(it asks you to confirm)")
             return 1
-        if not ask(f"Release {args.route}? It will be paid again the next time it asks for money. Only do this when you "
+        if not ask(f"Release {args.route}? It may then be paid once more, the next time it asks for money. Only do this when you "
                    f"have checked that an open payment did not go through, or want it paid once more.", False):
             print("Kept.")
             return 0
@@ -388,9 +388,9 @@ def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> i
             print(f"wallet release: {e}")
             return 1
         if not released:
-            print(f"wallet release: {args.name} has no payment in flight for {args.route}")
+            print(f"wallet release: {args.name} has no payment in flight for {args.route}, and none that still covers it")
             return 1
-        print(f"Released: {args.route} may be paid again.")
+        print(f"Released: {args.route} may be paid once more.")
         return 0
 
 

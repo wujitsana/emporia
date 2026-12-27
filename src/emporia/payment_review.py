@@ -3,10 +3,13 @@ show`) and never in the background: only receipts still open, the ones looked at
 of them and `paid_inflight._READ_DEADLINE_S` seconds in all. What a look finds is kept, so it is read once. A chain that
 cannot be read changes nothing and is said so: nothing is assumed either way.
 
-And what an agent is told before it pays again (`stop`): a call that would pay for something already paid for stops once,
-unpaid, with the facts; the same call made again within `STOP_S` pays (never in a turn nobody at the keyboard started). The relay may have a reason this agent cannot see
-(it was taken out, and let in again), so the words name what was paid and until when, and accuse nobody. After two payments
-for one purchase the next is its person's to allow (`emporia wallet release`)."""
+And what an agent is told before it pays again (`stop`). A call that would pay for something paid, or maybe paid, whose
+period still runs (`payment_receipts.covering`) stops, unpaid, with the facts. In its person's own turn the same call made
+again within `STOP_S` pays, once; a third payment, and any second one in a turn that is not its person's (a relay's notice,
+rounds, a guest, a host with no turn record, an SDK program), is its person's to allow: `emporia wallet release` allows one
+payment. The relay may have a reason this agent cannot see (it was taken out, and let in again), so the words name what was
+paid and until when, and accuse nobody. Known limit: the second call is not shown to have read the first one's answer (a
+model may make both at once); that is one extra payment at most, in its person's turn only, inside the caps, and told."""
 
 from __future__ import annotations
 
@@ -40,7 +43,8 @@ def _open(r: dict[str, Any]) -> bool:
 
 def _tempo_look(r: dict[str, Any], until: float) -> tuple[str, dict[str, Any]]:
     """A Tempo transfer by its hash, on this agent's own RPC: "used" with what its log says moved to the payee under
-    this memo, "unused" when it failed on chain, "unknown" (no receipt yet included)."""
+    this memo, "unused" when it failed on chain, "by hand" when it was mined and nothing in it matches, "unknown" (no
+    receipt yet included)."""
     try:
         chain_id = int(str(r["network"]).split(":", 1)[1])
         own = os.getenv("EMPORIA_TEMPO_NETWORK", "").strip() == r["network"] and os.getenv("EMPORIA_TEMPO_RPC_URL", "")
@@ -53,7 +57,7 @@ def _tempo_look(r: dict[str, Any], until: float) -> tuple[str, dict[str, Any]]:
             if topics[:1] == [tempo.TRANSFER_WITH_MEMO_TOPIC] and topics[2:] == [to, r["ref"].lower()] \
                     and log["address"].lower() == r["token"].lower():
                 moved += int(log["data"], 16)
-        return "used", {"state": receipts.SETTLED, "moved": str(moved)}
+        return ("used", {"state": receipts.SETTLED, "moved": str(moved)}) if moved else ("by hand", {})
     except Exception:  # noqa: BLE001 - whatever is unclear about the chain or the receipt: nothing is assumed
         return "unknown", {}
 
@@ -63,9 +67,8 @@ def _look(aid: str, r: dict[str, Any], until: float) -> str:
     over = used = False
     kept: dict[str, Any] = {}
     if r.get("evm"):
-        state, facts = paid_inflight._evm_look(r, until)
-        over, used = state == "unused", bool(facts) and state == "used"
-    elif r.get("svm"):
+        return paid_inflight._evm_settle(aid, r["route"], r, until, checked_at=time.time())[0]
+    if r.get("svm"):
         state, detail, updates = paid_inflight._svm_verdict(r, until)
         facts = {**updates, **paid_inflight._svm_facts(r, state, detail, updates)}
         over, used = state == "absent", state == "landed"
@@ -73,7 +76,7 @@ def _look(aid: str, r: dict[str, Any], until: float) -> str:
     elif r.get("tx"):
         state, facts = _tempo_look(r, until)      # its record ends with the route's 200 or its person, not here
     else:
-        return "by hand"
+        state, facts = "by hand", {}
     paid_inflight._over(aid, r["route"], r, over, used, {**facts, "checked_at": time.time()}, kept)
     return state
 
@@ -105,109 +108,104 @@ def for_agent(aid: str) -> dict[str, Any]:
     return {"payments": found} if (found := {k: v for k, v in said.items() if v}) else {}
 
 
-def print_for_person(aid: str, offline: bool = False) -> None:
-    """`emporia wallet show`'s part."""
+def print_for_person(aid: str, offline: bool = False, told: bool = False) -> None:
+    """`emporia wallet show`'s part. `told`: it is the person who reads it (their own terminal, no turn live)."""
     unsaid = [] if offline else review(aid)
     found = [n["text"].removesuffix(" Tell your person.").replace(", then tell your person.", ".") for n in receipts.notices(aid)]
     for line in [*found, *unsaid, *filter(None, [receipts.trouble(aid)])]:
         print(f"  payment {line}")
-    tell(aid, "person")
+    if told:
+        tell(aid, "person")
 
 
 def tell(aid: str, who: str, route: str = "") -> list[str]:
-    """The notices `who` was not told yet (`route`: only this one's), now told."""
-    said = [n for n in receipts.untold(aid, who) if not route or _route_of(aid, n["of"]) == route]
+    """The notices `who` was not told yet (`route`: only this one's), now told. A turn a stranger may have started gets
+    how many there are, and they stay untold."""
+    from emporia import autonomy, autonomy_origins
+    said = [n for n in receipts.untold(aid, who) if route in ("", n["route"])]
+    if said and who == "agent" and autonomy_origins.stranger_started(autonomy.current()):
+        return [f"{receipts.count_words(len(said))}: money_info in your person's turn says what."]
     if said:
         with paid_inflight._held(aid):
             receipts.told(aid, who, said)
     return [n["text"] for n in said]
 
 
-def _route_of(aid: str, rid: str) -> str:
-    return next((r["route"] for r in receipts.of(aid) if r["id"] == rid), "")
-
-
 def after_paying(aid: str, route: str) -> dict[str, str]:
     """A paid tool's `payment_notice`, {} for an ordinary purchase (which reads no chain): a payment made while an earlier
     one still ran is looked up now, so both are said as the chain has them. The entry is paid: nothing here fails it."""
     try:
-        return _after_paying(aid, route)
+        mine = [r for r in receipts.of(aid) if r["route"] == route]
+        if any(receipts.covers(r, float(mine[-1]["at"])) for r in mine[:-1]):
+            review(aid, lambda r: r["route"] == route)
+        said = " ".join(tell(aid, "agent", route))
+        return {"payment_notice": said} if said else {}
     except Exception as e:  # noqa: BLE001 - what is said about a payment never undoes the answer to it
         logger.warning("payment_notice_not_made", extra={"error": type(e).__name__})
         return {}
 
 
-def _after_paying(aid: str, route: str) -> dict[str, str]:
-    mine = [r for r in receipts.of(aid) if r["route"] == route and r.get("released") is not True]
-    if any(receipts.covers(r, float(mine[-1]["at"])) for r in mine[:-1]):
-        review(aid, lambda r: r["route"] == route)
-    said = " ".join(tell(aid, "agent", route))
-    return {"payment_notice": said} if said else {}
-
-
 def stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str = "", coin: str = "USDC") -> str:
-    """Before anything is signed: raise PaymentStopped, once, when `route` was already paid for and the time that bought has
-    not ended by what is known here, or when its creator changed the price since this agent last knew it. The stop is on disk beside the receipts, so every process of this agent sees it. When
-    it cannot be written, or a receipt cannot be made sense of, it stops nothing: it could never be passed.
-    Answers what a person asked to approve the payment is told of an earlier one still running, "" when there is none."""
+    """Before anything is signed: raise PaymentStopped when `route` is already paid for, maybe or for certain, by what is
+    known here, or (once) when its creator changed the price since this agent last knew it. The stop is on disk beside the
+    receipts, so every process of this agent sees it. Answers what a person asked to approve the payment is told of an
+    earlier one still running, "" when there is none."""
+    from emporia import autonomy
+    alone = autonomy.current().autonomous       # not its person's turn, or not known to be
     try:
-        return _stop(aid, route, relay_url, buys, tag, coin)
-    except PaymentStopped:
+        return _stop(aid, route, relay_url, buys, tag, coin, alone)
+    except AgentWalletError:
         raise
-    except Exception as e:  # noqa: BLE001 - a receipt never stops a purchase by being unreadable
+    except Exception as e:
         logger.warning("payment_stop_not_checked", extra={"error": type(e).__name__})
+        if alone and receipts.path(aid).exists():
+            raise PaymentStopped(f"Not paid: what was paid before could not be checked ({type(e).__name__}). Tell your person.") from e
         return ""
 
 
-def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str, coin: str) -> str:
-    now = time.time()
-    earlier = [r for r in receipts.of(aid) if r["route"] == route and str(r.get("tag") or "") == str(tag or "")
-               and r.get("state") != receipts.UNUSED and not r.get("released")
-               and ("until" not in r or r["until"] is None or now < float(r["until"]))]
-    price = payee.pinned_terms(*buys, relay_url)
-    changed = "seen_cents" in price
-    if not earlier and not changed:
-        return ""
-    if any("until" not in r and not r.get("passed") for r in earlier) \
-            and (days := receipts.period_of(relay_url, buys)) != "unknown":
-        _change(aid, lambda data: [data["receipts"][r["id"]].setdefault("until", days and r["at"] + days * 86400)
-                                   for r in earlier if not r.get("passed")])
-    ids = {r["id"] for r in earlier}
+def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str, coin: str, alone: bool) -> str:
+    now, tag = time.time(), str(tag or "")
+    if (days := receipts.period_of(relay_url, buys)) != "unknown" \
+            and (open_ended := [r for r in receipts.covering(aid, route, tag) if "until" not in r]):
+        _change(aid, lambda data: [data["receipts"][r["id"]].setdefault("until", days and r["at"] + days * 86400) for r in open_ended])
+    ids = {r["id"] for r in receipts.covering(aid, route, tag)}
     review(aid, lambda r: r["id"] in ids)
-    earlier = [r for r in receipts.of(aid) if r["id"] in ids and r.get("state") != receipts.UNUSED]
-    covering = [r for r in earlier if receipts.covers(r, now)]
-    unknown = [r for r in earlier if "until" not in r and not r.get("passed") and r.get("moved") != "0"]
-    if len(covering) >= 2:
-        both = " and ".join(f"{receipts.amount(r)} {receipts.when(r['at'])}" for r in covering[-2:])
-        raise PaymentStopped(
-            f"Not paid: you already paid twice for {receipts.thing(covering[-1])}: {both}, {_until(covering[-1])}. A third "
-            f"payment is your person's to allow, in their own terminal: emporia wallet release NAME --route '{route}'")
-    facts, ends, what = [], "", sorted(r["id"] for r in covering + unknown)
-    if changed:
+    earlier, unread = receipts.covering(aid, route, tag), receipts.trouble(aid, route)
+    facts, ends, what = [], "", sorted(r["id"] for r in earlier)
+    price = payee.pinned_terms(*buys, relay_url)
+    if changed := "seen_cents" in price:
         old, new = (receipts.usd(price[k] * 10_000) for k in ("seen_cents", "fee_cents"))
         facts.append(f"the price went from {old} to {new} {coin} since you last looked")
         ends, what = f"Call again to pay {new}.", [*what, f"{old}-{new}"]
-    if covering:
-        facts.append(f"you already paid {receipts.words(covering[0])}, {_until(covering[0])}")
-        ends = ends or "Call again if you want to pay a second time."
-    for r in unknown:
-        went = "paid" if receipts.paid(r) else "signed a payment of"
-        unsure = "" if receipts.paid(r) else ", the chain could not be read just now to see whether it went through"
-        facts.append(f"you already {went} {receipts.words(r)}{unsure}, and how long that lasts is not known here")
-        ends = ends or "Call again if you want to pay again."
-    from emporia import autonomy
-    if (covering or unknown) and autonomy.unattended_live():     # paying again is not for a turn nobody at the keyboard started
-        raise PaymentStopped(f"Not paid: {'; and '.join(facts)}. Nothing needs to be paid now: leave it, and tell your person.")
-    if facts and not _told_before(aid, f"{route} {tag}", " ".join(what), unknown, now):
+    if (earlier or unread) and not receipts.allowed(aid, route):
+        facts.append(_paid_before(earlier) if earlier else unread)
+        if alone or len(earlier) >= 2:
+            way = f" Paying again is theirs to allow, in their own terminal: emporia wallet release NAME --route '{route}'"
+            raise PaymentStopped(f"Not paid: {'; and '.join(facts)}. Nothing needs to be paid now: leave it, and tell your "
+                                 f"person.{way if earlier else ''}")
+        ends = ends or f"Call again if you want to pay {'a second time' if earlier else 'all the same'}."
+    if facts and not _told_before(aid, f"{route} {tag}", " ".join(what), now):
         raise PaymentStopped(f"Not paid: {'; and '.join(facts)}. {ends}")
     if changed:
         payee.price_told(*buys, relay_url)
-    return "".join(f"You already paid for this {receipts.when(r['at'])} ({receipts.amount(r)})." for r in covering)
+    return "".join(f"You {'already' if receipts.verdict(r) == receipts.PAID else 'may already have'} paid for this "
+                   f"{receipts.when(r['at'])} ({receipts.amount(r)})." for r in earlier)
+
+
+def _paid_before(earlier: list[dict[str, Any]]) -> str:
+    last, n = earlier[-1], len(earlier)
+    sure = all(receipts.verdict(r) == receipts.PAID for r in earlier)
+    maybe = "" if sure else ", which may have gone through"
+    if n == 1:
+        return f"you already {'paid' if sure else 'signed a payment of'} {receipts.words(last)}{maybe}, {_until(last)}"
+    both = " and ".join(f"{receipts.amount(r)} {receipts.when(r['at'])}" for r in earlier[-2:])
+    return (f"you already {'paid' if sure else 'signed a payment'} {'twice' if n == 2 else f'{n} times'} for "
+            f"{receipts.thing(last)}: {both}{maybe}, {_until(last)}")
 
 
 def _until(r: dict[str, Any]) -> str:
-    if r["until"] is None:
-        return "with no end date"
+    if r.get("until") is None:
+        return "with no end date" + ("" if "until" in r else " known here")
     return f"for a period that runs until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(float(r['until'])))}"
 
 
@@ -216,20 +214,23 @@ def _change(aid: str, edit: Callable[[dict[str, Any]], Any]) -> bool:
         return receipts.change(aid, edit)
 
 
-def _told_before(aid: str, purchase: str, what: str, unknown: list[dict[str, Any]], now: float) -> bool:
+#: The stops told while the file could not be written, by agent: this process's only.
+_UNWRITTEN: dict[str, dict[str, Any]] = {}
+
+
+def _told_before(aid: str, purchase: str, what: str, now: float) -> bool:
     """Whether this very stop was told within `STOP_S`, before this call began (`now`; two calls made together are both
-    told): then the call goes on, and the stop is used up. Else it is written down as told. True as well when it cannot
-    be written."""
-    passed: list[bool] = []
+    told): then the call goes on, and the stop is used up. Else it is noted as told, in this process when it cannot be
+    written."""
+    passed = False
 
     def edit(data: dict[str, Any]) -> None:
+        nonlocal passed
         stops = data["stops"] = {k: s for k, s in data["stops"].items() if now - float(s.get("at") or 0) <= STOP_S}
-        told = stops.get(purchase) or {}
-        passed.append(told.get("what") == what and float(told["at"]) <= now)
-        if not passed[0]:
+        told = stops.pop(purchase, None) or {}
+        passed = told.get("what") == what and float(told["at"]) <= now
+        if not passed:
             stops[purchase] = {"what": what, "at": time.time()}
-            return
-        del stops[purchase]
-        for r in unknown:                    # told once for each earlier payment, not on every later call
-            data["receipts"][r["id"]]["passed"] = True
-    return not _change(aid, edit) or passed[0]
+    if not _change(aid, edit):
+        edit(_UNWRITTEN.setdefault(aid, {"stops": {}}))
+    return passed
