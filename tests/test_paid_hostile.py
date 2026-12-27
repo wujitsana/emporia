@@ -221,6 +221,7 @@ def test_a_rejoin_the_relay_charges_for_gets_the_old_payment_until_it_cannot_be_
     assert out["success"] is False and "call again" in out["error"] and "in flight" not in out["error"]
     assert len(set(_signatures(relay))) == 1
     relay.paid = _JOINED
+    assert "you already paid 1.00 USDC for the room r1" in join()["error"]      # its period has no end: one stop (payment_review)
     assert join()["success"] is True and len(set(_signatures(relay))) == 2
 
 
@@ -238,6 +239,8 @@ def test_past_this_hosts_clock_the_chain_says_whether_a_shown_payment_is_over(wa
     assert join()["success"] is True
     _end(payer)
     paid_inflight.begin(payer, "POST http://relay/rooms/r9/join", payee="", amount=1)       # another route prunes nothing
+    if says == "used":                      # paid for, with no end date: one stop first (payment_review)
+        assert "you already paid 1.00 USDC for the room r1" in join()["error"]
     out = join()
     assert out["success"] is renewed
     assert renewed or ("emporia wallet release" in out["error"] and "wallet pending" not in out["error"])

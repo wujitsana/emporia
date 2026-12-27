@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from emporia import mcp_server as ms
-from emporia import paid_inflight, payment_receipts
+from emporia import paid_inflight, payment_receipts, payment_review
 from emporia import relay_answer
 from emporia.wire import path_id as _seg
 
@@ -114,6 +114,7 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
     if why := payee.within_signed_fee(amount, max_cents):
         raise payee.PayeeError(why)
     request = offer.get("request") or {}
+    payment_review.stop(aid, key, ms._base(), buys)
     paid_inflight.begin(aid, key, payee=request.get("recipient") or "", amount=amount,
                         ref=(request.get("methodDetails") or {}).get("memo") or "", hold=True,
                         receipt={**payment_receipts.facts(ms._base(), buys, max_cents, amount, payees), "rail": "tempo",
@@ -143,6 +144,11 @@ def _hand_in(aid: str, key: str, method: str, url: str, headers: dict[str, str],
         paid.answered(resp)
     paid.handed_in(resp)
     return resp
+
+
+def _paid_notice(aid: str, url: str, paying: bool) -> dict[str, Any]:
+    """`payment_notice` for the answer of a paid entry, {} when there is nothing to say or no payment was asked for."""
+    return payment_review.after_paying(aid, paid_inflight.route_key("post", url)) if paying else {}
 
 
 def _settlement(r: httpx.Response, body: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -227,6 +233,7 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
         fee_req, card = _check_fee_leg(fee_offer, req, max_cents)
         checked["x402_fee"] = {**fee_offer, "accepts": [fee_req]}
         asked += int(fee_req.get("amount") or 0)
+    payment_review.stop(aid, key, ms._base(), buys, tag)
     headers = agent_wallet.sign_entry(aid, checked, network=req.get("network") or network,   # + the fee leg
                                       card=card, max_cents=max_cents)
     paid_inflight.begin_signed(aid, key, headers, tag=tag, tag_cents=tag_cents,

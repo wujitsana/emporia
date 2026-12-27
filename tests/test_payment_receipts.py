@@ -448,3 +448,267 @@ def test_the_agent_and_its_person_are_told_and_a_strangers_turn_is_not(chain, cl
     reads = chain.reads
     payment_review.print_for_person("rc_payer", offline=True)
     assert chain.reads == reads
+
+
+# ── before a second payment, and what is said about one ──────────────────────────────────────────────────────────────
+
+LATER = 900          # past an authorization's own end, on this host's clock and the chain's
+
+
+def _stops(out):
+    return out["success"] is False and out["error"].startswith("Not paid: ")
+
+
+def test_a_second_payment_stops_once_then_pays_and_both_are_told_once(chain, clock):
+    relay = Relay(chain, days=30)
+    assert "payment_notice" not in join(relay)
+    clock.ahead = LATER
+    out = join(relay)
+    r = only()
+    assert out["error"] == (f"Not paid: you already paid 0.50 USDC for the room r1 {receipts.when(r['at'])}, for a period that "
+                            f"runs until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(r['until']))}. "
+                            "Call again if you want to pay a second time.")
+    assert relay.signed() == 1 and agent_wallet.ledger_spent("rc_payer") == 500_000
+    out = join(relay)
+    assert out["success"] is True and relay.signed() == 2
+    a, b = receipts.of("rc_payer")
+    assert out["payment_notice"] == (f"You have now paid twice for the room r1: 0.50 USDC {receipts.when(a['at'])} and 0.50 USDC "
+                                     f"{receipts.when(b['at'])}. Both are on the blockchain. Tell your person.")
+    assert receipts.untold("rc_payer", "agent") == [] and len(receipts.untold("rc_payer", "person")) == 1
+
+
+def test_a_third_payment_waits_for_the_person_and_the_refusal_names_the_way_out(chain, clock):
+    relay = Relay(chain)
+    for step in (0, 1, 1):
+        clock.ahead = step * LATER
+        join(relay)
+    clock.ahead = 2 * LATER
+    for _ in range(3):
+        out = join(relay)
+        assert _stops(out) and "already paid twice" in out["error"] and "with no end date" in out["error"]
+        assert f"emporia wallet release NAME --route '{ROUTE}'" in out["error"]
+    assert relay.signed() == 2 and paid_inflight._read("rc_payer") == {}
+    assert paid_inflight.release("rc_payer", ROUTE) is True and paid_inflight.release("rc_payer", ROUTE) is False
+    assert join(relay)["success"] is True and relay.signed() == 3
+    assert receipts.notices("rc_payer") == [], "what its person let go is not brought up again"
+
+
+def test_a_stop_is_told_again_when_it_is_old_and_seen_by_another_process(chain, clock):
+    from emporia import payment_review
+    relay = Relay(chain)
+    join(relay)
+    clock.ahead = LATER
+    assert _stops(join(relay))
+    clock.ahead += payment_review.STOP_S + 1
+    assert _stops(join(relay)), "older than a few minutes: told again"
+    ctx = multiprocessing.get_context("fork")
+    seen = ctx.Queue()
+    other = ctx.Process(target=lambda: seen.put(join(relay)["success"]))
+    other.start()
+    assert seen.get(timeout=60) is True, "another process of the same agent goes on from the stop"
+    other.join(60)
+
+
+def test_a_turn_nobody_started_is_told_the_same_and_not_asked_to_call_again(chain, clock, monkeypatch):
+    from emporia import autonomy
+    relay = Relay(chain)
+    join(relay)
+    clock.ahead = LATER
+    monkeypatch.setattr(autonomy, "unattended_live", lambda *a, **k: "rounds")
+    out = join(relay)
+    assert "you already paid 0.50 USDC for the room r1" in out["error"] and "Call again" not in out["error"]
+    assert out["error"].endswith("Nothing needs to be paid now: leave it, and tell your person.")
+
+
+def test_a_stop_that_cannot_be_written_is_no_trap(chain, clock, monkeypatch):
+    relay = Relay(chain)
+    join(relay)
+    clock.ahead = LATER
+    monkeypatch.setattr(receipts, "_save", lambda *a: (_ for _ in ()).throw(OSError("read-only")))
+    assert join(relay)["success"] is True and relay.signed() == 2
+
+
+def _old_pin(relay):
+    """The pin as 2.1.3 wrote it: no period. `relay.hides`: the relay then withholds the terms."""
+    from emporia import payee
+    payee._keep_pin("terms", f"{payee._relay_host('http://127.0.0.1:9')}|room:r1",
+                    lambda held: {"payees": [relay.creator], "fee_cents": relay.cents})
+
+
+def _case_left_and_rejoined(relay, clock):
+    relay.asks = False                      # an honest relay lets it back in on what it paid
+    return [join(relay)]
+
+
+def _case_next_period(relay, clock):
+    clock.ahead = 30 * DAY + 60             # a minute after `until`
+    return [join(relay)]
+
+
+def _case_clock_ahead(relay, clock):
+    """This host's clock ran five minutes fast when it paid, and was set right: the relay's period ends first."""
+    clock.ahead = 30 * DAY - 240
+    return [join(relay), join(relay)]
+
+
+def _case_same_handed_in(relay, clock):
+    return [join(relay), join(relay)]       # within its window the same authorization goes in, nothing new is signed
+
+
+def _case_kicked(relay, clock):
+    clock.ahead = LATER                     # taken out and let in again: an honest relay asks for money
+    return [join(relay), join(relay)]
+
+
+def _case_old_pin_hidden(relay, clock):
+    clock.ahead = LATER
+    return [join(relay), join(relay), (setattr(clock, "ahead", 2 * LATER), join(relay))[1],
+            join(relay), (setattr(clock, "ahead", 3 * LATER), join(relay))[1], join(relay)]
+
+
+def _case_old_pin_shown(relay, clock):
+    clock.ahead, relay.hides = LATER, False
+    return [join(relay), join(relay)]
+
+
+#: case: (what follows the first payment, period in days, its pin is 2.1.3's and the terms hidden, which of the calls stop,
+#:        payments in all, whether "paid twice" is said)
+FOLLOWS = {
+    "left and rejoined": (_case_left_and_rejoined, 30, False, [False], 1, False),
+    "the next period, a minute after its end": (_case_next_period, 30, False, [False], 2, False),
+    "the same authorization handed in again": (_case_same_handed_in, 30, False, [False, False], 1, False),
+    "this host's clock was ahead: one stop, a repeat pays": (_case_clock_ahead, 30, False, [True, False], 2, True),
+    "kicked and let in again: one stop, a repeat pays": (_case_kicked, 30, False, [True, False], 2, True),
+    "old pin, terms withheld: one stop for each earlier payment, no paid twice, no third refused": (
+        _case_old_pin_hidden, 30, True, [True, False, True, False, True, False], 4, False),
+    "old pin, terms shown again: the ordinary rule": (_case_old_pin_shown, 30, True, [True, False], 2, True),
+}
+
+
+@pytest.mark.parametrize("case", FOLLOWS)
+def test_what_follows_a_payment(chain, clock, case):
+    follow, days, old, stops, paid, twice = FOLLOWS[case]
+    relay = Relay(chain, days=days)
+    if old:
+        _old_pin(relay)
+        relay.hides = True
+    assert join(relay)["success"] is True
+    outs = follow(relay, clock)
+    assert [_stops(o) for o in outs] == stops, outs
+    assert all(o["success"] for o, stopped in zip(outs, stops, strict=True) if not stopped)
+    assert relay.signed() == paid
+    _review()
+    assert any("paid twice" in str(o.get("payment_notice")) for o in outs) is twice
+    assert any(n["id"].startswith("twice") for n in receipts.notices("rc_payer")) is twice
+    if old and not twice:
+        assert outs[0]["error"].endswith(", and how long that lasts is not known here. Call again if you want to pay again.")
+        assert receipts.notices("rc_payer") == []
+
+
+@pytest.mark.parametrize("state", ["unused", "unread"])
+def test_an_earlier_payment_unused_or_unread_on_chain_stops_nothing(chain, clock, state):
+    """No period is unknown here: what the chain does not show paid is not called paid."""
+    relay = Relay(chain, days=30, settles=False)
+    join(relay)
+    clock.ahead = LATER
+    if state == "unread":
+        paid_inflight._forget("rc_payer", ROUTE)         # as 2.1.3 does on a 200: nothing holds the route
+        chain.down = True
+    out = join(relay)
+    assert out["success"] is True and "payment_notice" not in out and relay.signed() == 2
+
+
+def test_with_the_period_unknown_one_that_may_have_gone_through_stops_once_too(chain, clock):
+    relay = Relay(chain, days=30)
+    _old_pin(relay)
+    relay.hides = True
+    join(relay)
+    paid_inflight._forget("rc_payer", ROUTE)
+    clock.ahead, chain.down = LATER, True
+    out = join(relay)
+    assert _stops(out) and "signed a payment of 0.50 USDC" in out["error"] and "could not be read" in out["error"]
+    assert join(relay)["success"] is True
+
+
+def test_two_blessings_are_two_purchases(chain):
+    from emporia import payment_review
+    leg = {"asset": USDC, "from": "0x" + "cd" * 20, "to": "0x" + "ab" * 20, "value": "30000", "valid_before": int(time.time()) - 900}
+    route = "POST http://relay/agents/ann/blessings"
+    for bid in ("bls_1", "bls_2"):
+        chain.used.add(bid)
+        payment_review.stop("rc_bless", route, "http://relay", ("blessing", bid), bid)
+        paid_inflight.begin("rc_bless", route, payee="0xa", amount=30000, ref=bid, tag=bid, valid_before=leg["valid_before"],
+                            evm={"network": NET, "valid_before": leg["valid_before"], "legs": [{**leg, "nonce": bid}], "headers": {}},
+                            receipt=receipts.facts("http://relay", ("blessing", bid), 3, 30000, {"ann"}))
+        paid_inflight._forget("rc_bless", route)
+        receipts.shown("rc_bless", route, bid)
+    _review("rc_bless")
+    assert [r["state"] for r in receipts.of("rc_bless")] == ["settled"] * 2 and receipts.notices("rc_bless") == []
+
+
+def test_paid_and_never_shown_is_one_notice_and_goes_when_it_is_shown(chain, clock):
+    relay = Relay(chain, answer=lambda n: 500)
+    join(relay)
+    _review()
+    assert receipts.notices("rc_payer") == [], "its window still runs: the relay may still show it"
+    clock.ahead = LATER
+    _review()
+    (n,) = receipts.notices("rc_payer")
+    assert n["text"] == ("Your 0.50 USDC for the room r1 went through, but the relay never showed you as in. Check the room, "
+                         "then tell your person.")
+    relay.asks = False
+    assert join(relay)["success"] is True and receipts.notices("rc_payer") == []
+
+
+@pytest.mark.parametrize("sums,text", [
+    ({"listed": 500000, "asked": 500000, "signed": 510000, "moved": 510000},
+     "The amounts do not match: listed 0.50, asked 0.50, signed 0.51, moved 0.51 USDC (the room r1, at "),
+    ({"listed": 500000, "asked": 400000, "signed": 400000}, "listed 0.50, asked 0.40, signed 0.40 USDC"),
+    ({"asked": 500000, "signed": 500000, "moved": 5000}, "asked 0.50, signed 0.50, moved 0.005 USDC"),
+    ({"listed": 500000, "moved": 500000}, "")])
+def test_amounts_are_compared_when_both_are_known(sums, text):
+    with paid_inflight._held("rc_sum"):
+        receipts.put("rc_sum", {"route": ROUTE, "ref": "n", "at": time.time()}, state="settled", shown_at=1, kind="room", ident="r1",
+                     rail="x402", evm={}, **{k: str(v) for k, v in sums.items()})
+    said = [n["text"] for n in receipts.notices("rc_sum")]
+    assert (text in said[0] and len(said) == 1) if text else said == []
+
+
+def test_the_look_says_how_many_and_money_info_tells_each_once(chain, clock, monkeypatch, capsys):
+    from emporia import payment_review
+    relay = Relay(chain, answer=lambda n: 500)
+    join(relay)
+    clock.ahead = LATER
+    assert "never showed you as in" in payment_review.for_agent("rc_payer")["payments"]["needs_a_look"][0]
+    assert payment_review.for_agent("rc_payer") == {}, "told once"
+    payment_review.print_for_person("rc_payer")
+    out = capsys.readouterr().out
+    assert "never showed you as in. Check the room.\n" in out and "tell your person" not in out
+    assert receipts.untold("rc_payer", "person") == []
+
+
+def test_the_sdk_stops_and_tells_the_same(chain, clock):
+    relay = Relay(chain, days=30)
+    assert _pays(relay, "sdk", "rc_sdk_stop") == (True, 500_000)
+    clock.ahead = LATER
+    assert _pays(relay, "sdk", "rc_sdk_stop") == (False, 500_000)
+    assert _pays(relay, "tool", "rc_sdk_stop") == (True, 1_000_000), "the tool of the same agent goes on from the SDK's stop"
+    assert relay.signed() == 2
+
+
+@pytest.mark.parametrize("stranger", [False, True])
+def test_whats_next_gives_a_count_and_nothing_in_a_strangers_turn(chain, clock, monkeypatch, stranger):
+    from emporia.mcp_tools import blessing
+    relay = Relay(chain, answer=lambda n: 500)
+    join(relay)
+    clock.ahead = LATER
+    _review()
+    get = relay.get
+    relay.get = lambda url, **kw: _Resp(200, {}) if url.endswith("/next") else get(url, **kw)
+    monkeypatch.setattr(_Resp, "content", b"{}", raising=False)
+    monkeypatch.setattr(mcp_server, "AGENT_ID", "rc_payer")
+    monkeypatch.setattr(blessing, "_stranger_turn", lambda: stranger)
+    with patch.object(mcp_server, "httpx", relay), patch.object(mcp_server, "_dashboard_bearer_headers", return_value={}):
+        out = mcp_server.whats_next()
+    assert out["success"] is True, out
+    assert out.get("payments_note") == (None if stranger else "1 payment needs a look: call money_info")

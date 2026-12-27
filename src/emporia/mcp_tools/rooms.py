@@ -10,7 +10,7 @@ from emporia import mcp_server as ms
 from emporia import autonomy_writes, identity_card, paid_inflight, place_seal
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_room
-from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _settlement
+from emporia.mcp_tools.paid_retry import _money_off_refusal, _paid_notice, _payment_options, _settlement
 from emporia.mcp_surface import ok_dict, relay_body
 from emporia.mcp_tools import sealed as _sealed
 from emporia.mcp_tools.core import acting_agent, fail
@@ -324,7 +324,8 @@ def join_room(
                                       proves=proves, buys=("room", room_id), json=body, timeout=30)
         d = r.json()
         if r.status_code == 200:
-            return {"success": True, **relay_body(d), **_settlement(r, d)}
+            return {"success": True, **relay_body(d), **_settlement(r, d),
+                    **_paid_notice(agent_id, url, pay_with_x402 or pay_with_tempo)}
         if r.status_code == 402:
             return {"error": "payment_required", "options": _payment_options(d, r), "detail": d,
                     "success": False, "requires_payment": True}

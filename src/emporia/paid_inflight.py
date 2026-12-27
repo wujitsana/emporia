@@ -63,7 +63,7 @@ from emporia import payment_receipts as receipts
 from emporia.agent_wallet import AgentWalletError, inflight_path
 
 #: How long a payment with no expiry of its own (a Tempo transfer, a Solana one) counts as in flight.
-WINDOW_S = 1800
+WINDOW_S = receipts.WINDOW_S
 #: Past an x402 authorization's `validBefore`, clock skew and a facilitator mid-settlement still count.
 _GRACE_S = 120
 
@@ -523,7 +523,7 @@ def pending(aid: str) -> list[dict[str, Any]]:
 
 def release(aid: str, route: str) -> bool:
     """Drop the record for `route`, so that it may be paid again: only for its person, who has checked that the
-    payment did not go through (`emporia wallet release`). Refused (AgentWalletError) while a turn nobody at the
+    payment did not go through (`emporia wallet release`), or who allows a third payment for one purchase. Refused (AgentWalletError) while a turn nobody at the
     keyboard started is live, so the agent cannot release its own hold. True when there was one."""
     from emporia import autonomy
     if origin := autonomy.unattended_live():
@@ -531,9 +531,12 @@ def release(aid: str, route: str) -> bool:
                                f"a person releases a held payment, in their own terminal, when none is")
     with _held(aid):
         entries = _read(aid)
-        if (entry := entries.pop(route, None)) is None:
-            return False
-        receipts.put(aid, entry)
+        entry = entries.pop(route, None)
+        if entry is not None:
+            receipts.put(aid, entry)
+        freed = receipts.release(aid, route, entry is not None)
+        if entry is None:
+            return freed
         _write(aid, entries)
         return True
 

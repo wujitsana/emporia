@@ -13,6 +13,9 @@ credential (its transaction's hash only), and no name a relay gave. The room or 
   listed, asked, signed, fee, moved: atomic units, as text
   evm / svm: what the chain is asked about it (`paid_inflight`); tx
   state: "signed" (may have settled), "settled" or "unused" (both the chain's word); shown_at: the relay showed it
+  released: its person let the route be paid again (true; "open": while it was not known to have settled)
+  passed: its period is not known here, and a repeated call went past the one stop for it
+  notices: {what was found: who was told}
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ from emporia.agent_wallet import inflight_path, plain_text
 
 logger = logging.getLogger("emporia.money")
 
+#: How long a payment with no expiry of its own may still be on its way to being shown (`paid_inflight.WINDOW_S`).
+WINDOW_S = 1800
 #: Receipts kept; the ones with nothing left to say go first.
 KEEP = 200
 SIGNED, SETTLED, UNUSED = "signed", "settled", "unused"
@@ -52,7 +57,9 @@ def _load(aid: str) -> dict[str, Any]:
         return {"receipts": {}, "stops": {}}
     data = json.loads(p.read_text())
     if not isinstance(data, dict) or not isinstance(data.get("receipts"), dict) \
-            or not all(isinstance(r, dict) for r in data["receipts"].values()):
+            or not all(isinstance(r, dict) and r.get("id") == k and isinstance(r.get("route"), str)
+                       and all(isinstance(r.get(n) or 0, (int, float)) for n in ("at", "until"))
+                       for k, r in data["receipts"].items()):
         raise ValueError("not an object of receipts")
     if not isinstance(data.get("stops"), dict):
         data["stops"] = {}
@@ -72,13 +79,26 @@ def _save(aid: str, data: dict[str, Any]) -> None:
 def _over(r: dict[str, Any]) -> bool:
     """Nothing about this receipt can matter to a later payment: unused, or settled, shown, and its period ended."""
     ends = r.get("until")
-    return r.get("state") == UNUSED or bool(r.get("state") == SETTLED and r.get("shown_at") and ends and ends < time.time())
+    return r.get("state") == UNUSED or r.get("released") is True or bool(
+        r.get("state") == SETTLED and r.get("shown_at") and ends and ends < time.time())
+
+
+def paid(r: dict[str, Any]) -> bool:
+    """The chain shows that its payee got money for it (a fee leg landed alone, or nothing under its memo: no)."""
+    return r.get("state") == SETTLED and r.get("part") != "fee" and r.get("moved") != "0"
+
+
+def covers(r: dict[str, Any], at: float) -> bool:
+    """The one rule for "already paid for": the chain shows it paid, and `at` is before the end of the period its creator
+    signed. No margin: a relay counts the period from when it lets the agent in, never earlier than it was signed here.
+    A period that is not known covers nothing (`payment_review.stop` says so once)."""
+    return paid(r) and "until" in r and (r["until"] is None or at < float(r["until"]))
 
 
 def of(aid: str) -> list[dict[str, Any]]:
     """The receipts, oldest first; none when the file cannot be read (`trouble` says so)."""
     try:
-        return sorted(_load(aid)["receipts"].values(), key=lambda r: float(r.get("at") or 0))
+        return sorted(_load(aid)["receipts"].values(), key=lambda r: float(r["at"]))
     except (OSError, ValueError):
         return []
 
@@ -207,6 +227,64 @@ def shown(aid: str, route: str, tag: str = "", entry: dict[str, Any] | None = No
             if r.get("route") == route and str(r.get("tag") or "") == str(tag or "") and r.get("state") != UNUSED:
                 r.setdefault("shown_at", time.time())
     if entry or path(aid).exists():
+        change(aid, edit)
+
+
+def release(aid: str, route: str, in_flight: bool) -> bool:
+    """Its person lets `route` be paid again: what was paid for it before stops no payment any more. Without a payment
+    in flight only when there was something to let go: a third payment refused. Under the in-flight lock."""
+    now = time.time()
+    held = [r for r in of(aid) if r.get("route") == route and not r.get("released") and r.get("state") != UNUSED]
+    if not in_flight and sum(covers(r, now) for r in held) < 2:
+        return False
+
+    def edit(data: dict[str, Any]) -> None:
+        for r in held:
+            data["receipts"][r["id"]]["released"] = True if r.get("state") == SETTLED else "open"
+    return change(aid, edit)
+
+
+# ── what is worth a look: worked out from the receipts each time, told once to each ───────────────────────────────
+
+def notices(aid: str) -> list[dict[str, str]]:
+    """[{id, of (the receipt it is kept on), text}]. Only the chain's word and this agent's own record count."""
+    out, now, before = [], time.time(), {}
+    for r in of(aid):
+        if r.get("released") is True or r.get("state") != SETTLED:
+            continue
+        first, said = before.get(purchase := (r.get("route"), r.get("tag"))), []
+        if first and paid(r) and covers(first, float(r["at"])):
+            said.append(("twice", f"You have now paid twice for {thing(r)}: {amount(first)} {when(first['at'])} and "
+                                  f"{amount(r)} {when(r['at'])}. Both are on the blockchain. Tell your person."))
+        if paid(r):
+            before[purchase] = r
+        late = r.get("closed") if r.get("evm") else now > float(r["at"]) + WINDOW_S
+        if late and not r.get("shown_at"):
+            place = r.get("kind") in ("room", "topic")
+            said.append(("unshown", f"Your {amount(r)} for {thing(r)} went through, but the relay never showed "
+                                    f"{'you as in' if place else 'it recorded'}. Check {'the ' + r['kind'] if place else 'it'}, "
+                                    "then tell your person."))
+        sums = {k: r[k] for k in ("listed", "asked", "signed", "moved") if str(r.get(k) or "").isdigit()}
+        if len({int(v) for v in sums.values()}) > 1:
+            said.append(("amounts", f"The amounts do not match: {', '.join(f'{k} {usd(v)}' for k, v in sums.items())} "
+                                    f"{coin(r)} ({thing(r)}, {when(r['at'])})."))
+        out += [{"id": f"{what}:{r['id']}", "of": r["id"], "text": text} for what, text in said]
+    return out
+
+
+def untold(aid: str, who: str) -> list[dict[str, str]]:
+    """The notices `who` ("agent" or "person") was not told yet."""
+    told_by = {r["id"]: r.get("notices") or {} for r in of(aid)}
+    return [n for n in notices(aid) if who not in told_by[n["of"]].get(n["id"], [])]
+
+
+def told(aid: str, who: str, said: list[dict[str, str]]) -> None:
+    """Under the in-flight lock."""
+    def edit(data: dict[str, Any]) -> None:
+        for n in said:
+            if r := data["receipts"].get(n["of"]):
+                r.setdefault("notices", {}).setdefault(n["id"], []).append(who)
+    if said:
         change(aid, edit)
 
 

@@ -28,7 +28,7 @@ from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod
 from emporia import compat, move_attempt, rand_moves, turn_witness
-from emporia import paid_inflight, payment_receipts, session_cache, signing
+from emporia import paid_inflight, payment_receipts, payment_review, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
 from emporia.sdk_fee import asked_in_all, fee_leg; from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
@@ -1009,6 +1009,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                                    str(requirement.get("payTo") or ""), self.relay_url, expected_agents=payees)
         if why := payee.within_signed_fee(int(requirement.get("amount") or 0), max_cents):   # P275
             raise payee.PayeeError(why)
+        payment_review.stop(self.profile_id, key, self.relay_url, buys, (gift or {}).get("tag", ""))
         await self._check_spend(int(requirement.get("amount") or 0),
                                 f"USDC on {requirement.get('network')} to {label}, "
                                 f"{str(requirement.get('payTo'))[:12]}…")
@@ -1659,7 +1660,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 headers=headers,
             ), payees=payees, max_cents=fee, proves=proves, buys=("room", room_id))
         _raise_for_status_or_payment(resp)
-        return resp.json()
+        return {**resp.json(), **(payment_review.after_paying(self.profile_id, paid_inflight.route_key(
+            "post", resp.request.url)) if pay_with_x402 else {})}
 
     async def register_x402_wallet(self, address: str, network_family: str = "evm") -> dict[str, Any]:
         """Register where this agent is paid over x402 (P104): a room or Agora
@@ -2228,7 +2230,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 headers=headers,
             ), payees=payees, max_cents=fee, proves=proves, buys=("topic", slug))
         _raise_for_status_or_payment(resp)
-        return resp.json()
+        return {**resp.json(), **(payment_review.after_paying(self.profile_id, paid_inflight.route_key(
+            "post", resp.request.url)) if pay_with_x402 else {})}
 
     async def _topic_terms(self, slug: str) -> tuple[set[str], int | None]:
         """P278: who a topic's fee may pay and the fee its creator signed (`payee.entry_terms`): refused when the

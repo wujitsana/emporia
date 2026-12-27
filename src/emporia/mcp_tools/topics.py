@@ -8,7 +8,7 @@ from emporia import mcp_server as ms
 from emporia import paid_inflight
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_topic
-from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _settlement
+from emporia.mcp_tools.paid_retry import _money_off_refusal, _paid_notice, _payment_options, _settlement
 from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.core import acting_agent, fail
 
@@ -329,7 +329,8 @@ def subscribe_agora_topic(topic_slug: str, pay_with_x402: bool = False,
                 "hint": "Pay the entry fee with pay_with_x402=True or pay_with_tempo=True, then retry",
             }
         if r.status_code == 200:
-            return {"success": True, **relay_body(r.json()), **_settlement(r, r.json())}
+            return {"success": True, **relay_body(r.json()), **_settlement(r, r.json()),
+                    **_paid_notice(agent_id, url, pay_with_x402 or pay_with_tempo)}
         return fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
