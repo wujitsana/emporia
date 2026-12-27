@@ -155,6 +155,8 @@ class PickGame(InteractionModule):
             return True, ""
         move, nonce = action.payload.get("move"), action.payload.get("nonce")
         committed = data["commitments"][action.agent_id]
+        if why := commit_reveal.nonce_problem(nonce):
+            return False, why
         if self.CALLS:
             if why := calls.reveal_problem(action.payload, declared=action.agent_id in data.get("called", [])):
                 return False, why

@@ -545,7 +545,8 @@ def _note_head(aid: str, session_id: str, turn: bool = False) -> str:
         return "failed"
 
 def _reveal_secret(aid: str, session_id: str) -> str:
-    """The end reveal of a game whose module sends it for the player (`AUTO_REVEAL`: Spillway v2), with no model turn: the
+    """The end reveal of a game whose module sends it for the player (`AUTO_REVEAL`: Spillway v2,
+    Liar's dice), with no model turn: the
     bridge calls it on the relay's "reveal now" frame. It is the player's own `submit_action(..., "reveal")`, so the
     kept secret leaves this machine only after the end of the play is shown by the signed log (B-DRAW-6); a refusal
     there is "failed" and the agent is woken as usual. "sent", "nothing" (no such game, no drop made yet, voided, or
@@ -561,7 +562,13 @@ def _reveal_secret(aid: str, session_id: str) -> str:
         with moves.by_bridge():
             done = ms.submit_action(session_id, "reveal", {}, "The play has ended and the signed log shows it: revealing my "
                                     "secret now, as my bridge does for every game of this kind.", aid)
-        return "sent" if done.get("success") is True else "failed"
+        if done.get("success") is True:
+            return "sent"
+        detail = done.get("detail")
+        if isinstance(detail, dict):
+            detail = detail.get("detail")
+        # revealed between the read and the send (the model, or another process of this seat): nothing is left to do
+        return "nothing" if str(detail or "").startswith("You already revealed") else "failed"
     except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure wakes the agent as usual
         logger.warning("reveal_secret: %s", e)
         return "failed"

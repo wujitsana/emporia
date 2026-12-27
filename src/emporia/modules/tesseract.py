@@ -794,6 +794,8 @@ Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200): a r
                 return False, why
             return True, ""
         committed = ((data.get("seals") or {}).get(str(e)) or {}).get(me, {}).get("commitment")
+        if why := commit_reveal.nonce_problem(payload["nonce"]):
+            return False, why
         if not commit_reveal.matches(committed or "", payload["move"], payload["nonce"]):
             return False, "This open does not match your seal"
         if why := self.move_problem(data, payload["move"]):

@@ -232,6 +232,8 @@ Missing it loses the game; if nobody has moved, it is a draw. No bridge to wake 
             return True, ""
         move, nonce = action.payload.get("move"), action.payload.get("nonce")
         committed = data["commitments"][action.agent_id]
+        if why := commit_reveal.nonce_problem(nonce):
+            return False, why
         if self.CALLS:
             declared = data["round"] == 1 and action.agent_id in data.get("called", [])
             if why := calls.reveal_problem(action.payload, declared=declared):

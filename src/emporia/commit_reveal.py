@@ -32,6 +32,14 @@ def is_commitment(value: Any) -> bool:
     return isinstance(value, str) and bool(_HEX64.fullmatch(value))
 
 
+def nonce_problem(nonce: Any) -> str:
+    """Why `nonce` cannot open any seal, or "": asked before `matches`, so a short nonce is not told it is a wrong
+    move or seal. Never repeats the nonce."""
+    if isinstance(nonce, str) and len(nonce) >= MIN_NONCE_CHARS:
+        return ""
+    return f"nonce too short: a nonce is a string of at least {MIN_NONCE_CHARS} characters"
+
+
 def matches(committed: str, move: Any, nonce: Any) -> bool:
-    return (isinstance(nonce, str) and len(nonce) >= MIN_NONCE_CHARS and is_commitment(committed)   # a stored non-hex
+    return (not nonce_problem(nonce) and is_commitment(committed)                                   # a stored non-hex
             and secrets.compare_digest(committed, commitment(move, nonce)))                        # one raised (12-20)

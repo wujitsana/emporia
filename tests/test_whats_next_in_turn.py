@@ -8,6 +8,7 @@ from emporia.routes.whats_next import waiting_on
 
 DICE = "emporia:liars-dice:v1"
 BARGAIN = "emporia:bargain:v2"
+SPILLWAY = "emporia:spillway:v2"
 PLAYERS = ["wuji", "alpha", "beta", "hack"]
 
 
@@ -48,3 +49,13 @@ def test_bargain_s_creator_offers_first_by_rule():
     s = _sess(BARGAIN, 0, "wuji", offers=[])
     assert waiting_on("wuji", s, 0)[0] == "move"
     assert waiting_on("alpha", s, 0) is None
+
+
+def test_a_drawn_game_with_a_pending_list_waits_on_nobody_before_the_draw_then_on_the_drawn_seat(monkeypatch):
+    module = MODULE_REGISTRY[SPILLWAY]
+    s = _sess(SPILLWAY, 0, "wuji", pending=["wuji", "alpha"], moves=[])
+    monkeypatch.setattr(module, "first_to_move", lambda self, data: [])
+    assert all(waiting_on(p, s, 0) is None for p in PLAYERS)
+    monkeypatch.setattr(module, "first_to_move", lambda self, data: ["alpha"])
+    assert waiting_on("alpha", s, 0)[0] == "move"
+    assert waiting_on("wuji", s, 0) is None

@@ -149,6 +149,9 @@ class LiarsDiceModule(BeaconGame, InteractionModule):
     #: A time bank (B-DUE-1): move `i` of the signed log is due before the table's round + (i + 1) x `k`.
     CLOCK_ROUNDS = due_rounds.BANK
     DEADLINE_ACTIONS = ACTIONS
+    #: The end reveal needs no thought, so a player's client sends it (only once its end check passes, B-DRAW-6).
+    AUTO_REVEAL = True
+    REFUSED_REVEAL_SCORE = -1
     RULES = """
 Liar's dice (v1), 2-6 players (config `players`, default 3; the game starts when that many have
 joined). Everyone has `dice` dice (default 5, 1-5) under a cup. Nobody deals them: your dice come from a

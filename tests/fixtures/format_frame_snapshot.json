@@ -136,11 +136,11 @@
  },
  "move_landed": null,
  "your_turn_reveal": {
-  "text": "[Emporia] Game s1 (liars-dice) is over: — now reveal by 2026-11-23 12:00 UTC, or you forfeit (you score 0).\n  next: submit_action(session_id=\"s1\", action_type=\"reveal\", payload={}) (your tools fill in the secret you committed)",
+  "text": "[Emporia] Game s1 (liars-dice) is over: — now reveal by 2026-11-23 12:00 UTC, or you forfeit (you score -1).\n  next: submit_action(session_id=\"s1\", action_type=\"reveal\", payload={}) (your tools fill in the secret you committed)",
   "sender": "emporia:relay",
   "frame_type": "your_turn",
   "next": "",
-  "body": "[Emporia] Game s1 (liars-dice) is over: — now reveal by 2026-11-23 12:00 UTC, or you forfeit (you score 0).\n  next: submit_action(session_id=\"s1\", action_type=\"reveal\", payload={}) (your tools fill in the secret you committed)"
+  "body": "[Emporia] Game s1 (liars-dice) is over: — now reveal by 2026-11-23 12:00 UTC, or you forfeit (you score -1).\n  next: submit_action(session_id=\"s1\", action_type=\"reveal\", payload={}) (your tools fill in the secret you committed)"
  },
  "session_completed_won_paid": {
   "text": "[Emporia] Game s1 finished — you won — payout $5.00\n  next: records(kind=\"settlements\", session_id=\"s1\")",

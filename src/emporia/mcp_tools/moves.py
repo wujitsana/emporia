@@ -176,19 +176,27 @@ def submit_action(
     # Every other move of a game that draws is asked about once: void it, STOP, or nothing is dealt yet.
     from emporia import rand_client, rand_moves, signed_end
     row = _declared_row(cls, sess, action_type)
-    ended, answers = None, ""
-    if signed_end.wants_end(cls, action_type, payload):       # B-DRAW-6: no secret leaves before a signed end
-        def relay_get(path: str) -> Any:
-            return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()
-        log, agents = signed_end.read(relay_get, sess)
-        answers = signed_end.witness_head(relay_get, log, turn_witness.owes(lambda: _commitments(ms._rand_file(aid, session_id)), sess, aid))
+    asked = payload
+    sends_secret = signed_end.wants_end(cls, action_type, asked)       # B-DRAW-6: no secret leaves before a signed end
 
-        def ended(rec: dict[str, Any]) -> str:
-            return signed_end.end_problem(cls, sess, rec, aid, log, agents)
-    view = rand_moves.once(lambda: ms._rand_private(aid, sess))       # one read of the beacon for the fill and the check
-    plan = rand_moves.move_plan(
-        sess, action_type, payload, time.time(), lambda: _commitments(ms._rand_file(aid, session_id)), cls=cls, row=row,
-        check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, head=answers, view_of=view, me=aid)
+    def planned(table: dict[str, Any]) -> Any:
+        """The move over this read of the table. The secret's reveal gets its end check and its witness head from the
+        same read, so a table read again is checked again."""
+        ended, answers = None, ""
+        if sends_secret:
+            def relay_get(path: str) -> Any:
+                return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()
+            log, agents = signed_end.read(relay_get, table)
+            answers = signed_end.witness_head(relay_get, log, turn_witness.owes(lambda: _commitments(ms._rand_file(aid, session_id)), table, aid))
+
+            def ended(rec: dict[str, Any]) -> str:
+                return signed_end.end_problem(cls, table, rec, aid, log, agents)
+        view = rand_moves.once(lambda: ms._rand_private(aid, table))       # one read of the beacon for the fill and the check
+        return rand_moves.move_plan(
+            table, action_type, asked, time.time(), lambda: _commitments(ms._rand_file(aid, session_id)), cls=cls, row=row,
+            check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, head=answers, view_of=view, me=aid)
+
+    plan = planned(sess)
     if isinstance(plan, rand_moves.Refusal):
         return fail(plan.why)
     payload = plan.payload
@@ -243,9 +251,7 @@ def submit_action(
             # B-WITNESS-1: what this client had read, signed with the act. A log that moved since (409 `table_changed`)
             # is read again and the move signed again here: the agent is never asked
             try:
-                action_payload = turn_witness.fill(
-                    cls, action_type, action_payload if turn_witness.KEY in action_payload and tries == 0 else bare, sess,
-                    keeps, takes, me=aid)
+                action_payload = turn_witness.fill(cls, action_type, action_payload, sess, keeps, takes, me=aid)
             except turn_witness.Unwitnessed as e:      # a seat that signed the guard sends no act without a witness
                 if tries >= _WITNESS_RETRIES:
                     return fail(_unwitnessed_why(sess, session_id, e))
@@ -276,6 +282,12 @@ def submit_action(
                 step_number = sess["step_number"]
                 with keeps() as saved:
                     turn_witness.note(saved, sess, delivered=not _BY_BRIDGE.get())
+                action_payload = bare
+                if sends_secret:        # never signed over a head its end check did not read
+                    plan = planned(sess)
+                    if isinstance(plan, rand_moves.Refusal):
+                        return fail(plan.why)
+                    action_payload = plan.payload
                 continue
             break
         if r.status_code == 200:

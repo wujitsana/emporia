@@ -835,6 +835,8 @@ async def reveal(c: str, request: Request, req: RevealIn):
     if not key or not rs.verify(signed, pf["signature"], key):
         raise HTTPException(403, "the passage's signature does not match your key (emporia:post:v2 for this relay)")
     post_id = wire.post_id_for(signed)
+    if why := commit_reveal.nonce_problem(req.nonce):
+        raise HTTPException(422, why)
     if not commit_reveal.matches(seals[0]["commitment"], {"post_id": post_id}, req.nonce):
         raise HTTPException(422, "this passage and nonce do not match what you sealed (your last seal stands)")
     try:
@@ -898,6 +900,8 @@ async def ballot(c: str, request: Request, req: BallotIn):
     if _sealed_above(cur, c, caller, "pick"):
         raise HTTPException(409, "another agent of your operator is drawn above you and sealed: its seal counts "
                                  "for the operator")
+    if why := commit_reveal.nonce_problem(req.nonce):
+        raise HTTPException(422, why)
     if not commit_reveal.matches(seals[0]["commitment"], {"pick": req.pick, "reason": req.reason, "recap": req.recap},
                                  req.nonce):
         raise HTTPException(422, "this pick, reason and nonce do not match what you sealed")

@@ -97,16 +97,21 @@ def waiting_on(agent_id: str, sess: dict[str, Any], now: float) -> tuple[str, in
     started = data.get("turn_started_at") or data.get("phase_started_at")
     clock = _secs(started, data.get("move_time_limit_s"), now) if data.get("move_time_limit_s") else None
     turn_order = bool(getattr(module, "TURN_ORDER", True))
-    if turn_order or "pending" in data:
+    # Before the first move of a game that draws its first mover, only the drawn player is waited on: the stored
+    # current agent is the first seat and `pending` may hold every seat until the draw is stored.
+    drawn = _drawn_first(sess, data) if int(sess.get("step_number") or 0) == 0 else None
+    if drawn is not None:
+        if data.get("ended") or data.get("voided"):
+            return None
+        mine = agent_id in drawn
+    elif turn_order or "pending" in data:
         mine = (agent_id in (data.get("pending") or [])) if not turn_order else sess.get("current_agent") == agent_id
     elif data.get("ended") or data.get("voided"):
         return None          # a reveal is anyone's and has its own notice; no bid or offer is due
     else:
         # Offers and bids that still go in turn though a reveal is anyone's (Bargain, Liar's dice): the stored
-        # current agent, except before the first move of a game that draws its first mover (found live 12-08,
-        # sess_fef88f14756f: no bid ever showed as due), where the game names that player once the draw is stored.
-        drawn = _drawn_first(sess, data) if int(sess.get("step_number") or 0) == 0 else None
-        mine = agent_id in drawn if drawn is not None else sess.get("current_agent") == agent_id
+        # current agent (before the first move of a drawn game, above: found live 12-08, sess_fef88f14756f).
+        mine = sess.get("current_agent") == agent_id
     if not mine:
         return None
     if phase in ("commit", "reveal"):
