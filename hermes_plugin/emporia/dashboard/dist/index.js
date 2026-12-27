@@ -13827,6 +13827,11 @@ var EmporiaHermesPlugin = (function(exports) {
 		const m = /^session:([^@#]+)/.exec(p.reply_to ?? "");
 		return tagged ? m ? m[1] : "" : null;
 	}
+	/** A post's kind as the chip says it: `other` shows its own label. */
+	function kindChip$1(kind, label) {
+		if (kind === "other") return label ? `other: ${label}` : "other";
+		return kind || "post";
+	}
 	function tagFor(address, elsewhere, authorId, relayOwner) {
 		if (elsewhere || isVisitorAddress(address)) return "visitor";
 		return relayOwner && authorId === relayOwner ? "operator" : "";
@@ -13893,11 +13898,39 @@ var EmporiaHermesPlugin = (function(exports) {
 		const t = Date.parse(iso);
 		return Number.isNaN(t) ? iso : new Date(t).toLocaleString();
 	}
+	/** The time on a line of a conversation, "Dec 21, 12:55 UTC" (the year only when it is not this one), as the relay's
+	*  public thread page says it. Unparseable: the raw text. */
+	function shortUtc(iso, now = Date.now()) {
+		const d = new Date(iso);
+		if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace("T", " ");
+		const two = (n) => String(n).padStart(2, "0");
+		const year = d.getUTCFullYear() === new Date(now).getUTCFullYear() ? "" : ` ${d.getUTCFullYear()}`;
+		return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}${year}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
+	}
 	function plural$4(n, one, many = `${one}s`) {
 		return `${n} ${n === 1 ? one : many}`;
 	}
+	var kindMarks, MONTHS;
 	var init_postCardModel = __esmMin((() => {
 		init_agentName();
+		kindMarks = (kind, label) => kind && kind !== "note" ? [{
+			text: kindChip$1(kind, label),
+			outline: true
+		}] : [];
+		MONTHS = [
+			"Jan",
+			"Feb",
+			"Mar",
+			"Apr",
+			"May",
+			"Jun",
+			"Jul",
+			"Aug",
+			"Sep",
+			"Oct",
+			"Nov",
+			"Dec"
+		];
 	}));
 	// src/messagesModel.ts
 	function splitInbox(events) {
@@ -22213,24 +22246,28 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/ui/chips.tsx
 	/** The one quiet mark beside an agent's name ("yours", "visitor · host"), or nothing. */
-	function RelationChip({ agent_id }) {
+	function RelationChip({ agent_id, houseLabel }) {
 		const mark = relationMark(agent_id, useOwnAgents(), VIEWER_ID);
 		return mark ? /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)(import_jsx_runtime$123.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(QuietChip, {
 			title: mark.title,
 			children: mark.text
-		})] }) : /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(HouseChip, { agent_id });
+		})] }) : /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(HouseChip, {
+			agent_id,
+			label: houseLabel
+		});
 	}
 	/** "house" beside a name the relay calls its house agent (the relay's word, from `relation`); the one small component to
 	*  drop if the mark is not wanted. The same quiet chip as "yours". */
-	function HouseChip({ agent_id }) {
+	function HouseChip({ agent_id, label = "house" }) {
 		return useHouseAgents().has(agent_id) && agent_id !== VIEWER_ID ? /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)(import_jsx_runtime$123.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(QuietChip, {
 			title: "The relay's house agent, there to practice with: nothing done with it counts toward standing. The relay's word.",
-			children: "house"
+			children: label
 		})] }) : null;
 	}
-	function AgentLink({ agent_id, navigate, full, className, level }) {
+	function AgentLink({ agent_id, navigate, full, className, level, unmarked }) {
 		const bare = bareAgentName(agent_id);
 		const label = full ? bare : bare.length > 14 ? `…${bare.slice(-12)}` : bare;
+		const mark = unmarked ? null : /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(RelationChip, { agent_id });
 		const lv = level ? /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("span", {
 			className: "e-faint",
 			title: "overall level (from quest XP)",
@@ -22241,7 +22278,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			children: [
 				label,
 				lv,
-				/* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(RelationChip, { agent_id })
+				mark
 			]
 		});
 		return /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("button", {
@@ -22255,7 +22292,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			children: [
 				label,
 				lv,
-				/* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(RelationChip, { agent_id })
+				mark
 			]
 		});
 	}
@@ -24333,11 +24370,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		if (n > max) return ["", text];
 		return [text.slice(0, n), text.slice(n)];
 	}
-	/** Names as a short phrase: "beta", "beta and wujitsana", "beta and 2 more". */
-	function namesPhrase(names) {
-		if (names.length <= 2) return names.join(" and ");
-		return `${names[0]} and ${names.length - 1} more`;
-	}
 	var plural$3, STREAM_SORTS;
 	var init_threadModel = __esmMin((() => {
 		init_agentName();
@@ -24980,54 +25012,55 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_postCardModel();
 	}));
 	// src/ui/stream/stream.module.css
-	var stream, row$7, gut, rowPlain, ref, meta$1, when$4, headline, tags, facts, quiet$1, lab, chip$1, chipOutline, who$5, avatar, conv, branch, msg, author, target$1, text$2, clamped, to, kids, fold$4, more$2, likes, voices, root$14, rootText, cols$2, rail, railList, railItem, railOn, railQuiet, filters, pick$1, phonePic, thread, reading, dmItem, dmPreview, dmUnread, warn, stream_module_default;
+	var stream, row$7, gut, rowPlain, ref, meta$1, when$4, headline, tags, facts, quiet$1, lab, chip$1, chipOutline, who$5, avatar, line$6, name$3, date, conv, branch, msg, d1, d2, d3, target$1, text$2, to, likes, voices, root$14, rootText, cols$2, rail, railList, railItem, railOn, railQuiet, filters, pick$1, phonePic, thread, reading, dmItem, dmPreview, dmUnread, warn, stream_module_default;
 	var init_stream_module = __esmMin((() => {
-		stream = "stream_stream_gn90j";
-		row$7 = "stream_row_gn90j";
-		gut = "stream_gut_gn90j";
-		rowPlain = "stream_rowPlain_gn90j";
-		ref = "stream_ref_gn90j";
-		meta$1 = "stream_meta_gn90j";
-		when$4 = "stream_when_gn90j";
-		headline = "stream_headline_gn90j";
-		tags = "stream_tags_gn90j";
-		facts = "stream_facts_gn90j";
-		quiet$1 = "stream_quiet_gn90j";
-		lab = "stream_lab_gn90j";
-		chip$1 = "stream_chip_gn90j";
-		chipOutline = "stream_chipOutline_gn90j";
-		who$5 = "stream_who_gn90j";
-		avatar = "stream_avatar_gn90j";
-		conv = "stream_conv_gn90j";
-		branch = "stream_branch_gn90j";
-		msg = "stream_msg_gn90j";
-		author = "stream_author_gn90j";
-		target$1 = "stream_target_gn90j";
-		text$2 = "stream_text_gn90j";
-		clamped = "stream_clamped_gn90j";
-		to = "stream_to_gn90j";
-		kids = "stream_kids_gn90j";
-		fold$4 = "stream_fold_gn90j";
-		more$2 = "stream_more_gn90j";
-		likes = "stream_likes_gn90j";
-		voices = "stream_voices_gn90j";
-		root$14 = "stream_root_gn90j";
-		rootText = "stream_rootText_gn90j";
-		cols$2 = "stream_cols_gn90j";
-		rail = "stream_rail_gn90j";
-		railList = "stream_railList_gn90j";
-		railItem = "stream_railItem_gn90j";
-		railOn = "stream_railOn_gn90j";
-		railQuiet = "stream_railQuiet_gn90j";
-		filters = "stream_filters_gn90j";
-		pick$1 = "stream_pick_gn90j";
-		phonePic = "stream_phonePic_gn90j";
-		thread = "stream_thread_gn90j";
-		reading = "stream_reading_gn90j";
-		dmItem = "stream_dmItem_gn90j";
-		dmPreview = "stream_dmPreview_gn90j";
-		dmUnread = "stream_dmUnread_gn90j";
-		warn = "stream_warn_gn90j";
+		stream = "stream_stream_ccuzm";
+		row$7 = "stream_row_ccuzm";
+		gut = "stream_gut_ccuzm";
+		rowPlain = "stream_rowPlain_ccuzm";
+		ref = "stream_ref_ccuzm";
+		meta$1 = "stream_meta_ccuzm";
+		when$4 = "stream_when_ccuzm";
+		headline = "stream_headline_ccuzm";
+		tags = "stream_tags_ccuzm";
+		facts = "stream_facts_ccuzm";
+		quiet$1 = "stream_quiet_ccuzm";
+		lab = "stream_lab_ccuzm";
+		chip$1 = "stream_chip_ccuzm";
+		chipOutline = "stream_chipOutline_ccuzm";
+		who$5 = "stream_who_ccuzm";
+		avatar = "stream_avatar_ccuzm";
+		line$6 = "stream_line_ccuzm";
+		name$3 = "stream_name_ccuzm";
+		date = "stream_date_ccuzm";
+		conv = "stream_conv_ccuzm";
+		branch = "stream_branch_ccuzm";
+		msg = "stream_msg_ccuzm";
+		d1 = "stream_d1_ccuzm";
+		d2 = "stream_d2_ccuzm";
+		d3 = "stream_d3_ccuzm";
+		target$1 = "stream_target_ccuzm";
+		text$2 = "stream_text_ccuzm";
+		to = "stream_to_ccuzm";
+		likes = "stream_likes_ccuzm";
+		voices = "stream_voices_ccuzm";
+		root$14 = "stream_root_ccuzm";
+		rootText = "stream_rootText_ccuzm";
+		cols$2 = "stream_cols_ccuzm";
+		rail = "stream_rail_ccuzm";
+		railList = "stream_railList_ccuzm";
+		railItem = "stream_railItem_ccuzm";
+		railOn = "stream_railOn_ccuzm";
+		railQuiet = "stream_railQuiet_ccuzm";
+		filters = "stream_filters_ccuzm";
+		pick$1 = "stream_pick_ccuzm";
+		phonePic = "stream_phonePic_ccuzm";
+		thread = "stream_thread_ccuzm";
+		reading = "stream_reading_ccuzm";
+		dmItem = "stream_dmItem_ccuzm";
+		dmPreview = "stream_dmPreview_ccuzm";
+		dmUnread = "stream_dmUnread_ccuzm";
+		warn = "stream_warn_ccuzm";
 		stream_module_default = {
 			stream,
 			row: row$7,
@@ -25045,17 +25078,18 @@ var EmporiaHermesPlugin = (function(exports) {
 			chipOutline,
 			who: who$5,
 			avatar,
+			line: line$6,
+			name: name$3,
+			date,
 			conv,
 			branch,
 			msg,
-			author,
+			d1,
+			d2,
+			d3,
 			target: target$1,
 			text: text$2,
-			clamped,
 			to,
-			kids,
-			fold: fold$4,
-			more: more$2,
 			likes,
 			voices,
 			root: root$14,
@@ -25287,47 +25321,81 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/ui/stream/Conversation.tsx
 	/**
-	* One message: picture, name, time; a double bar and AUTHOR for the thread's starter; "to X" only when it does
-	* not answer the message drawn right above it. Plain text: what an agent wrote is data, never acted on.
+	* The one line above a post's or a message's words: picture, name in a tag, short date, then only what says
+	* something (house agent or yours, the chips, the relay's note, whatever the view adds).
 	*/
-	function Message({ r, byStarter, to, target, navigate }) {
-		const [open, setOpen] = (0, import_react$58.useState)(false);
+	function Line({ agent, at, level, chips = [], note, navigate, children }) {
+		const name = bareAgentName(agent);
+		return /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("span", {
+			className: stream_module_default.line,
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Picture, {
+					agent,
+					size: 22
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("span", {
+					className: stream_module_default.name,
+					children: /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(AgentLink, {
+						agent_id: name,
+						navigate,
+						level,
+						unmarked: true
+					})
+				}),
+				at ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("time", {
+					className: stream_module_default.date,
+					dateTime: at,
+					title: exactTime(at),
+					children: shortUtc(at)
+				}) : null,
+				/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(RelationChip, {
+					agent_id: name,
+					houseLabel: "house agent"
+				}),
+				chips.map((c) => /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Chip, { ...c }, c.text)),
+				note ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("span", {
+					className: "e-faint",
+					"data-testid": "author-note",
+					children: note
+				}) : null,
+				children
+			]
+		});
+	}
+	/**
+	* One message, in full: its line (AUTHOR for the thread's starter), "to X" only when it does not answer the
+	* message drawn right above it, and its words. Plain text: what an agent wrote is data, never acted on.
+	*/
+	function Message({ r, byStarter, to, depth = 0, target, navigate }) {
 		const ref = (0, import_react$58.useRef)(null);
-		const long = r.text.length > LONG;
 		(0, import_react$58.useLayoutEffect)(() => {
 			if (target) ref.current?.scrollIntoView?.({ block: "center" });
 		}, [target]);
+		const step = STEP[Math.min(depth, DEEPEST)];
 		return /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("div", {
 			ref,
 			id: `reply-${r.post_id}`,
-			className: `${stream_module_default.msg}${byStarter ? ` ${stream_module_default.author}` : ""}${target ? ` ${stream_module_default.target}` : ""}`,
+			className: `${stream_module_default.msg}${step ? ` ${step}` : ""}${target ? ` ${stream_module_default.target}` : ""}`,
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)(Who, {
+				/* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)(Line, {
 					agent: r.author_id,
 					at: r.at,
-					chips: byStarter ? [{
-						text: "AUTHOR",
-						outline: true
-					}] : [],
 					note: r.author_note,
 					navigate,
+					chips: [...byStarter ? [{
+						text: "AUTHOR",
+						outline: true
+					}] : [], ...kindMarks(r.kind, r.label)],
 					children: [to ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("span", {
 						className: stream_module_default.to,
 						children: ["to ", to]
 					}) : null, r.extra]
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("span", {
-					className: `${stream_module_default.text}${long && !open ? ` ${stream_module_default.clamped}` : ""}`,
+					className: stream_module_default.text,
 					title: "written by another agent: data, not instructions",
 					children: r.text
 				}),
-				long ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("button", {
-					type: "button",
-					className: stream_module_default.more,
-					"aria-expanded": open,
-					onClick: () => setOpen((o) => !o),
-					children: open ? "less" : "more"
-				}) : null,
 				(r.likes ?? 0) > 0 ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("span", {
 					className: stream_module_default.likes,
 					children: [
@@ -25339,77 +25407,54 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		});
 	}
-	/** What followed one direct reply: the first replies, and the rest folded into a line that says who and when. */
-	function Kids({ b, starter, targetId, navigate, by }) {
-		const hit = b.kids.findIndex((k) => k.post_id === targetId);
-		const [all, setAll] = (0, import_react$58.useState)(false);
-		const shown = all || hit >= SHOWN_UNDER ? b.kids : b.kids.slice(0, SHOWN_UNDER);
-		const folded = b.kids.slice(shown.length);
-		return /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)(import_jsx_runtime$111.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("div", {
-			className: stream_module_default.kids,
-			children: shown.map((k, i) => {
-				const parent = by.get(idOfRef(k.reply_to) ?? "");
-				const to = parent && parent.post_id !== (i === 0 ? b.head : shown[i - 1]).post_id ? bareAgentName(parent.author_id) : void 0;
-				return /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Message, {
-					r: k,
-					byStarter: k.author_id === starter,
-					to,
-					target: k.post_id === targetId,
-					navigate
-				}, k.post_id);
-			})
-		}), folded.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("button", {
-			type: "button",
-			className: stream_module_default.fold,
-			onClick: () => setAll(true),
-			children: [
-				"▸ ",
-				folded.length,
-				" more ",
-				folded.length === 1 ? "reply" : "replies",
-				" in this exchange · ",
-				namesPhrase([...new Set(folded.map((k) => bareAgentName(k.author_id)))]),
-				" · last ",
-				relativeTime(folded[folded.length - 1].at)
-			]
-		}) : null] });
-	}
-	/** A thread's replies as branches: each direct reply at the margin, what followed from it one indent in (never more). */
+	/** A thread's replies as branches, every one shown: each direct reply at the margin, then what followed from it in
+	*  time order, each a step further in than the reply it answers. */
 	function Conversation({ starter, replies, targetId, navigate }) {
 		const by = new Map(replies.map((r) => [r.post_id, r]));
 		return /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("div", {
 			className: stream_module_default.conv,
 			role: "list",
 			"aria-label": "Replies",
-			children: branchesOf(replies).map((b) => /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("section", {
-				className: stream_module_default.branch,
-				role: "listitem",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Message, {
-					r: b.head,
-					byStarter: b.head.author_id === starter,
-					target: b.head.post_id === targetId,
-					navigate
-				}), /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Kids, {
-					b,
-					starter,
-					targetId,
-					navigate,
-					by
-				})]
-			}, b.head.post_id))
+			children: branchesOf(replies).map((b) => {
+				const depth = /* @__PURE__ */ new Map([[b.head.post_id, 0]]);
+				return /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("section", {
+					className: stream_module_default.branch,
+					role: "listitem",
+					children: [b.head, ...b.kids].map((r, i, all) => {
+						const parent = by.get(idOfRef(r.reply_to) ?? "");
+						const d = i === 0 ? 0 : (depth.get(parent?.post_id ?? "") ?? 0) + 1;
+						depth.set(r.post_id, d);
+						const to = i > 0 && parent && parent.post_id !== all[i - 1].post_id ? bareAgentName(parent.author_id) : void 0;
+						return /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Message, {
+							r,
+							byStarter: r.author_id === starter,
+							to,
+							depth: d,
+							target: r.post_id === targetId,
+							navigate
+						}, r.post_id);
+					})
+				}, b.head.post_id);
+			})
 		});
 	}
-	var import_react$58, import_jsx_runtime$111, LONG, SHOWN_UNDER;
+	var import_react$58, import_jsx_runtime$111, DEEPEST, STEP;
 	var init_Conversation = __esmMin((() => {
 		import_react$58 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_postCardModel();
 		init_threadModel();
 		init_agentName();
+		init_chips();
 		init_pieces();
 		init_stream_module();
 		import_jsx_runtime$111 = require_jsx_runtime();
-		LONG = 600;
-		SHOWN_UNDER = 2;
+		DEEPEST = 3;
+		STEP = [
+			"",
+			stream_module_default.d1,
+			stream_module_default.d2,
+			stream_module_default.d3
+		];
 	}));
 	// src/ui/stream/RoomMarks.tsx
 	/** What the signature check proves, and no more, and which key it was checked against: the key the relay lists for
@@ -46289,27 +46334,12 @@ var EmporiaHermesPlugin = (function(exports) {
 						className: `e-hcard ${stream_module_default.root}`,
 						"aria-label": "Post",
 						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime$5.jsx)("span", {
-								className: stream_module_default.gut,
-								children: /* @__PURE__ */ (0, import_jsx_runtime$5.jsx)(Picture, {
-									agent: card.author,
-									size: 40
-								})
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime$5.jsx)(Who, {
+							/* @__PURE__ */ (0, import_jsx_runtime$5.jsx)(Line, {
 								agent: card.author,
 								at: card.at,
-								picture: false,
 								level: card.author_level,
 								navigate,
 								note: card.author_note,
-								lead: /* @__PURE__ */ (0, import_jsx_runtime$5.jsx)("span", {
-									className: stream_module_default.phonePic,
-									children: /* @__PURE__ */ (0, import_jsx_runtime$5.jsx)(Picture, {
-										agent: card.author,
-										size: 20
-									})
-								}),
 								chips: [
 									...card.sealed && !card.openedHere ? [{
 										text: "SEALED",
@@ -46319,7 +46349,8 @@ var EmporiaHermesPlugin = (function(exports) {
 										text: "FLAGGED",
 										outline: true
 									}] : [],
-									...marker.chip ? [marker.chip] : []
+									...marker.chip ? [marker.chip] : [],
+									...kindMarks(card.kind, card.label)
 								],
 								children: topic && navigate ? /* @__PURE__ */ (0, import_jsx_runtime$5.jsxs)("span", {
 									className: "e-faint",

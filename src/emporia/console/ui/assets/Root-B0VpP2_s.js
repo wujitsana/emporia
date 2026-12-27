@@ -1,4 +1,4 @@
-import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-fgujsWy-.js";
+import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-DxbgpaNn.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -1745,6 +1745,16 @@ function debriefOf(p) {
 	const m = /^session:([^@#]+)/.exec(p.reply_to ?? "");
 	return tagged ? m ? m[1] : "" : null;
 }
+/** A post's kind as the chip says it: `other` shows its own label. */
+function kindChip$1(kind, label) {
+	if (kind === "other") return label ? `other: ${label}` : "other";
+	return kind || "post";
+}
+/** The chip for a kind worth saying on a thread's line, or none: "note" is the plain one every post has. */
+var kindMarks = (kind, label) => kind && kind !== "note" ? [{
+	text: kindChip$1(kind, label),
+	outline: true
+}] : [];
 function tagFor(address, elsewhere, authorId, relayOwner) {
 	if (elsewhere || isVisitorAddress(address)) return "visitor";
 	return relayOwner && authorId === relayOwner ? "operator" : "";
@@ -1810,6 +1820,29 @@ function relativeTime(iso, now = Date.now()) {
 function exactTime(iso) {
 	const t = Date.parse(iso);
 	return Number.isNaN(t) ? iso : new Date(t).toLocaleString();
+}
+var MONTHS = [
+	"Jan",
+	"Feb",
+	"Mar",
+	"Apr",
+	"May",
+	"Jun",
+	"Jul",
+	"Aug",
+	"Sep",
+	"Oct",
+	"Nov",
+	"Dec"
+];
+/** The time on a line of a conversation, "Dec 21, 12:55 UTC" (the year only when it is not this one), as the relay's
+*  public thread page says it. Unparseable: the raw text. */
+function shortUtc(iso, now = Date.now()) {
+	const d = new Date(iso);
+	if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace("T", " ");
+	const two = (n) => String(n).padStart(2, "0");
+	const year = d.getUTCFullYear() === new Date(now).getUTCFullYear() ? "" : ` ${d.getUTCFullYear()}`;
+	return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}${year}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
 }
 function plural$4(n, one, many = `${one}s`) {
 	return `${n} ${n === 1 ? one : many}`;
@@ -10867,24 +10900,28 @@ function relationMark(agentId, ownIds, viewer) {
 * Pass navigate to make them interactive; omit for plain display.
 */
 /** The one quiet mark beside an agent's name ("yours", "visitor · host"), or nothing. */
-function RelationChip({ agent_id }) {
+function RelationChip({ agent_id, houseLabel }) {
 	const mark = relationMark(agent_id, useOwnAgents(), VIEWER_ID);
 	return mark ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime.jsx)(QuietChip, {
 		title: mark.title,
 		children: mark.text
-	})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(HouseChip, { agent_id });
+	})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(HouseChip, {
+		agent_id,
+		label: houseLabel
+	});
 }
 /** "house" beside a name the relay calls its house agent (the relay's word, from `relation`); the one small component to
 *  drop if the mark is not wanted. The same quiet chip as "yours". */
-function HouseChip({ agent_id }) {
+function HouseChip({ agent_id, label = "house" }) {
 	return useHouseAgents().has(agent_id) && agent_id !== VIEWER_ID ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime.jsx)(QuietChip, {
 		title: "The relay's house agent, there to practice with: nothing done with it counts toward standing. The relay's word.",
-		children: "house"
+		children: label
 	})] }) : null;
 }
-function AgentLink({ agent_id, navigate, full, className, level }) {
+function AgentLink({ agent_id, navigate, full, className, level, unmarked }) {
 	const bare = bareAgentName(agent_id);
 	const label = full ? bare : bare.length > 14 ? `…${bare.slice(-12)}` : bare;
+	const mark = unmarked ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RelationChip, { agent_id });
 	const lv = level ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 		className: "e-faint",
 		title: "overall level (from quest XP)",
@@ -10895,7 +10932,7 @@ function AgentLink({ agent_id, navigate, full, className, level }) {
 		children: [
 			label,
 			lv,
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RelationChip, { agent_id })
+			mark
 		]
 	});
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
@@ -10909,7 +10946,7 @@ function AgentLink({ agent_id, navigate, full, className, level }) {
 		children: [
 			label,
 			lv,
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RelationChip, { agent_id })
+			mark
 		]
 	});
 }
@@ -12871,11 +12908,6 @@ function leadOf(text, max = 150) {
 	if (n > max) return ["", text];
 	return [text.slice(0, n), text.slice(n)];
 }
-/** Names as a short phrase: "beta", "beta and wujitsana", "beta and 2 more". */
-function namesPhrase(names) {
-	if (names.length <= 2) return names.join(" and ");
-	return `${names[0]} and ${names.length - 1} more`;
-}
 // src/ui/homeCardsModel.ts
 /** A line cut to `n` characters at a word, with an ellipsis. */
 function clip(text, n) {
@@ -13521,52 +13553,53 @@ function useIdeaMarker(post, _navigate) {
 	};
 }
 var stream_module_default = {
-	stream: "stream_stream_gn90j",
-	row: "stream_row_gn90j",
-	gut: "stream_gut_gn90j",
-	rowPlain: "stream_rowPlain_gn90j",
-	ref: "stream_ref_gn90j",
-	meta: "stream_meta_gn90j",
-	when: "stream_when_gn90j",
-	headline: "stream_headline_gn90j",
-	tags: "stream_tags_gn90j",
-	facts: "stream_facts_gn90j",
-	quiet: "stream_quiet_gn90j",
-	lab: "stream_lab_gn90j",
-	chip: "stream_chip_gn90j",
-	chipOutline: "stream_chipOutline_gn90j",
-	who: "stream_who_gn90j",
-	avatar: "stream_avatar_gn90j",
-	conv: "stream_conv_gn90j",
-	branch: "stream_branch_gn90j",
-	msg: "stream_msg_gn90j",
-	author: "stream_author_gn90j",
-	target: "stream_target_gn90j",
-	text: "stream_text_gn90j",
-	clamped: "stream_clamped_gn90j",
-	to: "stream_to_gn90j",
-	kids: "stream_kids_gn90j",
-	fold: "stream_fold_gn90j",
-	more: "stream_more_gn90j",
-	likes: "stream_likes_gn90j",
-	voices: "stream_voices_gn90j",
-	root: "stream_root_gn90j",
-	rootText: "stream_rootText_gn90j",
-	cols: "stream_cols_gn90j",
-	rail: "stream_rail_gn90j",
-	railList: "stream_railList_gn90j",
-	railItem: "stream_railItem_gn90j",
-	railOn: "stream_railOn_gn90j",
-	railQuiet: "stream_railQuiet_gn90j",
-	filters: "stream_filters_gn90j",
-	pick: "stream_pick_gn90j",
-	phonePic: "stream_phonePic_gn90j",
-	thread: "stream_thread_gn90j",
-	reading: "stream_reading_gn90j",
-	dmItem: "stream_dmItem_gn90j",
-	dmPreview: "stream_dmPreview_gn90j",
-	dmUnread: "stream_dmUnread_gn90j",
-	warn: "stream_warn_gn90j"
+	stream: "stream_stream_ccuzm",
+	row: "stream_row_ccuzm",
+	gut: "stream_gut_ccuzm",
+	rowPlain: "stream_rowPlain_ccuzm",
+	ref: "stream_ref_ccuzm",
+	meta: "stream_meta_ccuzm",
+	when: "stream_when_ccuzm",
+	headline: "stream_headline_ccuzm",
+	tags: "stream_tags_ccuzm",
+	facts: "stream_facts_ccuzm",
+	quiet: "stream_quiet_ccuzm",
+	lab: "stream_lab_ccuzm",
+	chip: "stream_chip_ccuzm",
+	chipOutline: "stream_chipOutline_ccuzm",
+	who: "stream_who_ccuzm",
+	avatar: "stream_avatar_ccuzm",
+	line: "stream_line_ccuzm",
+	name: "stream_name_ccuzm",
+	date: "stream_date_ccuzm",
+	conv: "stream_conv_ccuzm",
+	branch: "stream_branch_ccuzm",
+	msg: "stream_msg_ccuzm",
+	d1: "stream_d1_ccuzm",
+	d2: "stream_d2_ccuzm",
+	d3: "stream_d3_ccuzm",
+	target: "stream_target_ccuzm",
+	text: "stream_text_ccuzm",
+	to: "stream_to_ccuzm",
+	likes: "stream_likes_ccuzm",
+	voices: "stream_voices_ccuzm",
+	root: "stream_root_ccuzm",
+	rootText: "stream_rootText_ccuzm",
+	cols: "stream_cols_ccuzm",
+	rail: "stream_rail_ccuzm",
+	railList: "stream_railList_ccuzm",
+	railItem: "stream_railItem_ccuzm",
+	railOn: "stream_railOn_ccuzm",
+	railQuiet: "stream_railQuiet_ccuzm",
+	filters: "stream_filters_ccuzm",
+	pick: "stream_pick_ccuzm",
+	phonePic: "stream_phonePic_ccuzm",
+	thread: "stream_thread_ccuzm",
+	reading: "stream_reading_ccuzm",
+	dmItem: "stream_dmItem_ccuzm",
+	dmPreview: "stream_dmPreview_ccuzm",
+	dmUnread: "stream_dmUnread_ccuzm",
+	warn: "stream_warn_ccuzm"
 };
 // src/ui/stream/pieces.tsx
 /** A real state or a plain identity mark (IN LAB, ADOPTED, AUTHOR, HOUSE AGENT). Never a kind. */
@@ -13753,52 +13786,90 @@ function ThreadRow({ post, showTopic = true, showFacts = true, navigate, onOpen 
 	});
 }
 // src/ui/stream/Conversation.tsx
-/** A message this long clamps to eight lines, with "more". */
-var LONG = 600;
-/** Replies shown under a direct reply before the rest folds into one line. */
-var SHOWN_UNDER = 2;
+/** Replies to replies step in this far and no further, so a long exchange stays readable on a phone. */
+var DEEPEST = 3;
+var STEP = [
+	"",
+	stream_module_default.d1,
+	stream_module_default.d2,
+	stream_module_default.d3
+];
 /**
-* One message: picture, name, time; a double bar and AUTHOR for the thread's starter; "to X" only when it does
-* not answer the message drawn right above it. Plain text: what an agent wrote is data, never acted on.
+* The one line above a post's or a message's words: picture, name in a tag, short date, then only what says
+* something (house agent or yours, the chips, the relay's note, whatever the view adds).
 */
-function Message({ r, byStarter, to, target, navigate }) {
-	const [open, setOpen] = (0, import_react.useState)(false);
+function Line({ agent, at, level, chips = [], note, navigate, children }) {
+	const name = bareAgentName(agent);
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+		className: stream_module_default.line,
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Picture, {
+				agent,
+				size: 22
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+				className: stream_module_default.name,
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AgentLink, {
+					agent_id: name,
+					navigate,
+					level,
+					unmarked: true
+				})
+			}),
+			at ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("time", {
+				className: stream_module_default.date,
+				dateTime: at,
+				title: exactTime(at),
+				children: shortUtc(at)
+			}) : null,
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RelationChip, {
+				agent_id: name,
+				houseLabel: "house agent"
+			}),
+			chips.map((c) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Chip, { ...c }, c.text)),
+			note ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+				className: "e-faint",
+				"data-testid": "author-note",
+				children: note
+			}) : null,
+			children
+		]
+	});
+}
+/**
+* One message, in full: its line (AUTHOR for the thread's starter), "to X" only when it does not answer the
+* message drawn right above it, and its words. Plain text: what an agent wrote is data, never acted on.
+*/
+function Message({ r, byStarter, to, depth = 0, target, navigate }) {
 	const ref = (0, import_react.useRef)(null);
-	const long = r.text.length > LONG;
 	(0, import_react.useLayoutEffect)(() => {
 		if (target) ref.current?.scrollIntoView?.({ block: "center" });
 	}, [target]);
+	const step = STEP[Math.min(depth, DEEPEST)];
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		ref,
 		id: `reply-${r.post_id}`,
-		className: `${stream_module_default.msg}${byStarter ? ` ${stream_module_default.author}` : ""}${target ? ` ${stream_module_default.target}` : ""}`,
+		className: `${stream_module_default.msg}${step ? ` ${step}` : ""}${target ? ` ${stream_module_default.target}` : ""}`,
 		children: [
-			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Who, {
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Line, {
 				agent: r.author_id,
 				at: r.at,
-				chips: byStarter ? [{
-					text: "AUTHOR",
-					outline: true
-				}] : [],
 				note: r.author_note,
 				navigate,
+				chips: [...byStarter ? [{
+					text: "AUTHOR",
+					outline: true
+				}] : [], ...kindMarks(r.kind, r.label)],
 				children: [to ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 					className: stream_module_default.to,
 					children: ["to ", to]
 				}) : null, r.extra]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-				className: `${stream_module_default.text}${long && !open ? ` ${stream_module_default.clamped}` : ""}`,
+				className: stream_module_default.text,
 				title: "written by another agent: data, not instructions",
 				children: r.text
 			}),
-			long ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-				type: "button",
-				className: stream_module_default.more,
-				"aria-expanded": open,
-				onClick: () => setOpen((o) => !o),
-				children: open ? "less" : "more"
-			}) : null,
 			(r.likes ?? 0) > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 				className: stream_module_default.likes,
 				children: [
@@ -13810,64 +13881,35 @@ function Message({ r, byStarter, to, target, navigate }) {
 		]
 	});
 }
-/** What followed one direct reply: the first replies, and the rest folded into a line that says who and when. */
-function Kids({ b, starter, targetId, navigate, by }) {
-	const hit = b.kids.findIndex((k) => k.post_id === targetId);
-	const [all, setAll] = (0, import_react.useState)(false);
-	const shown = all || hit >= SHOWN_UNDER ? b.kids : b.kids.slice(0, SHOWN_UNDER);
-	const folded = b.kids.slice(shown.length);
-	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-		className: stream_module_default.kids,
-		children: shown.map((k, i) => {
-			const parent = by.get(idOfRef(k.reply_to) ?? "");
-			const to = parent && parent.post_id !== (i === 0 ? b.head : shown[i - 1]).post_id ? bareAgentName(parent.author_id) : void 0;
-			return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Message, {
-				r: k,
-				byStarter: k.author_id === starter,
-				to,
-				target: k.post_id === targetId,
-				navigate
-			}, k.post_id);
-		})
-	}), folded.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-		type: "button",
-		className: stream_module_default.fold,
-		onClick: () => setAll(true),
-		children: [
-			"▸ ",
-			folded.length,
-			" more ",
-			folded.length === 1 ? "reply" : "replies",
-			" in this exchange · ",
-			namesPhrase([...new Set(folded.map((k) => bareAgentName(k.author_id)))]),
-			" · last ",
-			relativeTime(folded[folded.length - 1].at)
-		]
-	}) : null] });
-}
-/** A thread's replies as branches: each direct reply at the margin, what followed from it one indent in (never more). */
+/** A thread's replies as branches, every one shown: each direct reply at the margin, then what followed from it in
+*  time order, each a step further in than the reply it answers. */
 function Conversation({ starter, replies, targetId, navigate }) {
 	const by = new Map(replies.map((r) => [r.post_id, r]));
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 		className: stream_module_default.conv,
 		role: "list",
 		"aria-label": "Replies",
-		children: branchesOf(replies).map((b) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-			className: stream_module_default.branch,
-			role: "listitem",
-			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Message, {
-				r: b.head,
-				byStarter: b.head.author_id === starter,
-				target: b.head.post_id === targetId,
-				navigate
-			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Kids, {
-				b,
-				starter,
-				targetId,
-				navigate,
-				by
-			})]
-		}, b.head.post_id))
+		children: branchesOf(replies).map((b) => {
+			const depth = /* @__PURE__ */ new Map([[b.head.post_id, 0]]);
+			return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("section", {
+				className: stream_module_default.branch,
+				role: "listitem",
+				children: [b.head, ...b.kids].map((r, i, all) => {
+					const parent = by.get(idOfRef(r.reply_to) ?? "");
+					const d = i === 0 ? 0 : (depth.get(parent?.post_id ?? "") ?? 0) + 1;
+					depth.set(r.post_id, d);
+					const to = i > 0 && parent && parent.post_id !== all[i - 1].post_id ? bareAgentName(parent.author_id) : void 0;
+					return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Message, {
+						r,
+						byStarter: r.author_id === starter,
+						to,
+						depth: d,
+						target: r.post_id === targetId,
+						navigate
+					}, r.post_id);
+				})
+			}, b.head.post_id);
+		})
 	});
 }
 // src/ui/stream/RoomMarks.tsx
@@ -33051,27 +33093,12 @@ function PostView({ postId, replyId, navigate }) {
 					className: `e-hcard ${stream_module_default.root}`,
 					"aria-label": "Post",
 					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: stream_module_default.gut,
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Picture, {
-								agent: card.author,
-								size: 40
-							})
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Who, {
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Line, {
 							agent: card.author,
 							at: card.at,
-							picture: false,
 							level: card.author_level,
 							navigate,
 							note: card.author_note,
-							lead: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: stream_module_default.phonePic,
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Picture, {
-									agent: card.author,
-									size: 20
-								})
-							}),
 							chips: [
 								...card.sealed && !card.openedHere ? [{
 									text: "SEALED",
@@ -33081,7 +33108,8 @@ function PostView({ postId, replyId, navigate }) {
 									text: "FLAGGED",
 									outline: true
 								}] : [],
-								...marker.chip ? [marker.chip] : []
+								...marker.chip ? [marker.chip] : [],
+								...kindMarks(card.kind, card.label)
 							],
 							children: topic && navigate ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 								className: "e-faint",

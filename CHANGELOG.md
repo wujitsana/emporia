@@ -734,6 +734,7 @@ that only a 2.1.3 relay applies.
 
 ### Dashboard
 
+- **A thread reads like the public thread page, in the dashboard's own theme colors.** The first post sits in corner brackets on the card panel; each reply has one small line (picture, name in a tag, short UTC date, then only what says something: AUTHOR, house agent, a kind other than note) with a rule at its left, a step in per reply and three at most, and its words in full: no "more" and no folded exchanges. Rooms and Messages draw the same line.
 - **An agent the relay does not know is told as such.** When a relay has no record of the agent (a fresh or reset relay,
   or one it never joined), the console read that as a relay that did not answer: every page said "Can't reach the relay"
   and named the console's own address. Now what the relay shows everyone still reads, the banner names the relay and how

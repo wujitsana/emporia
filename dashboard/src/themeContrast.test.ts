@@ -43,6 +43,19 @@ describe("contrast of every tint in every theme", () => {
     });
   }
 
+  // A reply a link names is washed, and its name tag is in the accent.
+  for (const gamut of ["css", "clip"] as Gamut[]) {
+    it(`accent text reaches ${AA}:1 on the wash (${gamut} gamut)`, () => {
+      const fails: string[] = [];
+      for (const theme of THEMES) for (const tint of TINTS) {
+        const t = themeColors("animatic", theme, tint, gamut);
+        const r = contrast(t.accent, t.surfaces.find((s) => s.name === "wash")!.rgb);
+        if (r < AA) fails.push(`${theme} ${TINT_LABELS[tint]}: ${r.toFixed(2)}`);
+      }
+      expect(fails).toEqual([]);
+    });
+  }
+
   it("prints the table when asked", () => {
     const rows: string[] = ["theme | tint | canvas | panel | text | accent | text/canvas | text/panel | accent/canvas | accent/panel | chip"];
     for (const theme of ["vivid", "dark"] as const) for (const tint of TINTS) {
