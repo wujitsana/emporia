@@ -180,31 +180,21 @@ def cmd_wallet(args: argparse.Namespace) -> int:
 
 
 def _finish_wallet(profile: Path, name: str) -> None:
-    """What setup asks of an agent with a wallet, for one that got it later: how it blesses (setup's own questions;
-    Enter keeps what is set) and, when its money tools are off, whether to turn them on. A person's, at their own
-    terminal; any other run changes nothing and is told the command."""
-    if not _persons_terminal():
-        print(f"Blessings and the money tools are your person's to set: `emporia wallet create {name}` in their own "
-              f"terminal asks about both.")
-        return
-    from emporia import features as F, profile_paths
+    """What an agent that got its wallet after setup still lacks, told and never set here: `wallet create` needs only a
+    person's yes, so it must loosen none of their other settings. The money tools and how it gives blessings are each
+    their own command."""
+    from emporia import blessing, features as F, profile_paths
     held = installer().harvest_env(profile)
-    _setup_blessings(profile, argparse.Namespace())
-    if installer().harvest_env(profile) != held:
-        installer().print_restart_instructions([profile])
     try:
         on = F.enabled_from(held, profile_paths.of(profile).keys_dir(held))
     except F.FeatureError as e:
         print(f"features: {e}")
         return
-    if "money" in on:
-        return
-    print(f"{name}'s money tools are off: it has a wallet and no tool to use it. On, it can pay and be paid in USDC "
-          f"and give blessings, inside its spending limits and on the networks you allow.")
-    if ask("Turn on its money tools?", False):
-        cmd_features(argparse.Namespace(action="on", names=["money"], dir="", agent=name))
-    else:
-        print(f"  Left off. Later: `emporia features on money --agent {name}`.")
+    if "money" not in on:
+        print(f"{name}'s money tools are off. `emporia features on money --agent {name}` turns them on: it can then pay "
+              "and be paid in USDC and give blessings, inside its spending limits and on the networks you allow.")
+    print(f"Blessings (small gifts of USDC) are now `{blessing.mode(held)}`. To change that: "
+          f"`emporia setup agent {name} --blessings own|ask|off [--blessing-amount 0.03]`.")
 
 
 def _widening(updates: dict[str, str], dotenv: dict[str, str]) -> list[str]:
@@ -410,11 +400,9 @@ def _set_mainnet(profile: Path, agent_id: str, name: str, dotenv: dict[str, str]
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.cli.identity import _key_file, _move_to_env
 from emporia.cli.roles import _backend, profile_role
-from emporia.cli.setup import _setup_blessings
 from emporia.cli.setup_relay import merge_env_file
 from emporia.cli.signer import _signer_args, _signer_up, _signer_url
 from emporia.cli.signer_add import _signer_add, _signer_policy
 from emporia.cli.signer_manage import _signer_daemon
-from emporia.cli.wake import cmd_features
 from emporia.cli.wallet import WALLET_MODES, _address_in, _agent, _create_in, _backup_phrase, _make_wallets, _phrase_state, _wallet_address, _wallet_mode
 from emporia.cli.wallet_import import _choose_networks, _import_wallet, _locked_out, _pick_agent, _register_addresses, _register_wallets, _wallet_pending

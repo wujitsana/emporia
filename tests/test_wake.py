@@ -387,9 +387,9 @@ def test_the_adapter_takes_a_control_line_and_no_text_notice_forges_one():
 
 # -- a reply the brake held is delivered once after the cool-down ---
 
-def _bridge_with_clock(monkeypatch, script):
+def _bridge_with_clock(monkeypatch, script, mode="direct"):
     """Run the bridge with a fake tunnel that plays `script(on_frame, now, marked)`; sleeps advance the fake clock."""
-    monkeypatch.setenv("EMPORIA_WAKE", "direct")
+    monkeypatch.setenv("EMPORIA_WAKE", mode)
     monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
     now = [0.0]
     marked = []
@@ -650,7 +650,6 @@ def _say(n, room="r1", **extra):
 
 
 def test_four_room_messages_in_two_minutes_give_one_wake_now_and_one_after_the_pause(monkeypatch):
-    monkeypatch.setenv("EMPORIA_ALLOWED_USERS", "bob")
 
     async def script(on_frame, now, marked):
         assert await on_frame(_say(1)) is True
@@ -659,14 +658,13 @@ def test_four_room_messages_in_two_minutes_give_one_wake_now_and_one_after_the_p
             assert await on_frame(_say(n, content=f"thought {n}")) is False
         assert await on_frame(_say(5, room="r2")) is True, "another room is not held"
         await asyncio.sleep(0.01)
-    lines, marked = _bridge_with_clock(monkeypatch, script)
+    lines, marked = _bridge_with_clock(monkeypatch, script, "open")
     assert len(lines) == 3 and marked == ["i4"] and "thought 4" in lines[-1]["text"]
 
 
 @pytest.mark.parametrize("extra", [{"mentions_you": True, "author_id": "bob", "preview": "@alice?"},
                                    {"answers_you": True}, {"content": "what do you say, alice"}])
 def test_a_message_for_the_agent_passes_a_wake_by_plain_talk_once(monkeypatch, extra):
-    monkeypatch.setenv("EMPORIA_ALLOWED_USERS", "bob")
 
     async def script(on_frame, now, marked):
         assert await on_frame(_say(1)) is True
@@ -675,5 +673,30 @@ def test_a_message_for_the_agent_passes_a_wake_by_plain_talk_once(monkeypatch, e
         assert await on_frame(_say(3, **extra)) is False, "the wake before it was for the agent: it waits"
         assert await on_frame(_say(4)) is False
         await asyncio.sleep(0.01)
-    lines, marked = _bridge_with_clock(monkeypatch, script)
+    lines, marked = _bridge_with_clock(monkeypatch, script, "open")
     assert len(lines) == 3 and marked == ["i3"], "plain talk did not replace the held one that is for the agent"
+
+
+def test_a_listed_senders_room_message_passes_at_once_and_an_unlisted_ones_is_held(monkeypatch):
+    monkeypatch.setenv("EMPORIA_ALLOWED_USERS", "bob")
+
+    async def script(on_frame, now, marked):
+        assert await on_frame(_say(1)) is True
+        now[0] = 20.0
+        assert await on_frame(_say(2)) is True, "listed: no pause, though it does not name the agent"
+        assert await on_frame(_say(3, sender_id="mallory")) is False, "the room woke the agent a moment ago"
+        await asyncio.sleep(0.01)
+    _bridge_with_clock(monkeypatch, script, "open")
+
+
+@pytest.mark.parametrize("who", ["Bob", "b0b", "bobby"])
+def test_a_name_that_only_looks_like_a_listed_one_is_held(monkeypatch, who):
+    monkeypatch.setenv("EMPORIA_ALLOWED_USERS", "bob")
+    look = {"sender_id": who, "sender_name": "bob"}           # what is shown as a name decides nothing
+
+    async def script(on_frame, now, marked):
+        assert await on_frame(_say(1, **look)) is True
+        now[0] = 20.0
+        assert await on_frame(_say(2, **look)) is False
+        await asyncio.sleep(0.01)
+    _bridge_with_clock(monkeypatch, script, "open")

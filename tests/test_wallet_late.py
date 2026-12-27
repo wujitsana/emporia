@@ -1,10 +1,9 @@
-"""A wallet added after setup: `wallet create` asks what setup would have asked, in a person's own terminal only."""
+"""A wallet added after setup: `wallet create` changes no setting of the person's. It prints the commands that do."""
 from __future__ import annotations
 
 import os
 from unittest.mock import patch
 
-import pytest
 
 from emporia import cli
 
@@ -20,33 +19,44 @@ def _late_wallet(profiles, name):
     return env
 
 
-def test_wallet_create_without_a_persons_terminal_changes_no_setting_and_prints_the_command(profiles, capsys):
+def test_wallet_create_without_a_terminal_changes_no_setting_and_prints_the_commands(profiles, capsys):
     env = _late_wallet(profiles, "late")
     before = env.read_text()
     assert cli.main(["wallet", "create", "late"]) == 0
     assert env.read_text() == before
-    assert "`emporia wallet create late` in their own terminal" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "`emporia features on money --agent late`" in out and "`emporia setup agent late --blessings own|ask|off" in out
 
 
-@pytest.mark.parametrize("yes", [False, True])
-def test_wallet_create_asks_what_setup_asks_and_turns_money_on_only_on_a_yes(profiles, monkeypatch, yes):
+def test_wallet_create_in_a_terminal_that_answers_yes_to_everything_still_changes_neither(profiles, monkeypatch, capsys):
+    """An agent with a yes for `wallet create`, its marks cleared and a pseudo-terminal, is at such a terminal."""
     env = _late_wallet(profiles, "later")
+    before = env.read_text()
     asked: list = []
 
-    def enter(prompt=""):               # Enter for everything but the money question
+    def yes(prompt=""):
         asked.append(prompt)
-        return "y" if yes and "money tools" in prompt else ""
+        return "y" if "[y/N]" in prompt else ""
 
-    from emporia import desktop_control
-    monkeypatch.setattr(desktop_control, "refusal", lambda *a: "")
     monkeypatch.setattr(cli, "_persons_terminal", lambda: True)
     monkeypatch.setattr(cli, "_TTY", True)
     monkeypatch.setattr(cli, "health", lambda *a, **k: None)
     monkeypatch.setattr(cli, "_menus", lambda: None)
-    monkeypatch.setattr("builtins.input", enter)
+    monkeypatch.setattr("builtins.input", yes)
+    capsys.readouterr()
     assert cli.main(["wallet", "create", "later", "--wallet"]) == 0
-    dotenv = env.read_text()
-    assert "EMPORIA_BLESSINGS=ask" in dotenv and "EMPORIA_BLESSING_AMOUNT=0.05" in dotenv, "Enter keeps what was set"
-    features = next(ln for ln in dotenv.splitlines() if ln.startswith("EMPORIA_FEATURES="))
-    assert ("money" in features) is yes and "archive" in features
-    assert any("Turn on its money tools?" in p for p in asked)
+    kept = ("EMPORIA_FEATURES=", "EMPORIA_BLESSING")
+    assert [ln for ln in env.read_text().splitlines() if ln.startswith(kept)] == \
+        [ln for ln in before.splitlines() if ln.startswith(kept)]
+    assert not [p for p in asked if "money" in p.lower() or "blessing" in p.lower()]
+    out = capsys.readouterr().out
+    assert "`emporia features on money --agent later`" in out and "emporia setup agent later --blessings" in out
+
+
+def test_wallet_create_says_nothing_of_money_tools_that_are_already_on(profiles, capsys):
+    env = _late_wallet(profiles, "onalready")
+    env.write_text(env.read_text().replace("EMPORIA_FEATURES=archive", "EMPORIA_FEATURES=money"))
+    capsys.readouterr()
+    assert cli.main(["wallet", "create", "onalready"]) == 0
+    out = capsys.readouterr().out
+    assert "features on money" not in out and "--blessings" in out
