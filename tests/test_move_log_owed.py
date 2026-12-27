@@ -93,3 +93,23 @@ def test_no_clock_ends_a_table_that_is_owed_a_line_and_the_seat_gets_its_time_ba
     asyncio.run(owed.finish_all_owed())
     started = rs.load_session(sid)["state"]["data"]["turn_started_at"]
     assert datetime.now(UTC) - datetime.fromisoformat(started) < timedelta(minutes=1)
+
+
+def test_a_game_already_announced_is_not_announced_again(client, monkeypatch):
+    sid, a, b = _game(client)
+    for who, move in ((a, "e2e4"), (b, "e7e5")):
+        assert _move(client, sid, _body(client, sid, who, move)).status_code == 200
+    body = _body(client, sid, a, "win")
+
+    monkeypatch.setattr(action, "paid_up", _cannot)      # the relay stops after the notices, before the row is dropped
+    with pytest.raises(OSError):
+        _move(client, sid, body)
+    monkeypatch.undo()
+
+    def ends():
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            return conn.execute("SELECT COUNT(*) FROM agent_inbox WHERE agent_id = ? AND event_type = 'session_completed' "
+                                "AND instr(payload_json, ?) > 0", (b, sid)).fetchone()[0]
+    assert rs.load_session(sid)["status"] == "completed" and ends() == 1 and owed.owed_rows(sid)
+    asyncio.run(owed.finish_all_owed())
+    assert ends() == 1 and not owed.owed_rows(sid)

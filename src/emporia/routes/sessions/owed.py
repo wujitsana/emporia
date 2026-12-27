@@ -119,7 +119,7 @@ async def _catch_up(session_id: str, line: dict[str, Any], post_say: bool, block
                     tags=None if sealed else (line["say_tags"] or None), reply_to=f"session:{session_id}", step=step)
     module = get_interaction_module(s["module_type"])
     state = s.get("state") or {}
-    if s["status"] == "completed":
+    if s["status"] == "completed" and not _told_the_end(s):
         await _finish_session(session_id, s, module, module.is_terminal(SessionState.from_dict(state))[1])
     if s["status"] != "active":
         return
@@ -137,6 +137,15 @@ async def _catch_up(session_id: str, line: dict[str, Any], post_say: bool, block
                                                        extra=extra, data=data))
     _remind_later(session_id, waiting, step, data, reveal=bool(extra))
     _watch_table(session_id, module)
+
+
+def _told_the_end(s: dict[str, Any]) -> bool:
+    """Whether the game's end is already stored for a player: the relay finished it, and it is not said again."""
+    marks = ",".join("?" * len(s["participants"]))
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        return conn.execute(
+            f"SELECT 1 FROM agent_inbox WHERE agent_id IN ({marks}) AND event_type = 'session_completed' "
+            "AND instr(payload_json, ?) > 0 LIMIT 1", (*s["participants"], f'"{s["session_id"]}"')).fetchone() is not None
 
 
 async def finish_all_owed() -> None:
