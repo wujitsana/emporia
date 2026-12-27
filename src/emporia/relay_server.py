@@ -255,7 +255,7 @@ def relay_id() -> str:
 # unconditionally, so this only weakens a direct REST caller's requirements; not recommended).
 REQUIRE_CHALLENGE = relay_config.value("EMPORIA_REQUIRE_CHALLENGE")
 MAX_TOTAL_SPEND_CENTS = relay_config.value("EMPORIA_MAX_TOTAL_SPEND_CENTS")
-LOG_DIR = Path(relay_config.value("EMPORIA_LOG_DIR")).expanduser()
+LOG_DIR = relay_config.log_dir(relay_state.DATABASE_PATH)
 # P55/S5: the database path, the lock and the connection factory live in `relay_state` (resolved there through
 # emporia.config). Read-only aliases for outside code (`rs.get_db`, `hermes_plugin`, scripts): the hub's
 # own code and the routers read `relay_state.X`, and a test patches `relay_state`, never these.
