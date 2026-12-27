@@ -370,6 +370,8 @@ FILES = (
               "amount, time and whether the relay showed it recorded, kept 30 days), to hold its limits of three a day and one per recipient a week"},
     {"name": ".x402.blessings.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "the same blessings record by its full name: `emporia signer add` leaves it in the profile too"},
+    {"name": ".x402.receipts.json", "folder": "keys", "who": "runtime", "disclose": True,
+     "holds": "the same payment receipts by their full name: `emporia signer add` leaves them in the profile too"},
     {"name": ".sealed_sessions.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "`<agent>.sealed_sessions.json`, mode 0600: the private sessions this client saw sealed (relay "
               "address and session id), so it keeps sealing what it sends there whatever the relay says later"},
