@@ -605,6 +605,13 @@ def test_what_follows_a_payment(chain, clock, case):
         assert receipts.notices("rc_payer") == []
 
 
+def test_a_period_past_any_calendar_is_no_end_and_still_stops(chain, clock):
+    relay = Relay(chain, days=10**12)
+    join(relay)
+    clock.ahead = LATER
+    assert "with no end date" in join(relay)["error"]
+
+
 @pytest.mark.parametrize("state", ["unused", "unread"])
 def test_an_earlier_payment_unused_or_unread_on_chain_stops_nothing(chain, clock, state):
     """No period is unknown here: what the chain does not show paid is not called paid."""
@@ -712,3 +719,60 @@ def test_whats_next_gives_a_count_and_nothing_in_a_strangers_turn(chain, clock, 
         out = mcp_server.whats_next()
     assert out["success"] is True, out
     assert out.get("payments_note") == (None if stranger else "1 payment needs a look: call money_info")
+
+
+# ── a changed price stops once; more signed than asked is not sent ───────────────────────────────────────────────────
+
+@pytest.mark.parametrize("new,text", [(75, "from 0.50 to 0.75 USDC since you last looked. Call again to pay 0.75."),
+                                      (25, "from 0.50 to 0.25 USDC since you last looked. Call again to pay 0.25.")])
+def test_a_changed_price_stops_once_for_each_change(chain, clock, new, text):
+    relay = Relay(chain, days=1)
+    assert join(relay)["success"] is True
+    relay.cents, clock.ahead = new, DAY + 60
+    out = join(relay)
+    assert out["error"] == "Not paid: the price went " + text and relay.signed() == 1
+    assert join(relay)["success"] is True and relay.signed() == 2
+    clock.ahead = 2 * DAY + 120
+    assert join(relay)["success"] is True and relay.signed() == 3, "told once for this change"
+    assert only_last()["listed"] == str(new * 10_000)
+
+
+def only_last():
+    return receipts.of("rc_payer")[-1]
+
+
+def test_a_changed_price_not_yet_paid_is_told_again_later_and_forgotten_when_it_goes_back(chain, clock):
+    relay = Relay(chain, days=1)
+    join(relay)
+    relay.cents, clock.ahead = 75, DAY + 60
+    assert _stops(join(relay))
+    clock.ahead += 3600
+    assert "from 0.50 to 0.75" in join(relay)["error"], "an old stop is told again, still from the price it knew"
+    relay.cents = 80
+    assert "from 0.50 to 0.80" in join(relay)["error"], "another change is another stop"
+    relay.cents = 50
+    assert join(relay)["success"] is True
+
+
+def test_a_changed_price_and_a_period_still_running_are_one_stop(chain, clock):
+    relay = Relay(chain)
+    join(relay)
+    relay.cents, clock.ahead = 75, LATER
+    out = join(relay)
+    assert "the price went from 0.50 to 0.75 USDC since you last looked; and you already paid 0.50 USDC" in out["error"]
+    assert out["error"].endswith("Call again to pay 0.75.") and join(relay)["success"] is True
+
+
+@pytest.mark.parametrize("path", ["tool", "sdk"])
+def test_more_signed_than_was_asked_is_not_sent_and_not_charged(chain, monkeypatch, path):
+    from emporia import x402_payer
+    made = x402_payer.build_payment_payload
+
+    def more(requirement, key, **kw):
+        payload = made(requirement, key, **kw)
+        payload["payload"]["authorization"]["value"] = "510000"
+        return payload
+    monkeypatch.setattr(x402_payer, "build_payment_payload", more)
+    relay = Relay(chain)
+    assert _pays(relay, path, f"rc_more_{path}") == (False, 0) and relay.got == []
+    assert receipts.of(f"rc_more_{path}") == [] == paid_inflight.pending(f"rc_more_{path}")

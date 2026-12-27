@@ -692,12 +692,15 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
 def begin_signed(aid: str, key: str, headers: dict[str, str], *, tag: str = "", tag_cents: int = 0,
                  allowance: bool = True, receipt: dict[str, Any] | None = None) -> None:
     """`begin` for a signed x402 entry (its `headers`), the last step before it is sent. Refused here (the loser of two
-    calls for one route; an entry that cannot be recorded), it was never written down or sent, so nobody can ever collect
+    calls for one route; an entry that cannot be recorded, or was signed for more than was asked), it was never written down or sent, so nobody can ever collect
     it and what it was charged is given back. Any other error keeps the charge: the record may be written. `allowance`:
     whether it was counted against the unattended allowance too (an SDK program counts only the day's total)."""
     from emporia import agent_wallet
     try:
-        begin(aid, key, **x402_authorization(headers), tag=tag, tag_cents=tag_cents, receipt=receipt)
+        signed = x402_authorization(headers)
+        if why := receipts.above_asked(signed, receipt):
+            raise PaymentNotRecorded(why)
+        begin(aid, key, **signed, tag=tag, tag_cents=tag_cents, receipt=receipt)
     except AgentWalletError:
         agent_wallet.refund_signed(aid, headers, allowance=allowance)
         raise

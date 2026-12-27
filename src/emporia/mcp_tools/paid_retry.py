@@ -114,7 +114,7 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
     if why := payee.within_signed_fee(amount, max_cents):
         raise payee.PayeeError(why)
     request = offer.get("request") or {}
-    payment_review.stop(aid, key, ms._base(), buys)
+    payment_review.stop(aid, key, ms._base(), buys, coin="in stablecoin")
     paid_inflight.begin(aid, key, payee=request.get("recipient") or "", amount=amount,
                         ref=(request.get("methodDetails") or {}).get("memo") or "", hold=True,
                         receipt={**payment_receipts.facts(ms._base(), buys, max_cents, amount, payees), "rail": "tempo",

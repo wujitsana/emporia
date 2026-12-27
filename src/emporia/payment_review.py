@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from emporia import paid_inflight, tempo
+from emporia import paid_inflight, payee, tempo
 from emporia import payment_receipts as receipts
 from emporia.agent_wallet import AgentWalletError
 
@@ -151,24 +151,26 @@ def _again(words: str) -> str:
     return "Nothing needs to be paid now: leave it, and tell your person." if autonomy.unattended_live() else words
 
 
-def stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str = "") -> None:
+def stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str = "", coin: str = "USDC") -> None:
     """Before anything is signed: raise PaymentStopped, once, when `route` was already paid for and the time that bought has
-    not ended by what is known here. The stop is on disk beside the receipts, so every process of this agent sees it. When
+    not ended by what is known here, or when its creator changed the price since this agent last knew it. The stop is on disk beside the receipts, so every process of this agent sees it. When
     it cannot be written, or a receipt cannot be made sense of, it stops nothing: it could never be passed."""
     try:
-        _stop(aid, route, relay_url, buys, tag)
+        _stop(aid, route, relay_url, buys, tag, coin)
     except PaymentStopped:
         raise
     except Exception as e:  # noqa: BLE001 - a receipt never stops a purchase by being unreadable
         logger.warning("payment_stop_not_checked", extra={"error": type(e).__name__})
 
 
-def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str) -> None:
+def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str, coin: str) -> None:
     now = time.time()
     earlier = [r for r in receipts.of(aid) if r["route"] == route and str(r.get("tag") or "") == str(tag or "")
                and r.get("state") != receipts.UNUSED and not r.get("released")
                and ("until" not in r or r["until"] is None or now < float(r["until"]))]
-    if not earlier:
+    price = payee.pinned_terms(*buys, relay_url)
+    changed = "seen_cents" in price
+    if not earlier and not changed:
         return
     if any("until" not in r and not r.get("passed") for r in earlier) \
             and (days := receipts.period_of(relay_url, buys)) != "unknown":
@@ -184,17 +186,23 @@ def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str)
         raise PaymentStopped(
             f"Not paid: you already paid twice for {receipts.thing(covering[-1])}: {both}, {_until(covering[-1])}. A third "
             f"payment is your person's to allow, in their own terminal: emporia wallet release NAME --route '{route}'")
-    facts, ends = [], ""
+    facts, ends, what = [], "", sorted(r["id"] for r in covering + unknown)
+    if changed:
+        old, new = (receipts.usd(price[k] * 10_000) for k in ("seen_cents", "fee_cents"))
+        facts.append(f"the price went from {old} to {new} {coin} since you last looked")
+        ends, what = f"Call again to pay {new}.", [*what, f"{old}-{new}"]
     if covering:
         facts.append(f"you already paid {receipts.words(covering[0])}, {_until(covering[0])}")
-        ends = "Call again if you want to pay a second time."
+        ends = ends or "Call again if you want to pay a second time."
     for r in unknown:
         went = "paid" if receipts.paid(r) else "signed a payment of"
         unsure = "" if receipts.paid(r) else ", the chain could not be read just now to see whether it went through"
         facts.append(f"you already {went} {receipts.words(r)}{unsure}, and how long that lasts is not known here")
         ends = ends or "Call again if you want to pay again."
-    if facts and not _told_before(aid, f"{route} {tag}", " ".join(sorted(r["id"] for r in covering + unknown)), unknown, now):
+    if facts and not _told_before(aid, f"{route} {tag}", " ".join(what), unknown, now):
         raise PaymentStopped(f"Not paid: {'; and '.join(facts)}. {_again(ends)}")
+    if changed:
+        payee.price_told(*buys, relay_url)
 
 
 def _until(r: dict[str, Any]) -> str:

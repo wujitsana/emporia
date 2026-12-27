@@ -166,7 +166,9 @@ def period_of(relay_url: str, buys: tuple[str, str]) -> Any:
     if buys[0] == "blessing":
         return None
     days = payee.pinned_terms(*buys, relay_url).get("days", "unknown")
-    return days if days is None or (isinstance(days, int) and not isinstance(days, bool) and days > 0) else "unknown"
+    if days is not None and (not isinstance(days, int) or isinstance(days, bool) or days <= 0):
+        return "unknown"
+    return days if days and days < 36_500 else None          # a century is no end (and no date a clock can write)
 
 
 def _made(entry: dict[str, Any]) -> dict[str, Any]:
@@ -184,16 +186,32 @@ def _made(entry: dict[str, Any]) -> dict[str, Any]:
         legs = [{k: leg[k] for k in _LEG if k in leg} for leg in evm.get("legs") or []]
         r.update(rail="x402", network=evm.get("network") or "", token=(legs or [{}])[0].get("asset") or "",
                  evm={"network": evm.get("network"), "valid_before": evm.get("valid_before"), "legs": legs})
-        values = [leg.get("value") for leg in legs]
     elif isinstance(svm, dict):
         r.update(rail="x402", network=svm.get("network") or "", svm={k: svm[k] for k in _SVM if k in svm})
+    if values := _signed(entry):
+        r["signed"], r["fee"] = str(sum(values)), str(sum(values[1:]))
+    return r
+
+
+def _signed(entry: dict[str, Any]) -> list[int]:
+    """What each leg of a signed x402 entry moves, the payee's first; [] when any of it is not known."""
+    evm, svm = entry.get("evm"), entry.get("svm")
+    if isinstance(evm, dict):
+        values = [leg.get("value") for leg in evm.get("legs") or []]
+    elif isinstance(svm, dict):
         values = [svm.get("value"), *([svm.get("fee_value")] if svm.get("fee_account") else [])]
     else:
-        values = []
-    if values and all(str(v or "").isdigit() for v in values):
-        r["signed"] = str(sum(int(v) for v in values))
-        r["fee"] = str(sum(int(v) for v in values[1:]))
-    return r
+        return []
+    return [int(v) for v in values] if all(str(v or "").isdigit() for v in values) else []
+
+
+def above_asked(signed: dict[str, Any], told: dict[str, Any] | None) -> str:
+    """Why a signed x402 entry is not sent: what its legs move comes to more than the relay asked for (`told`, from
+    `facts`). "" when it does not, or when either is not known."""
+    moves, asked = sum(_signed(signed)), (told or {}).get("asked")
+    if not asked or moves <= int(asked):
+        return ""
+    return f"not paid: {usd(moves)} USDC was signed where {usd(asked)} was asked for. Nothing was sent."
 
 
 def tempo_tx(credential: str) -> str | None:
