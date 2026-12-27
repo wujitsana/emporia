@@ -241,6 +241,7 @@ def test_the_relay_offers_threads_with_no_replies_and_threads_it_is_in_with_new_
         root = reply_to if reply_to and reply_to.startswith("post:") else None
         db.execute("INSERT INTO posts (post_id, author_id, topic, kind, reply_to, root_key, at) VALUES (?,?,?,?,?,?,?)",
                    (pid, author, topic, kind, reply_to, root, (now - timedelta(seconds=ago)).isoformat()))
+        db.commit()     # as a relay's rows are: the short list fails on these few tables, which rolls back
     post("p_mine", "me", "ideas", ago=7200)                        # its own thread ...
     post("r_new", "pal", "ideas", reply_to="post:p_mine", ago=600)  # ... with a new reply: offered first
     post("p_quiet", "pal", "ideas", "question", ago=3000)          # no replies yet, but older than the next one
