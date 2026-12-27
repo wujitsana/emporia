@@ -82,6 +82,8 @@ THREAD_COOLDOWN_S = 300.0
 COOLDOWN_FRAMES = frame_types.COOLDOWN_FRAMES
 #: A conversation is told what waited past its hourly limit at most this often: catching up restarts no endless exchange.
 CATCH_UP_EVERY_S = 86_400.0
+#: How many waiting notices a bridge remembers by id; an older one replayed is only judged again.
+KEPT_IDS = 2_000
 
 
 class HourlyRoom:
@@ -97,7 +99,7 @@ class HourlyRoom:
         self._talk: list[tuple[float, str]] = []            # (when, sender) of each talk notice from a stranger
         self._waiting: dict[str, tuple[int, object]] = {}   # per conversation: how many waited, and the newest
         self._told: dict[str, float] = {}
-        self.kept: set[str] = set()                         # their inbox ids: a reconnect's replay is not a new one
+        self.kept: dict[str, None] = {}                     # their inbox ids (the newest `KEPT_IDS`): a reconnect's replay is not a new one
 
     def _room(self, topic: str, now: float) -> bool:
         seen = self._seen[topic] = [t for t in self._seen.get(topic, []) if now - t < 3600.0]
@@ -126,7 +128,9 @@ class HourlyRoom:
     def keep(self, over: str, topic: str, inbox_id: str, newest: object) -> None:
         """A notice over a limit. One over its conversation's limit is counted for that conversation's line."""
         if inbox_id:
-            self.kept.add(inbox_id)
+            self.kept[inbox_id] = None
+            while len(self.kept) > KEPT_IDS:
+                del self.kept[next(iter(self.kept))]
         if over == "thread":
             self._waiting[topic] = (self._waiting.get(topic, (0, None))[0] + 1, newest)
 
