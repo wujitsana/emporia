@@ -40,14 +40,10 @@ def _same(e: dict[str, Any], recipient: str, blessing_id: str) -> bool:
     return e.get("bid") == blessing_id and e.get("to") == recipient.lower()
 
 
-def check(aid: str, recipient: str, blessing_id: str, cents: int, now: float | None = None) -> str:
-    """Why this agent may not give this blessing now (the relay's own words), or "": three a UTC day, one per recipient
-    in seven days, counted from what it has given. A `blessing_id` already in the record for this recipient and amount is
-    a retry: nothing is refused. For another recipient or amount it is refused."""
-    return _why(_read(aid), recipient, blessing_id, cents, time.time() if now is None else now)
-
-
 def _why(mine: list[dict[str, Any]], recipient: str, blessing_id: str, cents: int, now: float) -> str:
+    """Why this blessing may not be given now (the relay's own words), or "": three a UTC day, one per recipient in
+    seven days, counted from what was given. A `blessing_id` already in the record for this recipient and amount is a
+    retry: nothing is refused. For another recipient or amount it is refused."""
     if used := [e for e in mine if e.get("bid") == blessing_id]:
         if all(_same(e, recipient, blessing_id) and e.get("cents", cents) == cents for e in used):
             return ""
@@ -107,14 +103,6 @@ def _drop(aid: str, recipient: str, blessing_id: str, route: str) -> None:
         except paid_inflight.PaymentInFlight:
             return                                      # the record cannot be read: no proof, so it counts
         _write(aid, [e for e in _read(aid) if not _same(e, recipient, blessing_id)])
-
-
-def note(aid: str, recipient: str, blessing_id: str, cents: int, now: float | None = None) -> None:
-    """Record a blessing this agent gave, or may have given (a payment in flight): once per id and recipient."""
-    now = time.time() if now is None else now
-    with paid_inflight._held(aid):
-        mine = [e for e in _read(aid) if float(e.get("at") or 0) >= now - _KEEP_DAYS * 86400]
-        _add(aid, mine, recipient, blessing_id, cents, now)
 
 
 def given(aid: str, recipient: str, blessing_id: str) -> None:

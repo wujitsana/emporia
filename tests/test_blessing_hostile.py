@@ -139,9 +139,10 @@ def test_an_id_used_for_one_agent_and_amount_is_refused_for_any_other(tool, agen
 
 def test_one_id_noted_for_several_agents_counts_for_each(tool):  # noqa: F811
     for name in ("ann", "bob", "cat"):
-        blessing_local.note("me", name, BID, 3)
+        blessing_local._add("me", blessing_local._read("me"), name, BID, 3, time.time())
     assert len(blessing_local._read("me")) == 3
-    assert blessing_local.check("me", "dan", "bls_anotherid0000001", 3) == blessing.DAY_LIMIT
+    with blessing_local.counting("me", "dan", "bls_anotherid0000001", 3, "POST x") as gift:
+        assert gift.why == blessing.DAY_LIMIT
 
 
 @pytest.mark.parametrize("stop", [asyncio.CancelledError, KeyboardInterrupt, TimeoutError])
