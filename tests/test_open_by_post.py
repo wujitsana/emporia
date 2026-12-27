@@ -375,7 +375,7 @@ def test_an_update_in_the_relays_voice_is_refused():
 
 def test_a_name_in_look_alike_letters_is_not_free(relay):
     assert _make(relay, "op_a", "ideas").status_code == 200
-    assert _make(relay, "op_b", "\\u0456d\\u0435as", slug="moves").status_code == 409
+    assert _make(relay, "op_b", "\u0456d\u0435as", slug="moves").status_code == 409
 
 
 def test_a_malformed_short_list_is_ignored():

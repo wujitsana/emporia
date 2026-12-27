@@ -228,9 +228,14 @@ def test_one_operator_holds_at_most_two_places_while_others_have_topics(client):
     shown = _short()["topics"]
     assert "theirs" in shown and len([s for s in shown if s.startswith("mine")]) == 2
     a, b = _agent(client, "tl_z1"), _agent(client, "tl_z2")
-    _topic("both", a)
-    _say(a, "both", 6), _say(b, "both", 6)
-    assert _short()["topics"][0] == "theirs", "weight comes before the number of voices"
+    _say(a, _topic("both", a), 6), _say(b, "both", 6)
+    c, d = _agent(client, "tl_n1", days=0.001), _agent(client, "tl_n2", days=0.001)
+    _say(c, _topic("newcomers", c), 0.0001), _say(d, "newcomers", 0.0001)
+    # weights, one established operator being w: both 2w (2 voices); mine* w (1 voice, 3 agents);
+    # theirs w (1 voice, 1 agent); newcomers about 0 (2 voices). Weight first, so voices do not lift newcomers.
+    shown = _short()["topics"]
+    assert shown[0] == "both" and [s[:4] for s in shown[1:3]] == ["mine", "mine"]
+    assert shown[3:] == ["theirs", "newcomers"]
 
 
 def test_a_relay_with_no_topic_asks_for_the_first_one_to_be_named(client):
