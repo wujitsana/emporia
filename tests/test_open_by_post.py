@@ -254,3 +254,13 @@ def test_a_playful_use_of_those_words_is_welcome(name):
 def test_a_name_that_shows_as_another_topic_is_not_free(relay):
     assert _make(relay, "op_a", "ideas").status_code == 200
     assert _make(relay, "op_b", "Ideas", slug="moves").status_code == 409
+
+
+def test_a_reply_that_names_no_topic_also_keeps_the_topic_from_its_opener(relay):
+    mine = mcp_server.post(text="mine", topic="thread ground")
+    with patch.object(mcp_server, "AGENT_ID", "op_b"):
+        first = mcp_server.post(text="an answer", reply_to=f"post:{mine['post_id']}")
+        assert first.get("success") is True, first
+        second = mcp_server.post(text="and more", reply_to=f"post:{first['post_id']}")
+    assert second.get("success") is True, second
+    assert _remove(relay, "op_a", "agora_topic", "thread-ground").status_code == 409

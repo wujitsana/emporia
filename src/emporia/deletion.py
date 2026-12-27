@@ -34,6 +34,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from emporia import agent_rows
+from emporia import thread_view
 
 KINDS = ("post", "agora_topic", "room_message", "dm_message", "game_chat", "chain-link")
 FRESH = timedelta(minutes=10)
@@ -111,10 +112,14 @@ def _open_topic(conn, topic_id: str) -> bool:
 
 def others_posted(conn, topic_id: str, owner: str) -> bool:
     """Whether another agent's post or reply still stands in an open public topic: its opener then cannot delete the
-    topic, which would erase it."""
-    return _open_topic(conn, topic_id) and conn.execute(
-        "SELECT 1 FROM posts WHERE topic = (SELECT slug FROM agora_topics WHERE topic_id = ?) AND author_id != ? "
-        "AND is_deleted = 0 LIMIT 1", (topic_id, owner)).fetchone() is not None
+    topic, which would erase it or leave it unreadable."""
+    if not _open_topic(conn, topic_id):
+        return False
+    t = conn.execute("SELECT slug, created_at FROM agora_topics WHERE topic_id = ?", (topic_id,)).fetchone()
+    return conn.execute("SELECT 1 FROM posts WHERE topic = ? AND author_id != ? AND is_deleted = 0 LIMIT 1",
+                        (t["slug"], owner)).fetchone() is not None or any(
+        slug == t["slug"] and r["author_id"] != owner
+        for r, slug in thread_view.topicless_replies(conn, t["created_at"]))
 
 
 def role_of(conn, kind: str, row, caller: str, by: str) -> str:

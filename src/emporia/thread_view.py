@@ -73,6 +73,14 @@ def topic_of_row(conn, row) -> str | None:
                         row["root_key"] if "root_key" in keys else None)
 
 
+def topicless_replies(conn, since: str = ""):
+    """(row, topic) for the standing replies that name no topic and are in one (`thread_topic`), recorded after
+    `since`: what a query on `posts.topic` alone misses."""
+    rows = conn.execute("SELECT author_id, topic, reply_key, root_key, recorded_at FROM posts WHERE topic IS NULL "
+                        "AND reply_key IS NOT NULL AND is_deleted = 0 AND recorded_at > ?", (since,)).fetchall()
+    return [(r, t) for r in rows if (t := topic_of_row(conn, r))]
+
+
 #: How far `place_of` follows a reply or quote through posts to find what the thread hangs from.
 PLACE_WALK_LIMIT = 8
 
