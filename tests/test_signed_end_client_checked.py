@@ -72,3 +72,30 @@ def test_a_second_ask_under_the_mark_runs_the_clients_own_check_over_the_new_rea
     with signed_end.checked_by_client("alice", "sess_abc", again):
         assert _ask() == "" and not asked
         assert _ask() == "not revealed: a round is missing" and asked == [(SESS, {})]
+
+
+def test_tesseracts_client_hands_its_full_check_to_the_mark(monkeypatch):
+    """`Table.open` sends the secret under the mark with its own check: a second plan of that reveal runs it again."""
+    from contextlib import nullcontext
+
+    from emporia import tesseract_client
+    checks, asks = [], []
+
+    def secrets_problem(self, session_id, sess, data, rec=None):
+        checks.append(sess.get("read", 1))
+        return "" if len(checks) == 1 else "not revealed: a round is missing"
+
+    def act(session_id, action, payload, rationale, say=""):
+        asks.append(_ask("alice", SESS))
+        asks.append(_ask("alice", {**SESS, "read": 2}))
+        return {"success": False, "error": "the head moved"}
+
+    table = tesseract_client.Table("alice", get=lambda path: (200, {}), act=act, private=lambda s: {},
+                                   secret=lambda sid: nullcontext({"s": "x", "nonce": "n"}),
+                                   sealed=lambda sid: nullcontext({}))
+    monkeypatch.setattr(tesseract_client.Table, "secrets_problem", secrets_problem)
+    monkeypatch.setattr(tesseract_client.Table, "_session", lambda self, sid: ({**SESS, "status": "active"}, ""))
+    monkeypatch.setattr(tesseract_client.T, "flow", lambda data, now: {"pending": ["alice"], "epoch": 3, "phase": "secrets",
+                                                                       "out": []})
+    table.open("sess_abc")
+    assert asks == ["", "not revealed: a round is missing"] and checks == [1, 2]
