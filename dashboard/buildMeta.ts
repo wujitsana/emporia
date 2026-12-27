@@ -14,7 +14,8 @@ import path from "path";
 import crypto from "crypto";
 
 /** Inputs every bundle is built from; each config adds its own file. */
-export const SHARED_INPUTS = ["src", "package-lock.json", "postcss.noRemoteFonts.ts", "buildMeta.ts"];
+// fold.js is the relay pages' own script, imported by src/fold.ts
+export const SHARED_INPUTS = ["src", "../src/emporia/replay_files/fold.js", "package-lock.json", "postcss.noRemoteFonts.ts", "buildMeta.ts"];
 
 export function sourceDigest(inputs: string[]): string {
   const files: string[] = [];

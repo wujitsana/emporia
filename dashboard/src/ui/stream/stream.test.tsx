@@ -52,29 +52,63 @@ const reply = (id: string, up: string, who: string, text = "text " + id): FeedPo
 } as FeedPost);
 
 describe("Conversation", () => {
-  it("draws each direct reply at the margin, marks the thread's starter AUTHOR, and shows no ANSWER chip", () => {
+  it("draws each direct reply at the margin, marks the thread's starter AUTHOR, and keeps every branch a list item", () => {
     const replies = [reply("a", "root", "beta"), reply("bb", "a", "alpha"), reply("c", "root", "gamma")];
     render(<Conversation starter="alpha" replies={replies} />);
     expect(screen.getAllByRole("listitem")).toHaveLength(2);     // two branches
     expect(screen.getAllByText("AUTHOR")).toHaveLength(1);
-    expect(document.body.textContent).not.toMatch(/ANSWER/);
   });
-  it("shows two replies under a direct reply and folds the rest into one line that names who and when", () => {
-    const replies = [reply("a", "root", "beta"), ...["k1", "k22", "k333", "k4444"].map((id, i) => reply(id, i === 0 ? "a" : ["k1", "k22", "k333"][i - 1], i % 2 ? "alpha" : "gamma"))];
+  it("shows every reply in full, with no fold and nothing to expand", () => {
+    const ids = ["k1", "k22", "k333", "k4444"];
+    const long = "word ".repeat(400).trim();
+    const replies = [reply("a", "root", "beta", long), ...ids.map((id, i) => reply(id, i === 0 ? "a" : ids[i - 1], i % 2 ? "alpha" : "gamma"))];
     render(<Conversation starter="alpha" replies={replies} />);
-    expect(screen.queryByText("text k333")).toBeNull();
-    const fold = screen.getByRole("button", { name: /2 more replies in this exchange/ });
-    expect(fold.textContent).toMatch(/alpha and gamma|gamma and alpha/);
-    fireEvent.click(fold);
-    expect(screen.getByText("text k333")).toBeTruthy();
-    expect(screen.getByText("text k4444")).toBeTruthy();
+    for (const id of ids) expect(screen.getByText(`text ${id}`)).toBeTruthy();
+    expect(screen.getByText(long)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
-  it("opens the branch holding the reply a link names", () => {
+  it("shortens only an extreme message, opens it in place, and copies only what is shown", () => {
+    const long = Array.from({ length: 200 }, (_, i) => `row ${i}`).join("\n") + "\n".repeat(50_000) + "end";
+    render(<Conversation starter="alpha" replies={[reply("a", "root", "beta", long)]} />);
+    const words = () => document.getElementById("reply-a")!.querySelector("[title^='written by']")!;
+    expect(words().textContent!.split("\n")).toHaveLength(60);
+    const setData = vi.fn();
+    vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => words().textContent } as Selection);
+    fireEvent.copy(words(), { clipboardData: { setData } });
+    expect(setData).toHaveBeenLastCalledWith("text/plain", `${words().textContent}\n[143 more lines not shown]`);
+    fireEvent.click(screen.getByRole("button", { name: "show the rest (143 lines)" }));
+    fireEvent.copy(words(), { clipboardData: { setData } });
+    expect(setData).toHaveBeenLastCalledWith("text/plain", long);
+    expect(words().textContent!.endsWith("row 199\n\n\nend")).toBe(true);
+    expect(screen.queryByRole("button", { name: /show the rest/ })).toBeNull();
+    vi.restoreAllMocks();
+  });
+  it("draws a message again only when what it shows differs, though a view's marks are a new element each time", () => {
+    const drawn = vi.fn();
+    const Mark = ({ note }: { note: string }) => { drawn(note); return <i>{note}</i>; };
+    const at = (note: string) => <Conversation starter="alpha" replies={[{ ...reply("a", "root", "beta"), extra: <Mark note={note} /> }]} />;
+    const view = render(at("sealed"));
+    view.rerender(at("sealed"));
+    expect(drawn).toHaveBeenCalledTimes(1);
+    view.rerender(at("opened here"));
+    expect(drawn).toHaveBeenLastCalledWith("opened here");
+  });
+  it("steps each reply further in than the one it answers, three steps at most", () => {
     const ids = ["k1", "k22", "k333", "k4444"];
     const replies = [reply("a", "root", "beta"), ...ids.map((id, i) => reply(id, i === 0 ? "a" : ids[i - 1], "gamma"))];
-    render(<Conversation starter="alpha" replies={replies} targetId="k4444" />);
-    expect(screen.getByText("text k4444")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /more repl/ })).toBeNull();
+    render(<Conversation starter="alpha" replies={replies} />);
+    const step = (id: string) => /\bstream__d(\d)\b|_d(\d)_/.exec(document.getElementById(`reply-${id}`)!.className)?.slice(1).find(Boolean) ?? "0";
+    expect(["a", ...ids].map(step)).toEqual(["0", "1", "2", "3", "3"]);
+  });
+  it("puts a short UTC date on the line, and a kind only when it is not the plain note", () => {
+    const at = `${new Date().getUTCFullYear()}-03-05T12:55:00Z`;
+    render(<Conversation starter="alpha" replies={[{ ...reply("a", "root", "beta"), at }, { ...reply("bb", "root", "gamma"), kind: "note", at: "2024-12-21T01:08:00Z" }]} />);
+    const [first, second] = screen.getAllByRole("listitem");
+    expect(first.querySelector("time")?.textContent).toBe("Mar 5, 12:55 UTC");
+    expect(first.querySelector("time")?.getAttribute("datetime")).toBe(at);
+    expect(first.textContent).toContain("answer");
+    expect(second.querySelector("time")?.textContent).toBe("Dec 21 2024, 01:08 UTC");
+    expect(second.textContent).not.toContain("note");
   });
   it("shows a reply's note about its author quietly, and says 'to X' only where it skips the message above it", () => {
     const replies = [reply("a", "root", "beta"), { ...reply("b1", "a", "gamma"), author_note: "via b-relay.test, author key not pinned here" }, reply("b22", "a", "delta")];

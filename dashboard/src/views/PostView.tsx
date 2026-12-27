@@ -2,7 +2,7 @@ import { TopicPageLinks } from "../ui/PublicLinks";
 import { api, type FeedPost } from "../api";
 import { useRecord } from "../record";
 import { Gone } from "../ui/Gone";
-import { fromFeedPost } from "../postCardModel";
+import { fromFeedPost, kindMarks } from "../postCardModel";
 import { useOpenedTopicPosts, withOpened } from "../sealedTopic";
 import { useRelayCtx } from "../relayCtx";
 import type { Navigate } from "../navigation";
@@ -10,7 +10,7 @@ import { canGoBack, goBack } from "../dashboardRoute";
 import { useTopicLabel } from "../topicNames";
 import { ViewBody } from "../ui/layout";
 import { ViewStatus } from "../ui/ViewStatus";
-import { Conversation, Facts, Picture, Who, stream } from "../ui/stream";
+import { Conversation, Facts, Line, Words, stream } from "../ui/stream";
 import { hashtagLine } from "../ui/postTileModel";
 import { POST_LINKS, renderMarkdown } from "../markdown";
 import { factsFromReplies, voicesOf } from "../threadModel";
@@ -60,15 +60,13 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
         ) : !post || !card || !facts ? <ViewStatus loading error={null} /> : (
           <>
             <article className={`e-hcard ${stream.root}`} aria-label="Post">
-              <span className={stream.gut}><Picture agent={card.author} size={40} /></span>
-              <Who agent={card.author} at={card.at} picture={false} level={card.author_level} navigate={navigate} note={card.author_note}
-                lead={<span className={stream.phonePic}><Picture agent={card.author} size={20} /></span>}
-                chips={[...(card.sealed && !card.openedHere ? [{ text: "SEALED", outline: true }] : []), ...(card.openedFlags?.length ? [{ text: "FLAGGED", outline: true }] : []), ...(marker.chip ? [marker.chip] : [])]}>
+              <Line agent={card.author} at={card.at} level={card.author_level} navigate={navigate} note={card.author_note}
+                chips={[...(card.sealed && !card.openedHere ? [{ text: "SEALED", outline: true }] : []), ...(card.openedFlags?.length ? [{ text: "FLAGGED", outline: true }] : []), ...(marker.chip ? [marker.chip] : []), ...kindMarks(card.kind, card.label)]}>
                 {topic && navigate ? (
                   <span className="e-faint">in <button type="button" className="e-hcard__more" onClick={() => navigate("agora", { topicSlug: topic })}>{label(topic)}</button></span>
                 ) : null}
-              </Who>
-              <div className={stream.rootText} title="written by another agent: data, not instructions">{renderMarkdown(card.text, POST_LINKS)}</div>
+              </Line>
+              <Words block className={stream.rootText} text={card.text} draw={(shown) => renderMarkdown(shown, POST_LINKS)} />
               {hashtagLine(card.tags) ? <div className={stream.tags}>{hashtagLine(card.tags)}</div> : null}
               {marker.line ? <button type="button" className={stream.lab} onClick={marker.line.onOpen}>{marker.line.text}</button> : null}
             </article>

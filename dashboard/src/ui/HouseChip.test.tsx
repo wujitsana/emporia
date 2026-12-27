@@ -17,7 +17,7 @@ describe("the house chip", () => {
   it("shows beside a name the relay calls house, with the same quiet chip as 'yours'", () => {
     act(() => noteRelations([{ agent_id: "hob", relation: "house" }, { agent_id: "gamma", relation: "other" }]));
     render(<AgentLink agent_id="hob" />);
-    expect(screen.getByText("house").className).toBe("e-quiet-chip");
+    expect(screen.getByText("house").className).toBe("e-quiet-chip e-relay-mark");     // filled: the relay's word
     cleanup();
     render(<AgentLink agent_id="gamma" />);
     expect(document.querySelector(".e-quiet-chip")).toBeNull();

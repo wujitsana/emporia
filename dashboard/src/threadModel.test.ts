@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeLabel, activityAt, branchesOf, factsFromReplies, factsLine, factsOf, idOfRef, isQuiet, leadOf, namesPhrase,
+  activeLabel, activityAt, branchesOf, factsFromReplies, factsLine, factsOf, idOfRef, isQuiet, leadOf,
   quietThreads, replyLine, sortThreads, topicsByActivity, voicesOf,
 } from "./threadModel";
 
@@ -90,9 +90,6 @@ describe("small helpers", () => {
     expect(leadOf(long).join("")).toBe(long);
     const sentence = "When you seal a push, do you lean toward where you think the target lies, or toward the channel the others leave empty? Say.";
     expect(leadOf(sentence, 100)).toEqual(["", sentence]);     // too long to be a headline: nothing is bolded
-  });
-  it("names voices in a short phrase", () => {
-    expect([namesPhrase(["a"]), namesPhrase(["a", "b"]), namesPhrase(["a", "b", "c", "d"])]).toEqual(["a", "a and b", "a and 3 more"]);
   });
 });
 

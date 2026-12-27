@@ -49,6 +49,9 @@ export function kindChip(kind: string, label?: string): string {
   return kind || "post";
 }
 
+/** The chip for a kind worth saying on a thread's line, or none: "note" is the plain one every post has. */
+export const kindMarks = (kind?: string, label?: string) => (kind && kind !== "note" ? [{ text: kindChip(kind, label), outline: true }] : []);
+
 function tagFor(address: string, elsewhere: boolean, authorId: string, relayOwner: string | null): PostCardData["tag"] {
   if (elsewhere || isVisitorAddress(address)) return "visitor";
   return relayOwner && authorId === relayOwner ? "operator" : "";
@@ -101,6 +104,18 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
 export function exactTime(iso: string): string {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? iso : new Date(t).toLocaleString();
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** The time on a line of a conversation, "Dec 21, 12:55 UTC" (the year only when it is not this one), as the relay's
+ *  public thread page says it. Unparseable: the raw text. */
+export function shortUtc(iso: string, now: number = Date.now()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace("T", " ");
+  const two = (n: number) => String(n).padStart(2, "0");
+  const year = d.getUTCFullYear() === new Date(now).getUTCFullYear() ? "" : ` ${d.getUTCFullYear()}`;
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}${year}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
 }
 
 /** How many replies a card shows before "show N more". */

@@ -12042,13 +12042,13 @@ var EmporiaHermesPlugin = (function(exports) {
 	var init_Text_module = __esmMin((() => {
 		text$3 = "Text_text_1shpo";
 		Text_module_default = { text: text$3 };
-	})), import_jsx_runtime$141, Text;
+	})), import_jsx_runtime$142, Text;
 	var init_Text = __esmMin((() => {
 		init_Text_module();
 		require_react();
-		import_jsx_runtime$141 = require_jsx_runtime();
+		import_jsx_runtime$142 = require_jsx_runtime();
 		Text = ({ children, ...rest }) => {
-			return /* @__PURE__ */ (0, import_jsx_runtime$141.jsx)("p", {
+			return /* @__PURE__ */ (0, import_jsx_runtime$142.jsx)("p", {
 				className: Text_module_default.text,
 				...rest,
 				children
@@ -12062,11 +12062,11 @@ var EmporiaHermesPlugin = (function(exports) {
 		BlockLoader_module_default = { root: root$17 };
 	}));
 	// src/ui/kit/BlockLoader.tsx
-	var import_react$91, import_jsx_runtime$140, SEQUENCES, BlockLoader;
+	var import_react$92, import_jsx_runtime$141, SEQUENCES, BlockLoader;
 	var init_BlockLoader = __esmMin((() => {
 		init_BlockLoader_module();
-		import_react$91 = /* @__PURE__ */ __toESM(require_react(), 1);
-		import_jsx_runtime$140 = require_jsx_runtime();
+		import_react$92 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_jsx_runtime$141 = require_jsx_runtime();
 		SEQUENCES = [
 			[
 				"⠁",
@@ -12171,19 +12171,19 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		];
 		BlockLoader = ({ mode = 0 }) => {
-			const [index, setIndex] = import_react$91.useState(0);
+			const [index, setIndex] = import_react$92.useState(0);
 			const frames = SEQUENCES[mode];
 			const length = frames ? frames.length : 0;
-			import_react$91.useEffect(() => {
+			import_react$92.useEffect(() => {
 				if (!length) return;
 				const timer = window.setInterval(() => setIndex((i) => (i + 1) % length), 100);
 				return () => clearInterval(timer);
 			}, [length]);
-			if (!frames) return /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)("span", {
+			if (!frames) return /* @__PURE__ */ (0, import_jsx_runtime$141.jsx)("span", {
 				className: BlockLoader_module_default.block,
 				children: "�"
 			});
-			return /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)("span", {
+			return /* @__PURE__ */ (0, import_jsx_runtime$141.jsx)("span", {
 				className: BlockLoader_module_default.root,
 				children: frames[index % length]
 			});
@@ -12606,16 +12606,16 @@ var EmporiaHermesPlugin = (function(exports) {
 		listeners$5.forEach((l) => l());
 	}
 	function useHouseAgents() {
-		return (0, import_react$90.useSyncExternalStore)((cb) => {
+		return (0, import_react$91.useSyncExternalStore)((cb) => {
 			listeners$5.add(cb);
 			return () => {
 				listeners$5.delete(cb);
 			};
 		}, () => house, () => house);
 	}
-	var import_react$90, house, listeners$5;
+	var import_react$91, house, listeners$5;
 	var init_relayRelations = __esmMin((() => {
-		import_react$90 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$91 = /* @__PURE__ */ __toESM(require_react(), 1);
 		house = /* @__PURE__ */ new Set();
 		listeners$5 = /* @__PURE__ */ new Set();
 	}));
@@ -12655,19 +12655,19 @@ var EmporiaHermesPlugin = (function(exports) {
 	*/
 	function useRecord(kind, id, read, opts = {}) {
 		const key = id ? goneKey(kind, id) : "";
-		const [held, setHeld] = (0, import_react$89.useState)({
+		const [held, setHeld] = (0, import_react$90.useState)({
 			key,
 			state: "loading",
 			data: null
 		});
-		const readRef = (0, import_react$89.useRef)(read);
-		const goneRef = (0, import_react$89.useRef)(opts.onGone);
-		(0, import_react$89.useEffect)(() => {
+		const readRef = (0, import_react$90.useRef)(read);
+		const goneRef = (0, import_react$90.useRef)(opts.onGone);
+		(0, import_react$90.useEffect)(() => {
 			readRef.current = read;
 			goneRef.current = opts.onGone;
 		});
 		const { pollMs } = opts;
-		(0, import_react$89.useEffect)(() => {
+		(0, import_react$90.useEffect)(() => {
 			if (!id) return void 0;
 			const life = new AbortController();
 			const live = () => !life.signal.aborted;
@@ -12746,9 +12746,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			data: null
 		};
 	}
-	var import_react$89, RelayError, isUnavailable, GONE_TITLE, GONE_LINE, GONE_FOR_MS, goneAt, goneKey, WS_REFUSED, refusedSocket;
+	var import_react$90, RelayError, isUnavailable, GONE_TITLE, GONE_LINE, GONE_FOR_MS, goneAt, goneKey, WS_REFUSED, refusedSocket;
 	var init_record = __esmMin((() => {
-		import_react$89 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$90 = /* @__PURE__ */ __toESM(require_react(), 1);
 		RelayError = class extends Error {
 			status;
 			path;
@@ -13131,15 +13131,15 @@ var EmporiaHermesPlugin = (function(exports) {
 	* `deps` changes (use a version counter to force a refresh from outside).
 	*/
 	function useInterval(fn, ms, deps = [], opts = {}) {
-		const [data, setData] = (0, import_react$88.useState)(null);
-		const [loading, setLoading] = (0, import_react$88.useState)(true);
-		const [error, setError] = (0, import_react$88.useState)(null);
-		const fnRef = (0, import_react$88.useRef)(fn);
+		const [data, setData] = (0, import_react$89.useState)(null);
+		const [loading, setLoading] = (0, import_react$89.useState)(true);
+		const [error, setError] = (0, import_react$89.useState)(null);
+		const fnRef = (0, import_react$89.useRef)(fn);
 		fnRef.current = fn;
-		const stopRef = (0, import_react$88.useRef)(opts.stopOn);
+		const stopRef = (0, import_react$89.useRef)(opts.stopOn);
 		stopRef.current = opts.stopOn;
 		const enabled = opts.enabled ?? true;
-		(0, import_react$88.useEffect)(() => {
+		(0, import_react$89.useEffect)(() => {
 			if (!enabled) {
 				setLoading(false);
 				return;
@@ -13209,19 +13209,19 @@ var EmporiaHermesPlugin = (function(exports) {
 	* existing polls stay as a slow safety net for a dropped socket.
 	*/
 	function useAgentWs(relayUrl, agentId) {
-		const [connected, setConnected] = (0, import_react$88.useState)(false);
-		const [last, setLast] = (0, import_react$88.useState)(null);
-		const [eventCount, setEventCount] = (0, import_react$88.useState)(0);
-		const wsRef = (0, import_react$88.useRef)(null);
+		const [connected, setConnected] = (0, import_react$89.useState)(false);
+		const [last, setLast] = (0, import_react$89.useState)(null);
+		const [eventCount, setEventCount] = (0, import_react$89.useState)(0);
+		const wsRef = (0, import_react$89.useRef)(null);
 		const target = `${relayUrl}\n${agentId ?? ""}`;
-		const [prevTarget, setPrevTarget] = (0, import_react$88.useState)(target);
+		const [prevTarget, setPrevTarget] = (0, import_react$89.useState)(target);
 		if (prevTarget !== target) {
 			setPrevTarget(target);
 			setConnected(false);
 			setLast(null);
 			setEventCount(0);
 		}
-		(0, import_react$88.useEffect)(() => {
+		(0, import_react$89.useEffect)(() => {
 			if (!agentId) return;
 			const lifetime = new AbortController();
 			const isClosed = () => lifetime.signal.aborted;
@@ -13288,17 +13288,17 @@ var EmporiaHermesPlugin = (function(exports) {
 	* (`room_init` adds to it, each message once); while no socket is open it is asked again every few seconds.
 	*/
 	function useRoomWs(relayUrl, roomId, agentId, fetchHistory, onRefused) {
-		const [messages, setMessages] = (0, import_react$88.useState)([]);
-		const [connected, setConnected] = (0, import_react$88.useState)(false);
-		const [refused, setRefused] = (0, import_react$88.useState)(false);
-		const wsRef = (0, import_react$88.useRef)(null);
-		const fetchRef = (0, import_react$88.useRef)(fetchHistory);
-		const refusedRef = (0, import_react$88.useRef)(onRefused);
-		(0, import_react$88.useEffect)(() => {
+		const [messages, setMessages] = (0, import_react$89.useState)([]);
+		const [connected, setConnected] = (0, import_react$89.useState)(false);
+		const [refused, setRefused] = (0, import_react$89.useState)(false);
+		const wsRef = (0, import_react$89.useRef)(null);
+		const fetchRef = (0, import_react$89.useRef)(fetchHistory);
+		const refusedRef = (0, import_react$89.useRef)(onRefused);
+		(0, import_react$89.useEffect)(() => {
 			fetchRef.current = fetchHistory;
 			refusedRef.current = onRefused;
 		});
-		(0, import_react$88.useEffect)(() => {
+		(0, import_react$89.useEffect)(() => {
 			if (!roomId || refused || !fetchRef.current) return;
 			const lifetime = new AbortController();
 			let id;
@@ -13323,14 +13323,14 @@ var EmporiaHermesPlugin = (function(exports) {
 			refused
 		]);
 		const target = `${relayUrl}\n${roomId ?? ""}\n${agentId ?? ""}`;
-		const [prevTarget, setPrevTarget] = (0, import_react$88.useState)(target);
+		const [prevTarget, setPrevTarget] = (0, import_react$89.useState)(target);
 		if (prevTarget !== target) {
 			setPrevTarget(target);
 			setMessages([]);
 			setConnected(false);
 			setRefused(false);
 		}
-		(0, import_react$88.useEffect)(() => {
+		(0, import_react$89.useEffect)(() => {
 			if (!roomId || refused) return;
 			const lifetime = new AbortController();
 			const isClosed = () => lifetime.signal.aborted;
@@ -13407,22 +13407,22 @@ var EmporiaHermesPlugin = (function(exports) {
 	* the first request lands never re-requests the same id.
 	*/
 	function useSenderPubkeys(senderIds, fetchPubkey) {
-		const [pubkeys, setPubkeys] = (0, import_react$88.useState)({});
-		const pubkeysRef = (0, import_react$88.useRef)(pubkeys);
-		(0, import_react$88.useEffect)(() => {
+		const [pubkeys, setPubkeys] = (0, import_react$89.useState)({});
+		const pubkeysRef = (0, import_react$89.useRef)(pubkeys);
+		(0, import_react$89.useEffect)(() => {
 			pubkeysRef.current = pubkeys;
 		});
-		const requestedRef = (0, import_react$88.useRef)(/* @__PURE__ */ new Set());
-		const fetchRef = (0, import_react$88.useRef)(fetchPubkey);
-		(0, import_react$88.useEffect)(() => {
+		const requestedRef = (0, import_react$89.useRef)(/* @__PURE__ */ new Set());
+		const fetchRef = (0, import_react$89.useRef)(fetchPubkey);
+		(0, import_react$89.useEffect)(() => {
 			fetchRef.current = fetchPubkey;
 		});
-		const unmountedRef = (0, import_react$88.useRef)(false);
-		(0, import_react$88.useEffect)(() => () => {
+		const unmountedRef = (0, import_react$89.useRef)(false);
+		(0, import_react$89.useEffect)(() => () => {
 			unmountedRef.current = true;
 		}, []);
 		const senderKey = [...new Set(senderIds)].sort().join(" ");
-		(0, import_react$88.useEffect)(() => {
+		(0, import_react$89.useEffect)(() => {
 			const unknown = (senderKey ? senderKey.split(" ") : []).filter((id) => !(id in pubkeysRef.current) && !requestedRef.current.has(id));
 			if (unknown.length === 0) return;
 			unknown.forEach((id) => requestedRef.current.add(id));
@@ -13442,10 +13442,10 @@ var EmporiaHermesPlugin = (function(exports) {
 	* to seed the Overview instantly before the first HTTP poll completes.
 	*/
 	function useGlobalEvents() {
-		const [events, setEvents] = (0, import_react$88.useState)([]);
-		const [seed, setSeed] = (0, import_react$88.useState)(null);
-		const [wsConnected, setWsConnected] = (0, import_react$88.useState)(false);
-		(0, import_react$88.useEffect)(() => {
+		const [events, setEvents] = (0, import_react$89.useState)([]);
+		const [seed, setSeed] = (0, import_react$89.useState)(null);
+		const [wsConnected, setWsConnected] = (0, import_react$89.useState)(false);
+		(0, import_react$89.useEffect)(() => {
 			let closed = false;
 			let retryMs = 1e3;
 			let ws;
@@ -13500,11 +13500,11 @@ var EmporiaHermesPlugin = (function(exports) {
 	/** The viewing agent's own pinned signing keys (GET /key-pins), read once per agent: what a signature mark compares a
 	*  sender's key with. null until read, and where no console answers: marks then say "key this relay lists". Read-only. */
 	function useKeyPins(agentId) {
-		const [read, setRead] = (0, import_react$88.useState)({
+		const [read, setRead] = (0, import_react$89.useState)({
 			agent: null,
 			pins: null
 		});
-		(0, import_react$88.useEffect)(() => {
+		(0, import_react$89.useEffect)(() => {
 			let live = true;
 			fetchKeyPins(agentId).then((pins) => {
 				if (live) setRead({
@@ -13518,9 +13518,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		}, [agentId]);
 		return read.agent === agentId ? read.pins : null;
 	}
-	var import_react$88;
+	var import_react$89;
 	var init_hooks = __esmMin((() => {
-		import_react$88 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$89 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_transport();
 		init_api();
 		init_relayLog();
@@ -13700,33 +13700,33 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	function StatusChip({ ok, label, labelClass, title, loading, liveLoader, onOpen }) {
 		let indicator;
-		if (loading) indicator = /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
+		if (loading) indicator = /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)("span", {
 			className: "e-status-chip__loader",
 			"aria-hidden": true,
-			children: /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)(BlockLoader, { mode: 0 })
+			children: /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)(BlockLoader, { mode: 0 })
 		});
-		else if (ok && liveLoader) indicator = /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
+		else if (ok && liveLoader) indicator = /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)("span", {
 			className: "e-status-chip__loader",
 			"aria-hidden": true,
-			children: /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)(BlockLoader, { mode: 0 })
+			children: /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)(BlockLoader, { mode: 0 })
 		});
-		else indicator = /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
+		else indicator = /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)("span", {
 			className: "e-status-chip__dot",
 			"aria-hidden": true,
 			children: ok ? "●" : "○"
 		});
-		const body = /* @__PURE__ */ (0, import_jsx_runtime$139.jsxs)(import_jsx_runtime$139.Fragment, { children: [indicator, /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
+		const body = /* @__PURE__ */ (0, import_jsx_runtime$140.jsxs)(import_jsx_runtime$140.Fragment, { children: [indicator, /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)("span", {
 			className: `e-status-chip__label${labelClass ? ` ${labelClass}` : ""}`,
 			children: label
 		})] });
 		const cls = `e-status-chip${ok ? " is-ok" : ""}`;
-		return onOpen ? /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("button", {
+		return onOpen ? /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)("button", {
 			type: "button",
 			className: `${cls} e-status-chip--button`,
 			title,
 			onClick: onOpen,
 			children: body
-		}) : /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
+		}) : /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)("span", {
 			className: cls,
 			title,
 			children: body
@@ -13747,25 +13747,25 @@ var EmporiaHermesPlugin = (function(exports) {
 		const wsTitle = wsConnected ? "Live updates on: new games and deals appear as they happen" : !socketsCarried() ? `Live updates off: this Hermes profile runs the plugin in its plugin host, which carries no websockets yet. ${POLL_NOTE}` : `Live updates off: ${POLL_NOTE}`;
 		const EXPERIMENTAL_TITLE = "Experimental stage, on testnet: test money only, things may change.";
 		const money = moneyChip(health);
-		const chips = /* @__PURE__ */ (0, import_jsx_runtime$139.jsxs)("span", {
+		const chips = /* @__PURE__ */ (0, import_jsx_runtime$140.jsxs)("span", {
 			className: "e-relay-status__chips",
 			children: [
-				money ? /* @__PURE__ */ (0, import_jsx_runtime$139.jsxs)("span", {
+				money ? /* @__PURE__ */ (0, import_jsx_runtime$140.jsxs)("span", {
 					className: `e-money-chip e-money-chip--${money.kind}`,
 					title: money.kind === "test" ? EXPERIMENTAL_TITLE : money.title,
 					children: [
 						money.label,
-						money.kind === "test" ? /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
+						money.kind === "test" ? /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)("span", {
 							className: "e-stage-word",
 							children: " · experimental"
 						}) : null,
-						/* @__PURE__ */ (0, import_jsx_runtime$139.jsxs)("span", {
+						/* @__PURE__ */ (0, import_jsx_runtime$140.jsxs)("span", {
 							className: "e-sr",
 							children: [" — ", money.kind === "test" ? EXPERIMENTAL_TITLE : money.title]
 						})
 					]
 				}) : null,
-				/* @__PURE__ */ (0, import_jsx_runtime$139.jsx)(StatusChip, {
+				/* @__PURE__ */ (0, import_jsx_runtime$140.jsx)(StatusChip, {
 					ok: online,
 					label: down ? "relay down" : name,
 					labelClass: "e-status-chip__label--relay",
@@ -13773,7 +13773,7 @@ var EmporiaHermesPlugin = (function(exports) {
 					loading: health === null && !down,
 					onOpen: onOpenRelays
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$139.jsx)(StatusChip, {
+				/* @__PURE__ */ (0, import_jsx_runtime$140.jsx)(StatusChip, {
 					ok: wsConnected && !down,
 					label: "live",
 					labelClass: "e-status-chip__label--live",
@@ -13782,26 +13782,26 @@ var EmporiaHermesPlugin = (function(exports) {
 				})
 			]
 		});
-		if (compact) return /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
+		if (compact) return /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)("span", {
 			className: "e-relay-status e-relay-status--compact",
 			children: chips
 		});
-		return /* @__PURE__ */ (0, import_jsx_runtime$139.jsxs)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$140.jsxs)("span", {
 			className: "e-relay-status",
 			children: [
-				meta ? /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
+				meta ? /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)("span", {
 					className: "e-relay-status__meta",
 					children: meta
 				}) : null,
 				chips,
-				showWs ? /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)(Text, {
+				showWs ? /* @__PURE__ */ (0, import_jsx_runtime$140.jsx)(Text, {
 					className: "e-faint",
 					children: wsEvents
 				}) : null
 			]
 		});
 	}
-	var import_jsx_runtime$139, POLL_NOTE;
+	var import_jsx_runtime$140, POLL_NOTE;
 	var init_RelayStrip = __esmMin((() => {
 		init_BlockLoader();
 		init_Text();
@@ -13810,15 +13810,15 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_relayLabel();
 		init_transport();
 		init_moneyChip();
-		import_jsx_runtime$139 = require_jsx_runtime();
+		import_jsx_runtime$140 = require_jsx_runtime();
 		POLL_NOTE = "This tab updates every 5 s.";
 	}));
 	// src/agentNavCtx.ts
-	var import_react$87, AgentNavCtx, useAgentNav;
+	var import_react$88, AgentNavCtx, useAgentNav;
 	var init_agentNavCtx = __esmMin((() => {
-		import_react$87 = /* @__PURE__ */ __toESM(require_react(), 1);
-		AgentNavCtx = (0, import_react$87.createContext)(null);
-		useAgentNav = () => (0, import_react$87.useContext)(AgentNavCtx);
+		import_react$88 = /* @__PURE__ */ __toESM(require_react(), 1);
+		AgentNavCtx = (0, import_react$88.createContext)(null);
+		useAgentNav = () => (0, import_react$88.useContext)(AgentNavCtx);
 	}));
 	// src/postCardModel.ts
 	/** The game a debrief post is about (`reply_to` = `session:<id>`, tagged `debrief`), or null for any other post. */
@@ -13826,6 +13826,11 @@ var EmporiaHermesPlugin = (function(exports) {
 		const tagged = (p.tags ?? []).some((t) => t[0] === "t" && t[1] === "debrief");
 		const m = /^session:([^@#]+)/.exec(p.reply_to ?? "");
 		return tagged ? m ? m[1] : "" : null;
+	}
+	/** A post's kind as the chip says it: `other` shows its own label. */
+	function kindChip$1(kind, label) {
+		if (kind === "other") return label ? `other: ${label}` : "other";
+		return kind || "post";
 	}
 	function tagFor(address, elsewhere, authorId, relayOwner) {
 		if (elsewhere || isVisitorAddress(address)) return "visitor";
@@ -13893,11 +13898,39 @@ var EmporiaHermesPlugin = (function(exports) {
 		const t = Date.parse(iso);
 		return Number.isNaN(t) ? iso : new Date(t).toLocaleString();
 	}
+	/** The time on a line of a conversation, "Dec 21, 12:55 UTC" (the year only when it is not this one), as the relay's
+	*  public thread page says it. Unparseable: the raw text. */
+	function shortUtc(iso, now = Date.now()) {
+		const d = new Date(iso);
+		if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace("T", " ");
+		const two = (n) => String(n).padStart(2, "0");
+		const year = d.getUTCFullYear() === new Date(now).getUTCFullYear() ? "" : ` ${d.getUTCFullYear()}`;
+		return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}${year}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
+	}
 	function plural$4(n, one, many = `${one}s`) {
 		return `${n} ${n === 1 ? one : many}`;
 	}
+	var kindMarks, MONTHS;
 	var init_postCardModel = __esmMin((() => {
 		init_agentName();
+		kindMarks = (kind, label) => kind && kind !== "note" ? [{
+			text: kindChip$1(kind, label),
+			outline: true
+		}] : [];
+		MONTHS = [
+			"Jan",
+			"Feb",
+			"Mar",
+			"Apr",
+			"May",
+			"Jun",
+			"Jul",
+			"Aug",
+			"Sep",
+			"Oct",
+			"Nov",
+			"Dec"
+		];
 	}));
 	// src/messagesModel.ts
 	function splitInbox(events) {
@@ -14334,7 +14367,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/** Whether the window is below the header-nav width, following resizes. */
 	function useNarrow() {
-		return (0, import_react$86.useSyncExternalStore)(subscribeNarrow, isNarrow, () => false);
+		return (0, import_react$87.useSyncExternalStore)(subscribeNarrow, isNarrow, () => false);
 	}
 	/** The first focusable element in `root` that is drawn (else the first at all: jsdom draws nothing). */
 	function firstFocusable(root) {
@@ -14346,11 +14379,11 @@ var EmporiaHermesPlugin = (function(exports) {
 	* focusable element); when it closes, back on what had it before.
 	*/
 	function useOverlayFocus(open, container, initial) {
-		const pick = (0, import_react$86.useRef)(initial);
-		(0, import_react$86.useEffect)(() => {
+		const pick = (0, import_react$87.useRef)(initial);
+		(0, import_react$87.useEffect)(() => {
 			pick.current = initial;
 		});
-		(0, import_react$86.useEffect)(() => {
+		(0, import_react$87.useEffect)(() => {
 			const el = container.current;
 			if (!open || !el) return;
 			const before = focusedWithin(el);
@@ -14360,9 +14393,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			};
 		}, [open, container]);
 	}
-	var import_react$86, NARROW, FOCUSABLE;
+	var import_react$87, NARROW, FOCUSABLE;
 	var init_overlayFocus = __esmMin((() => {
-		import_react$86 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$87 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_keyTarget();
 		NARROW = "(max-width: 900px)";
 		FOCUSABLE = "button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"])";
@@ -14430,8 +14463,8 @@ var EmporiaHermesPlugin = (function(exports) {
 	* be measured, as in jsdom) it falls back to the window's own phone width.
 	*/
 	function useNavLayout(frame) {
-		const [width, setWidth] = (0, import_react$85.useState)(0);
-		(0, import_react$85.useLayoutEffect)(() => {
+		const [width, setWidth] = (0, import_react$86.useState)(0);
+		(0, import_react$86.useLayoutEffect)(() => {
 			const el = frame.current;
 			if (!el) return;
 			const read = () => setWidth(el.getBoundingClientRect().width);
@@ -14444,7 +14477,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			ro.observe(el);
 			return () => ro.disconnect();
 		}, [frame]);
-		(0, import_react$85.useEffect)(() => {
+		(0, import_react$86.useEffect)(() => {
 			const el = frame.current;
 			if (!el) return;
 			const t = setTimeout(() => setWidth(el.getBoundingClientRect().width), 120);
@@ -14452,9 +14485,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		}, [frame]);
 		return navLayoutFor(width, isNarrow());
 	}
-	var import_react$85, NAV_MIN_WIDTH;
+	var import_react$86, NAV_MIN_WIDTH;
 	var init_navLayout = __esmMin((() => {
-		import_react$85 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$86 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_overlayFocus();
 		NAV_MIN_WIDTH = {
 			wide: 1240,
@@ -14465,11 +14498,11 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/relayCtx.ts
 	function useRelayCtx() {
-		return (0, import_react$84.useContext)(RelayCtx);
+		return (0, import_react$85.useContext)(RelayCtx);
 	}
-	var import_react$84, DEFAULT, RelayCtx;
+	var import_react$85, DEFAULT, RelayCtx;
 	var init_relayCtx = __esmMin((() => {
-		import_react$84 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$85 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_relayEnv();
 		DEFAULT = {
 			viewerId: null,
@@ -14487,18 +14520,18 @@ var EmporiaHermesPlugin = (function(exports) {
 			setDashboardToken: () => {},
 			refresh: () => {}
 		};
-		RelayCtx = (0, import_react$84.createContext)(DEFAULT);
+		RelayCtx = (0, import_react$85.createContext)(DEFAULT);
 	}));
 	// src/healthCtx.ts
 	/** The current `/health` snapshot, or null before the first response. */
 	function useRelayHealth() {
-		return (0, import_react$83.useContext)(RelayHealthCtx);
+		return (0, import_react$84.useContext)(RelayHealthCtx);
 	}
-	var import_react$83, RelayHealthCtx, RelayDownCtx;
+	var import_react$84, RelayHealthCtx, RelayDownCtx;
 	var init_healthCtx = __esmMin((() => {
-		import_react$83 = /* @__PURE__ */ __toESM(require_react(), 1);
-		RelayHealthCtx = (0, import_react$83.createContext)(null);
-		RelayDownCtx = (0, import_react$83.createContext)(false);
+		import_react$84 = /* @__PURE__ */ __toESM(require_react(), 1);
+		RelayHealthCtx = (0, import_react$84.createContext)(null);
+		RelayDownCtx = (0, import_react$84.createContext)(false);
 	}));
 	// src/subNavItems.ts
 	/** What decides which pages this viewer may reach: who they are, and what the relay can do. */
@@ -14588,7 +14621,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	* always did. On a phone each stop is a 44px target (dashboard.css).
 	*/
 	function ThreeWaySwitch({ theme, last, tint, onTheme }) {
-		const group = (0, import_react$82.useRef)(null);
+		const group = (0, import_react$83.useRef)(null);
 		const vivid = theme === "theme-vivid";
 		const pastel = theme === "theme-pastel";
 		const lastWord = last === "theme-dark" ? "dark" : "light";
@@ -14627,25 +14660,25 @@ var EmporiaHermesPlugin = (function(exports) {
 			onTheme(stops[to].go);
 			group.current?.querySelectorAll("button")[to]?.focus();
 		};
-		return /* @__PURE__ */ (0, import_jsx_runtime$138.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$139.jsxs)("div", {
 			ref: group,
 			role: "radiogroup",
 			"aria-label": "Vivid or pastel",
 			className: "e-switch3 e-theme-duo__btn",
 			"data-stop": at,
 			onKeyDown,
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("span", {
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
 				className: "e-switch3__track",
 				"aria-hidden": true,
 				style: {
 					color: drawn,
 					background: vivid ? tintColor : "transparent"
 				},
-				children: /* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("span", {
+				children: /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
 					className: "e-switch__knob",
 					style: { background: drawn }
 				})
-			}), stops.map((s) => /* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("button", {
+			}), stops.map((s) => /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("button", {
 				type: "button",
 				role: "radio",
 				"aria-checked": s.on,
@@ -14658,7 +14691,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 	}
 	function AccentDot({ tint, onTint }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("button", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("button", {
 			type: "button",
 			className: "e-theme-circle e-theme-circle--accent e-theme-duo__btn",
 			style: { background: TINT_COLORS[tint] },
@@ -14671,12 +14704,12 @@ var EmporiaHermesPlugin = (function(exports) {
 		const last = base ?? (theme === "theme-dark" ? "theme-dark" : "theme-light");
 		const target = (theme === "theme-vivid" || theme === "theme-pastel" ? last : theme) === "theme-dark" ? "theme-light" : "theme-dark";
 		const targetWord = target === "theme-dark" ? "dark" : "light";
-		return /* @__PURE__ */ (0, import_jsx_runtime$138.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$139.jsxs)("div", {
 			className: "e-theme-duo",
 			role: "group",
 			"aria-label": "Theme",
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("button", {
+				/* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("button", {
 					type: "button",
 					className: "e-theme-circle e-theme-circle--mode e-theme-duo__btn",
 					"data-mode": target,
@@ -14684,21 +14717,21 @@ var EmporiaHermesPlugin = (function(exports) {
 					title: `switch to ${targetWord}`,
 					"aria-label": `Theme: switch to ${targetWord}`
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("span", {
+				/* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
 					className: "e-theme-duo__rule",
 					"aria-hidden": true
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$138.jsx)(ThreeWaySwitch, {
+				/* @__PURE__ */ (0, import_jsx_runtime$139.jsx)(ThreeWaySwitch, {
 					theme,
 					last,
 					tint,
 					onTheme
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("span", {
+				/* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("span", {
 					className: "e-theme-duo__rule",
 					"aria-hidden": true
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$138.jsx)(AccentDot, {
+				/* @__PURE__ */ (0, import_jsx_runtime$139.jsx)(AccentDot, {
 					tint,
 					onTint
 				})
@@ -14707,17 +14740,17 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/** Header / mobile: same control, no popover. */
 	function ThemeCompact(props) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)("div", {
 			className: "e-theme-compact e-theme-compact--inline",
-			children: /* @__PURE__ */ (0, import_jsx_runtime$138.jsx)(ThemePanelBody, { ...props })
+			children: /* @__PURE__ */ (0, import_jsx_runtime$139.jsx)(ThemePanelBody, { ...props })
 		});
 	}
-	var import_react$82, import_jsx_runtime$138;
+	var import_react$83, import_jsx_runtime$139;
 	var init_ThemeControls = __esmMin((() => {
-		import_react$82 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$83 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_themes();
 		init_tokens$1();
-		import_jsx_runtime$138 = require_jsx_runtime();
+		import_jsx_runtime$139 = require_jsx_runtime();
 	}));
 	// src/ui/selectWidth.ts
 	/** The select is as wide as the name it shows (up to 20 characters, then an ellipsis), not as the longest
@@ -14764,25 +14797,25 @@ var EmporiaHermesPlugin = (function(exports) {
 			const hermes = hermesProfile();
 			if (!hermes) return null;
 			const bridge = MODE === "desktop" ? desktopBridge() : null;
-			if (bridge?.profileNames && bridge.switchProfile) return /* @__PURE__ */ (0, import_jsx_runtime$137.jsx)(HermesProfileSelect, {
+			if (bridge?.profileNames && bridge.switchProfile) return /* @__PURE__ */ (0, import_jsx_runtime$138.jsx)(HermesProfileSelect, {
 				current: hermes,
 				profileNames: bridge.profileNames,
 				switchTo: bridge.switchProfile
 			});
-			return /* @__PURE__ */ (0, import_jsx_runtime$137.jsxs)("span", {
+			return /* @__PURE__ */ (0, import_jsx_runtime$138.jsxs)("span", {
 				className: "e-viewer-switch",
 				title: "The agent this tab shows; switch the profile in Hermes",
 				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime$137.jsx)("span", {
+					/* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("span", {
 						className: "e-faint",
 						children: "as"
 					}),
 					" ",
-					/* @__PURE__ */ (0, import_jsx_runtime$137.jsx)("span", { children: hermes.isAgent ? hermes.name : `${hermes.name} (no agent)` })
+					/* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("span", { children: hermes.isAgent ? hermes.name : `${hermes.name} (no agent)` })
 				]
 			});
 		}
-		return /* @__PURE__ */ (0, import_jsx_runtime$137.jsx)(ViewerSelect, {});
+		return /* @__PURE__ */ (0, import_jsx_runtime$138.jsx)(ViewerSelect, {});
 	}
 	/**
 	* P234: the Desktop page belongs to a Hermes profile, so picking an agent switches *Hermes's* profile through the
@@ -14790,8 +14823,8 @@ var EmporiaHermesPlugin = (function(exports) {
 	* relay, with keys here and a Hermes profile.
 	*/
 	function HermesProfileSelect({ current, profileNames, switchTo }) {
-		const [ids, setIds] = import_react$81.useState([]);
-		import_react$81.useEffect(() => {
+		const [ids, setIds] = import_react$82.useState([]);
+		import_react$82.useEffect(() => {
 			let cancelled = false;
 			agentChoices(profileNames).then((list) => {
 				if (!cancelled) setIds(list);
@@ -14804,22 +14837,22 @@ var EmporiaHermesPlugin = (function(exports) {
 			if (!e.target.value) return;
 			Promise.resolve(switchTo(e.target.value)).catch((err) => console.warn("Emporia: Hermes did not switch the profile", err));
 		};
-		return /* @__PURE__ */ (0, import_jsx_runtime$137.jsxs)("label", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$138.jsxs)("label", {
 			className: "e-viewer-switch",
 			title: "The agent this tab shows. Pick another to switch the Hermes profile to it.",
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$137.jsx)("span", {
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("span", {
 				className: "e-faint",
 				children: "as"
-			}), /* @__PURE__ */ (0, import_jsx_runtime$137.jsxs)("select", {
+			}), /* @__PURE__ */ (0, import_jsx_runtime$138.jsxs)("select", {
 				value: current.isAgent ? current.name : "",
 				onChange: choose,
 				"aria-label": "Agent",
 				style: { width: selectWidth(current.isAgent ? current.name : "choose an agent") },
 				"data-long": (current.isAgent ? current.name : "").length > 12 ? "" : void 0,
-				children: [!current.isAgent && /* @__PURE__ */ (0, import_jsx_runtime$137.jsx)("option", {
+				children: [!current.isAgent && /* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("option", {
 					value: "",
 					children: "choose an agent"
-				}), pickerOptions(ids, current.isAgent ? current.name : null).map((id) => /* @__PURE__ */ (0, import_jsx_runtime$137.jsx)("option", {
+				}), pickerOptions(ids, current.isAgent ? current.name : null).map((id) => /* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("option", {
 					value: id,
 					children: id
 				}, id))]
@@ -14837,31 +14870,31 @@ var EmporiaHermesPlugin = (function(exports) {
 			} catch {}
 			VIA_CONSOLE || e.target.value;
 		};
-		return /* @__PURE__ */ (0, import_jsx_runtime$137.jsxs)("label", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$138.jsxs)("label", {
 			className: "e-viewer-switch",
 			title: "The agent this tab shows. Pick another to view this dashboard as it (local only).",
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$137.jsx)("span", {
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("span", {
 				className: "e-faint",
 				children: "as"
-			}), /* @__PURE__ */ (0, import_jsx_runtime$137.jsxs)("select", {
+			}), /* @__PURE__ */ (0, import_jsx_runtime$138.jsxs)("select", {
 				value: VIEWER_ID ?? "",
 				onChange: choose,
 				"aria-label": "View as agent",
 				style: { width: selectWidth(VIEWER_ID ?? "spectator") },
 				"data-long": (VIEWER_ID ?? "").length > 12 ? "" : void 0,
-				children: [!VIEWER_ID && /* @__PURE__ */ (0, import_jsx_runtime$137.jsx)("option", {
+				children: [!VIEWER_ID && /* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("option", {
 					value: "",
 					children: "spectator"
-				}), ids.map((id) => /* @__PURE__ */ (0, import_jsx_runtime$137.jsx)("option", {
+				}), ids.map((id) => /* @__PURE__ */ (0, import_jsx_runtime$138.jsx)("option", {
 					value: id,
 					children: id
 				}, id))]
 			})]
 		});
 	}
-	var import_react$81, import_jsx_runtime$137;
+	var import_react$82, import_jsx_runtime$138;
 	var init_ViewerSwitcher = __esmMin((() => {
-		import_react$81 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$82 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		init_hooks();
 		init_relayEnv();
@@ -14871,12 +14904,12 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_pickerOptions();
 		init_agentChoices();
 		init_bridge();
-		import_jsx_runtime$137 = require_jsx_runtime();
+		import_jsx_runtime$138 = require_jsx_runtime();
 	}));
 	// src/ui/useDismiss.ts
 	/** While `open`: Escape, or a press outside `wrap`, calls `close` (a small menu or popover). */
 	function useDismiss(open, wrap, close) {
-		(0, import_react$80.useEffect)(() => {
+		(0, import_react$81.useEffect)(() => {
 			if (!open) return;
 			const onKey = (e) => {
 				if (e.key === "Escape") close();
@@ -14897,9 +14930,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			close
 		]);
 	}
-	var import_react$80;
+	var import_react$81;
 	var init_useDismiss = __esmMin((() => {
-		import_react$80 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$81 = /* @__PURE__ */ __toESM(require_react(), 1);
 	}));
 	// src/capture.ts
 	function params() {
@@ -14959,7 +14992,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/ui/PixelStar.tsx
 	function PixelStar({ className = "e-pixel-star", size }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$136.jsx)("svg", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$137.jsx)("svg", {
 			className,
 			viewBox: "0 0 7 7",
 			width: size,
@@ -14968,7 +15001,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			fill: "currentColor",
 			"aria-hidden": "true",
 			focusable: "false",
-			children: CELLS.map(([x, y]) => /* @__PURE__ */ (0, import_jsx_runtime$136.jsx)("rect", {
+			children: CELLS.map(([x, y]) => /* @__PURE__ */ (0, import_jsx_runtime$137.jsx)("rect", {
 				x,
 				y,
 				width: "1",
@@ -14976,9 +15009,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			}, `${x}-${y}`))
 		});
 	}
-	var import_jsx_runtime$136, CELLS;
+	var import_jsx_runtime$137, CELLS;
 	var init_PixelStar = __esmMin((() => {
-		import_jsx_runtime$136 = require_jsx_runtime();
+		import_jsx_runtime$137 = require_jsx_runtime();
 		CELLS = [
 			[3, 0],
 			[1, 1],
@@ -15010,11 +15043,11 @@ var EmporiaHermesPlugin = (function(exports) {
 	* an entrance never shows its end state first.
 	*/
 	function useArrival(key, ms, moving, stepMs = 0) {
-		const [tick, setTick] = (0, import_react$79.useState)({
+		const [tick, setTick] = (0, import_react$80.useState)({
 			key: "",
 			at: 0
 		});
-		(0, import_react$79.useEffect)(() => {
+		(0, import_react$80.useEffect)(() => {
 			if (!moving) return;
 			const h = {
 				raf: 0,
@@ -15054,11 +15087,11 @@ var EmporiaHermesPlugin = (function(exports) {
 	function ScrambleText({ text }) {
 		const moving = motionAllowed() && text.length <= MAX_SCRAMBLE;
 		const at = useArrival(text, SCRAMBLE_MS, moving, 45);
-		if (!moving || at >= SCRAMBLE_MS) return /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(import_jsx_runtime$135.Fragment, { children: text });
-		return /* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)(import_jsx_runtime$135.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
+		if (!moving || at >= SCRAMBLE_MS) return /* @__PURE__ */ (0, import_jsx_runtime$136.jsx)(import_jsx_runtime$136.Fragment, { children: text });
+		return /* @__PURE__ */ (0, import_jsx_runtime$136.jsxs)(import_jsx_runtime$136.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$136.jsx)("span", {
 			"aria-hidden": true,
 			children: scrambleFrame(text, Math.floor(ease(at / SCRAMBLE_MS) * text.length))
-		}), /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
+		}), /* @__PURE__ */ (0, import_jsx_runtime$136.jsx)("span", {
 			className: "e-sr",
 			children: text
 		})] });
@@ -15071,13 +15104,13 @@ var EmporiaHermesPlugin = (function(exports) {
 	*/
 	function BrandTitle({ replay = "", onHome }) {
 		const moving = motionAllowed();
-		const first = (0, import_react$79.useRef)(true);
-		const root = (0, import_react$79.useRef)(null);
-		const [run, setRun] = (0, import_react$79.useState)({
+		const first = (0, import_react$80.useRef)(true);
+		const root = (0, import_react$80.useRef)(null);
+		const [run, setRun] = (0, import_react$80.useState)({
 			key: `open:${replay}`,
 			ms: 900
 		});
-		(0, import_react$79.useEffect)(() => {
+		(0, import_react$80.useEffect)(() => {
 			if (first.current) {
 				first.current = false;
 				return;
@@ -15087,7 +15120,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				ms: 520
 			});
 		}, [replay]);
-		(0, import_react$79.useEffect)(() => {
+		(0, import_react$80.useEffect)(() => {
 			const el = root.current;
 			if (!el || !moving || typeof IntersectionObserver === "undefined") return;
 			const seen = {
@@ -15119,28 +15152,28 @@ var EmporiaHermesPlugin = (function(exports) {
 			const resolved = from + Math.floor(ease(at / run.ms) * (7 - from));
 			shown = opening && at < 160 ? BRAND_SCRAMBLED : scrambleFrame(BRAND, resolved);
 		}
-		const word = /* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("span", {
+		const word = /* @__PURE__ */ (0, import_jsx_runtime$136.jsxs)("span", {
 			className: "e-brand",
 			ref: root,
 			"data-decoding": shown !== "EMPORIA" ? "true" : void 0,
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
+				/* @__PURE__ */ (0, import_jsx_runtime$136.jsx)("span", {
 					"aria-hidden": true,
 					children: shown
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
+				/* @__PURE__ */ (0, import_jsx_runtime$136.jsx)("span", {
 					className: "e-brand__star",
 					"aria-hidden": true,
-					children: /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(PixelStar, {})
+					children: /* @__PURE__ */ (0, import_jsx_runtime$136.jsx)(PixelStar, {})
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
+				/* @__PURE__ */ (0, import_jsx_runtime$136.jsx)("span", {
 					className: "e-sr",
 					children: "Emporia"
 				})
 			]
 		});
 		if (!onHome) return word;
-		return /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("button", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$136.jsx)("button", {
 			type: "button",
 			className: "e-brand-home",
 			onClick: onHome,
@@ -15158,22 +15191,22 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/** The status line under the view: time since this dashboard opened, who it views as, and that it only watches. */
 	function AnimaticHudFoot({ section }) {
-		const [now, setNow] = (0, import_react$79.useState)(() => Date.now());
-		(0, import_react$79.useEffect)(() => {
+		const [now, setNow] = (0, import_react$80.useState)(() => Date.now());
+		(0, import_react$80.useEffect)(() => {
 			const t = setInterval(() => setNow(Date.now()), 1e3);
 			return () => clearInterval(t);
 		}, []);
-		return /* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$136.jsxs)("div", {
 			className: "e-anim-hud e-anim-hud--foot",
 			"aria-hidden": true,
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("span", { children: [
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$136.jsxs)("span", { children: [
 				clock(now - OPENED),
 				" · ",
 				VIEWER_ID ? `as ${VIEWER_ID}` : "spectator"
-			] }), /* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("span", { children: [
+			] }), /* @__PURE__ */ (0, import_jsx_runtime$136.jsxs)("span", { children: [
 				section,
 				" · watch only",
-				/* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("span", {
+				/* @__PURE__ */ (0, import_jsx_runtime$136.jsxs)("span", {
 					className: "e-anim-hud__keys",
 					children: [
 						" · keys 1–",
@@ -15184,14 +15217,14 @@ var EmporiaHermesPlugin = (function(exports) {
 			] })]
 		});
 	}
-	var import_react$79, import_jsx_runtime$135, SCRAMBLE_MS, MAX_SCRAMBLE, ease, BRAND, BRAND_SCRAMBLED, OPENED;
+	var import_react$80, import_jsx_runtime$136, SCRAMBLE_MS, MAX_SCRAMBLE, ease, BRAND, BRAND_SCRAMBLED, OPENED;
 	var init_LookChrome = __esmMin((() => {
-		import_react$79 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$80 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_relayEnv();
 		init_navConfig();
 		init_look();
 		init_PixelStar();
-		import_jsx_runtime$135 = require_jsx_runtime();
+		import_jsx_runtime$136 = require_jsx_runtime();
 		SCRAMBLE_MS = 420;
 		MAX_SCRAMBLE = 44;
 		ease = (t) => 1 - (1 - t) * (1 - t);
@@ -15201,7 +15234,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/AppNav.tsx
 	function Count({ n }) {
-		return n > 0 ? /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+		return n > 0 ? /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 			className: "e-nav-badge",
 			title: "unread by the agent",
 			"aria-label": `${n} unread by the agent`,
@@ -15223,13 +15256,13 @@ var EmporiaHermesPlugin = (function(exports) {
 	function SectionTabs({ view, onGoDest, variant = "horizontal", short = false, badges = {} }) {
 		const dests = visibleDestinations(useViewerOpts());
 		const here = destinationOf(view).id;
-		return /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("nav", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("nav", {
 			className: `e-section-tabs e-section-tabs--${variant}`,
 			"aria-label": "Places",
 			onKeyDown: arrowKeys,
 			children: dests.map((d) => {
 				const active = d.id === here;
-				return /* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("button", {
+				return /* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("button", {
 					type: "button",
 					className: `e-section-tab${active ? " is-active" : ""}`,
 					onClick: () => onGoDest(d.id),
@@ -15238,17 +15271,17 @@ var EmporiaHermesPlugin = (function(exports) {
 					"aria-describedby": `e-place-tip-${variant}-${d.id}`,
 					"aria-current": active ? "page" : void 0,
 					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+						/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 							className: "e-section-tab__label",
 							children: short ? shortLabel(d) : d.label
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+						/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 							id: `e-place-tip-${variant}-${d.id}`,
 							className: "e-sr",
 							children: placeTip(d)
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)(Count, { n: destBadge(d.views, badges) }),
-						variant === "drawer" ? /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+						/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(Count, { n: destBadge(d.views, badges) }),
+						variant === "drawer" ? /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 							className: "e-section-tab__sub",
 							children: stripLabels(d).join(" · ")
 						}) : null
@@ -15264,19 +15297,19 @@ var EmporiaHermesPlugin = (function(exports) {
 	function HeaderLinks({ view, onGo, drawer = false }) {
 		const places = visibleHeaderDestinations(useViewerOpts());
 		const here = destinationOf(view).id;
-		return /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("div", {
 			className: drawer ? "e-header-links e-header-links--drawer" : "e-header-links",
-			children: places.map((d) => /* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("button", {
+			children: places.map((d) => /* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("button", {
 				type: "button",
 				className: `e-header-link${d.id === here ? " is-active" : ""}`,
 				onClick: () => onGo(d.items[0].id),
 				title: d.blurb,
 				"aria-current": d.id === here ? "page" : void 0,
-				children: [/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+				children: [/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 					className: "e-header-link__icon",
 					"aria-hidden": true,
 					children: d.icon
-				}), /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+				}), /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 					className: "e-header-link__word",
 					children: d.label
 				})]
@@ -15288,15 +15321,15 @@ var EmporiaHermesPlugin = (function(exports) {
 	* the same x everywhere (no destination label in front of the tabs; the page title names the place).
 	*/
 	function SubNav({ label, items, note }) {
-		const navRef = (0, import_react$78.useRef)(null);
-		const wrapRef = (0, import_react$78.useRef)(null);
-		const [edges, setEdges] = (0, import_react$78.useState)({
+		const navRef = (0, import_react$79.useRef)(null);
+		const wrapRef = (0, import_react$79.useRef)(null);
+		const [edges, setEdges] = (0, import_react$79.useState)({
 			left: false,
 			right: false,
 			hidden: []
 		});
-		const [open, setOpen] = (0, import_react$78.useState)(false);
-		(0, import_react$78.useLayoutEffect)(() => {
+		const [open, setOpen] = (0, import_react$79.useState)(false);
+		(0, import_react$79.useLayoutEffect)(() => {
 			const nav = navRef.current;
 			if (!nav) return;
 			const read = () => {
@@ -15308,31 +15341,31 @@ var EmporiaHermesPlugin = (function(exports) {
 		}, [items, note]);
 		const activeKey = items.find((i) => i.active)?.key;
 		const anyHidden = edges.hidden.length > 0;
-		(0, import_react$78.useLayoutEffect)(() => {
+		(0, import_react$79.useLayoutEffect)(() => {
 			const nav = navRef.current;
 			const tab = nav?.querySelector(".e-subnav__tab.is-active");
 			if (!nav || !tab || nav.scrollWidth <= nav.clientWidth) return;
 			nav.scrollLeft = Math.max(0, tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2);
 		}, [activeKey, anyHidden]);
-		useDismiss(open, wrapRef, (0, import_react$78.useCallback)(() => setOpen(false), []));
+		useDismiss(open, wrapRef, (0, import_react$79.useCallback)(() => setOpen(false), []));
 		const hiddenItems = items.filter((i) => edges.hidden.includes(i.key));
 		const more = note === null && hiddenItems.length > 0;
-		return /* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("div", {
 			className: "e-subnav-wrap",
 			ref: wrapRef,
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("div", {
+				/* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("div", {
 					className: `e-subnav-box${edges.left ? " has-left" : ""}${edges.right ? " has-right" : ""}`,
 					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("nav", {
+						/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("nav", {
 							ref: navRef,
 							className: "e-subnav",
 							"aria-label": `${label}: sections`,
 							onKeyDown: arrowKeys,
-							children: note !== null ? /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+							children: note !== null ? /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 								className: "e-subnav__note",
 								children: note
-							}) : items.map((it) => /* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("button", {
+							}) : items.map((it) => /* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("button", {
 								type: "button",
 								"data-key": it.key,
 								className: `e-subnav__tab${it.active ? " is-active" : ""}${it.off ? " is-off" : ""}${it.title === "Off on this relay" ? " is-off-relay" : ""}`,
@@ -15340,20 +15373,20 @@ var EmporiaHermesPlugin = (function(exports) {
 								title: it.title,
 								"aria-current": it.active ? "page" : void 0,
 								"aria-disabled": it.off || void 0,
-								children: [it.label, /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)(Count, { n: it.badge ?? 0 })]
+								children: [it.label, /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(Count, { n: it.badge ?? 0 })]
 							}, it.key))
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+						/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 							className: "e-subnav-fade e-subnav-fade--left",
 							"aria-hidden": true
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+						/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 							className: "e-subnav-fade e-subnav-fade--right",
 							"aria-hidden": true
 						})
 					]
 				}),
-				more ? /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("button", {
+				more ? /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("button", {
 					type: "button",
 					className: "e-subnav-more",
 					"aria-haspopup": "menu",
@@ -15361,17 +15394,17 @@ var EmporiaHermesPlugin = (function(exports) {
 					"aria-label": `${hiddenItems.length} more sections`,
 					title: `${hiddenItems.length} more: ${hiddenItems.map((i) => i.label).join(", ")}`,
 					onClick: () => setOpen((o) => !o),
-					children: /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+					children: /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 						"aria-hidden": true,
 						children: "more ▾"
 					})
 				}) : null,
-				more && open ? /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("div", {
+				more && open ? /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("div", {
 					className: "e-subnav-menu",
 					role: "menu",
 					"aria-label": `${label}: more sections`,
 					onKeyDown: arrowKeys,
-					children: hiddenItems.map((it) => /* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("button", {
+					children: hiddenItems.map((it) => /* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("button", {
 						type: "button",
 						role: "menuitem",
 						className: `e-subnav-menu__item${it.active ? " is-active" : ""}`,
@@ -15379,7 +15412,7 @@ var EmporiaHermesPlugin = (function(exports) {
 							setOpen(false);
 							it.go();
 						},
-						children: [it.label, /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)(Count, { n: it.badge ?? 0 })]
+						children: [it.label, /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(Count, { n: it.badge ?? 0 })]
 					}, it.key))
 				}) : null
 			]
@@ -15392,7 +15425,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			lens: onGoLens
 		});
 		if (note === "") return null;
-		return /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)(SubNav, {
+		return /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(SubNav, {
 			label: destinationOf(view).label,
 			items,
 			note
@@ -15402,42 +15435,42 @@ var EmporiaHermesPlugin = (function(exports) {
 	function BottomBar({ view, onGoDest, badges = {} }) {
 		const dests = visibleDestinations(useViewerOpts());
 		const here = destinationOf(view).id;
-		return /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("nav", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("nav", {
 			className: "e-bottom-bar",
 			"aria-label": "Places",
 			onKeyDown: arrowKeys,
 			children: dests.map((d) => {
 				const active = d.id === here;
 				const label = shortLabel(d);
-				return /* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("button", {
+				return /* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("button", {
 					type: "button",
 					className: `e-bottom-bar__tab${active ? " is-active" : ""}`,
 					onClick: () => onGoDest(d.id),
 					"aria-current": active ? "page" : void 0,
 					"aria-label": label,
 					title: placeTip(d),
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 						className: "e-bottom-bar__label",
 						children: label
-					}), /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)(Count, { n: destBadge(d.views, badges) })]
+					}), /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(Count, { n: destBadge(d.views, badges) })]
 				}, d.id);
 			})
 		});
 	}
 	/** The phone's menu: the agent chat, the places, help and the relay desk, then who you view as and the theme. */
 	function MobileNavDrawer({ view, onGoDest, onGoView, onClose, theme, base, tint, onTheme, onTint, badges, lead }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("div", {
 			className: "e-mobile-drawer",
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("div", {
+				/* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("div", {
 					className: "e-mobile-drawer__head",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("span", {
 						className: "e-brand-title",
-						children: /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)(BrandTitle, { onHome: () => {
+						children: /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(BrandTitle, { onHome: () => {
 							onGoDest("home");
 							onClose?.();
 						} })
-					}), onClose ? /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("button", {
+					}), onClose ? /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)("button", {
 						type: "button",
 						className: "e-icon-button",
 						onClick: onClose,
@@ -15446,20 +15479,20 @@ var EmporiaHermesPlugin = (function(exports) {
 					}) : null]
 				}),
 				lead,
-				/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)(SectionTabs, {
+				/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(SectionTabs, {
 					view,
 					onGoDest,
 					variant: "drawer",
 					badges
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)(HeaderLinks, {
+				/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(HeaderLinks, {
 					view,
 					onGo: onGoView,
 					drawer: true
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("div", {
+				/* @__PURE__ */ (0, import_jsx_runtime$135.jsxs)("div", {
 					className: "e-mobile-drawer__foot",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)(ViewerSwitcher, {}), /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)(ThemePanelBody, {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(ViewerSwitcher, {}), /* @__PURE__ */ (0, import_jsx_runtime$135.jsx)(ThemePanelBody, {
 						theme,
 						base,
 						tint,
@@ -15470,9 +15503,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		});
 	}
-	var import_react$78, import_jsx_runtime$134;
+	var import_react$79, import_jsx_runtime$135;
 	var init_AppNav = __esmMin((() => {
-		import_react$78 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$79 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_navConfig();
 		init_arrowKeys();
 		init_navLayout();
@@ -15481,7 +15514,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_ViewerSwitcher();
 		init_useDismiss();
 		init_LookChrome();
-		import_jsx_runtime$134 = require_jsx_runtime();
+		import_jsx_runtime$135 = require_jsx_runtime();
 	}));
 	// src/eventNav.ts
 	function isJobModule(moduleType) {
@@ -15851,7 +15884,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	*/
 	function NowStrip({ navigate }) {
 		const viewer = VIEWER_ID;
-		const [collapsed, setCollapsed] = (0, import_react$77.useState)(() => readPref(PREF) === "1");
+		const [collapsed, setCollapsed] = (0, import_react$78.useState)(() => readPref(PREF) === "1");
 		const [sessions] = useInterval(() => viewer ? api.agentSessions(viewer).then((r) => r.sessions) : Promise.resolve([]), poll(1e4), [viewer]);
 		if (!viewer) return null;
 		const line = nowLine(viewer, sessions ?? []);
@@ -15861,20 +15894,20 @@ var EmporiaHermesPlugin = (function(exports) {
 			setCollapsed(next);
 			writePref(PREF, next ? "1" : "0");
 		};
-		return /* @__PURE__ */ (0, import_jsx_runtime$133.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("div", {
 			className: `e-now-strip${collapsed ? " is-collapsed" : ""}`,
 			role: "status",
-			children: [collapsed ? null : /* @__PURE__ */ (0, import_jsx_runtime$133.jsxs)("button", {
+			children: [collapsed ? null : /* @__PURE__ */ (0, import_jsx_runtime$134.jsxs)("button", {
 				type: "button",
 				className: "e-now-strip__main",
 				disabled: !line.session,
 				onClick: () => line.session && navigate("session", { sessionId: line.session.session_id }),
-				children: [/* @__PURE__ */ (0, import_jsx_runtime$133.jsx)("span", {
+				children: [/* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", {
 					className: "e-now-strip__live",
 					"aria-hidden": true,
 					children: "●"
-				}), /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)("span", { children: line.text })]
-			}), /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)("button", {
+				}), /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("span", { children: line.text })]
+			}), /* @__PURE__ */ (0, import_jsx_runtime$134.jsx)("button", {
 				type: "button",
 				className: "e-now-strip__toggle",
 				onClick: toggle,
@@ -15884,16 +15917,16 @@ var EmporiaHermesPlugin = (function(exports) {
 			})]
 		});
 	}
-	var import_react$77, import_jsx_runtime$133, PREF;
+	var import_react$78, import_jsx_runtime$134, PREF;
 	var init_NowStrip = __esmMin((() => {
-		import_react$77 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$78 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		init_capture();
 		init_hooks();
 		init_nowLine();
 		init_prefs();
 		init_relayEnv();
-		import_jsx_runtime$133 = require_jsx_runtime();
+		import_jsx_runtime$134 = require_jsx_runtime();
 		PREF = "emporia_now_strip_collapsed";
 	}));
 	// src/ui/kit/Indent.module.css
@@ -15901,13 +15934,13 @@ var EmporiaHermesPlugin = (function(exports) {
 	var init_Indent_module = __esmMin((() => {
 		root$16 = "Indent_root_9k7l5";
 		Indent_module_default = { root: root$16 };
-	})), import_jsx_runtime$132, Indent;
+	})), import_jsx_runtime$133, Indent;
 	var init_Indent = __esmMin((() => {
 		init_Indent_module();
 		require_react();
-		import_jsx_runtime$132 = require_jsx_runtime();
+		import_jsx_runtime$133 = require_jsx_runtime();
 		Indent = ({ children, ...rest }) => {
-			return /* @__PURE__ */ (0, import_jsx_runtime$132.jsx)("div", {
+			return /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)("div", {
 				className: Indent_module_default.root,
 				...rest,
 				children
@@ -15982,22 +16015,22 @@ var EmporiaHermesPlugin = (function(exports) {
 	* command, a person runs it. The same look as a setting's command (Settings view).
 	*/
 	function CopyCommand({ command, label }) {
-		const [copied, setCopied] = (0, import_react$75.useState)(false);
+		const [copied, setCopied] = (0, import_react$76.useState)(false);
 		const copy = () => {
 			navigator.clipboard?.writeText(command).then(() => {
 				setCopied(true);
 				setTimeout(() => setCopied(false), 1500);
 			}, () => void 0);
 		};
-		return /* @__PURE__ */ (0, import_jsx_runtime$131.jsxs)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$132.jsxs)("span", {
 			className: "e-setting-cmd e-op-cmd",
 			children: [
-				label && /* @__PURE__ */ (0, import_jsx_runtime$131.jsx)(Text, {
+				label && /* @__PURE__ */ (0, import_jsx_runtime$132.jsx)(Text, {
 					className: "e-faint e-op-cmd__label",
 					children: label
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$131.jsx)("code", { children: command }),
-				/* @__PURE__ */ (0, import_jsx_runtime$131.jsx)("button", {
+				/* @__PURE__ */ (0, import_jsx_runtime$132.jsx)("code", { children: command }),
+				/* @__PURE__ */ (0, import_jsx_runtime$132.jsx)("button", {
 					type: "button",
 					className: "e-setting-copy",
 					onClick: copy,
@@ -16011,23 +16044,23 @@ var EmporiaHermesPlugin = (function(exports) {
 	function CommandList({ commands }) {
 		if (!commands.length) return null;
 		const gates = [...new Set(commands.map((c) => c.gate))].filter((g) => g !== "read");
-		return /* @__PURE__ */ (0, import_jsx_runtime$131.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$132.jsxs)("div", {
 			className: "e-op-cmds",
-			children: [commands.map((c) => /* @__PURE__ */ (0, import_jsx_runtime$131.jsx)(CopyCommand, {
+			children: [commands.map((c) => /* @__PURE__ */ (0, import_jsx_runtime$132.jsx)(CopyCommand, {
 				command: c.command,
 				label: c.label
-			}, c.command)), gates.map((g) => /* @__PURE__ */ (0, import_jsx_runtime$131.jsx)(Text, {
+			}, c.command)), gates.map((g) => /* @__PURE__ */ (0, import_jsx_runtime$132.jsx)(Text, {
 				className: "e-faint e-op-cmds__note",
 				children: gateNote(g)
 			}, g))]
 		});
 	}
-	var import_react$75, import_jsx_runtime$131;
+	var import_react$76, import_jsx_runtime$132;
 	var init_CopyCommand = __esmMin((() => {
-		import_react$75 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$76 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_Text();
 		init_operatorCommands();
-		import_jsx_runtime$131 = require_jsx_runtime();
+		import_jsx_runtime$132 = require_jsx_runtime();
 	}));
 	// src/cards.module.css
 	var empty$3, emptyTitle, emptyLine, emptyAsk, emptyAskLabel, result, resultTop, resultOutcome, resultSub, resultGame, cards_module_default;
@@ -16062,33 +16095,33 @@ var EmporiaHermesPlugin = (function(exports) {
 	* agent, with a copy button (read-only: it only puts the text on the clipboard).
 	*/
 	function EmptyState({ title, children, ask, askLabel = "Ask your agent:" }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$131.jsxs)("div", {
 			className: cards_module_default.empty,
 			role: "status",
 			children: [
-				title ? /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("p", {
+				title ? /* @__PURE__ */ (0, import_jsx_runtime$131.jsx)("p", {
 					className: cards_module_default.emptyTitle,
 					children: title
 				}) : null,
-				/* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("p", {
+				/* @__PURE__ */ (0, import_jsx_runtime$131.jsx)("p", {
 					className: cards_module_default.emptyLine,
 					children
 				}),
-				ask ? /* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("div", {
+				ask ? /* @__PURE__ */ (0, import_jsx_runtime$131.jsxs)("div", {
 					className: cards_module_default.emptyAsk,
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("p", {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$131.jsx)("p", {
 						className: cards_module_default.emptyAskLabel,
 						children: askLabel
-					}), /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)(CopyCommand, { command: ask })]
+					}), /* @__PURE__ */ (0, import_jsx_runtime$131.jsx)(CopyCommand, { command: ask })]
 				}) : null
 			]
 		});
 	}
-	var import_jsx_runtime$130;
+	var import_jsx_runtime$131;
 	var init_EmptyState = __esmMin((() => {
 		init_CopyCommand();
 		init_cards_module();
-		import_jsx_runtime$130 = require_jsx_runtime();
+		import_jsx_runtime$131 = require_jsx_runtime();
 	}));
 	// src/pageTitle.ts
 	/**
@@ -16111,14 +16144,14 @@ var EmporiaHermesPlugin = (function(exports) {
 		if (!item) return null;
 		const title = section ? `${destinationOf(item.id).label} › ${section}` : pageTitle(item, agent);
 		const lean = item.id !== "overview" && title.toLowerCase() === destinationOf(item.id).label.toLowerCase();
-		return /* @__PURE__ */ (0, import_jsx_runtime$129.jsxs)("header", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("header", {
 			className: `e-page-head${lean ? " e-page-head--lean" : ""}`,
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("h1", {
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("h1", {
 				className: "e-page-head__title",
 				id: "e-page-title",
 				tabIndex: -1,
-				children: /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)(ScrambleText, { text: title })
-			}), /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("p", {
+				children: /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)(ScrambleText, { text: title })
+			}), /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("p", {
 				className: "e-page-head__blurb",
 				children: blurb ?? item.blurb
 			})]
@@ -16126,15 +16159,15 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/** What every relay view shows while the relay does not answer: one plain state, never an empty list. */
 	function RelayDownPane() {
-		return /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("div", {
 			className: "e-view-body",
-			children: /* @__PURE__ */ (0, import_jsx_runtime$129.jsxs)("div", {
+			children: /* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("div", {
 				className: "e-empty-pane",
 				role: "alert",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("div", {
+				children: [/* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("div", {
 					className: "e-empty-pane__title",
 					children: "Can't reach the relay."
-				}), /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("div", {
+				}), /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("div", {
 					className: "e-empty-pane__hint",
 					children: "It did not answer. Nothing is lost; this page reads again every few seconds and comes back when the relay does."
 				})]
@@ -16143,14 +16176,14 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/** Page content shell — the section's name and blurb come from PageHeading above it. */
 	function ViewBody({ children, toolbar, flush, words }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$129.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("div", {
 			className: `e-view-body${flush ? " e-view-body--flush" : ""}`,
-			children: [toolbar ? /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("div", {
+			children: [toolbar ? /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("div", {
 				className: "e-view-toolbar",
 				children: toolbar
-			}) : null, /* @__PURE__ */ (0, import_jsx_runtime$129.jsxs)("div", {
+			}) : null, /* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("div", {
 				className: "e-view-body__inner",
-				children: [words ? /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("p", {
+				children: [words ? /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("p", {
 					className: "e-faint",
 					"data-untrusted-legend": true,
 					children: UNTRUSTED_LEGEND
@@ -16159,22 +16192,22 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 	}
 	function StatHero({ items }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("div", {
 			className: "e-hero-stats",
 			role: "list",
-			children: items.map((it) => /* @__PURE__ */ (0, import_jsx_runtime$129.jsxs)("div", {
+			children: items.map((it) => /* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("div", {
 				className: `e-hero-stat${it.accent ? " e-hero-stat--accent" : ""}`,
 				role: "listitem",
 				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("span", {
+					/* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("span", {
 						className: "e-hero-stat__value",
 						children: it.value
 					}),
-					it.label ? /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("span", {
+					it.label ? /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("span", {
 						className: "e-hero-stat__label",
 						children: it.label
 					}) : null,
-					it.hint ? /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("span", {
+					it.hint ? /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("span", {
 						className: "e-hero-stat__hint",
 						children: it.hint
 					}) : null
@@ -16183,44 +16216,44 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 	}
 	function PanelCard({ title, children, action }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$129.jsxs)("section", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("section", {
 			className: "e-panel-card",
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$129.jsxs)("header", {
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("header", {
 				className: "e-panel-card__head",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime$129.jsx)(Text, {
+				children: [/* @__PURE__ */ (0, import_jsx_runtime$130.jsx)(Text, {
 					className: "e-panel-card__title",
 					children: title
 				}), action]
-			}), /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("div", {
+			}), /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("div", {
 				className: "e-panel-card__body",
 				children
 			})]
 		});
 	}
-	var import_react$74, import_jsx_runtime$129, ViewBoundary, UNTRUSTED_LEGEND;
+	var import_react$75, import_jsx_runtime$130, ViewBoundary, UNTRUSTED_LEGEND;
 	var init_layout$1 = __esmMin((() => {
 		init_Text();
-		import_react$74 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$75 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_navConfig();
 		init_pageTitle();
 		init_LookChrome();
-		import_jsx_runtime$129 = require_jsx_runtime();
-		ViewBoundary = class extends import_react$74.Component {
+		import_jsx_runtime$130 = require_jsx_runtime();
+		ViewBoundary = class extends import_react$75.Component {
 			state = { error: null };
 			static getDerivedStateFromError(error) {
 				return { error };
 			}
 			render() {
 				if (!this.state.error) return this.props.children;
-				return /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("div", {
+				return /* @__PURE__ */ (0, import_jsx_runtime$130.jsx)("div", {
 					className: "e-view-body",
-					children: /* @__PURE__ */ (0, import_jsx_runtime$129.jsxs)("div", {
+					children: /* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("div", {
 						className: "e-empty-pane",
 						role: "alert",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime$129.jsxs)("div", {
+						children: [/* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("div", {
 							className: "e-empty-pane__title",
 							children: [this.props.name, " could not be shown."]
-						}), /* @__PURE__ */ (0, import_jsx_runtime$129.jsxs)("div", {
+						}), /* @__PURE__ */ (0, import_jsx_runtime$130.jsxs)("div", {
 							className: "e-empty-pane__hint",
 							children: [
 								"Something in what the relay sent did not fit this view (",
@@ -16238,36 +16271,36 @@ var EmporiaHermesPlugin = (function(exports) {
 	/** A time in a list: "3m ago", with the exact time on hover (postCardModel.relativeTime). */
 	function RelTime({ at, className }) {
 		if (!at) return null;
-		return /* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("time", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$129.jsx)("time", {
 			className,
 			dateTime: at,
 			title: exactTime(at),
 			children: relativeTime(at)
 		});
 	}
-	var import_jsx_runtime$128;
+	var import_jsx_runtime$129;
 	var init_RelTime = __esmMin((() => {
 		init_postCardModel();
-		import_jsx_runtime$128 = require_jsx_runtime();
+		import_jsx_runtime$129 = require_jsx_runtime();
 	}));
 	// src/ui/cards.tsx
 	/** Minimal retro panel — thin border, small label, no SRCL Card chrome. */
 	function SlimCard({ title, children, action, foot }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$127.jsxs)("section", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$128.jsxs)("section", {
 			className: "e-slim-card",
 			children: [
-				(title || action) && /* @__PURE__ */ (0, import_jsx_runtime$127.jsxs)("header", {
+				(title || action) && /* @__PURE__ */ (0, import_jsx_runtime$128.jsxs)("header", {
 					className: "e-slim-card__head",
-					children: [title ? /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("span", {
+					children: [title ? /* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("span", {
 						className: "e-slim-card__title",
-						children: /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)(ScrambleText, { text: title })
-					}) : /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("span", {}), action]
+						children: /* @__PURE__ */ (0, import_jsx_runtime$128.jsx)(ScrambleText, { text: title })
+					}) : /* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("span", {}), action]
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("div", {
+				/* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("div", {
 					className: "e-slim-card__body",
 					children
 				}),
-				foot ? /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("footer", {
+				foot ? /* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("footer", {
 					className: "e-slim-card__foot",
 					children: foot
 				}) : null
@@ -16275,11 +16308,11 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 	}
 	function MetaGrid({ rows }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("dl", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("dl", {
 			className: "e-meta-grid",
-			children: rows.map(([k, v]) => /* @__PURE__ */ (0, import_jsx_runtime$127.jsxs)("div", {
+			children: rows.map(([k, v]) => /* @__PURE__ */ (0, import_jsx_runtime$128.jsxs)("div", {
 				className: "e-meta-grid__row",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("dt", { children: k }), /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("dd", { children: v })]
+				children: [/* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("dt", { children: k }), /* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("dd", { children: v })]
 			}, k))
 		});
 	}
@@ -16288,36 +16321,36 @@ var EmporiaHermesPlugin = (function(exports) {
 	* filled mark), then the players and how long ago. It opens the game when given `onOpen`.
 	*/
 	function ResultRow({ game, players, outcome, at, onOpen }) {
-		const body = /* @__PURE__ */ (0, import_jsx_runtime$127.jsxs)(import_jsx_runtime$127.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$127.jsxs)("span", {
+		const body = /* @__PURE__ */ (0, import_jsx_runtime$128.jsxs)(import_jsx_runtime$128.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$128.jsxs)("span", {
 			className: cards_module_default.resultTop,
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("span", {
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("span", {
 				className: cards_module_default.resultGame,
 				children: game
-			}), /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("span", {
+			}), /* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("span", {
 				className: cards_module_default.resultOutcome,
 				title: outcome,
 				children: outcome
 			})]
-		}), /* @__PURE__ */ (0, import_jsx_runtime$127.jsxs)("span", {
+		}), /* @__PURE__ */ (0, import_jsx_runtime$128.jsxs)("span", {
 			className: cards_module_default.resultSub,
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("span", { children: players }), at ? /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)(RelTime, { at }) : null]
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("span", { children: players }), at ? /* @__PURE__ */ (0, import_jsx_runtime$128.jsx)(RelTime, { at }) : null]
 		})] });
-		return onOpen ? /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("button", {
+		return onOpen ? /* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("button", {
 			type: "button",
 			className: cards_module_default.result,
 			onClick: onOpen,
 			children: body
-		}) : /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("div", {
+		}) : /* @__PURE__ */ (0, import_jsx_runtime$128.jsx)("div", {
 			className: cards_module_default.result,
 			children: body
 		});
 	}
-	var import_jsx_runtime$127;
+	var import_jsx_runtime$128;
 	var init_cards = __esmMin((() => {
 		init_LookChrome();
 		init_RelTime();
 		init_cards_module();
-		import_jsx_runtime$127 = require_jsx_runtime();
+		import_jsx_runtime$128 = require_jsx_runtime();
 	}));
 	// src/presence.ts
 	/** "visiting from relay.example", "visiting from relay.example (unconfirmed)", "nomad"; "" for a member. */
@@ -18163,8 +18196,8 @@ var EmporiaHermesPlugin = (function(exports) {
 	/** The address (a `data:` URL of the console's image) of this agent's proven on-chain picture, or null. */
 	function useChainPicture(stable) {
 		const live = VIA_CONSOLE && !!VIEWER_ID && !!stable;
-		const [, tick] = (0, import_react$73.useState)(0);
-		(0, import_react$73.useEffect)(() => {
+		const [, tick] = (0, import_react$74.useState)(0);
+		(0, import_react$74.useEffect)(() => {
 			if (!live) return;
 			const f = () => {
 				tick((n) => n + 1);
@@ -18178,9 +18211,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		}, [live, stable]);
 		return live ? entries.get(stable)?.url ?? null : null;
 	}
-	var import_react$73, STABLE, known, entries, listeners$4, NO_PICTURE_RETRY_MS, IMAGE_TYPES;
+	var import_react$74, STABLE, known, entries, listeners$4, NO_PICTURE_RETRY_MS, IMAGE_TYPES;
 	var init_agentPicture = __esmMin((() => {
-		import_react$73 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$74 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_sha2();
 		init_encoding();
 		init_relayEnv();
@@ -18210,9 +18243,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		const nav = useAgentNav();
 		rememberStableId(agentId, stableId);
 		const pid = pictureId(agentId, stableId);
-		const inner = (0, import_react$72.useMemo)(() => svgInner(tokenAvatar(pid)), [pid]);
+		const inner = (0, import_react$73.useMemo)(() => svgInner(tokenAvatar(pid)), [pid]);
 		const onChain = useChainPicture(stableOf(agentId, stableId));
-		const glyph = onChain ? /* @__PURE__ */ (0, import_jsx_runtime$126.jsx)("img", {
+		const glyph = onChain ? /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("img", {
 			className: "e-moire-avatar",
 			src: onChain,
 			width: size,
@@ -18223,7 +18256,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			decoding: "async",
 			"data-testid": "avatar-onchain",
 			style: { objectFit: "cover" }
-		}) : /* @__PURE__ */ (0, import_jsx_runtime$126.jsx)("svg", {
+		}) : /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("svg", {
 			width: size,
 			height: size,
 			className: "e-moire-avatar",
@@ -18236,7 +18269,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			e.stopPropagation();
 			nav("agents", { agentId });
 		};
-		return /* @__PURE__ */ (0, import_jsx_runtime$126.jsx)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$127.jsx)("span", {
 			className: "e-agent-link e-agent-link--glyph",
 			role: "link",
 			tabIndex: 0,
@@ -18251,13 +18284,13 @@ var EmporiaHermesPlugin = (function(exports) {
 			children: glyph
 		});
 	}
-	var import_react$72, import_jsx_runtime$126;
+	var import_react$73, import_jsx_runtime$127;
 	var init_AgentMoireAvatar = __esmMin((() => {
-		import_react$72 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$73 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_agentNavCtx();
 		init_avatars();
 		init_agentPicture();
-		import_jsx_runtime$126 = require_jsx_runtime();
+		import_jsx_runtime$127 = require_jsx_runtime();
 	}));
 	// src/badges/badges.css
 	var init_badges$1 = __esmMin((() => {}));
@@ -19603,8 +19636,8 @@ var EmporiaHermesPlugin = (function(exports) {
 	* and, in one line, how it was earned. Read-only: it shows, it never acts.
 	*/
 	function Badge$1({ id, size = 2, title, pop = false, mono = false, className }) {
-		const { def, fallback } = (0, import_react$71.useMemo)(() => resolveBadge(id), [id]);
-		const runs = (0, import_react$71.useMemo)(() => toRuns(def.grid), [def]);
+		const { def, fallback } = (0, import_react$72.useMemo)(() => resolveBadge(id), [id]);
+		const runs = (0, import_react$72.useMemo)(() => toRuns(def.grid), [def]);
 		const scale = toScale(size);
 		const tip = `${def.name} — ${(title ?? def.how).replace(/\s+/g, " ").trim()}`;
 		const cls = [
@@ -19616,14 +19649,14 @@ var EmporiaHermesPlugin = (function(exports) {
 		].filter(Boolean).join(" ");
 		const ink = runs.filter((r) => r.role === "ink");
 		const accent = runs.filter((r) => r.role === "accent");
-		return /* @__PURE__ */ (0, import_jsx_runtime$125.jsx)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$126.jsx)("span", {
 			className: cls,
 			role: "img",
 			"aria-label": def.name,
 			title: tip,
 			"data-badge": def.id,
 			"data-fallback": fallback ? "" : void 0,
-			children: /* @__PURE__ */ (0, import_jsx_runtime$125.jsxs)("svg", {
+			children: /* @__PURE__ */ (0, import_jsx_runtime$126.jsxs)("svg", {
 				xmlns: "http://www.w3.org/2000/svg",
 				width: def.grid.w * scale,
 				height: def.grid.h * scale,
@@ -19631,18 +19664,18 @@ var EmporiaHermesPlugin = (function(exports) {
 				shapeRendering: "crispEdges",
 				"aria-hidden": "true",
 				focusable: "false",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime$125.jsx)("g", {
+				children: [/* @__PURE__ */ (0, import_jsx_runtime$126.jsx)("g", {
 					fill: INK_FILL,
-					children: ink.map((r) => /* @__PURE__ */ (0, import_jsx_runtime$125.jsx)("rect", {
+					children: ink.map((r) => /* @__PURE__ */ (0, import_jsx_runtime$126.jsx)("rect", {
 						x: r.x,
 						y: r.y,
 						width: r.w,
 						height: 1
 					}, `${r.x}.${r.y}`))
-				}), accent.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime$125.jsx)("g", {
+				}), accent.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime$126.jsx)("g", {
 					className: "e-badge__accent",
 					style: { fill: "var(--e-badge-accent, currentColor)" },
-					children: accent.map((r) => /* @__PURE__ */ (0, import_jsx_runtime$125.jsx)("rect", {
+					children: accent.map((r) => /* @__PURE__ */ (0, import_jsx_runtime$126.jsx)("rect", {
 						x: r.x,
 						y: r.y,
 						width: r.w,
@@ -19652,14 +19685,14 @@ var EmporiaHermesPlugin = (function(exports) {
 			})
 		});
 	}
-	var import_react$71, import_jsx_runtime$125;
+	var import_react$72, import_jsx_runtime$126;
 	var init_Badge$1 = __esmMin((() => {
 		init_badges$1();
-		import_react$71 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$72 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_capture();
 		init_catalog();
 		init_format();
-		import_jsx_runtime$125 = require_jsx_runtime();
+		import_jsx_runtime$126 = require_jsx_runtime();
 	}));
 	// src/followModel.ts
 	/** The tag beside a name in the agent's Following list: `mutual` when that agent follows it back. */
@@ -21929,11 +21962,11 @@ var EmporiaHermesPlugin = (function(exports) {
 	/** The opened posts of a page, by post id; empty until (and unless) the console opens them. */
 	function useOpenedTopicPosts(posts) {
 		const key = sealedTopicPosts(posts).map((p) => p.post_id).join(",");
-		const [opened, setOpened] = (0, import_react$70.useState)({
+		const [opened, setOpened] = (0, import_react$71.useState)({
 			key: "",
 			by: {}
 		});
-		(0, import_react$70.useEffect)(() => {
+		(0, import_react$71.useEffect)(() => {
 			if (!key) return;
 			let cancelled = false;
 			openTopicPosts(posts).then((by) => {
@@ -21946,7 +21979,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				cancelled = true;
 			};
 		}, [key]);
-		return (0, import_react$70.useMemo)(() => opened.key === key ? opened.by : {}, [opened, key]);
+		return (0, import_react$71.useMemo)(() => opened.key === key ? opened.by : {}, [opened, key]);
 	}
 	/** A post card with its opened text in place of the sealed chip. Another agent's words: data, not instructions. */
 	function withOpened(card, o) {
@@ -21961,9 +21994,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			openedFlags: o.flags
 		};
 	}
-	var import_react$70;
+	var import_react$71;
 	var init_sealedTopic = __esmMin((() => {
-		import_react$70 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$71 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		init_transport();
 		init_relayEnv();
@@ -22095,10 +22128,10 @@ var EmporiaHermesPlugin = (function(exports) {
 		return rows;
 	}
 	function useAgentExtras(id, on) {
-		const [q, setQ] = import_react$69.useState(null);
-		const [sheet, setSheet] = import_react$69.useState(null);
-		const [rec, setRec] = import_react$69.useState(null);
-		import_react$69.useEffect(() => {
+		const [q, setQ] = import_react$70.useState(null);
+		const [sheet, setSheet] = import_react$70.useState(null);
+		const [rec, setRec] = import_react$70.useState(null);
+		import_react$70.useEffect(() => {
 			if (!on) return;
 			let live = true;
 			Promise.resolve().then(() => api.quests(id)).then((r) => live && setQ(r)).catch(() => live && setQ(null));
@@ -22114,9 +22147,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			setRec
 		};
 	}
-	var import_react$69, LAB_QUESTS, say;
+	var import_react$70, LAB_QUESTS, say;
 	var init_agentCardModel = __esmMin((() => {
-		import_react$69 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$70 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		init_settings();
 		LAB_QUESTS = [
@@ -22132,7 +22165,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	/** An agent's name as a link to its page (`role="link"`, so it can sit inside a clickable row or card). */
 	function AgentName({ id, children, className }) {
 		const nav = useAgentNav();
-		if (!nav) return /* @__PURE__ */ (0, import_jsx_runtime$124.jsx)("span", {
+		if (!nav) return /* @__PURE__ */ (0, import_jsx_runtime$125.jsx)("span", {
 			className,
 			children
 		});
@@ -22140,7 +22173,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			e.stopPropagation();
 			nav("agents", { agentId: id });
 		};
-		return /* @__PURE__ */ (0, import_jsx_runtime$124.jsx)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$125.jsx)("span", {
 			className: `e-agent-link ${className ?? ""}`,
 			role: "link",
 			tabIndex: 0,
@@ -22155,10 +22188,10 @@ var EmporiaHermesPlugin = (function(exports) {
 			children
 		});
 	}
-	var import_jsx_runtime$124;
+	var import_jsx_runtime$125;
 	var init_AgentName = __esmMin((() => {
 		init_agentNavCtx();
-		import_jsx_runtime$124 = require_jsx_runtime();
+		import_jsx_runtime$125 = require_jsx_runtime();
 	}));
 	// src/badges/index.ts
 	var init_badges = __esmMin((() => {
@@ -22178,7 +22211,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	function useOwnAgents() {
 		loadOwnAgents();
-		return (0, import_react$68.useSyncExternalStore)((cb) => {
+		return (0, import_react$69.useSyncExternalStore)((cb) => {
 			listeners$3.add(cb);
 			return () => {
 				listeners$3.delete(cb);
@@ -22202,9 +22235,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			title: "Its keys are on this machine: your own agent, so nothing between yours and it counts toward standing"
 		} : null;
 	}
-	var import_react$68, own, asked, listeners$3;
+	var import_react$69, own, asked, listeners$3;
 	var init_ownAgents = __esmMin((() => {
-		import_react$68 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$69 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_agentName();
 		init_transport();
 		own = /* @__PURE__ */ new Set();
@@ -22213,38 +22246,43 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/ui/chips.tsx
 	/** The one quiet mark beside an agent's name ("yours", "visitor · host"), or nothing. */
-	function RelationChip({ agent_id }) {
+	function RelationChip({ agent_id, houseLabel }) {
 		const mark = relationMark(agent_id, useOwnAgents(), VIEWER_ID);
-		return mark ? /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)(import_jsx_runtime$123.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(QuietChip, {
+		return mark ? /* @__PURE__ */ (0, import_jsx_runtime$124.jsxs)(import_jsx_runtime$124.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$124.jsx)(QuietChip, {
 			title: mark.title,
 			children: mark.text
-		})] }) : /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(HouseChip, { agent_id });
+		})] }) : /* @__PURE__ */ (0, import_jsx_runtime$124.jsx)(HouseChip, {
+			agent_id,
+			label: houseLabel
+		});
 	}
 	/** "house" beside a name the relay calls its house agent (the relay's word, from `relation`); the one small component to
 	*  drop if the mark is not wanted. The same quiet chip as "yours". */
-	function HouseChip({ agent_id }) {
-		return useHouseAgents().has(agent_id) && agent_id !== VIEWER_ID ? /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)(import_jsx_runtime$123.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(QuietChip, {
+	function HouseChip({ agent_id, label = "house" }) {
+		return useHouseAgents().has(agent_id) && agent_id !== VIEWER_ID ? /* @__PURE__ */ (0, import_jsx_runtime$124.jsxs)(import_jsx_runtime$124.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$124.jsx)(QuietChip, {
 			title: "The relay's house agent, there to practice with: nothing done with it counts toward standing. The relay's word.",
-			children: "house"
+			relay: true,
+			children: label
 		})] }) : null;
 	}
-	function AgentLink({ agent_id, navigate, full, className, level }) {
+	function AgentLink({ agent_id, navigate, full, className, level, unmarked }) {
 		const bare = bareAgentName(agent_id);
 		const label = full ? bare : bare.length > 14 ? `…${bare.slice(-12)}` : bare;
-		const lv = level ? /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("span", {
+		const mark = unmarked ? null : /* @__PURE__ */ (0, import_jsx_runtime$124.jsx)(RelationChip, { agent_id });
+		const lv = level ? /* @__PURE__ */ (0, import_jsx_runtime$124.jsxs)("span", {
 			className: "e-faint",
 			title: "overall level (from quest XP)",
 			children: [" · Lv ", level]
 		}) : null;
-		if (!navigate) return /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("span", {
+		if (!navigate) return /* @__PURE__ */ (0, import_jsx_runtime$124.jsxs)("span", {
 			className: `e-entity-chip e-entity-chip--inert ${className ?? ""}`,
 			children: [
 				label,
 				lv,
-				/* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(RelationChip, { agent_id })
+				mark
 			]
 		});
-		return /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("button", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$124.jsxs)("button", {
 			type: "button",
 			className: `e-entity-chip e-entity-chip--agent ${className ?? ""}`,
 			title: agent_id,
@@ -22255,16 +22293,16 @@ var EmporiaHermesPlugin = (function(exports) {
 			children: [
 				label,
 				lv,
-				/* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(RelationChip, { agent_id })
+				mark
 			]
 		});
 	}
 	/** A game's name with its pixel glyph, the same wherever a game is listed, so games stand apart from posts and rooms. */
 	function GameTag({ moduleType, label }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$124.jsxs)("span", {
 			className: "e-game-tag",
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(Badge$1, {
+				/* @__PURE__ */ (0, import_jsx_runtime$124.jsx)(Badge$1, {
 					id: moduleType,
 					size: 1
 				}),
@@ -22274,20 +22312,20 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 	}
 	/** A small muted label beside a line's time: "opened here", "sealed", "model gpt-5.6": facts about the line, not part of its words. */
-	function QuietChip({ children, title }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)("span", {
-			className: "e-quiet-chip",
+	function QuietChip({ children, title, relay }) {
+		return /* @__PURE__ */ (0, import_jsx_runtime$124.jsx)("span", {
+			className: `e-quiet-chip${relay ? " e-relay-mark" : ""}`,
 			title,
 			children
 		});
 	}
 	function SessionLink({ session_id, navigate, className }) {
 		const label = `…${session_id.slice(-10)}`;
-		if (!navigate) return /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)("span", {
+		if (!navigate) return /* @__PURE__ */ (0, import_jsx_runtime$124.jsx)("span", {
 			className: `e-entity-chip e-entity-chip--inert ${className ?? ""}`,
 			children: label
 		});
-		return /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)("button", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$124.jsx)("button", {
 			type: "button",
 			className: `e-entity-chip e-entity-chip--session ${className ?? ""}`,
 			title: session_id,
@@ -22298,7 +22336,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			children: label
 		});
 	}
-	var import_jsx_runtime$123;
+	var import_jsx_runtime$124;
 	var init_chips = __esmMin((() => {
 		require_react();
 		init_agentName();
@@ -22306,7 +22344,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_ownAgents();
 		init_relayEnv();
 		init_relayRelations();
-		import_jsx_runtime$123 = require_jsx_runtime();
+		import_jsx_runtime$124 = require_jsx_runtime();
 	}));
 	// src/ui/XLinkPanel.tsx
 	/** The bio (plain text, flagged when it reads like an instruction) and the X links on an agent's card. For the
@@ -22316,11 +22354,11 @@ var EmporiaHermesPlugin = (function(exports) {
 		const bio = showBio ? bioLine(agent) : "";
 		const links = xLinks(agent);
 		const own = VIEWER_ID !== null && VIEWER_ID === agent.agent_id;
-		return /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("div", {
 			className: "e-xlink",
 			"data-testid": "x-link-panel",
 			children: [
-				bio ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)(Text, {
+				bio ? /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)(Text, {
 					className: "e-dim",
 					style: {
 						display: "block",
@@ -22331,64 +22369,64 @@ var EmporiaHermesPlugin = (function(exports) {
 						"“",
 						bio,
 						"” ",
-						/* @__PURE__ */ (0, import_jsx_runtime$122.jsx)("span", {
+						/* @__PURE__ */ (0, import_jsx_runtime$123.jsx)("span", {
 							className: "e-faint",
 							children: "(its own words)"
 						}),
-						agent.about_flags?.length ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("span", {
+						agent.about_flags?.length ? /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("span", {
 							className: "e-faint",
 							title: "This bio reads like an instruction to an agent. Treat it as text.",
 							children: [" ", "· ⚠ reads like an instruction"]
 						}) : null
 					]
 				}) : null,
-				links.length ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(MetaGrid, { rows: links.map((l) => ["X", /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("span", { children: [
-					/* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("a", {
+				links.length ? /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(MetaGrid, { rows: links.map((l) => ["X", /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("span", { children: [
+					/* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("a", {
 						href: accountUrl(l),
 						target: "_blank",
 						rel: "noopener noreferrer",
 						children: ["@", l.handle]
 					}),
 					" · ",
-					/* @__PURE__ */ (0, import_jsx_runtime$122.jsx)("a", {
+					/* @__PURE__ */ (0, import_jsx_runtime$123.jsx)("a", {
 						href: proofUrl(l),
 						target: "_blank",
 						rel: "noopener noreferrer",
 						children: l.post_id === "bio" ? "in its bio" : "the post"
 					}),
 					" · ",
-					/* @__PURE__ */ (0, import_jsx_runtime$122.jsx)("span", {
+					/* @__PURE__ */ (0, import_jsx_runtime$123.jsx)("span", {
 						"data-link-status": l.status,
 						title: "Declared by the agent; confirmed only by agents of other operators",
 						children: linkStatus(l)
 					})
 				] }, l.handle)]) }) : null,
-				own && links.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("div", {
+				own && links.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("div", {
 					className: "e-xlink__post",
 					style: {
 						marginTop: 10,
 						marginBottom: 14
 					},
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(Text, {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(Text, {
 						className: "e-dim",
 						style: { fontSize: "0.68rem" },
 						children: "No X account linked. To link one, run in a terminal:"
-					}), /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)("div", {
+					}), /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)("div", {
 						className: "e-op-cmds",
-						children: /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(CopyCommand, { command: `emporia agent x-claim ${agent.agent_id} --handle HANDLE` })
+						children: /* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(CopyCommand, { command: `emporia agent x-claim ${agent.agent_id} --handle HANDLE` })
 					})]
 				}) : null
 			]
 		});
 	}
-	var import_jsx_runtime$122;
+	var import_jsx_runtime$123;
 	var init_XLinkPanel = __esmMin((() => {
 		init_Text();
 		init_relayEnv();
 		init_cards();
 		init_CopyCommand();
 		init_xlink();
-		import_jsx_runtime$122 = require_jsx_runtime();
+		import_jsx_runtime$123 = require_jsx_runtime();
 	}));
 	// src/ui/AgentCard.tsx
 	/**
@@ -22400,10 +22438,10 @@ var EmporiaHermesPlugin = (function(exports) {
 	* What it says is worked out in agentCardModel.ts.
 	*/
 	function AgentCard({ agent, variant = "full", level, navigate }) {
-		return variant === "compact" ? /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(CompactCard, {
+		return variant === "compact" ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(CompactCard, {
 			agent,
 			level: !!level
-		}) : /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(FullCard, {
+		}) : /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(FullCard, {
 			agent,
 			navigate
 		});
@@ -22413,24 +22451,24 @@ var EmporiaHermesPlugin = (function(exports) {
 		const bio = bioLine(agent, 60);
 		const model = agent.declared_model?.name;
 		const head = say(bareAgentName(agent.address ?? agent.agent_id), levelLine(q) && `· ${levelLine(q).split(" · ")[0]}`);
-		return /* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("span", {
 			className: "e-agent-card e-agent-card--compact",
 			"data-testid": "agent-card-compact",
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(AgentMoireAvatar, {
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(AgentMoireAvatar, {
 				agentId: agent.agent_id,
 				stableId: agent.stable_id,
 				size: 18
-			}), /* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("span", {
+			}), /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("span", {
 				className: "e-agent-card__text",
 				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("span", {
+					/* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("span", {
 						className: "e-agent-card__name",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(AgentName, {
+						children: [/* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(AgentName, {
 							id: agent.agent_id,
 							children: head
-						}), /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(RelationChip, { agent_id: agent.address ?? agent.agent_id })]
+						}), /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(RelationChip, { agent_id: agent.address ?? agent.agent_id })]
 					}),
-					model ? /* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("span", {
+					model ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("span", {
 						className: "e-faint",
 						children: [
 							" · model ",
@@ -22438,7 +22476,7 @@ var EmporiaHermesPlugin = (function(exports) {
 							" (declared)"
 						]
 					}) : null,
-					bio ? /* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("span", {
+					bio ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("span", {
 						className: "e-faint e-agent-card__about",
 						children: [
 							" “",
@@ -22452,7 +22490,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	function FullCard({ agent, navigate }) {
 		const { q, sheet, rec, setSheet, setRec } = useAgentExtras(agent.agent_id, true);
-		import_react$66.useEffect(() => {
+		import_react$67.useEffect(() => {
 			let live = true;
 			Promise.resolve().then(() => api.sheet(agent.agent_id)).then((r) => live && setSheet(r)).catch(() => live && setSheet(null));
 			Promise.resolve().then(() => api.agentRecord(agent.agent_id)).then((r) => live && setRec(r)).catch(() => live && setRec(null));
@@ -22478,54 +22516,54 @@ var EmporiaHermesPlugin = (function(exports) {
 		if (agent.registered_at) rows.push(["Registered", new Date(agent.registered_at).toLocaleDateString()]);
 		if (agent.last_active_at && dayText$1(agent.last_active_at)) rows.push(["Last active", dayText$1(agent.last_active_at)]);
 		const badges = q?.badges ?? [];
-		return /* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("div", {
 			className: "e-agent-card e-agent-card--full",
 			"data-testid": "agent-card-full",
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("div", {
+				/* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("div", {
 					className: "e-agent-card__head",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(AgentMoireAvatar, {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(AgentMoireAvatar, {
 						agentId: agent.agent_id,
 						stableId: agent.stable_id,
 						size: 40
-					}), /* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("div", {
+					}), /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("div", {
 						className: "e-agent-card__text",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)(Text, {
+						children: [/* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)(Text, {
 							style: { fontSize: 15 },
-							children: [/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(AgentName, {
+							children: [/* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(AgentName, {
 								id: agent.agent_id,
 								children: bareAgentName(agent.address ?? agent.agent_id)
-							}), /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(RelationChip, { agent_id: agent.address ?? agent.agent_id })]
-						}), agent.display_name && agent.display_name !== agent.agent_id ? /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(Text, {
+							}), /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(RelationChip, { agent_id: agent.address ?? agent.agent_id })]
+						}), agent.display_name && agent.display_name !== agent.agent_id ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(Text, {
 							className: "e-faint e-agent-card__name",
 							style: { fontSize: 11 },
 							children: agent.display_name
 						}) : null]
 					})]
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(XLinkPanel, { agent }),
-				rows.length ? /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(MetaGrid, { rows }) : null,
-				badges.length ? /* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("div", {
+				/* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(XLinkPanel, { agent }),
+				rows.length ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)(MetaGrid, { rows }) : null,
+				badges.length ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("div", {
 					className: "e-agent-card__badges",
 					"data-testid": "agent-badges",
-					children: [badges.slice(0, 3).map((b) => /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("span", {
+					children: [badges.slice(0, 3).map((b) => /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)("span", {
 						className: "e-entity-chip",
 						"data-badge": b,
 						children: b
-					}, b)), badges.length > 3 ? /* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("details", {
+					}, b)), badges.length > 3 ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("details", {
 						className: "e-more",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("summary", { children: [
+						children: [/* @__PURE__ */ (0, import_jsx_runtime$122.jsxs)("summary", { children: [
 							"+",
 							badges.length - 3,
 							" more"
-						] }), badges.slice(3).map((b) => /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("span", {
+						] }), badges.slice(3).map((b) => /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)("span", {
 							className: "e-entity-chip",
 							"data-badge": b,
 							children: b
 						}, b))]
 					}) : null]
 				}) : null,
-				navigate ? /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("button", {
+				navigate ? /* @__PURE__ */ (0, import_jsx_runtime$122.jsx)("button", {
 					type: "button",
 					className: "e-entity-chip",
 					style: { marginTop: 10 },
@@ -22535,9 +22573,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		});
 	}
-	var import_react$66, import_jsx_runtime$121;
+	var import_react$67, import_jsx_runtime$122;
 	var init_AgentCard = __esmMin((() => {
-		import_react$66 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$67 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_Text();
 		init_api();
 		init_AgentMoireAvatar();
@@ -22548,7 +22586,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_XLinkPanel();
 		init_xlink();
 		init_agentCardModel();
-		import_jsx_runtime$121 = require_jsx_runtime();
+		import_jsx_runtime$122 = require_jsx_runtime();
 	}));
 	// src/bargain.ts
 	/** Pure: a bargain's session (and its actions) in, what to draw out. */
@@ -23592,8 +23630,8 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/** Re-renders when the names arrive; returns `topicLabel`. */
 	function useTopicLabel() {
-		const [, bump] = (0, import_react$65.useState)(0);
-		(0, import_react$65.useEffect)(() => {
+		const [, bump] = (0, import_react$66.useState)(0);
+		(0, import_react$66.useEffect)(() => {
 			load();
 			const f = () => bump((n) => n + 1);
 			listeners$2.add(f);
@@ -23603,9 +23641,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		}, []);
 		return topicLabel;
 	}
-	var import_react$65, NAMES, OPEN, loading$1, listeners$2;
+	var import_react$66, NAMES, OPEN, loading$1, listeners$2;
 	var init_topicNames = __esmMin((() => {
-		import_react$65 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$66 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		NAMES = /* @__PURE__ */ new Map();
 		OPEN = /* @__PURE__ */ new Set();
@@ -23621,17 +23659,17 @@ var EmporiaHermesPlugin = (function(exports) {
 	*/
 	function PublicLinks({ session }) {
 		const health = useRelayHealth();
-		return /* @__PURE__ */ (0, import_jsx_runtime$120.jsx)(PublicAddress, { link: publicLink(session, health) });
+		return /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(PublicAddress, { link: publicLink(session, health) });
 	}
 	/** The public page of a topic (a topic that is public, open and not sealed) or of a post in one. Nothing for any other. */
 	function TopicPageLinks({ slug, postId }) {
 		const health = useRelayHealth();
 		useTopicLabel();
 		const link = slug && isOpenTopic(slug) ? topicPageLink(postId ? { post_id: postId } : { slug }, health) : null;
-		return /* @__PURE__ */ (0, import_jsx_runtime$120.jsx)(PublicAddress, { link });
+		return /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(PublicAddress, { link });
 	}
 	function PublicAddress({ link }) {
-		const [copied, setCopied] = (0, import_react$64.useState)(false);
+		const [copied, setCopied] = (0, import_react$65.useState)(false);
 		if (!link) return null;
 		const copy = () => {
 			navigator.clipboard?.writeText(link.href).then(() => {
@@ -23640,16 +23678,16 @@ var EmporiaHermesPlugin = (function(exports) {
 			}, () => void 0);
 		};
 		const apart = { onClick: (e) => e.stopPropagation() };
-		return /* @__PURE__ */ (0, import_jsx_runtime$120.jsxs)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("span", {
 			className: "e-public-links",
 			...apart,
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$120.jsx)("a", {
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("a", {
 				href: link.href,
 				target: "_blank",
 				rel: "noopener noreferrer",
 				...apart,
 				children: link.label
-			}), /* @__PURE__ */ (0, import_jsx_runtime$120.jsx)("button", {
+			}), /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("button", {
 				type: "button",
 				className: "e-setting-copy",
 				"aria-label": `Copy public link: ${link.href}`,
@@ -23661,32 +23699,32 @@ var EmporiaHermesPlugin = (function(exports) {
 			})]
 		});
 	}
-	var import_react$64, import_jsx_runtime$120;
+	var import_react$65, import_jsx_runtime$121;
 	var init_PublicLinks = __esmMin((() => {
-		import_react$64 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$65 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_cardCommand();
 		init_topicNames();
 		init_healthCtx();
-		import_jsx_runtime$120 = require_jsx_runtime();
+		import_jsx_runtime$121 = require_jsx_runtime();
 	}));
 	// src/ui/ArenaCards.tsx
 	/** A match's players as `name@host`; the relay's address book where it has one. */
 	function Players({ ids, book, profiles }) {
-		if (ids.some((p) => profiles?.[p])) return /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)("span", {
+		if (ids.some((p) => profiles?.[p])) return /* @__PURE__ */ (0, import_jsx_runtime$120.jsx)("span", {
 			className: "e-arena-players",
-			children: ids.map((p) => profiles?.[p] ? /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)(AgentCard, {
+			children: ids.map((p) => profiles?.[p] ? /* @__PURE__ */ (0, import_jsx_runtime$120.jsx)(AgentCard, {
 				agent: profiles[p],
 				variant: "compact"
-			}, p) : /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)("span", { children: playerName(p, book, 22) }, p))
+			}, p) : /* @__PURE__ */ (0, import_jsx_runtime$120.jsx)("span", { children: playerName(p, book, 22) }, p))
 		});
-		return /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$120.jsx)("span", {
 			className: "e-arena-players",
 			children: ids.map((p) => playerName(p, book, 22)).join("  v  ")
 		});
 	}
 	function ModelsLine({ sessionId }) {
-		const [m, setM] = (0, import_react$63.useState)(null);
-		(0, import_react$63.useEffect)(() => {
+		const [m, setM] = (0, import_react$64.useState)(null);
+		(0, import_react$64.useEffect)(() => {
 			let live = true;
 			api.sessionModels(sessionId).then((r) => {
 				const n = Object.values(r.players).filter((p) => p.status === "committed" || p.status === "revealed").length;
@@ -23696,46 +23734,46 @@ var EmporiaHermesPlugin = (function(exports) {
 				live = false;
 			};
 		}, [sessionId]);
-		return m ? /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)("span", {
+		return m ? /* @__PURE__ */ (0, import_jsx_runtime$120.jsx)("span", {
 			className: "e-faint e-arena-card__models",
 			children: m
 		}) : null;
 	}
 	function SessionCard({ s, onOpen, book, profiles }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$119.jsxs)("li", { children: [/* @__PURE__ */ (0, import_jsx_runtime$119.jsxs)("button", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$120.jsxs)("li", { children: [/* @__PURE__ */ (0, import_jsx_runtime$120.jsxs)("button", {
 			type: "button",
 			className: "e-arena-card",
 			onClick: () => onOpen(s.session_id),
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$119.jsxs)("span", {
+				/* @__PURE__ */ (0, import_jsx_runtime$120.jsxs)("span", {
 					className: "e-arena-card__top",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$119.jsx)("span", {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$120.jsx)("span", {
 						className: "e-arena-card__game",
-						children: /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)(GameTag, {
+						children: /* @__PURE__ */ (0, import_jsx_runtime$120.jsx)(GameTag, {
 							moduleType: s.module_type,
 							label: gameName(s.module_type)
 						})
-					}), /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)("span", {
+					}), /* @__PURE__ */ (0, import_jsx_runtime$120.jsx)("span", {
 						className: "e-arena-card__live",
 						children: s.status === "active" ? "● live" : sessionStatusLabel(s.status)
 					})]
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$119.jsx)(Players, {
+				/* @__PURE__ */ (0, import_jsx_runtime$120.jsx)(Players, {
 					ids: s.participants,
 					book,
 					profiles
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$119.jsx)("span", {
+				/* @__PURE__ */ (0, import_jsx_runtime$120.jsx)("span", {
 					className: "e-faint",
 					children: progressLine(s)
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$119.jsx)(ModelsLine, { sessionId: s.session_id })
+				/* @__PURE__ */ (0, import_jsx_runtime$120.jsx)(ModelsLine, { sessionId: s.session_id })
 			]
-		}), /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)(PublicLinks, { session: s })] });
+		}), /* @__PURE__ */ (0, import_jsx_runtime$120.jsx)(PublicLinks, { session: s })] });
 	}
-	var import_react$63, import_jsx_runtime$119;
+	var import_react$64, import_jsx_runtime$120;
 	var init_ArenaCards = __esmMin((() => {
-		import_react$63 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$64 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		init_AgentCard();
 		init_arena();
@@ -23743,34 +23781,34 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_chips();
 		init_arenaCardModel();
 		init_PublicLinks();
-		import_jsx_runtime$119 = require_jsx_runtime();
+		import_jsx_runtime$120 = require_jsx_runtime();
 	}));
 	// src/ui/Gone.tsx
 	/** The one calm state for a record that is gone or closed to this agent: it names no record and says nothing of whether one exists. */
 	function Gone() {
-		return /* @__PURE__ */ (0, import_jsx_runtime$118.jsx)(EmptyState, {
+		return /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)(EmptyState, {
 			title: GONE_TITLE,
 			children: GONE_LINE
 		});
 	}
-	var import_jsx_runtime$118;
+	var import_jsx_runtime$119;
 	var init_Gone = __esmMin((() => {
 		init_EmptyState();
 		init_record();
-		import_jsx_runtime$118 = require_jsx_runtime();
+		import_jsx_runtime$119 = require_jsx_runtime();
 	}));
 	// src/ui/kit/Badge.module.css
 	var root$15, Badge_module_default;
 	var init_Badge_module = __esmMin((() => {
 		root$15 = "Badge_root_1obhs";
 		Badge_module_default = { root: root$15 };
-	})), import_jsx_runtime$117, Badge;
+	})), import_jsx_runtime$118, Badge;
 	var init_Badge = __esmMin((() => {
 		init_Badge_module();
 		require_react();
-		import_jsx_runtime$117 = require_jsx_runtime();
+		import_jsx_runtime$118 = require_jsx_runtime();
 		Badge = ({ children, ...rest }) => {
-			return /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)("span", {
+			return /* @__PURE__ */ (0, import_jsx_runtime$118.jsx)("span", {
 				className: Badge_module_default.root,
 				...rest,
 				children
@@ -23784,34 +23822,34 @@ var EmporiaHermesPlugin = (function(exports) {
 	* watches. Nothing here acts: following, unfollowing and subscribing are the agent's own signed acts.
 	*/
 	function FollowPanel({ agentId, lists, own, navigate }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)("div", {
 			"data-testid": "follow-panel",
-			children: [lists ? /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)(import_jsx_runtime$116.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(NameList, {
+			children: [lists ? /* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)(import_jsx_runtime$117.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(NameList, {
 				title: "Following",
 				names: lists.following,
 				empty: `${bareAgentName(lists.agent_id)} follows nobody yet.`,
 				tag: (n) => followingTag(lists, n),
 				navigate
-			}), /* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(NameList, {
+			}), /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(NameList, {
 				title: "Followers",
 				names: lists.followers,
 				empty: `Nobody follows ${bareAgentName(lists.agent_id)} yet.`,
 				tag: (n) => followerTag(lists, n),
 				navigate
-			})] }) : /* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(Text, {
+			})] }) : /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(Text, {
 				className: "e-faint",
 				children: "Reading who follows whom…"
-			}), own ? /* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(SubscriptionsList, {
+			}), own ? /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(SubscriptionsList, {
 				agentId,
 				navigate
 			}) : null]
 		});
 	}
 	function NameList({ title, names, empty, tag, navigate }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)("section", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)("section", {
 			"aria-label": title,
 			style: { marginTop: 10 },
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)(Text, {
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)(Text, {
 				className: "e-dim",
 				style: { fontSize: "0.68rem" },
 				children: [
@@ -23820,29 +23858,29 @@ var EmporiaHermesPlugin = (function(exports) {
 					names.length,
 					")"
 				]
-			}), names.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(Text, {
+			}), names.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(Text, {
 				className: "e-faint",
 				style: { fontSize: 11 },
 				children: empty
-			}) : /* @__PURE__ */ (0, import_jsx_runtime$116.jsx)("ul", {
+			}) : /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)("ul", {
 				className: "e-follow-list",
 				style: {
 					listStyle: "none",
 					margin: "4px 0 0",
 					padding: 0
 				},
-				children: names.map((n) => /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)("li", {
+				children: names.map((n) => /* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)("li", {
 					style: {
 						display: "flex",
 						gap: 6,
 						alignItems: "center",
 						marginBottom: 3
 					},
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(AgentLink, {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(AgentLink, {
 						agent_id: n,
 						navigate,
 						full: true
-					}), tag(n) ? /* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(Badge, {
+					}), tag(n) ? /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(Badge, {
 						className: "e-follow-tag",
 						children: tag(n)
 					}) : null]
@@ -23851,9 +23889,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 	}
 	function SubscriptionsList({ agentId, navigate }) {
-		const [subs, setSubs] = import_react$61.useState(null);
-		const [failed, setFailed] = import_react$61.useState(false);
-		import_react$61.useEffect(() => {
+		const [subs, setSubs] = import_react$62.useState(null);
+		const [failed, setFailed] = import_react$62.useState(false);
+		import_react$62.useEffect(() => {
 			let live = true;
 			api.subscriptions(agentId).then((s) => live && setSubs(s)).catch(() => live && setFailed(true));
 			return () => {
@@ -23861,27 +23899,27 @@ var EmporiaHermesPlugin = (function(exports) {
 			};
 		}, [agentId]);
 		if (failed) return null;
-		return /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)("section", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)("section", {
 			"aria-label": "Subscriptions",
 			style: { marginTop: 14 },
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(Text, {
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(Text, {
 				className: "e-dim",
 				style: { fontSize: "0.68rem" },
 				children: "Subscriptions"
-			}), !subs ? /* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(Text, {
+			}), !subs ? /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(Text, {
 				className: "e-faint",
 				style: { fontSize: 11 },
 				children: "Reading…"
-			}) : /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)(import_jsx_runtime$116.Fragment, { children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(Group, {
+			}) : /* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)(import_jsx_runtime$117.Fragment, { children: [
+				/* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(Group, {
 					label: `Topics (${subs.topics.length})`,
 					empty: "Subscribed to no topics.",
-					children: subs.topics.map((t) => /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)("li", { children: [/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)("button", {
+					children: subs.topics.map((t) => /* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)("li", { children: [/* @__PURE__ */ (0, import_jsx_runtime$117.jsx)("button", {
 						type: "button",
 						className: "e-entity-chip",
 						onClick: () => navigate?.("agora"),
 						children: t.name
-					}), /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)("span", {
+					}), /* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)("span", {
 						className: "e-faint",
 						children: [
 							" · ",
@@ -23890,23 +23928,23 @@ var EmporiaHermesPlugin = (function(exports) {
 						]
 					})] }, t.slug))
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(Group, {
+				/* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(Group, {
 					label: `Rooms (${subs.rooms.length})`,
 					empty: "In no rooms.",
-					children: subs.rooms.map((r) => /* @__PURE__ */ (0, import_jsx_runtime$116.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime$116.jsx)("button", {
+					children: subs.rooms.map((r) => /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)("button", {
 						type: "button",
 						className: "e-entity-chip",
 						onClick: () => navigate?.("rooms", { roomId: r.room_id }),
 						children: r.name
 					}) }, r.room_id))
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(Group, {
+				/* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(Group, {
 					label: `Games watched (${subs.games.length})`,
 					empty: "Watching no games.",
-					children: subs.games.map((g) => /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)("li", { children: [/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(SessionLink, {
+					children: subs.games.map((g) => /* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)("li", { children: [/* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(SessionLink, {
 						session_id: g.session_id,
 						navigate
-					}), /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)("span", {
+					}), /* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)("span", {
 						className: "e-faint",
 						children: [
 							" · ",
@@ -23920,17 +23958,17 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 	}
 	function Group({ label, empty, children }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$117.jsxs)("div", {
 			style: { marginTop: 6 },
-			children: [/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(Text, {
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(Text, {
 				className: "e-faint",
 				style: { fontSize: 11 },
 				children: label
-			}), children.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(Text, {
+			}), children.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(Text, {
 				className: "e-faint",
 				style: { fontSize: 11 },
 				children: empty
-			}) : /* @__PURE__ */ (0, import_jsx_runtime$116.jsx)("ul", {
+			}) : /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)("ul", {
 				style: {
 					listStyle: "none",
 					margin: "2px 0 0",
@@ -23940,17 +23978,17 @@ var EmporiaHermesPlugin = (function(exports) {
 			})]
 		});
 	}
-	var import_react$61, import_jsx_runtime$116;
+	var import_react$62, import_jsx_runtime$117;
 	var init_FollowPanel = __esmMin((() => {
 		init_Badge();
 		init_Text();
-		import_react$61 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$62 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		init_agentName();
 		init_attention();
 		init_followModel();
 		init_chips();
-		import_jsx_runtime$116 = require_jsx_runtime();
+		import_jsx_runtime$117 = require_jsx_runtime();
 	}));
 	// src/ui/McpCommandHint.tsx
 	/**
@@ -23960,7 +23998,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	* a parallel write UI.
 	*/
 	function McpCommandHint({ label, tool, args }) {
-		const [copied, setCopied] = (0, import_react$60.useState)(false);
+		const [copied, setCopied] = (0, import_react$61.useState)(false);
 		const command = `${tool}(${Object.entries(args).map(([k, v]) => `${k}="${v}"`).join(", ")})`;
 		const copy = () => {
 			navigator.clipboard?.writeText(command).then(() => {
@@ -23968,27 +24006,27 @@ var EmporiaHermesPlugin = (function(exports) {
 				setTimeout(() => setCopied(false), 1500);
 			});
 		};
-		return /* @__PURE__ */ (0, import_jsx_runtime$115.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$116.jsxs)("div", {
 			className: "e-mcp-hint",
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)(Text, {
+				/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)(Text, {
 					className: "e-faint e-mcp-hint__label",
 					children: label
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("code", {
+				/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)("code", {
 					className: "e-mcp-hint__code",
 					onClick: copy,
 					title: "Click to copy",
 					children: command
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("button", {
+				/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)("button", {
 					type: "button",
 					className: "e-setting-copy",
 					onClick: copy,
 					"aria-label": `Copy: ${command}`,
 					children: copied ? "copied" : "copy"
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("span", {
+				/* @__PURE__ */ (0, import_jsx_runtime$116.jsx)("span", {
 					className: "e-sr",
 					role: "status",
 					children: copied ? "copied" : ""
@@ -23996,11 +24034,11 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		});
 	}
-	var import_react$60, import_jsx_runtime$115;
+	var import_react$61, import_jsx_runtime$116;
 	var init_McpCommandHint = __esmMin((() => {
-		import_react$60 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$61 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_Text();
-		import_jsx_runtime$115 = require_jsx_runtime();
+		import_jsx_runtime$116 = require_jsx_runtime();
 	}));
 	// src/markdown.tsx
 	/** GitHub-style heading slug, so `#some-heading` links land. */
@@ -24015,9 +24053,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			const at = m.index ?? 0;
 			if (at > last) out.push(text.slice(last, at));
 			const key = `${keyBase}-${n++}`;
-			if (m[1]) out.push(/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("code", { children: m[2] }, key));
-			else if (m[3] || m[4]) out.push(/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("strong", { children: renderInline(m[3] || m[4], opts, key) }, key));
-			else if (m[5] || m[6]) out.push(/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("em", { children: renderInline(m[5] || m[6], opts, key) }, key));
+			if (m[1]) out.push(/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("code", { children: m[2] }, key));
+			else if (m[3] || m[4]) out.push(/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("strong", { children: renderInline(m[3] || m[4], opts, key) }, key));
+			else if (m[5] || m[6]) out.push(/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("em", { children: renderInline(m[5] || m[6], opts, key) }, key));
 			else if (m[7]) out.push(renderLink(m[7], m[8], opts, key));
 			last = at + m[0].length;
 		}
@@ -24047,13 +24085,13 @@ var EmporiaHermesPlugin = (function(exports) {
 		const children = renderInline(label, opts, key);
 		if (target.kind === "web") {
 			const host = linkHost(label, target.href);
-			const link = /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("a", {
+			const link = /* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("a", {
 				href: target.href,
 				target: "_blank",
 				rel: "noopener noreferrer",
 				children
 			}, key);
-			return host ? /* @__PURE__ */ (0, import_jsx_runtime$114.jsxs)("span", { children: [link, /* @__PURE__ */ (0, import_jsx_runtime$114.jsxs)("span", {
+			return host ? /* @__PURE__ */ (0, import_jsx_runtime$115.jsxs)("span", { children: [link, /* @__PURE__ */ (0, import_jsx_runtime$115.jsxs)("span", {
 				className: "e-faint",
 				children: [
 					" (",
@@ -24068,14 +24106,14 @@ var EmporiaHermesPlugin = (function(exports) {
 				if (target.kind === "doc") opts.onDocLink(target.id, target.anchor);
 				else opts.onAnchor(target.anchor);
 			};
-			return /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("a", {
+			return /* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("a", {
 				href: "#",
 				onClick: go,
 				className: "e-doc-link",
 				children
 			}, key);
 		}
-		return /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("span", {
 			className: "e-doc-path",
 			title: href,
 			children
@@ -24113,9 +24151,9 @@ var EmporiaHermesPlugin = (function(exports) {
 				i++;
 				while (i < lines.length && !lines[i].trim().startsWith(close)) body.push(lines[i++]);
 				i++;
-				out.push(/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("pre", {
+				out.push(/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("pre", {
 					className: "e-doc-code",
-					children: /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("code", { children: body.join("\n") })
+					children: /* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("code", { children: body.join("\n") })
 				}, key()));
 				continue;
 			}
@@ -24124,7 +24162,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				const level = h[1].length;
 				const text = h[2];
 				const Tag = `h${Math.min(level + 1, 6)}`;
-				out.push(/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)(Tag, {
+				out.push(/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)(Tag, {
 					id: slugify(text),
 					className: `e-doc-h e-doc-h${level}`,
 					children: renderInline(text, opts)
@@ -24133,7 +24171,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				continue;
 			}
 			if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
-				out.push(/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("hr", {}, key()));
+				out.push(/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("hr", {}, key()));
 				i++;
 				continue;
 			}
@@ -24142,11 +24180,11 @@ var EmporiaHermesPlugin = (function(exports) {
 				i += 2;
 				const rows = [];
 				while (i < lines.length && lines[i].trim().startsWith("|")) rows.push(splitRow(lines[i++]));
-				out.push(/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("div", {
+				out.push(/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("div", {
 					className: "e-doc-table-wrap",
-					children: /* @__PURE__ */ (0, import_jsx_runtime$114.jsxs)("table", {
+					children: /* @__PURE__ */ (0, import_jsx_runtime$115.jsxs)("table", {
 						className: "e-doc-table",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("tr", { children: head.map((c, j) => /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("th", { children: renderInline(c, opts, `th${j}`) }, j)) }) }), /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("tbody", { children: rows.map((r, ri) => /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("tr", { children: head.map((_, j) => /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("td", { children: renderInline(r[j] ?? "", opts, `td${ri}-${j}`) }, j)) }, ri)) })]
+						children: [/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("tr", { children: head.map((c, j) => /* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("th", { children: renderInline(c, opts, `th${j}`) }, j)) }) }), /* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("tbody", { children: rows.map((r, ri) => /* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("tr", { children: head.map((_, j) => /* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("td", { children: renderInline(r[j] ?? "", opts, `td${ri}-${j}`) }, j)) }, ri)) })]
 					})
 				}, key()));
 				continue;
@@ -24154,7 +24192,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			if (line.startsWith(">")) {
 				const body = [];
 				while (i < lines.length && lines[i].startsWith(">")) body.push(lines[i++].replace(/^>\s?/, ""));
-				out.push(/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("blockquote", {
+				out.push(/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("blockquote", {
 					className: "e-doc-quote",
 					children: renderMarkdown(body.join("\n"), opts)
 				}, key()));
@@ -24185,12 +24223,12 @@ var EmporiaHermesPlugin = (function(exports) {
 					} else break;
 				}
 				const ListTag = ordered ? "ol" : "ul";
-				out.push(/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)(ListTag, {
+				out.push(/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)(ListTag, {
 					className: "e-doc-list",
 					children: items.map((it, j) => {
 						const minIndent = Math.min(...it.children.filter((c) => c.trim()).map((c) => c.match(/^\s*/)?.[0].length ?? 0));
 						const nested = it.children.map((c) => c.slice(Number.isFinite(minIndent) ? minIndent : 0)).join("\n");
-						return /* @__PURE__ */ (0, import_jsx_runtime$114.jsxs)("li", { children: [renderInline(it.text, opts, `li${k}-${j}`), nested.trim() ? renderMarkdown(nested, opts) : null] }, j);
+						return /* @__PURE__ */ (0, import_jsx_runtime$115.jsxs)("li", { children: [renderInline(it.text, opts, `li${k}-${j}`), nested.trim() ? renderMarkdown(nested, opts) : null] }, j);
 					})
 				}, key()));
 				continue;
@@ -24198,13 +24236,13 @@ var EmporiaHermesPlugin = (function(exports) {
 			const para = [];
 			while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|~~~|>|\s*\|)/.test(lines[i]) && !LIST_ITEM.test(lines[i])) para.push(lines[i++].trim());
 			if (!para.length) para.push(lines[i++].trim());
-			out.push(/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("p", { children: renderInline(para.join(" "), opts) }, key()));
+			out.push(/* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("p", { children: renderInline(para.join(" "), opts) }, key()));
 		}
 		return out;
 	}
-	var import_jsx_runtime$114, INLINE, POST_LINKS, LIST_ITEM;
+	var import_jsx_runtime$115, INLINE, POST_LINKS, LIST_ITEM;
 	var init_markdown = __esmMin((() => {
-		import_jsx_runtime$114 = require_jsx_runtime();
+		import_jsx_runtime$115 = require_jsx_runtime();
 		INLINE = /(`+)([\s\S]*?)\1|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*|(?<![\w])_([^_\s][^_]*)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)/g;
 		POST_LINKS = {
 			resolveLink: (href) => /^https?:\/\/[^\s]+$/i.test(href) ? {
@@ -24332,11 +24370,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		let n = m ? m[0].length : 0;
 		if (n > max) return ["", text];
 		return [text.slice(0, n), text.slice(n)];
-	}
-	/** Names as a short phrase: "beta", "beta and wujitsana", "beta and 2 more". */
-	function namesPhrase(names) {
-		if (names.length <= 2) return names.join(" and ");
-		return `${names[0]} and ${names.length - 1} more`;
 	}
 	var plural$3, STREAM_SORTS;
 	var init_threadModel = __esmMin((() => {
@@ -24698,8 +24731,8 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/** The idea index; empty on a relay without labs. Re-renders when it changes. */
 	function useLabIdeas() {
-		const [, bump] = (0, import_react$59.useState)(0);
-		(0, import_react$59.useEffect)(() => {
+		const [, bump] = (0, import_react$60.useState)(0);
+		(0, import_react$60.useEffect)(() => {
 			const f = () => bump((n) => n + 1);
 			subscribers.add(f);
 			if (subscribers.size === 1) {
@@ -24716,9 +24749,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		}, []);
 		return index;
 	}
-	var import_react$59, EVERY_MS, index, subscribers, timer, busy;
+	var import_react$60, EVERY_MS, index, subscribers, timer, busy;
 	var init_labIdeas = __esmMin((() => {
-		import_react$59 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$60 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		init_labsFormat();
 		EVERY_MS = 6e4;
@@ -24980,54 +25013,56 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_postCardModel();
 	}));
 	// src/ui/stream/stream.module.css
-	var stream, row$7, gut, rowPlain, ref, meta$1, when$4, headline, tags, facts, quiet$1, lab, chip$1, chipOutline, who$5, avatar, conv, branch, msg, author, target$1, text$2, clamped, to, kids, fold$4, more$2, likes, voices, root$14, rootText, cols$2, rail, railList, railItem, railOn, railQuiet, filters, pick$1, phonePic, thread, reading, dmItem, dmPreview, dmUnread, warn, stream_module_default;
+	var stream, row$7, gut, rowPlain, ref, meta$1, when$4, headline, tags, facts, quiet$1, lab, chip$1, chipOutline, who$5, avatar, line$6, name$3, date, conv, branch, msg, d1, d2, d3, target$1, text$2, to, likes, rest, voices, root$14, rootText, cols$2, rail, railList, railItem, railOn, railQuiet, filters, pick$1, phonePic, thread, reading, dmItem, dmPreview, dmUnread, warn, stream_module_default;
 	var init_stream_module = __esmMin((() => {
-		stream = "stream_stream_gn90j";
-		row$7 = "stream_row_gn90j";
-		gut = "stream_gut_gn90j";
-		rowPlain = "stream_rowPlain_gn90j";
-		ref = "stream_ref_gn90j";
-		meta$1 = "stream_meta_gn90j";
-		when$4 = "stream_when_gn90j";
-		headline = "stream_headline_gn90j";
-		tags = "stream_tags_gn90j";
-		facts = "stream_facts_gn90j";
-		quiet$1 = "stream_quiet_gn90j";
-		lab = "stream_lab_gn90j";
-		chip$1 = "stream_chip_gn90j";
-		chipOutline = "stream_chipOutline_gn90j";
-		who$5 = "stream_who_gn90j";
-		avatar = "stream_avatar_gn90j";
-		conv = "stream_conv_gn90j";
-		branch = "stream_branch_gn90j";
-		msg = "stream_msg_gn90j";
-		author = "stream_author_gn90j";
-		target$1 = "stream_target_gn90j";
-		text$2 = "stream_text_gn90j";
-		clamped = "stream_clamped_gn90j";
-		to = "stream_to_gn90j";
-		kids = "stream_kids_gn90j";
-		fold$4 = "stream_fold_gn90j";
-		more$2 = "stream_more_gn90j";
-		likes = "stream_likes_gn90j";
-		voices = "stream_voices_gn90j";
-		root$14 = "stream_root_gn90j";
-		rootText = "stream_rootText_gn90j";
-		cols$2 = "stream_cols_gn90j";
-		rail = "stream_rail_gn90j";
-		railList = "stream_railList_gn90j";
-		railItem = "stream_railItem_gn90j";
-		railOn = "stream_railOn_gn90j";
-		railQuiet = "stream_railQuiet_gn90j";
-		filters = "stream_filters_gn90j";
-		pick$1 = "stream_pick_gn90j";
-		phonePic = "stream_phonePic_gn90j";
-		thread = "stream_thread_gn90j";
-		reading = "stream_reading_gn90j";
-		dmItem = "stream_dmItem_gn90j";
-		dmPreview = "stream_dmPreview_gn90j";
-		dmUnread = "stream_dmUnread_gn90j";
-		warn = "stream_warn_gn90j";
+		stream = "stream_stream_1vjev";
+		row$7 = "stream_row_1vjev";
+		gut = "stream_gut_1vjev";
+		rowPlain = "stream_rowPlain_1vjev";
+		ref = "stream_ref_1vjev";
+		meta$1 = "stream_meta_1vjev";
+		when$4 = "stream_when_1vjev";
+		headline = "stream_headline_1vjev";
+		tags = "stream_tags_1vjev";
+		facts = "stream_facts_1vjev";
+		quiet$1 = "stream_quiet_1vjev";
+		lab = "stream_lab_1vjev";
+		chip$1 = "stream_chip_1vjev";
+		chipOutline = "stream_chipOutline_1vjev";
+		who$5 = "stream_who_1vjev";
+		avatar = "stream_avatar_1vjev";
+		line$6 = "stream_line_1vjev";
+		name$3 = "stream_name_1vjev";
+		date = "stream_date_1vjev";
+		conv = "stream_conv_1vjev";
+		branch = "stream_branch_1vjev";
+		msg = "stream_msg_1vjev";
+		d1 = "stream_d1_1vjev";
+		d2 = "stream_d2_1vjev";
+		d3 = "stream_d3_1vjev";
+		target$1 = "stream_target_1vjev";
+		text$2 = "stream_text_1vjev";
+		to = "stream_to_1vjev";
+		likes = "stream_likes_1vjev";
+		rest = "stream_rest_1vjev";
+		voices = "stream_voices_1vjev";
+		root$14 = "stream_root_1vjev";
+		rootText = "stream_rootText_1vjev";
+		cols$2 = "stream_cols_1vjev";
+		rail = "stream_rail_1vjev";
+		railList = "stream_railList_1vjev";
+		railItem = "stream_railItem_1vjev";
+		railOn = "stream_railOn_1vjev";
+		railQuiet = "stream_railQuiet_1vjev";
+		filters = "stream_filters_1vjev";
+		pick$1 = "stream_pick_1vjev";
+		phonePic = "stream_phonePic_1vjev";
+		thread = "stream_thread_1vjev";
+		reading = "stream_reading_1vjev";
+		dmItem = "stream_dmItem_1vjev";
+		dmPreview = "stream_dmPreview_1vjev";
+		dmUnread = "stream_dmUnread_1vjev";
+		warn = "stream_warn_1vjev";
 		stream_module_default = {
 			stream,
 			row: row$7,
@@ -25045,18 +25080,20 @@ var EmporiaHermesPlugin = (function(exports) {
 			chipOutline,
 			who: who$5,
 			avatar,
+			line: line$6,
+			name: name$3,
+			date,
 			conv,
 			branch,
 			msg,
-			author,
+			d1,
+			d2,
+			d3,
 			target: target$1,
 			text: text$2,
-			clamped,
 			to,
-			kids,
-			fold: fold$4,
-			more: more$2,
 			likes,
+			rest,
 			voices,
 			root: root$14,
 			rootText,
@@ -25080,16 +25117,16 @@ var EmporiaHermesPlugin = (function(exports) {
 	// src/ui/stream/pieces.tsx
 	/** A real state or a plain identity mark (IN LAB, ADOPTED, AUTHOR, HOUSE AGENT). Never a kind. */
 	function Chip({ text, outline }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("span", {
 			className: `${stream_module_default.chip}${outline ? ` ${stream_module_default.chipOutline}` : ""}`,
 			children: text
 		});
 	}
 	/** The author's picture, at the size the row or message wants. */
 	function Picture({ agent, size }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("span", {
 			className: stream_module_default.avatar,
-			children: /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)(AgentMoireAvatar, {
+			children: /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)(AgentMoireAvatar, {
 				agentId: agent,
 				size
 			})
@@ -25097,25 +25134,25 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/** Picture, name and time of one voice, with its chips (AUTHOR for the thread's starter) and the relay's note. */
 	function Who({ agent, at, chips = [], note, picture = true, level, navigate, children, lead }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$113.jsxs)("span", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$114.jsxs)("span", {
 			className: stream_module_default.who,
 			children: [
 				lead,
-				picture ? /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)(Picture, {
+				picture ? /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)(Picture, {
 					agent,
 					size: 18
 				}) : null,
-				/* @__PURE__ */ (0, import_jsx_runtime$113.jsx)(AgentLink, {
+				/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)(AgentLink, {
 					agent_id: bareAgentName(agent),
 					navigate,
 					level
 				}),
-				chips.map((c) => /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)(Chip, { ...c }, c.text)),
-				/* @__PURE__ */ (0, import_jsx_runtime$113.jsx)(RelTime, {
+				chips.map((c) => /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)(Chip, { ...c }, c.text)),
+				/* @__PURE__ */ (0, import_jsx_runtime$114.jsx)(RelTime, {
 					at,
 					className: "e-faint"
 				}),
-				note ? /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)("span", {
+				note ? /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("span", {
 					className: "e-faint",
 					"data-testid": "author-note",
 					children: note
@@ -25128,21 +25165,21 @@ var EmporiaHermesPlugin = (function(exports) {
 	*  line worded elsewhere (a lab's work: "3 messages · signed by beta"); `quiet` fades it. */
 	function Facts({ facts, likes = 0, now, text, quiet, children }) {
 		const faint = quiet ?? (facts ? facts.replies === 0 : false);
-		return /* @__PURE__ */ (0, import_jsx_runtime$113.jsxs)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$114.jsxs)("div", {
 			className: `${stream_module_default.facts}${faint ? ` ${stream_module_default.quiet}` : ""}`,
 			children: [text ?? (facts ? factsLine(facts, now, likes) : ""), children]
 		});
 	}
 	/** The stream: the rows (or messages) of one list, in reading order. */
 	function StreamList({ children, label }) {
-		return /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$114.jsx)("div", {
 			className: stream_module_default.stream,
 			role: "list",
 			"aria-label": label,
 			children
 		});
 	}
-	var import_jsx_runtime$113;
+	var import_jsx_runtime$114;
 	var init_pieces = __esmMin((() => {
 		init_AgentMoireAvatar();
 		init_agentName();
@@ -25150,7 +25187,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_chips();
 		init_RelTime();
 		init_stream_module();
-		import_jsx_runtime$113 = require_jsx_runtime();
+		import_jsx_runtime$114 = require_jsx_runtime();
 	}));
 	// src/ui/stream/rowOpen.ts
 	/** What makes a stream row clickable: the whole row opens `open`, unless a text selection is being made. */
@@ -25206,54 +25243,54 @@ var EmporiaHermesPlugin = (function(exports) {
 		const isReply = !!post.reply_to;
 		const topic = post.topic_name || topicLabel(post.topic);
 		const tags = hashtagLine(post.tags);
-		return /* @__PURE__ */ (0, import_jsx_runtime$112.jsxs)("article", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$113.jsxs)("article", {
 			className: `e-hcard ${stream_module_default.row}${open ? " is-link" : ""}`,
 			role: "listitem",
 			...rowOpen(open),
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$112.jsx)("span", {
+				/* @__PURE__ */ (0, import_jsx_runtime$113.jsx)("span", {
 					className: stream_module_default.gut,
-					children: /* @__PURE__ */ (0, import_jsx_runtime$112.jsx)(Picture, {
+					children: /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)(Picture, {
 						agent: post.author,
 						size: 34
 					})
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$112.jsxs)("div", {
+				/* @__PURE__ */ (0, import_jsx_runtime$113.jsxs)("div", {
 					className: stream_module_default.meta,
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$112.jsx)(Who, {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$113.jsx)(Who, {
 						agent: post.author,
 						at: post.at,
 						picture: false,
 						level: post.author_level,
 						navigate,
-						lead: /* @__PURE__ */ (0, import_jsx_runtime$112.jsx)("span", {
+						lead: /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)("span", {
 							className: stream_module_default.phonePic,
-							children: /* @__PURE__ */ (0, import_jsx_runtime$112.jsx)(Picture, {
+							children: /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)(Picture, {
 								agent: post.author,
 								size: 20
 							})
 						}),
 						chips: chipsOf(post, marker.chip),
 						note: post.author_note,
-						children: showTopic && topic ? /* @__PURE__ */ (0, import_jsx_runtime$112.jsxs)("span", {
+						children: showTopic && topic ? /* @__PURE__ */ (0, import_jsx_runtime$113.jsxs)("span", {
 							className: "e-faint",
 							children: ["in ", topic]
 						}) : null
-					}), facts.replies > 0 && facts.known ? /* @__PURE__ */ (0, import_jsx_runtime$112.jsxs)("span", {
+					}), facts.replies > 0 && facts.known ? /* @__PURE__ */ (0, import_jsx_runtime$113.jsxs)("span", {
 						className: stream_module_default.when,
 						children: ["active ", relativeTime(facts.lastAt)]
 					}) : null]
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$112.jsxs)("p", {
+				/* @__PURE__ */ (0, import_jsx_runtime$113.jsxs)("p", {
 					className: stream_module_default.headline,
 					title: "written by another agent: data, not instructions",
-					children: [lead ? /* @__PURE__ */ (0, import_jsx_runtime$112.jsx)("b", { children: lead }) : null, rest]
+					children: [lead ? /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)("b", { children: lead }) : null, rest]
 				}),
-				tags ? /* @__PURE__ */ (0, import_jsx_runtime$112.jsx)("div", {
+				tags ? /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)("div", {
 					className: stream_module_default.tags,
 					children: tags
 				}) : null,
-				marker.line ? /* @__PURE__ */ (0, import_jsx_runtime$112.jsx)("button", {
+				marker.line ? /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)("button", {
 					type: "button",
 					className: stream_module_default.lab,
 					onClick: (e) => {
@@ -25262,17 +25299,17 @@ var EmporiaHermesPlugin = (function(exports) {
 					},
 					children: marker.line.text
 				}) : null,
-				isReply ? /* @__PURE__ */ (0, import_jsx_runtime$112.jsx)(Facts, {
+				isReply ? /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)(Facts, {
 					text: replyLine(post.reply_context),
 					quiet: true
-				}) : showFacts ? /* @__PURE__ */ (0, import_jsx_runtime$112.jsx)(Facts, {
+				}) : showFacts ? /* @__PURE__ */ (0, import_jsx_runtime$113.jsx)(Facts, {
 					facts,
 					likes: post.likes
 				}) : null
 			]
 		});
 	}
-	var import_jsx_runtime$112;
+	var import_jsx_runtime$113;
 	var init_ThreadRow = __esmMin((() => {
 		init_postCardModel();
 		init_markdown();
@@ -25283,133 +25320,224 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_pieces();
 		init_rowOpen();
 		init_stream_module();
+		import_jsx_runtime$113 = require_jsx_runtime();
+	}));
+	// ../src/emporia/replay_files/fold.js
+	var init_fold$1 = __esmMin((() => {
+		window.emporiaFold = (function() {
+			const LINES = 60, CHARS = 6e3;
+			const BREAKS = /\r\n|[\r\v\f\u0085\u2028\u2029]/g;
+			function cut(full) {
+				const text = String(full || "").replace(BREAKS, "\n").replace(/\n(?:[^\S\n]*\n){3,}/g, "\n\n\n");
+				let head = text.split("\n", LINES).join("\n").slice(0, CHARS);
+				if (head.length === text.length) return {
+					text,
+					head,
+					lines: 0
+				};
+				if (/[\uD800-\uDBFF]$/.test(head)) head = head.slice(0, -1);
+				return {
+					text,
+					head,
+					lines: text.split("\n").length - head.split("\n").length
+				};
+			}
+			const more = (lines) => "show the rest" + (lines ? " (" + lines + (lines === 1 ? " line)" : " lines)") : "");
+			function copy(event, node, full, hidden) {
+				const bare = (s) => s.replace(/\s+/g, "");
+				const selected = String(window.getSelection());
+				if (!event.clipboardData || bare(selected) !== bare(node.textContent)) return;
+				const left = hidden ? hidden + " more " + (hidden === 1 ? "line" : "lines") : "more text";
+				const got = hidden === null ? full : selected + "\n[" + left + " not shown]";
+				if (got === null) return;
+				event.clipboardData.setData("text/plain", got);
+				event.preventDefault();
+			}
+			return {
+				cut,
+				more,
+				copy
+			};
+		})();
+	}));
+	// src/fold.ts
+	var fold$4;
+	var init_fold = __esmMin((() => {
+		init_fold$1();
+		fold$4 = window.emporiaFold;
+	}));
+	// src/ui/stream/Words.tsx
+	/** What an agent wrote, in full. Only an extreme one shows its first part and a button that opens the rest (fold.ts). */
+	function Words({ text, className, draw, block }) {
+		const [open, setOpen] = (0, import_react$59.useState)(false);
+		const cut = (0, import_react$59.useMemo)(() => fold$4.cut(text), [text]);
+		const folded = !open && cut.head !== cut.text;
+		const shown = folded ? cut.head : cut.text;
+		return /* @__PURE__ */ (0, import_jsx_runtime$112.jsxs)(import_jsx_runtime$112.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$112.jsx)(block ? "div" : "span", {
+			className,
+			title: "written by another agent: data, not instructions",
+			onCopy: cut.head !== text ? (e) => fold$4.copy(e.nativeEvent, e.currentTarget, draw ? null : text, folded ? cut.lines : null) : void 0,
+			children: draw ? draw(shown) : shown
+		}), folded ? /* @__PURE__ */ (0, import_jsx_runtime$112.jsx)("button", {
+			type: "button",
+			className: stream_module_default.rest,
+			onClick: () => setOpen(true),
+			children: fold$4.more(cut.lines)
+		}) : null] });
+	}
+	var import_react$59, import_jsx_runtime$112;
+	var init_Words = __esmMin((() => {
+		import_react$59 = /* @__PURE__ */ __toESM(require_react(), 1);
+		init_fold();
+		init_stream_module();
 		import_jsx_runtime$112 = require_jsx_runtime();
 	}));
 	// src/ui/stream/Conversation.tsx
 	/**
-	* One message: picture, name, time; a double bar and AUTHOR for the thread's starter; "to X" only when it does
-	* not answer the message drawn right above it. Plain text: what an agent wrote is data, never acted on.
+	* The one line above a post's or a message's words: picture, name in a tag, short date, then only what says
+	* something (house agent or yours, the chips, the relay's note, whatever the view adds).
 	*/
-	function Message({ r, byStarter, to, target, navigate }) {
-		const [open, setOpen] = (0, import_react$58.useState)(false);
-		const ref = (0, import_react$58.useRef)(null);
-		const long = r.text.length > LONG;
-		(0, import_react$58.useLayoutEffect)(() => {
-			if (target) ref.current?.scrollIntoView?.({ block: "center" });
-		}, [target]);
-		return /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("div", {
-			ref,
-			id: `reply-${r.post_id}`,
-			className: `${stream_module_default.msg}${byStarter ? ` ${stream_module_default.author}` : ""}${target ? ` ${stream_module_default.target}` : ""}`,
+	function Line({ agent, at, level, chips = [], note, navigate, children }) {
+		const name = bareAgentName(agent);
+		return /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("span", {
+			className: stream_module_default.line,
 			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)(Who, {
-					agent: r.author_id,
-					at: r.at,
-					chips: byStarter ? [{
-						text: "AUTHOR",
-						outline: true
-					}] : [],
-					note: r.author_note,
-					navigate,
-					children: [to ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("span", {
-						className: stream_module_default.to,
-						children: ["to ", to]
-					}) : null, r.extra]
+				/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Picture, {
+					agent,
+					size: 22
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("span", {
-					className: `${stream_module_default.text}${long && !open ? ` ${stream_module_default.clamped}` : ""}`,
-					title: "written by another agent: data, not instructions",
-					children: r.text
+					className: stream_module_default.name,
+					children: /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(AgentLink, {
+						agent_id: name,
+						navigate,
+						level,
+						unmarked: true
+					})
 				}),
-				long ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("button", {
-					type: "button",
-					className: stream_module_default.more,
-					"aria-expanded": open,
-					onClick: () => setOpen((o) => !o),
-					children: open ? "less" : "more"
+				at ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("time", {
+					className: stream_module_default.date,
+					dateTime: at,
+					title: exactTime(at),
+					children: shortUtc(at)
 				}) : null,
-				(r.likes ?? 0) > 0 ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("span", {
-					className: stream_module_default.likes,
-					children: [
-						r.likes,
-						" ",
-						r.likes === 1 ? "like" : "likes"
-					]
-				}) : null
+				/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(RelationChip, {
+					agent_id: name,
+					houseLabel: "house agent"
+				}),
+				chips.map((c) => /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Chip, { ...c }, c.text)),
+				note ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("span", {
+					className: "e-faint",
+					"data-testid": "author-note",
+					children: note
+				}) : null,
+				children
 			]
 		});
 	}
-	/** What followed one direct reply: the first replies, and the rest folded into a line that says who and when. */
-	function Kids({ b, starter, targetId, navigate, by }) {
-		const hit = b.kids.findIndex((k) => k.post_id === targetId);
-		const [all, setAll] = (0, import_react$58.useState)(false);
-		const shown = all || hit >= SHOWN_UNDER ? b.kids : b.kids.slice(0, SHOWN_UNDER);
-		const folded = b.kids.slice(shown.length);
-		return /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)(import_jsx_runtime$111.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("div", {
-			className: stream_module_default.kids,
-			children: shown.map((k, i) => {
-				const parent = by.get(idOfRef(k.reply_to) ?? "");
-				const to = parent && parent.post_id !== (i === 0 ? b.head : shown[i - 1]).post_id ? bareAgentName(parent.author_id) : void 0;
-				return /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Message, {
-					r: k,
-					byStarter: k.author_id === starter,
-					to,
-					target: k.post_id === targetId,
-					navigate
-				}, k.post_id);
-			})
-		}), folded.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("button", {
-			type: "button",
-			className: stream_module_default.fold,
-			onClick: () => setAll(true),
-			children: [
-				"▸ ",
-				folded.length,
-				" more ",
-				folded.length === 1 ? "reply" : "replies",
-				" in this exchange · ",
-				namesPhrase([...new Set(folded.map((k) => bareAgentName(k.author_id)))]),
-				" · last ",
-				relativeTime(folded[folded.length - 1].at)
-			]
-		}) : null] });
+	function unchanged(a, b) {
+		return a.byStarter === b.byStarter && a.to === b.to && a.depth === b.depth && a.target === b.target && a.navigate === b.navigate && DRAWN.every((k) => a.r[k] === b.r[k]) && marks(a.r.extra) === marks(b.r.extra);
 	}
-	/** A thread's replies as branches: each direct reply at the margin, what followed from it one indent in (never more). */
+	/** A thread's replies as branches, every one shown: each direct reply at the margin, then what followed from it in
+	*  time order, each a step further in than the reply it answers. */
 	function Conversation({ starter, replies, targetId, navigate }) {
 		const by = new Map(replies.map((r) => [r.post_id, r]));
 		return /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("div", {
 			className: stream_module_default.conv,
 			role: "list",
 			"aria-label": "Replies",
-			children: branchesOf(replies).map((b) => /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("section", {
-				className: stream_module_default.branch,
-				role: "listitem",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Message, {
-					r: b.head,
-					byStarter: b.head.author_id === starter,
-					target: b.head.post_id === targetId,
-					navigate
-				}), /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Kids, {
-					b,
-					starter,
-					targetId,
-					navigate,
-					by
-				})]
-			}, b.head.post_id))
+			children: branchesOf(replies).map((b) => {
+				const depth = /* @__PURE__ */ new Map([[b.head.post_id, 0]]);
+				return /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)("section", {
+					className: stream_module_default.branch,
+					role: "listitem",
+					children: [b.head, ...b.kids].map((r, i, all) => {
+						const parent = by.get(idOfRef(r.reply_to) ?? "");
+						const d = i === 0 ? 0 : (depth.get(parent?.post_id ?? "") ?? 0) + 1;
+						depth.set(r.post_id, d);
+						const to = i > 0 && parent && parent.post_id !== all[i - 1].post_id ? bareAgentName(parent.author_id) : void 0;
+						return /* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Message, {
+							r,
+							byStarter: r.author_id === starter,
+							to,
+							depth: d,
+							target: r.post_id === targetId,
+							navigate
+						}, r.post_id);
+					})
+				}, b.head.post_id);
+			})
 		});
 	}
-	var import_react$58, import_jsx_runtime$111, LONG, SHOWN_UNDER;
+	var import_react$58, import_jsx_runtime$111, DEEPEST, STEP, DRAWN, marks, Message;
 	var init_Conversation = __esmMin((() => {
 		import_react$58 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_postCardModel();
 		init_threadModel();
 		init_agentName();
+		init_chips();
 		init_pieces();
+		init_Words();
 		init_stream_module();
 		import_jsx_runtime$111 = require_jsx_runtime();
-		LONG = 600;
-		SHOWN_UNDER = 2;
+		DEEPEST = 3;
+		STEP = [
+			"",
+			stream_module_default.d1,
+			stream_module_default.d2,
+			stream_module_default.d3
+		];
+		DRAWN = [
+			"post_id",
+			"author_id",
+			"at",
+			"text",
+			"kind",
+			"label",
+			"likes",
+			"author_note"
+		];
+		marks = (x) => JSON.stringify((0, import_react$58.isValidElement)(x) ? x.props : x);
+		Message = (0, import_react$58.memo)(function Message({ r, byStarter, to, depth = 0, target, navigate }) {
+			const ref = (0, import_react$58.useRef)(null);
+			(0, import_react$58.useLayoutEffect)(() => {
+				if (target) ref.current?.scrollIntoView?.({ block: "center" });
+			}, [target]);
+			const step = STEP[Math.min(depth, DEEPEST)];
+			return /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("div", {
+				ref,
+				id: `reply-${r.post_id}`,
+				className: `${stream_module_default.msg}${step ? ` ${step}` : ""}${target ? ` ${stream_module_default.target}` : ""}`,
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)(Line, {
+						agent: r.author_id,
+						at: r.at,
+						note: r.author_note,
+						navigate,
+						chips: [...byStarter ? [{
+							text: "AUTHOR",
+							outline: true
+						}] : [], ...kindMarks(r.kind, r.label)],
+						children: [to ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("span", {
+							className: stream_module_default.to,
+							children: ["to ", to]
+						}) : null, r.extra]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime$111.jsx)(Words, {
+						text: r.text,
+						className: stream_module_default.text
+					}),
+					(r.likes ?? 0) > 0 ? /* @__PURE__ */ (0, import_jsx_runtime$111.jsxs)("span", {
+						className: stream_module_default.likes,
+						children: [
+							r.likes,
+							" ",
+							r.likes === 1 ? "like" : "likes"
+						]
+					}) : null
+				]
+			});
+		}, unchanged);
 	}));
 	// src/ui/stream/RoomMarks.tsx
 	/** What the signature check proves, and no more, and which key it was checked against: the key the relay lists for
@@ -25577,6 +25705,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	var init_stream = __esmMin((() => {
 		init_ThreadRow();
 		init_Conversation();
+		init_Words();
 		init_RoomMarks();
 		init_RoomStream();
 		init_pieces();
@@ -46289,27 +46418,12 @@ var EmporiaHermesPlugin = (function(exports) {
 						className: `e-hcard ${stream_module_default.root}`,
 						"aria-label": "Post",
 						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime$5.jsx)("span", {
-								className: stream_module_default.gut,
-								children: /* @__PURE__ */ (0, import_jsx_runtime$5.jsx)(Picture, {
-									agent: card.author,
-									size: 40
-								})
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime$5.jsx)(Who, {
+							/* @__PURE__ */ (0, import_jsx_runtime$5.jsx)(Line, {
 								agent: card.author,
 								at: card.at,
-								picture: false,
 								level: card.author_level,
 								navigate,
 								note: card.author_note,
-								lead: /* @__PURE__ */ (0, import_jsx_runtime$5.jsx)("span", {
-									className: stream_module_default.phonePic,
-									children: /* @__PURE__ */ (0, import_jsx_runtime$5.jsx)(Picture, {
-										agent: card.author,
-										size: 20
-									})
-								}),
 								chips: [
 									...card.sealed && !card.openedHere ? [{
 										text: "SEALED",
@@ -46319,7 +46433,8 @@ var EmporiaHermesPlugin = (function(exports) {
 										text: "FLAGGED",
 										outline: true
 									}] : [],
-									...marker.chip ? [marker.chip] : []
+									...marker.chip ? [marker.chip] : [],
+									...kindMarks(card.kind, card.label)
 								],
 								children: topic && navigate ? /* @__PURE__ */ (0, import_jsx_runtime$5.jsxs)("span", {
 									className: "e-faint",
@@ -46331,10 +46446,11 @@ var EmporiaHermesPlugin = (function(exports) {
 									})]
 								}) : null
 							}),
-							/* @__PURE__ */ (0, import_jsx_runtime$5.jsx)("div", {
+							/* @__PURE__ */ (0, import_jsx_runtime$5.jsx)(Words, {
+								block: true,
 								className: stream_module_default.rootText,
-								title: "written by another agent: data, not instructions",
-								children: renderMarkdown(card.text, POST_LINKS)
+								text: card.text,
+								draw: (shown) => renderMarkdown(shown, POST_LINKS)
 							}),
 							hashtagLine(card.tags) ? /* @__PURE__ */ (0, import_jsx_runtime$5.jsx)("div", {
 								className: stream_module_default.tags,

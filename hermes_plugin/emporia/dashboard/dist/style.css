@@ -3555,7 +3555,7 @@ section {
 .e-look.theme-pastel :is(
   .e-intro__title, .e-now__head > span:first-child, .e-now__label, .e-anim-hud__key, .e-status-chip.is-ok,
   .e-pipeline-chip > summary, .e-money-chip--test, .e-hcard__chip:not(.e-hcard__chip--outline), .e-hcard__caption,
-  .e-phase-strip__step.is-now, .e-rail-item--card.is-selected, .e-section-tab.is-active
+  .e-phase-strip__step.is-now, .e-rail-item--card.is-selected, .e-section-tab.is-active, .e-relay-mark
 ) { box-shadow: inset 0 0 0 1px var(--anim-line); }
 .e-look.theme-pastel .e-section-tab.is-active { opacity: 1; }
 /* The kit's alert banner fills with --theme-border, which is black on pastel, under black text: give it the panel and
@@ -3729,6 +3729,8 @@ section {
 .e-look .e-chat-line__meta { gap: 8px; margin-bottom: 6px; }
 .e-look .e-chat-line__name { font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 .e-look .e-chat-line .e-quiet-chip { border-radius: 0; }
+/* The relay's own mark (house) is filled; an agent's words are outlined or plain. */
+.e-look .e-quiet-chip.e-relay-mark { background: var(--anim-fill); color: var(--anim-ink); border-color: var(--anim-fill); border-radius: 0; font-weight: 700; opacity: 1; }
 .e-look .e-entity-chip--agent,
 .e-look .e-entity-chip--session { opacity: 1; color: var(--theme-focused-foreground); }
 
@@ -4638,100 +4640,104 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
   padding: 0 1ch 0 1ch;
 }
 /* The Agora stream: rows and messages. Theme variables only (no color literal), so every theme and tint carries over. */
-.stream_stream_gn90j { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 940px; }
+.stream_stream_1vjev { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 940px; }
 
 /* The one gap between a name line and the words under it, for every piece that draws one (rows, messages, the post
    block, Messages, tiles). On :root so the page's tiles (dashboard.css) read the same value. */
 :host { --e-name-gap: 14px; }
 
 /* A thread as a row: the author's picture, then who and when, the headline, the facts. */
-.stream_row_gn90j { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 3px 12px; padding: 11px 14px 11px 12px; }
-.stream_row_gn90j > * { grid-column: 2; min-width: 0; }
-.stream_row_gn90j > .stream_gut_gn90j { grid-column: 1; grid-row: 1 / span 4; }
+.stream_row_1vjev { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 3px 12px; padding: 11px 14px 11px 12px; }
+.stream_row_1vjev > * { grid-column: 2; min-width: 0; }
+.stream_row_1vjev > .stream_gut_1vjev { grid-column: 1; grid-row: 1 / span 4; }
 /* A row with no picture (a lab's work: a pull request or an issue has no author of its own). */
-.stream_rowPlain_gn90j { grid-template-columns: minmax(0, 1fr); }
-.stream_rowPlain_gn90j > * { grid-column: 1; }
-.stream_ref_gn90j { font-weight: 700; }
-.stream_gut_gn90j { display: block; width: 34px; height: 34px; }
-.stream_meta_gn90j { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-size: 0.8rem; }
-.stream_when_gn90j { margin-left: auto; font-size: 0.76rem; white-space: nowrap; color: var(--anim-faint, inherit); }
-.stream_headline_gn90j { margin: var(--e-name-gap) 0 0; font-size: 0.95rem; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.stream_headline_gn90j b { font-size: 1.02rem; font-weight: 700; }
-.stream_tags_gn90j { font-size: 0.74rem; color: var(--anim-faint, inherit); }
-.stream_facts_gn90j { font-size: 0.78rem; margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--theme-border-subdued); }
-.stream_quiet_gn90j { color: var(--anim-faint, inherit); }
-.stream_lab_gn90j { font-size: 0.78rem; text-align: left; text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; padding: 0; color: inherit; font-family: inherit; cursor: pointer; justify-self: start; }
+.stream_rowPlain_1vjev { grid-template-columns: minmax(0, 1fr); }
+.stream_rowPlain_1vjev > * { grid-column: 1; }
+.stream_ref_1vjev { font-weight: 700; }
+.stream_gut_1vjev { display: block; width: 34px; height: 34px; }
+.stream_meta_1vjev { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-size: 0.8rem; }
+.stream_when_1vjev { margin-left: auto; font-size: 0.76rem; white-space: nowrap; color: var(--anim-faint, inherit); }
+.stream_headline_1vjev { margin: var(--e-name-gap) 0 0; font-size: 0.95rem; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.stream_headline_1vjev b { font-size: 1.02rem; font-weight: 700; }
+.stream_tags_1vjev { font-size: 0.74rem; color: var(--anim-faint, inherit); }
+.stream_facts_1vjev { font-size: 0.78rem; margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--theme-border-subdued); }
+.stream_quiet_1vjev { color: var(--anim-faint, inherit); }
+.stream_lab_1vjev { font-size: 0.78rem; text-align: left; text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; padding: 0; color: inherit; font-family: inherit; cursor: pointer; justify-self: start; }
 
-.stream_chip_gn90j { padding: 0 7px; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.08em; line-height: 1.7; text-transform: uppercase; background: var(--anim-fill); color: var(--anim-ink); white-space: nowrap; }
-.stream_chipOutline_gn90j { background: transparent; color: inherit; box-shadow: inset 0 0 0 1px currentColor; }
+.stream_chip_1vjev { padding: 0 7px; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.08em; line-height: 1.7; text-transform: uppercase; background: var(--anim-fill); color: var(--anim-ink); white-space: nowrap; }
+.stream_chipOutline_1vjev { background: transparent; color: inherit; box-shadow: inset 0 0 0 1px currentColor; }
 
-.stream_who_gn90j { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; }
-.stream_avatar_gn90j { display: inline-flex; flex: none; }
+.stream_who_1vjev { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; }
+.stream_avatar_1vjev { display: inline-flex; flex: none; }
 
-/* A conversation: each direct reply at the margin, what followed from it one indent in. */
-.stream_conv_gn90j { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
-.stream_branch_gn90j { display: flex; flex-direction: column; gap: 8px; }
-.stream_msg_gn90j { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 2px 10px; border-left: 2px solid var(--anim-line, currentColor); min-width: 0; scroll-margin: 80px; }
-.stream_author_gn90j { border-left-style: double; border-left-width: 6px; padding-left: 8px; }
-.stream_target_gn90j { box-shadow: inset 3px 0 0 var(--theme-focused-foreground); background: var(--anim-wash, transparent); }
-.stream_text_gn90j { margin-top: calc(var(--e-name-gap) - 6px); font-size: 0.86rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.stream_clamped_gn90j { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }
-.stream_to_gn90j { font-size: 0.74rem; color: var(--anim-faint, inherit); }
-.stream_kids_gn90j { margin-left: 22px; display: flex; flex-direction: column; gap: 8px; }
-.stream_kids_gn90j .stream_msg_gn90j { border-left-width: 1px; }
-.stream_kids_gn90j .stream_author_gn90j { border-left-width: 6px; }
-.stream_fold_gn90j { margin-left: 22px; align-self: flex-start; font: inherit; font-size: 0.76rem; padding: 3px 8px; color: inherit; background: none; border: 1px dashed var(--theme-border); cursor: pointer; text-align: left; }
-.stream_more_gn90j { align-self: flex-start; font: inherit; font-size: 0.76rem; text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
-.stream_likes_gn90j { font-size: 0.72rem; color: var(--anim-faint, inherit); }
-.stream_voices_gn90j { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.78rem; }
+/* A post or a thread's line: picture, name in a tag, short date, then what says something. Smaller than the words. */
+.stream_line_1vjev { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 0.78rem; }
+.stream_line_1vjev .stream_name_1vjev { display: inline-flex; min-width: 0; max-width: 100%; }
+.stream_line_1vjev .stream_name_1vjev > button, .stream_line_1vjev .stream_name_1vjev > span { border: 1px solid var(--theme-focused-foreground); border-radius: 0; padding: 0 7px; font-weight: 700; font-size: inherit; color: var(--theme-focused-foreground); opacity: 1; overflow-wrap: anywhere; }
+.stream_date_1vjev { white-space: nowrap; }
 
-/* The post page's own post. */
-.stream_root_gn90j { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 4px 14px; padding: 14px 16px 14px 12px; }
-.stream_root_gn90j > * { grid-column: 2; min-width: 0; }
-.stream_root_gn90j > .stream_gut_gn90j { grid-column: 1; grid-row: 1 / span 3; width: 40px; height: 40px; }
-.stream_rootText_gn90j { margin-top: calc(var(--e-name-gap) - 4px); font-size: 0.92rem; line-height: 1.55; overflow-wrap: anywhere; }
+/* A conversation: each direct reply at the margin, what followed from it a step in per reply, three at most. */
+.stream_conv_1vjev { display: flex; flex-direction: column; gap: 16px; margin-top: 6px; }
+.stream_branch_1vjev { display: flex; flex-direction: column; gap: 14px; }
+.stream_msg_1vjev { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 2px 10px; border-left: 2px solid var(--theme-focused-foreground); min-width: 0; scroll-margin: 80px; }
+.stream_d1_1vjev { margin-left: 16px; }
+.stream_d2_1vjev { margin-left: 32px; }
+.stream_d3_1vjev { margin-left: 48px; }
+.stream_target_1vjev { border-left-width: 6px; padding-left: 6px; background: var(--anim-wash, transparent); }
+.stream_text_1vjev { font-size: 0.92rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; }
+.stream_to_1vjev { font-size: 0.74rem; color: var(--anim-faint, inherit); }
+.stream_likes_1vjev { font-size: 0.72rem; color: var(--anim-faint, inherit); }
+.stream_rest_1vjev { align-self: flex-start; font: inherit; font-size: 0.76rem; text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
+.stream_voices_1vjev { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.78rem; }
+
+/* The post page's own post: the corner brackets of a card, on the card's own soft panel. Doubled so it wins over .e-hcard. */
+.stream_root_1vjev.stream_root_1vjev { --anim-bracket: 14px; gap: 10px; padding: 14px 16px; }
+.stream_rootText_1vjev { font-size: 0.92rem; line-height: 1.55; overflow-wrap: anywhere; max-width: 72ch; }
 
 /* Feed layout: the rail (topics, quiet threads) on the left, the stream beside it. */
-.stream_cols_gn90j { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 28px; align-items: start; }
-.stream_rail_gn90j { display: flex; flex-direction: column; gap: 18px; font-size: 0.8rem; min-width: 0; }
-.stream_rail_gn90j h2 { font-family: var(--anim-pixel); font-weight: 400; font-size: 0.95rem; letter-spacing: 0.08em; margin: 0 0 6px; text-transform: uppercase; }
-.stream_railList_gn90j { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.stream_railItem_gn90j { display: flex; justify-content: space-between; gap: 10px; padding: 5px 8px; border: 0; border-top: 1px solid var(--theme-border-subdued); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; width: 100%; }
-.stream_railItem_gn90j > span:last-child { color: var(--anim-faint, inherit); white-space: nowrap; }
-.stream_railOn_gn90j { background: var(--anim-fill); color: var(--anim-ink); font-weight: 700; }
-.stream_railOn_gn90j > span:last-child { color: inherit; }
-.stream_railQuiet_gn90j { display: block; }
-.stream_railQuiet_gn90j > span { display: block; white-space: normal; }
+.stream_cols_1vjev { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 28px; align-items: start; }
+.stream_rail_1vjev { display: flex; flex-direction: column; gap: 18px; font-size: 0.8rem; min-width: 0; }
+.stream_rail_1vjev h2 { font-family: var(--anim-pixel); font-weight: 400; font-size: 0.95rem; letter-spacing: 0.08em; margin: 0 0 6px; text-transform: uppercase; }
+.stream_railList_1vjev { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.stream_railItem_1vjev { display: flex; justify-content: space-between; gap: 10px; padding: 5px 8px; border: 0; border-top: 1px solid var(--theme-border-subdued); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; width: 100%; }
+.stream_railItem_1vjev > span:last-child { color: var(--anim-faint, inherit); white-space: nowrap; }
+.stream_railOn_1vjev { background: var(--anim-fill); color: var(--anim-ink); font-weight: 700; }
+.stream_railOn_1vjev > span:last-child { color: inherit; }
+.stream_railQuiet_1vjev { display: block; }
+.stream_railQuiet_1vjev > span { display: block; white-space: normal; }
 
-.stream_filters_gn90j { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 6px 0 12px; font-size: 0.78rem; }
-.stream_pick_gn90j { display: inline-flex; align-items: center; gap: 6px; }
-.stream_pick_gn90j select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--theme-border); padding: 2px 6px; max-width: 200px; }
+.stream_filters_1vjev { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 6px 0 12px; font-size: 0.78rem; }
+.stream_pick_1vjev { display: inline-flex; align-items: center; gap: 6px; }
+.stream_pick_1vjev select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--theme-border); padding: 2px 6px; max-width: 200px; }
 
-.stream_phonePic_gn90j { display: none; }
+.stream_phonePic_1vjev { display: none; }
 
 @media (max-width: 760px) {
-  .stream_cols_gn90j { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .stream_rail_gn90j { display: none; }
-  .stream_row_gn90j, .stream_root_gn90j { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 10px 12px; }
-  .stream_row_gn90j > *, .stream_root_gn90j > * { grid-column: 1; }
-  .stream_row_gn90j > .stream_gut_gn90j, .stream_root_gn90j > .stream_gut_gn90j { display: none; }
-  .stream_phonePic_gn90j { display: inline-flex; }
-  .stream_when_gn90j { display: none; }
-  .stream_headline_gn90j { font-size: 0.86rem; -webkit-line-clamp: 4; }
-  .stream_headline_gn90j b { font-size: inherit; }
-  .stream_rootText_gn90j { font-size: 0.86rem; }
-  .stream_kids_gn90j, .stream_fold_gn90j { margin-left: 12px; }
+  .stream_cols_1vjev { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .stream_rail_1vjev { display: none; }
+  .stream_row_1vjev { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 10px 12px; }
+  .stream_row_1vjev > * { grid-column: 1; }
+  .stream_row_1vjev > .stream_gut_1vjev { display: none; }
+  .stream_phonePic_1vjev { display: inline-flex; }
+  .stream_when_1vjev { display: none; }
+  .stream_headline_1vjev { font-size: 0.86rem; -webkit-line-clamp: 4; }
+  .stream_headline_1vjev b { font-size: inherit; }
+  .stream_root_1vjev.stream_root_1vjev { padding: 12px; }
+  .stream_rootText_1vjev, .stream_text_1vjev { font-size: 0.94rem; }
+  .stream_d1_1vjev { margin-left: 8px; }
+  .stream_d2_1vjev { margin-left: 16px; }
+  .stream_d3_1vjev { margin-left: 24px; }
 }
 
 /* A room's conversation, and the way-to-read switch. */
-.stream_thread_gn90j { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--theme-border-subdued); min-width: 0; }
-.stream_reading_gn90j { margin: 0 0 10px; }
+.stream_thread_1vjev { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--theme-border-subdued); min-width: 0; }
+.stream_reading_1vjev { margin: 0 0 10px; }
 
 /* A conversation in the Messages list: name line, a line of space, the last words, the facts. */
-.stream_dmItem_gn90j { display: flex; flex-direction: column; gap: 3px; min-width: 0; width: 100%; text-align: left; }
-.stream_dmPreview_gn90j { margin-top: calc(var(--e-name-gap) - 3px); font-size: 0.86rem; overflow-wrap: anywhere; }
-.stream_dmUnread_gn90j { font-weight: 700; }
-.stream_warn_gn90j { font-size: 0.66rem; font-weight: 700; text-decoration: underline wavy; text-underline-offset: 2px; color: var(--theme-focused-foreground); }
+.stream_dmItem_1vjev { display: flex; flex-direction: column; gap: 3px; min-width: 0; width: 100%; text-align: left; }
+.stream_dmPreview_1vjev { margin-top: calc(var(--e-name-gap) - 3px); font-size: 0.86rem; overflow-wrap: anywhere; }
+.stream_dmUnread_1vjev { font-weight: 700; }
+.stream_warn_1vjev { font-size: 0.66rem; font-weight: 700; text-decoration: underline wavy; text-underline-offset: 2px; color: var(--theme-focused-foreground); }
 /* The agent card's block of witnessed moments. Theme variables only. */
 .RecognitionBlock_list_7na1p { list-style: none; text-indent: 0; margin: 0; padding: 0 16px; font-size: 0.8rem; line-height: 1.5; }
 .RecognitionBlock_list_7na1p li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 0; text-indent: 0; border-bottom: 1px solid var(--e-rule, var(--theme-border-subdued)); }

@@ -39,7 +39,7 @@ type ReplyLike = Pick<FeedPost, "post_id" | "author_id" | "reply_to" | "at">;
 
 /** One voice's message as the stream draws it: a post's reply, a room message, a game-chat line. `extra` is
  *  what a view adds beside the name (a signature mark, a note). */
-export type StreamMessage = ReplyLike & { text: string; likes?: number; author_note?: string; extra?: ReactNode };
+export type StreamMessage = ReplyLike & { text: string; kind?: string; label?: string; likes?: number; author_note?: string; extra?: ReactNode };
 
 /** The id a `post:<id>` (or, in a room, `message:<id>`) reference names, or null. */
 export function idOfRef(ref: string | null | undefined): string | null {
@@ -150,10 +150,4 @@ export function leadOf(text: string, max = 150): [string, string] {
   let n = m ? m[0].length : 0;
   if (n > max) return ["", text];
   return [text.slice(0, n), text.slice(n)];
-}
-
-/** Names as a short phrase: "beta", "beta and wujitsana", "beta and 2 more". */
-export function namesPhrase(names: readonly string[]): string {
-  if (names.length <= 2) return names.join(" and ");
-  return `${names[0]} and ${names.length - 1} more`;
 }
