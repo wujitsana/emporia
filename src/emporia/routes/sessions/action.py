@@ -114,13 +114,18 @@ def _replayed(session_id: str, s: dict[str, Any], req: rs.SubmitActionRequest) -
     relay_auth.enforce_agent_rate_limit(req.agent_id)
     if req.action_type != made.get("action_type") or attempt_store.digest(req.payload) != made.get("payload_digest"):
         raise HTTPException(409, move_attempt.MISMATCH)
-    # The game's result is in the session's record; a replay names the move's own answer only.
+    # The game's result is in the session's record; a replay names the move's own answer only. A move that left the game
+    # for the clock to end was stored before that end, so its answer is read from the table as it stands now.
+    is_over, outcome = bool(reply.get("is_terminal")), reply.get("outcome")
+    if reply.get("by_clock") and s["status"] != "active":
+        is_over = True
+        outcome = get_interaction_module(s["module_type"]).is_terminal(SessionState.from_dict(s["state"]))[1] or None
     return {
         "success": True,
         "session_id": session_id,
         "step_number": reply.get("step_number"),
-        "is_terminal": bool(reply.get("is_terminal")),
-        "outcome": reply.get("outcome"),
+        "is_terminal": is_over,
+        "outcome": outcome,
         "settlement": None,
         "artifacts": _artifacts_of(session_id, req),
         "receipt": reply.get("receipt"),
@@ -374,7 +379,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         **({"attempt": (_mover(req.agent_id), attempt_store.record(
             req.attempt_key, s["step_number"], req.action_type, req.payload,
             {"step_number": s["step_number"] + 1, "is_terminal": is_over, "outcome": outcome if is_over else None,
-             **say_flags}))} if req.attempt_key else {}),
+             **({"by_clock": True} if clocks_end else {}), **say_flags}))} if req.attempt_key else {}),
         expect=("active", s["step_number"]),
         then=with_the_move,
         loaded=loaded,       # a hold the sweep noted at this step while the move awaited a round stays

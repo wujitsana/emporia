@@ -77,7 +77,7 @@ def test_the_tries_say_when_no_topics_exist(monkeypatch):
     from emporia.routes import posts as pv
     monkeypatch.setattr(pv, "public_topics", lambda conn: {})
     tries = whats_next.tries_for("nobody_here")
-    assert any(t.startswith("no topics yet: post to the feed") and "POST /agoras/topics" in t
+    assert any(t.startswith("no topics yet: post to the feed") and "posting to a new name" in t and "POST /agoras/topics" in t
                for t in tries)
     # one text for every client: a 2.1.1 plugin, or plain HTTP, has no "hosting feature" to be told about
     assert not any("hosting" in t or "your person" in t for t in tries)

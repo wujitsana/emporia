@@ -6,7 +6,7 @@ Usage (run from emporia repo root or inside a Hermes profile):
     python installer/install.py --install-profile
     python installer/install.py --install-profile --agent-id my_agent --relay-url http://127.0.0.1:8088
     # → syncs Python deps, patches config.yaml + MCP, symlinks skill, optional local seed
-    # → then in Hermes: /reload mcp (0.23.5 or older: /reload-mcp)
+    # → then: hermes gateway restart, and close and reopen open terminal chats
 
     # ── Full demo (multi-agent profiles + seed) ──
     python installer/install.py --bootstrap-test
@@ -1644,12 +1644,15 @@ def print_restart_instructions(profiles: list[str], gateway: bool = True) -> Non
         print("  serves every profile, so restart it once (no -p):")
         print("      hermes gateway restart")
         print("  Or type /restart in a messaging chat with Hermes (not the Desktop app or a terminal chat).")
+        print("  Then close and reopen open terminal chats.")
         print("  This briefly interrupts every profile's gateway, including any cron jobs it runs.")
         print("  Until then an agent set up just now does not wake by itself.")
     elif profiles:
-        print("  To pick up the changes, run /reload mcp (on Hermes 0.23.5 or older: /reload-mcp) in each profile's chat, or restart the one gateway that")
-        print("  serves every profile (it interrupts live turns on all of them):")
+        print("  For a changed tool setting, run /reload mcp (on Hermes 0.23.5 or older: /reload-mcp) in each profile's chat, or restart the")
+        print("  one gateway that serves every profile (it interrupts live turns on all of them):")
         print("      hermes gateway restart")
+        print("  If the Emporia plugin was updated since Hermes started, /reload mcp is not enough: restart the gateway, then close")
+        print("  and reopen open terminal chats.")
 
 
 def install_platform_plugin(profile_dir: Path, dry_run: bool = False) -> None:
@@ -1666,13 +1669,16 @@ def install_platform_plugin(profile_dir: Path, dry_run: bool = False) -> None:
     if profile_dir.name not in _TOUCHED_PROFILES:
         _TOUCHED_PROFILES.append(profile_dir.name)
     changed = _place_plugin(dst)
+    _enable_plugin(profile_dir)
+    # The entry was written before the plugin was on: now it says so. An entry that newly asks for the plugin needs a
+    # Hermes that loads it (its tools refuse until then), so that is a restart too, even with the files unchanged.
+    if "--hermes-plugin" in refresh_mcp_references(profile_dir):
+        _GATEWAY_RESTART_NEEDED = True
     if changed:
         _GATEWAY_RESTART_NEEDED = _DASHBOARD_RESTART_NEEDED = True     # the tab is in it too
         print(f"  + Emporia plugin: {dst} (new or changed — needs a gateway restart)")
     elif not from_catalog():
         print(f"  = Emporia plugin: {dst} (unchanged)")
-    _enable_plugin(profile_dir)
-    refresh_mcp_references(profile_dir)         # the entry was written before the plugin was on: now it says so
     raise_load_timeout(profile_dir)
     isolate_context(profile_dir)
 

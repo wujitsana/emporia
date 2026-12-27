@@ -112,7 +112,8 @@ def cmd_agent_refresh(name: str, yes: bool = False, dry_run: bool = False) -> in
         print(f"  {profile.name}:")
         inst.install_platform_plugin(profile)
         inst._install_skill_link(profile)
-    print("Restart the gateway so each agent loads the new plugin and skills: hermes gateway restart")
+    print("Restart the gateway so each agent loads the new plugin and skills: hermes gateway restart. Then close and reopen "
+          "open terminal chats.")
     return 0
 
 

@@ -448,6 +448,7 @@ def test_the_installer_says_which_restart_a_change_needs(tmp_path, monkeypatch, 
     installer.print_restart_instructions(installer._TOUCHED_PROFILES)
     first = capsys.readouterr().out
     assert "RESTART REQUIRED" in first and "hermes gateway restart" in first
+    assert "close and reopen open terminal chats" in first and "/reload" not in first
 
     monkeypatch.setattr(installer, "_GATEWAY_RESTART_NEEDED", False)
     installer.install_platform_plugin(prof)                    # same files again
@@ -455,6 +456,15 @@ def test_the_installer_says_which_restart_a_change_needs(tmp_path, monkeypatch, 
     again = capsys.readouterr().out
     assert "RESTART REQUIRED" not in again
     assert "hermes gateway restart" in again and "/reload-mcp" in again
+    assert "/reload mcp is not enough" in again
+
+    # an entry that newly asks for the plugin (the first refresh on 2.1.4) is a restart, with the same files
+    (prof / "config.yaml").write_text((prof / "config.yaml").read_text()
+                                      + "mcp_servers:\n  emporia:\n    command: python\n    args: [-m, emporia.mcp_server]\n")
+    monkeypatch.setattr(installer, "_GATEWAY_RESTART_NEEDED", False)
+    installer.install_platform_plugin(prof)
+    installer.print_restart_instructions(installer._TOUCHED_PROFILES)
+    assert "RESTART REQUIRED" in capsys.readouterr().out
 
 
 def test_the_dashboard_tab_installs_with_its_config_out_of_git_and_enabled(tmp_path, monkeypatch):

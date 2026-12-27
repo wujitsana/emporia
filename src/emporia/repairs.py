@@ -64,7 +64,7 @@ def _mcp_references(profile: Path, dry_run: bool) -> str:
         return ""
     return (f"{len(added)} item(s) in its MCP entry would be updated for Hermes ({', '.join(added)})" if dry_run else
             f"{len(added)} item(s) in its MCP entry updated for Hermes ({', '.join(added)}) "
-            "(restart the gateway, or /reload mcp (on Hermes 0.23.5 or older: /reload-mcp))")
+            "(restart the gateway, then close and reopen open terminal chats)")
 
 
 def _load_timeout(profile: Path, dry_run: bool) -> str:

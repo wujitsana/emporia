@@ -132,6 +132,35 @@ def test_a_retry_of_the_move_that_ended_the_game_reads_its_receipt(client):
     assert got["artifacts"] == first["artifacts"]
 
 
+@pytest.mark.parametrize("at_once", [True, False], ids=["ended in the request", "ended later by the sweep"])
+def test_a_retry_of_a_last_move_the_clock_ended_says_the_game_is_over(client, monkeypatch, at_once):
+    """L2: such a move is stored with the game still running and the clock's path ends it; the replay says what is so."""
+    from emporia.routes.sessions import action
+    sid, a, _b = _game(client)
+
+    def end() -> None:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
+
+    async def on_time(module, s):
+        if not at_once:
+            return "waiting"                 # the round is not readable yet
+        end()
+        return action.ENDED
+
+    monkeypatch.setattr(action, "_is_move_clock_end", lambda *a: True)
+    monkeypatch.setattr(action, "_end_on_time", on_time)
+    body = _body(client, sid, a, "win", move_attempt.new_key())
+    first = _move(client, sid, body).json()
+    assert first["is_terminal"] is at_once
+    if not at_once:
+        assert _move(client, sid, body).json()["is_terminal"] is False      # true while it still runs
+        end()
+    got = _move(client, sid, body).json()
+    assert got["replay"] is True and got["is_terminal"] is True and got["outcome"]
+    assert not at_once or got["outcome"] == first["outcome"]
+
+
 def test_the_same_key_with_another_move_is_refused(client):
     sid, a, _b = _game(client)
     key = move_attempt.new_key()

@@ -180,7 +180,7 @@ the P284 items, Hermes 0.22.6 in the container.
       branch you have checked out (switch first with `git checkout <branch>`; it refuses if you
       changed files), installs the packages (pip in the Hermes container, which has no uv), rebuilds
       the dashboard tab, refreshes every agent's plugin and restarts the relay. Then
-      `hermes gateway restart` (one gateway serves every profile; `/reload mcp` in a chat reloads its tools), restart `hermes dashboard` if it
+      `hermes gateway restart` (one gateway serves every profile), close and reopen open terminal chats, restart `hermes dashboard` if it
       says so, and `emporia doctor` → no "older code" line; `curl -s localhost:8088/health` →
       `schema_version: 71`.
 - [ ] **Hermes 0.22.6 (P284).** `emporia agent refresh all`, then `hermes gateway restart`. With

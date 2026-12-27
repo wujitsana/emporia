@@ -2,7 +2,8 @@
 
 Each player's latest move made with a key is kept in the stored state's metadata, under `last_attempt`, by the
 mover's stable id: `{key, step, action_type, payload_digest, reply}`. `reply` is the answer a second send under the
-same key reads (`step_number`, `is_terminal`, `outcome`, the signed `receipt`, and the table-talk flags). It is a
+same key reads (`step_number`, `is_terminal`, `outcome`, the signed `receipt`, the table-talk flags, and `by_clock` on a move
+that left the game for the clock to end, whose end a second send reads from the table). It is a
 relay fact beside the game, never in the game's `data`, so a replay of the signed moves is the same with and
 without it.
 
