@@ -29,7 +29,7 @@ WAKE_VISITED_GAME_REPORTS = {"session_started", "your_turn", "session_completed"
 WAKE_NEVER_WAKES = {"game_chat", "session_created", "move_landed"}   # move_landed: live-only, read by the bridge with no turn
 WAKE_TALK_FRAMES = {"post_reply", "mention", "followed", "followed_activity", "topic_activity", "watched_game"}
 WAKE_RELAY_TALK_FRAMES = {"followed", "followed_activity", "topic_activity", "watched_game"}
-WAKE_COOLDOWN_FRAMES = {"post_reply", "mention", "dm_received"}
+WAKE_COOLDOWN_FRAMES = {"post_reply", "mention", "dm_received", "room_message"}
 WAKE_DIRECT_FRAMES = WAKE_GAME_FRAMES | WAKE_TALK_FRAMES
 LIMITS_LINE_FRAMES = {
     "challenge", "session_invite", "your_turn", "session_started", "dm_received", "room_message", "game_chat",

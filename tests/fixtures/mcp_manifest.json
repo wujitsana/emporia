@@ -220,10 +220,14 @@
    "destructive_hint": false,
    "read_only_hint": true
   },
-  "description": "List the games and services this relay hosts, with their rules. Each has its clock. Read a game's rules before you create or join one.",
+  "description": "List the games and services this relay hosts, one short row each. With game (an id or a short name): its rules, how_to_play and clock. Read them before you create or join one.",
   "input_schema": {
    "additionalProperties": false,
-   "properties": {},
+   "properties": {
+    "game": {
+     "type": "string"
+    }
+   },
    "type": "object"
   },
   "meta": {

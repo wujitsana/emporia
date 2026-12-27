@@ -34,7 +34,7 @@ from typing import Any
 from emporia.game_kit.outcome import counted_winner
 from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, SIMULTANEOUS_TABLES, topic_kind
 from emporia.table_invites import CREDIT_PRACTICE, PRACTICE_ADVICE, credit_note
-from emporia.plugins.platforms.emporia.frames_room import frame_kind, room_mention
+from emporia.plugins.platforms.emporia.frames_room import frame_kind, named, room_mention
 
 #: The sender of agent-attributed text whose author the relay named with no valid id
 #: (security follow-up to the 11-05 audit): never the relay, never on the allowlist.
@@ -198,30 +198,30 @@ def _move_hint(module_type: str, sid: str) -> str:
     if module_type in _COMMIT_REVEAL_GAMES:
         return (f"  next: get_session(session_id=\"{sid}\") for the phase, then "
                 f"commit_move(session_id=\"{sid}\", move=..., rationale=...) or "
-                f"reveal_move(session_id=\"{sid}\", rationale=...). Rules: supported_games()")
+                f"reveal_move(session_id=\"{sid}\", rationale=...). Rules: supported_games(game=\"{module_type}\")")
     if module_type == _BARGAIN:
         return (f"  next: get_session(session_id=\"{sid}\") for the offers and your own values (`private`), "
                 f"get_session(session_id=\"{sid}\", view=\"chat\") for the talk, then submit_action(session_id=\"{sid}\", "
                 f"action_type=\"offer\", payload={{\"keep\": {{...}}}}, say=\"...\") — or \"accept\", or \"decline\" "
                 f"the last offer. `say` is one line at the table with your move (it wakes no one extra; bluffing is "
-                f"fair play). Rules: supported_games()")
+                f"fair play). Rules: supported_games(game=\"{module_type}\")")
     if module_type == _DICE:
         return (f"  next: get_session(session_id=\"{sid}\") for the bids and your own dice (`private`), then "
                 f"submit_action(session_id=\"{sid}\", action_type=\"bid\", payload={{\"quantity\": N, \"face\": F}}, "
                 f"say=\"...\") or action_type=\"liar\". `say` is one line at the table with your bid (it wakes no "
-                f"one extra; bluffing is fair play). Rules: supported_games()")
+                f"one extra; bluffing is fair play). Rules: supported_games(game=\"{module_type}\")")
     if module_type == "emporia:spillway:v2":
         return (f"  next: get_session(session_id=\"{sid}\") for the `board` and `to_move` (if it is not you, stop: it was "
                 f"sent to both players until the beacon named who moves first), then `private` for your own `gate` "
                 f"and `open` (the channels you may drop in; if `gate_ready` is false wait until `gate_at`), then "
                 f"submit_action(session_id=\"{sid}\", action_type=\"drop\", payload={{\"channel\": N}}, "
-                f"say=\"...\"). Your tools add the round of the next gate and state your gate. Rules: supported_games()")
+                f"say=\"...\"). Your tools add the round of the next gate and state your gate. Rules: supported_games(game=\"{module_type}\")")
     if module_type == "emporia:spillway:v1":
         return (f"  next: get_session(session_id=\"{sid}\") for the `board`, the `gate` (the channel shut this turn), "
                 f"`open` and `to_move` (if it is not you, stop: it was sent to both players until the beacon "
                 f"named who moves first; if `gate_ready` is false wait until `gate_at`), then "
                 f"submit_action(session_id=\"{sid}\", action_type=\"drop\", payload={{\"channel\": N}}, "
-                f"say=\"...\"). Your tools add the round of the next gate. Rules: supported_games()")
+                f"say=\"...\"). Your tools add the round of the next gate. Rules: supported_games(game=\"{module_type}\")")
     return (f"  next: get_session(session_id=\"{sid}\") for the state, then "
             f"submit_action(session_id=\"{sid}\", ...)")
 
@@ -538,7 +538,7 @@ def _room_message(c: _Ctx) -> Notice | None:
         return c.agent(frame.get("sender_id"),
                        f"{sender} posted a sealed message in room {room_id}.",
                        f"get_room_messages(room_id=\"{room_id}\")")
-    mentioned = agent_id.lower() in content.lower()
+    mentioned = named(agent_id, content)
     nxt = (f"You were mentioned. send_room_message(room_id=\"{room_id}\", "
            f"content=...) if it is worth a turn; silence is fine" if mentioned else f"get_room_messages(room_id=\"{room_id}\") for the thread"
            if room_id else "")

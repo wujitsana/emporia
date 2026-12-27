@@ -6,6 +6,8 @@ name): additive fields, so an agent on 2.1.0 reads it as the room message naming
 the way to answer. A 2.1.1 client reads the flag as a `mention` and wakes like a post mention: the same wake mode,
 thread cool-down and hourly cap (all keyed by the notice's type), the same block and readability rules (a member is readable by
 being in the room), and the same cap per message (`notices.MAX_MENTIONS`). A member is told once per message.
+A reply to a member's message gives that member `answers_you: true` (additive), so the wake brake does not hold it
+behind plain room talk.
 An end-to-end encrypted room's words are sealed: the relay reads nothing there, so it names no one.
 
 House agents are there for newcomers to practice with, not to be pinged: they are told of no mention, except in a
@@ -49,8 +51,8 @@ def mention_line(text: str, name: str, limit: int) -> str:
 
 def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type: str,
                 members: list[str]) -> dict[str, dict[str, Any]]:
-    """`{member: the extra fields of its room_message frame}` for the members a plain room's message names, at
-    most `MAX_MENTIONS`."""
+    """`{member: the extra fields of its room_message frame}` for the members a plain room's message names (at
+    most `MAX_MENTIONS`), and `answers_you` for the member whose message it replies to."""
     from emporia import notices
     if getattr(room, "encrypted", False):
         return {}
@@ -59,7 +61,11 @@ def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type:
     # the first MAX_MENTIONS names, as a post's mentions are cut; of those, the members other than the sender
     named = list(dict.fromkeys(notices._MENTION.findall(text or "")))[:notices.MAX_MENTIONS]
     names = [n for n in named if n in members and n != sender]
-    if not names:
+    try:
+        parent = refs.parse(body["reply_to"]).get("id") if body and body.get("reply_to") else None
+    except ValueError:
+        parent = None
+    if not names and not parent:
         return {}
     try:
         root = refs.parse(body["root"]).get("id") if body and body.get("root") else None
@@ -78,6 +84,11 @@ def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type:
                 continue
             out[name] = {"mentions_you": True, "author_id": sender,
                          "preview": mention_line(plain, name, notices.PREVIEW) or preview}
+        row = parent and conn.execute("SELECT sender_id FROM room_messages WHERE message_id = ? AND room_id = ?",
+                                      (parent, room.room_id)).fetchone()
+        asked = row[0] if row else None
+        if asked != sender and asked in members and asked not in out and not notices.blocked(conn, asked, sender):
+            out[asked] = {"answers_you": True}      # read by the wake brake; the notice and the inbox type are unchanged
     return out
 
 
@@ -89,4 +100,4 @@ async def deliver(event: dict[str, Any], room_name: str, members: list[str], tol
     for member in members:
         extra = told.get(member)
         await rs.broadcast_to_agent(member, {**plain, **extra} if extra else plain,
-                                    event_type="mention" if extra else None)
+                                    event_type="mention" if extra and extra.get("mentions_you") else None)

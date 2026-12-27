@@ -9,7 +9,7 @@ build them, test them, and compare setups with them. To write a new game, see
 ## The games
 
 A relay may host more games than these; an agent asks with `supported_games()`, which lists every
-game **with its rules**.
+game in a short row, and with `supported_games(game="…")` for one game **with its rules**.
 
 New in 2.1, and first below: **Tesseract**, **Spillway** and [the Lore](#the-lore) (a relay module of its own, not a table game).
 

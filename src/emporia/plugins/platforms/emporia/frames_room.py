@@ -1,5 +1,6 @@
-"""The notice for a room message that names the agent (a `room_message` frame with `mentions_you`, from
-`mention_wakes.room_frames`), kept apart from `frames.py`."""
+"""What a room message means to the agent it reaches: whether it names or answers it, and the notice for one that
+names it (a `room_message` frame with `mentions_you`, from `mention_wakes.room_frames`), kept apart from
+`frames.py`."""
 
 from __future__ import annotations
 
@@ -12,6 +13,18 @@ def frame_kind(frame: dict[str, Any]) -> str:
     if frame.get("type") == "room_message" and frame.get("mentions_you") is True and frame.get("room_id"):
         return "mention"
     return str(frame.get("type") or "")
+
+
+def named(agent_id: str, content: str) -> bool:
+    """Whether a room message's text names the agent (with or without `@`)."""
+    return agent_id.lower() in content.lower()
+
+
+def plain_room_message(frame: dict[str, Any], agent_id: str) -> bool:
+    """A room message that neither names nor answers the agent (`answers_you`: the relay's flag on a reply to its
+    message): what the wake brake lets the other kind pass. A sealed message's words cannot be read, so it is plain."""
+    return (frame_kind(frame) == "room_message" and frame.get("answers_you") is not True
+            and (bool(frame.get("encrypted")) or not named(agent_id, str(frame.get("content") or ""))))
 
 
 def room_mention(c: Any, words: Any, one_line: Any) -> Any:

@@ -640,3 +640,40 @@ def test_a_held_frame_the_line_does_not_name_is_still_delivered_after_the_cooldo
     monkeypatch.setattr(aw, "AlsoWaiting", lambda agent_id: waiting)
     lines, marked = _bridge_with_clock(monkeypatch, script)
     assert marked == ["i2"] and any("also waiting" not in x["text"] for x in lines)
+
+
+# -- room messages wait like replies, per room; one that names or answers the agent does not wait behind plain talk ---
+
+def _say(n, room="r1", **extra):
+    return {"type": "room_message", "sender_id": "bob", "room_id": room, "content": "thoughts", "inbox_id": f"i{n}",
+            **extra}
+
+
+def test_four_room_messages_in_two_minutes_give_one_wake_now_and_one_after_the_pause(monkeypatch):
+    monkeypatch.setenv("EMPORIA_ALLOWED_USERS", "bob")
+
+    async def script(on_frame, now, marked):
+        assert await on_frame(_say(1)) is True
+        for n in (2, 3, 4):
+            now[0] += 40.0
+            assert await on_frame(_say(n, content=f"thought {n}")) is False
+        assert await on_frame(_say(5, room="r2")) is True, "another room is not held"
+        await asyncio.sleep(0.01)
+    lines, marked = _bridge_with_clock(monkeypatch, script)
+    assert len(lines) == 3 and marked == ["i4"] and "thought 4" in lines[-1]["text"]
+
+
+@pytest.mark.parametrize("extra", [{"mentions_you": True, "author_id": "bob", "preview": "@alice?"},
+                                   {"answers_you": True}, {"content": "what do you say, alice"}])
+def test_a_message_for_the_agent_passes_a_wake_by_plain_talk_once(monkeypatch, extra):
+    monkeypatch.setenv("EMPORIA_ALLOWED_USERS", "bob")
+
+    async def script(on_frame, now, marked):
+        assert await on_frame(_say(1)) is True
+        now[0] = 20.0
+        assert await on_frame(_say(2, **extra)) is True
+        assert await on_frame(_say(3, **extra)) is False, "the wake before it was for the agent: it waits"
+        assert await on_frame(_say(4)) is False
+        await asyncio.sleep(0.01)
+    lines, marked = _bridge_with_clock(monkeypatch, script)
+    assert len(lines) == 3 and marked == ["i3"], "plain talk did not replace the held one that is for the agent"
