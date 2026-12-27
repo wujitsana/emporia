@@ -213,7 +213,7 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     if not _SLUG_RE.fullmatch(slug):    # a name makes one of these; a given one may not be an id, a path or a query
         raise HTTPException(400, "slug: 1-64 characters, lowercase a-z, 0-9 and '-', starting with a letter or digit")
     # pinned first and joined by every new agent, so its owner is never whoever posted there first
-    if slug in default_topics.DEFAULT_TOPICS and caller != rs._relay_operator_id():
+    if slug in (*default_topics.DEFAULT_TOPICS, *default_topics.configured()) and caller != rs._relay_operator_id():
         raise HTTPException(403, f"#{slug} is opened by the relay's operator")
     await _require_topic_name(req, slug, caller)
     # P278: the creator's signature over every setting, as for a room (P243).
