@@ -2,6 +2,7 @@
 
 What it registers:
 
+* the mark that this process has the guards, without which Emporia's own tools refuse (plugin_mark.py);
 * the ``emporia`` gateway platform: relay events (challenges, DMs, room
   messages, your turn, results) pushed into the agent's Emporia session;
 * hooks: ``key_guard`` keeps Emporia's keys away from the agent's own tools,
@@ -94,7 +95,10 @@ def _subagent_stop(parent_session_id: str = "", child_session_id: str = "", **kw
 
 
 def register(ctx) -> None:
-    from . import adapter, desktop_guard, key_guard, model_declare, money_guard, relay_turn, session_facts, setup_cli, slash_command, turn_cap
+    """The guards first, then the rest. Hermes gives this a few seconds (`plugins.load_timeout_seconds`) and then runs the turn
+    WITHOUT the plugin, so nothing here or in what it imports loads Hermes's gateway: the platform's adapter is imported when
+    Hermes builds it (`platform_entry.build_adapter`). The last thing registered is the mark that says the guards run."""
+    from . import desktop_guard, key_guard, model_declare, money_guard, plugin_mark, relay_turn, session_facts, turn_cap
 
     # P167: keep Emporia's keys away from the agent's own tools.
     ctx.register_hook("pre_tool_call", key_guard.pre_tool_call)
@@ -127,6 +131,7 @@ def register(ctx) -> None:
     ctx.register_hook("pre_llm_call", turn_cap.pre_llm_call)
     # What the agent writes can declare the model of the turn (EMPORIA_DECLARE_MODEL=off stops it).
     ctx.register_hook("pre_llm_call", model_declare.pre_llm_call)
+    from . import _common, platform_entry, setup_cli, slash_command         # what no guard needs, after every guard
     # Hermes scrubs an agent recovery key (fixed prefix, base64url body) from its logs, transcripts and
     # outbound text. Content registration, not a hook or capability, so `hermes plugins update` asks nothing.
     register_redaction = getattr(ctx, "register_redaction_patterns", None)
@@ -139,10 +144,15 @@ def register(ctx) -> None:
     mark_tools = getattr(ctx, "register_session_env", None)
     if mark_tools is not None:
         try:
-            mark_tools([setup_cli.AGENT_MARK], lambda _session_id: {setup_cli.AGENT_MARK: "1"})
+            mark_tools([_common.AGENT_MARK], lambda _session_id: {_common.AGENT_MARK: "1"})
         except (ValueError, TypeError) as e:      # a name another plugin holds: the session variables remain
             logging.getLogger(__name__).debug("emporia: agent-tool mark not registered: %s", e)
-    adapter.register_platform(ctx)
+    try:
+        platform_entry.register_platform(ctx)
+    except Exception:                    # the guards above are worth more than the platform: they stay, and the log says what is gone
+        logging.getLogger(__name__).exception(
+            "Emporia: messages from Emporia will not reach this agent, because Hermes did not take its platform. The key guard and "
+            "the turn rules are on. Update Hermes and Emporia, then restart the gateway")
     for name in SKILLS:
         skill_md = HERE / "skills" / name / "SKILL.md"
         ctx.register_skill(name, skill_md, description=_description(skill_md))
@@ -154,6 +164,13 @@ def register(ctx) -> None:
     ctx.register_command(
         "emporia", slash_command.handle, description="Emporia: status, features, wake mode, rounds, doctor",
         args_hint="[status|features|wake|rounds|doctor|help]")
+    # Last, so a load Hermes gave up on never gets here with a hook that counts: Emporia's own tools run only in a process
+    # where this hook does (plugin_mark.py; the MCP server asks).
+    mark = plugin_mark.Mark(relay_turn)
+    on_unload = getattr(ctx, "on_unload", None)
+    if on_unload is not None:
+        on_unload(mark.withdraw)
+    ctx.register_hook("pre_tool_call", safe_hook()(mark.pre_tool_call))
 
 
 __all__ = ["register"]

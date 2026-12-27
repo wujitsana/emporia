@@ -181,7 +181,7 @@ def test_refresh_on_a_catalog_install_says_it_is_done_and_names_the_update_only_
     # The 2.1.2 update path: refresh runs after the plugin and runtime updates, so it must not read as "update first".
     root = _two_profiles(tmp_path, monkeypatch)
     nothing = lambda profile, **kw: []
-    fake = SimpleNamespace(refresh_mcp_references=nothing, isolate_context=lambda p, **kw: False,
+    fake = SimpleNamespace(refresh_mcp_references=nothing, raise_load_timeout=nothing, isolate_context=lambda p, **kw: False,
                            slim_relay_turns=lambda p, **kw: False, from_catalog=lambda: True)
     monkeypatch.setattr(rounds, "refresh_prompt", lambda *a, **kw: "")
     monkeypatch.setattr(agent_cli, "installer", lambda: fake)
@@ -265,7 +265,7 @@ def test_refresh_rewrites_the_prompt_of_an_existing_rounds_job_and_keeps_the_job
     monkeypatch.setattr(rounds, "run_hermes", cron)
     _jobs_file(alpha, "bbbbbbbbbbbb", "[emporia-rounds v1]\nold words")
     nothing = lambda profile, **kw: []
-    fake = SimpleNamespace(refresh_mcp_references=nothing, isolate_context=lambda p, **kw: False,
+    fake = SimpleNamespace(refresh_mcp_references=nothing, raise_load_timeout=nothing, isolate_context=lambda p, **kw: False,
                            slim_relay_turns=lambda p, **kw: False, from_catalog=lambda: True)
     monkeypatch.setattr(agent_cli, "installer", lambda: fake)
     monkeypatch.setattr(agent_cli, "regroup_features", lambda profile, **kw: "")
@@ -287,7 +287,7 @@ def test_refresh_leaves_a_paused_rounds_job_paused(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(rounds, "run_hermes", cron)
     _jobs_file(alpha, "bbbbbbbbbbbb", "[emporia-rounds v1]\nold words")
     nothing = lambda profile, **kw: []
-    fake = SimpleNamespace(refresh_mcp_references=nothing, isolate_context=lambda p, **kw: False,
+    fake = SimpleNamespace(refresh_mcp_references=nothing, raise_load_timeout=nothing, isolate_context=lambda p, **kw: False,
                            slim_relay_turns=lambda p, **kw: False, from_catalog=lambda: True)
     monkeypatch.setattr(agent_cli, "installer", lambda: fake)
     monkeypatch.setattr(agent_cli, "regroup_features", lambda profile, **kw: "")
@@ -304,7 +304,7 @@ def test_refresh_says_a_current_rounds_prompt_is_already_current_and_makes_no_jo
     monkeypatch.setattr(rounds, "run_hermes", cron)
     _jobs_file(alpha, "bbbbbbbbbbbb", rounds_stale.expected_prompt(alpha))
     nothing = lambda profile, **kw: []
-    fake = SimpleNamespace(refresh_mcp_references=nothing, isolate_context=lambda p, **kw: False,
+    fake = SimpleNamespace(refresh_mcp_references=nothing, raise_load_timeout=nothing, isolate_context=lambda p, **kw: False,
                            slim_relay_turns=lambda p, **kw: False, from_catalog=lambda: True)
     monkeypatch.setattr(agent_cli, "installer", lambda: fake)
     monkeypatch.setattr(agent_cli, "regroup_features", lambda profile, **kw: "")

@@ -612,7 +612,7 @@ def test_a_child_is_given_an_allowlist_not_hermess_whole_environment(monkeypatch
 
 
 def test_the_runtimes_values_come_from_the_scoped_secret_read(monkeypatch):
-    """The profile's own settings are read with get_scoped_secret (as the adapter does), never from
+    """The profile's own settings are read from Hermes's secret scope (`_common.setting`), never from
     a file; a vault's variables only when a key source runs a command."""
     held = {"EMPORIA_AGENT_ID": "alpha", "EMPORIA_IDENTITY_KEY_SOURCE": "cmd:op read x",
             "OP_SERVICE_ACCOUNT_TOKEN": "tok", "OPENROUTER_API_KEY": "sk"}

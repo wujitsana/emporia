@@ -55,6 +55,7 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
     doctor_mcp_references(rep, profile, dotenv)
     doctor_signer(rep, profile, dotenv)
     doctor_delegation(rep, profile)
+    doctor_plugin_loaded(rep, profile)
     doctor_shadow_skills(rep, profile)
     model =inst.load_yaml(profile / "config.yaml").get("model") or {}
     key_name = inst._PROVIDER_KEYS.get(str(model.get("provider") or "").lower())
@@ -520,7 +521,7 @@ def doctor_relay_toolsets(rep: Report, cfg: dict) -> None:
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.cli.doctor import _signed_get, doctor_identity_key
-from emporia.cli.doctor_hardening import doctor_a2a, doctor_autonomous_actions, doctor_busy_input, doctor_delegation, doctor_desktop_control, doctor_github_token, doctor_media_delivery, doctor_hermes_version, doctor_labs, doctor_profile_secrets, doctor_self_review, doctor_shadow_skills, doctor_signer, doctor_vault_sources
+from emporia.cli.doctor_hardening import doctor_a2a, doctor_autonomous_actions, doctor_busy_input, doctor_delegation, doctor_desktop_control, doctor_github_token, doctor_media_delivery, doctor_hermes_version, doctor_labs, doctor_plugin_loaded, doctor_profile_secrets, doctor_self_review, doctor_shadow_skills, doctor_signer, doctor_vault_sources
 from emporia.cli.roles import MARKETPLACE_OFF, _backend, profile_role
 from emporia.cli.update import _as_agent, doctor_mcp_references
 from emporia.cli.wake import PEEK, this_profile_name

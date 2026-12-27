@@ -33,16 +33,12 @@ def test_the_recovery_key_pattern_matches_a_real_recovery_key_and_nothing_else_o
 
 
 def test_register_adds_the_pattern_and_no_hook_tool_or_capability():
-    import types
     mod = _plugin()
-    stub = types.ModuleType("emporia_plugin_hf.adapter")      # the real adapter needs Hermes's gateway package
-    stub.register_platform = lambda ctx: None
-    sys.modules["emporia_plugin_hf.adapter"] = stub
-    mod.adapter = stub
     got = {"hooks": [], "patterns": []}
 
     class Ctx:
         def register_hook(self, name, fn): got["hooks"].append(name)
+        def on_unload(self, callback): pass
         def register_platform(self, **kw): pass
         def register_skill(self, *a, **kw): pass
         def register_cli_command(self, **kw): pass

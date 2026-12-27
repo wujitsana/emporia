@@ -292,6 +292,7 @@ def _setup_writes(tmp_path, monkeypatch) -> set[str]:
     (profile / "config.yaml").write_text(yaml.safe_dump(start))
     assert inst.install_into_profile(profile_dir=profile, relay_url="http://127.0.0.1:1", agent_id="shop")
     inst._enable_plugin(profile)
+    inst.raise_load_timeout(profile)
     inst.isolate_context(profile)
     inst.slim_relay_turns(profile)
     wake._setup_self_review(profile)

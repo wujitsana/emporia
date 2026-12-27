@@ -122,6 +122,8 @@ CONFIG_KEYS = (
      "why": "accepts those hook commands without a question"},
     {"key": "plugins.hook_callback_timeout", "who": "person", "setup": False,
      "why": "how long a guard may take before Hermes goes on without it"},
+    {"key": "plugins.load_timeout_seconds", "who": "person", "setup": True,
+     "why": "how long the plugin may take to load before Hermes runs the turn without its guards"},
     {"key": "auxiliary.background_review", "who": "person", "setup": True,
      "why": "Hermes's background review: what a stranger's text may leave in memory and skills"},
     {"key": "platform_toolsets.emporia", "who": "person", "setup": True,
@@ -222,7 +224,8 @@ FILES = (
               "when the cap was first reached, the cap)"},
     {"name": "autonomy.json", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,
      "holds": "where each live turn came from (origin, sender label, start time, per-turn write counters), and for "
-              "a turn another agent's message started the ids of the conversation that woke it"},
+              "a turn another agent's message started the ids of the conversation that woke it; and which Hermes processes the "
+              "plugin is loaded in (process id, start, a random word)"},
     {"name": "autonomy-day.json", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,
      "holds": "the times of the new rooms and topics unattended turns opened in the last day (at most three)"},
     {"name": "autonomy-dmed.json", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,

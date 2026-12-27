@@ -67,6 +67,14 @@ def _mcp_references(profile: Path, dry_run: bool) -> str:
             "(restart the gateway, or /reload mcp (on Hermes 0.23.5 or older: /reload-mcp))")
 
 
+def _load_timeout(profile: Path, dry_run: bool) -> str:
+    from emporia.cli.common import installer
+    if not installer().raise_load_timeout(profile, dry_run=dry_run):
+        return ""
+    return ("Hermes would give the plugin a minute to load" if dry_run else
+            "Hermes gives the plugin a minute to load (restart the gateway)")
+
+
 def _isolate_context(profile: Path, dry_run: bool) -> str:
     from emporia.cli.common import installer
     if not installer().isolate_context(profile, dry_run=dry_run):
@@ -109,7 +117,9 @@ def _row(id: str, since: str, words: str, touches: tuple[str, ...], fn: Callable
 ROWS: tuple[Repair, ...] = (
     _row("old-skills", "2.1.0", "moves old copies of Emporia's skills out of the profile into its backups", (), _old_skills),
     _row("feature-groups", "2.1.0", "writes the agent's tool selection in the current groups", ("EMPORIA_FEATURES",), _feature_groups),
-    _row("mcp-references", "2.1.0", "names every setting Hermes hands the MCP server in its entry", ("mcp_servers.emporia.env",), _mcp_references),
+    _row("mcp-references", "2.1.0", "names every setting Hermes hands the MCP server in its entry", ("mcp_servers.emporia.env", "mcp_servers.emporia.args"), _mcp_references),
+    _row("load-timeout", "2.1.4", "gives the plugin at least a minute to load (`plugins.load_timeout_seconds`), so a busy machine does not start "
+         "a turn without its guards", ("plugins.load_timeout_seconds",), _load_timeout),
     _row("isolate-context", "2.1.0", "relay-started turns never load the host's project files", ("agent.context",), _isolate_context),
     _row("slim-relay-turns", "2.1.0", "relay-started turns carry Emporia's tools only", ("platform_toolsets",), _slim_relay_turns),
     _row("rounds-prompt", "2.1.0", "rewrites an existing rounds job's stored prompt (the job is kept)", ("cron.rounds.prompt",), _rounds_prompt),

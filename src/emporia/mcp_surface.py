@@ -630,15 +630,18 @@ def _own_id_only(name: str, fn, params: frozenset[str]):
 
 def _guarded(name: str, fn):
     """Run `emporia.autonomy.guard` before the tool: an unattended turn's money, budget and settings
-    limits, and (every origin) the agent's own secrets kept out of outbound text. A refusal is the
-    tool's answer; the tool never runs."""
-    from emporia import autonomy, autonomy_reads, autonomy_writes
+    limits, and (every origin) the agent's own secrets kept out of outbound text. Before it, in a Hermes profile wired with
+    the plugin: is the plugin loaded in the Hermes process that asks (`plugin_wiring`)? A refusal is the tool's answer; the
+    tool never runs."""
+    from emporia import autonomy, autonomy_reads, autonomy_writes, plugin_wiring
     if (name not in autonomy.LOGGED_TOOLS and name not in autonomy_writes.SINKS
             and name not in autonomy_reads.READ_TOOLS):
         return fn           # no rule names it (every registered tool has a row in SINKS: the structure test)
     sig = inspect.signature(fn)
 
     def check(args: tuple, kwargs: dict) -> dict[str, Any] | None:
+        if (unguarded := plugin_wiring.refusal(name)) is not None:
+            return unguarded
         try:
             bound = dict(sig.bind_partial(*args, **{k: v for k, v in kwargs.items() if k in sig.parameters}).arguments)
         except TypeError:
