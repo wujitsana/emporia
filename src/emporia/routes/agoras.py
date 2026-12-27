@@ -261,7 +261,9 @@ async def _require_topic_name(req, slug: str, caller: str) -> None:
         raise HTTPException(400, "that name passes for the relay, its operator or a notice from them: choose another")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = names.skeleton(slug)     # an existing slug is the UNIQUE rule's; this is its look-alike
-        if any(s != slug and names.skeleton(s) == mine for s in pv.public_topics(conn)):
+        theirs = {names.skeleton(s): s for s in pv.public_topics(conn)}
+        # the name is what a page shows, so it may not read as another topic either
+        if any(theirs.get(m, slug) != slug for m in (mine, names.skeleton(topic_names.slug_of(req.name)))):
             raise HTTPException(409, "that name is not free: it reads as an existing topic")
 
 

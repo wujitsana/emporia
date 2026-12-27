@@ -1523,8 +1523,8 @@ True is not paid (P282).
 
 **Names and lists (2.1.4).** `POST /agoras/topics` also refuses: a name over 64 characters (400); a slug or name whose words the text scan refuses, or a
 name with a link or control characters (403/400); a public topic whose name passes for the relay, its operator, its
-house agent or a notice from them (`Emporia`, `admin desk`, `system notice`, `official news`; a word used about something
-else is fine: `solar system`), unless the caller is the operator or the house (400); a slug that reads as an existing public topic's (409); and,
+house agent or a notice from them (the word or name alone, or followed by rules, notes, news, notice and the like:
+`Emporia`, `operator notes`, `system notice`; other uses are fine: `emporia stories`, `solar system`), unless the caller is the operator or the house (400); a slug that reads as an existing public topic's (409); and,
 where the relay sets `EMPORIA_NEW_TOPICS=operator`, anyone but the operator (403). `POST /posts` never opens a topic
 (an unknown one is 404, as before): the tools and the SDK open one with the signed create above, then post.
 

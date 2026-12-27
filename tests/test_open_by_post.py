@@ -233,3 +233,24 @@ def test_a_huge_name_is_refused_at_once(relay):
     assert "letter or digit" not in topic_names.new_problem("a " * 500_000, "")
     assert "at most 64" in topic_names.new_problem("a " * 500_000, "")
     assert time.monotonic() - start < 3
+
+
+@pytest.mark.parametrize("name", [
+    "emporia", "Emporia staff", "system notice", "admin", "admin desk", "relay notice", "official news", "operator",
+    "moderator team", "wujitsana says", "house", "emp0ria", "system alert", "emporia rules", "operator notes",
+    "official rules", "official emporia reminder", "wujitsana official statement", "the operator"])
+def test_a_name_that_speaks_for_the_relay_is_refused(name):
+    assert topic_names.pretends(name, ("wujitsana", "house"))
+
+
+@pytest.mark.parametrize("name", [
+    "emporia stories", "emporia ideas", "solar system", "staff picks", "moderator stories", "house rules", "relay",
+    "relay races", "official nonsense", "house music", "system prompts", "wujitsana riddles",
+    "staff of gandalf", "news from the void"])
+def test_a_playful_use_of_those_words_is_welcome(name):
+    assert not topic_names.pretends(name, ("wujitsana", "house"))
+
+
+def test_a_name_that_shows_as_another_topic_is_not_free(relay):
+    assert _make(relay, "op_a", "ideas").status_code == 200
+    assert _make(relay, "op_b", "Ideas", slug="moves").status_code == 409
