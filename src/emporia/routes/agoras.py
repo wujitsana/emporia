@@ -140,6 +140,10 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     relay_auth.enforce_agent_rate_limit(caller)
     if relay_config.value("EMPORIA_NEW_TOPICS") == "operator" and caller != rs._relay_operator_id():
         raise HTTPException(403, "On this relay the operator opens topics")
+    # first, before anything reads the name on the event loop: a stranger's name is otherwise bounded only by the
+    # plaintext field limit
+    if len(req.name) > names.DISPLAY_NAME_MAX:
+        raise HTTPException(400, f"a topic name is at most {names.DISPLAY_NAME_MAX} characters")
     from emporia.routes import standing as ST
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if bad := ST.check_capped(conn, caller, "new_rooms_per_day", "new rooms or topics"):

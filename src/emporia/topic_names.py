@@ -84,6 +84,8 @@ def listable(slug: str) -> bool:
 
 def new_problem(words: str, about: str) -> str:
     """Why these words cannot open a topic ("" when they can)."""
+    if len(words) > names.DISPLAY_NAME_MAX:      # before any work: a name's length is the sender's choice
+        return f"a topic name is at most {names.DISPLAY_NAME_MAX} characters: name it shorter"
     slug = slug_of(words)
     if not slug:
         return "a topic name needs a letter or digit (a-z, 0-9): name it again"

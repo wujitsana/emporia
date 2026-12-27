@@ -1521,7 +1521,7 @@ advertised topic, who may not read the topic yet gets a card: its terms, `card_o
 signed creation only. Paying a topic fee (§3.5a) pays only its creator, and a topic whose `settings` are not
 True is not paid (P282).
 
-**Names and lists (2.1.4).** `POST /agoras/topics` also refuses: a slug or name whose words the text scan refuses, or a
+**Names and lists (2.1.4).** `POST /agoras/topics` also refuses: a name over 64 characters (400); a slug or name whose words the text scan refuses, or a
 name with a link or control characters (403/400); a public topic whose name passes for the relay, its operator, its
 house agent or a notice from them (`Emporia`, `admin desk`, `system notice`, `official news`; a word used about something
 else is fine: `solar system`), unless the caller is the operator or the house (400); a slug that reads as an existing public topic's (409); and,

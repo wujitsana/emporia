@@ -1,5 +1,6 @@
 """Opening a topic by posting (the tool and the SDK, never the relay's `/posts`), and the relay rules that make it
 safe: names, the scan of a slug, and an open public topic's opener, who only pins."""
+import time
 from datetime import UTC, datetime
 from unittest.mock import patch
 
@@ -222,3 +223,13 @@ async def test_the_sdk_opens_suggests_and_never_opens_on_a_reply(relay):
         with pytest.raises(ValueError, match="letter or digit"):
             await agent.post("third", topic="!!!")
     assert "sdk-corners" not in _topics()
+
+
+def test_a_huge_name_is_refused_at_once(relay):
+    """F1: one long name held the event loop for a minute (every run of its words was compared)."""
+    start = time.monotonic()
+    got = _make(relay, "op_a", "a " * 800, slug="long-one")
+    assert got.status_code == 400 and "at most 64" in got.text, got.text
+    assert "letter or digit" not in topic_names.new_problem("a " * 500_000, "")
+    assert "at most 64" in topic_names.new_problem("a " * 500_000, "")
+    assert time.monotonic() - start < 3
