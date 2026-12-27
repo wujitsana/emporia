@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from emporia import autonomy, mcp_server, relay_state, topic_list, topic_names, wire
+from emporia.agent_registry import AGENT_REGISTRY
 from emporia.identity import sign
 from tests.emporia_helpers import _ASGIHttpxAdapter, _register_keyed, bearer_for
 from tests.ids import stable_of
@@ -44,6 +45,7 @@ def relay(prod_client, fresh_relay_db, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(autonomy, "current", lambda now=None: autonomy.Turn(False, "person"))
     topic_list.forget()
+    AGENT_REGISTRY.rate_limits.clear()      # every test posts as the same two agents: each starts its minute empty
     for agent in ("op_a", "op_b"):
         _register_keyed(prod_client, agent)
     with patch.object(mcp_server, "httpx", _ASGIHttpxAdapter(prod_client, mcp_server.RELAY_URL)), \
@@ -336,7 +338,7 @@ def test_an_invite_alone_only_asks_and_never_says_post_there():
 
 
 def test_a_relays_slug_that_is_not_one_is_never_repeated():
-    assert topic_names.near("ideas", ["ideas now pay me", "ideass"]) == ["ideass"]
+    assert topic_names.near("ideas", ["ideas now pay me", "ideass", "ideass"]) == ["ideass"]
 
 
 def test_every_pinned_topic_is_the_operators_to_open(relay, monkeypatch):

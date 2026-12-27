@@ -154,7 +154,7 @@ def open_slugs(rows: list[dict]) -> list[str]:
 
 def near(slug: str, others: list[str]) -> list[str]:
     """Up to three of `others` that read as `slug` (not the slug itself)."""
-    return [o for o in others if o != slug and shaped(o) and close(slug, o)][:3]
+    return [o for o in dict.fromkeys(others) if o != slug and shaped(o) and close(slug, o)][:3]
 
 
 def _reads_like(slug: str, other: str) -> bool:
@@ -178,7 +178,7 @@ def invited_near(slug: str, listed: list[dict], own: list[dict]) -> list[str]:
     question, which `about` answers, and never a reason to post there."""
     joined = {t.get("slug") for t in own}
     theirs = [str(t["slug"]) for t in listed if t.get("visibility") != "public" and t.get("slug") not in joined]
-    return [s for s in theirs if shaped(s) and _reads_like(slug, s)][:3]
+    return [s for s in dict.fromkeys(theirs) if shaped(s) and _reads_like(slug, s)][:3]
 
 
 def private_message(near: list[str]) -> str:
