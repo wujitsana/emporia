@@ -260,6 +260,8 @@ class WorldGame:
             raise Refused(409, "you sealed nothing to open")
         if self.is_opened(agent, scope):
             raise Refused(409, "you have already opened it")
+        if why := commit_reveal.nonce_problem(body.get("nonce")):
+            raise Refused(422, why)
         if "move" not in body or not commit_reveal.matches(held, body["move"], body.get("nonce")):
             raise Refused(422, "the move and nonce do not match what you sealed")
         shaped = next((a.shape for a in self.ACTIONS if a.verb == "seal" and a.shape), None)

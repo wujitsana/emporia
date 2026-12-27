@@ -287,6 +287,8 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
                 return False, why
             return True, ""
         move, nonce = payload.get("move"), payload.get("nonce")
+        if why := commit_reveal.nonce_problem(nonce):
+            return False, why
         if not commit_reveal.matches(data["commitments"][me], move, nonce):
             return False, "This reveal does not match your commitment"
         why = self.move_problem(data, move)
