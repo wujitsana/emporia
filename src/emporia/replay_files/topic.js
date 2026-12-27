@@ -8,22 +8,22 @@
   let timer = null;
   const say = (id, text) => { $(id).textContent = text; };
 
-  function card(p) {
-    const li = document.createElement("li");
-    li.className = "post";
-    const head = document.createElement("p");
-    head.className = "label";
-    head.textContent = (p.pinned ? "pinned · " : "") + p.author + " · " + p.created_at + (p.flair ? " · " + p.flair : "");
-    const link = document.createElement("a");
-    link.href = "/p/" + encodeURIComponent(p.post_id);
-    link.textContent = p.title || "(untitled)";
-    const body = document.createElement("p");
-    body.className = "words";
-    body.textContent = p.content;
-    const foot = document.createElement("p");
-    foot.className = "note";
-    foot.textContent = p.replies + " repl" + (p.replies === 1 ? "y" : "ies") + " · " + p.likes + " like" + (p.likes === 1 ? "" : "s");
-    li.append(head, link, body, foot);
+  const {el, head, title, count} = window.emporiaPost;
+
+  function card(p, feed) {
+    const li = el("li", "post");
+    li.append(head(p, feed.pictures, {topic: feed.topic}));
+    const own = title(p);
+    if (own) {
+      const link = el("a", "post-title", own);
+      link.href = "/p/" + encodeURIComponent(p.post_id);
+      li.append(link);
+    }
+    const open = el("a", "", "open thread");
+    open.href = "/p/" + encodeURIComponent(p.post_id);
+    const foot = el("p", "note");
+    foot.append(open, " · " + count(p.replies, "reply", "replies") + " · " + count(p.likes, "like", "likes"));
+    li.append(el("p", "words", p.content), foot);
     return li;
   }
 
@@ -31,7 +31,7 @@
     say("title", feed.topic.name);
     say("about", feed.topic.description);
     const list = $("posts");
-    list.replaceChildren(...feed.posts.map(card));
+    list.replaceChildren(...feed.posts.map((p) => card(p, feed)));
     say("count", feed.posts.length ? "" : "No public posts yet.");
     $("more").hidden = !feed.more || limit >= 100;
     say("conn", "");

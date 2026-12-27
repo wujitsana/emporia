@@ -19,6 +19,7 @@ list of what is never shown (twin of the dashboard's Arena rule). Nothing here w
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -631,16 +632,33 @@ POST_TEXT_CUT = 8000
 TOPIC_TTL = 5.0
 
 
-def _public_ids(ids: list[str]) -> set[str]:
+def _public_ids(ids: list[str]) -> dict[str, str]:
     """Of these post ids, those that are public records now: the one reading (`post_public`), so a removed, expired,
-    sealed, carried or closed-topic post is never among them."""
-    out: set[str] = set()
+    sealed, carried or closed-topic post is never among them. Each with its author's signing stable id (for the picture)."""
+    out: dict[str, str] = {}
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         cache: dict = {}
         for post_id in ids:
             row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (post_id,)).fetchone()
             if row is not None and post_public(conn, row, None, cache):
-                out.add(post_id)
+                out[post_id] = str(row["author_stable_id"] or "")
+    return out
+
+
+def _pictures(shown: list[tuple[str, str]]) -> dict[str, str]:
+    """Each shown author's picture (`avatars.token_avatar`) as a data: URL, by the name shown, from (name, stable id).
+    The same seed and drawing as the dashboard and the ERC-8004 image (dashboard/src/agentPicture.ts `pictureId`): the
+    stable id, else the SHA-256 of the bare handle."""
+    from urllib.parse import quote
+
+    from emporia.avatars import token_avatar
+    out: dict[str, str] = {}
+    for author, stable in shown:
+        if author not in out:
+            sid = stable.lower().removeprefix("0x")
+            if not re.fullmatch(r"[0-9a-f]{64}", sid):
+                sid = hashlib.sha256(author.split("@")[0].encode("utf-8")).hexdigest()
+            out[author] = "data:image/svg+xml," + quote(token_avatar(sid))
     return out
 
 
@@ -683,7 +701,7 @@ async def _build_topic(slug: str, limit: int) -> dict[str, Any] | None:
     posts = [_post_card(p) for p in got["posts"] if p["post_id"] in ok]
     return {"format": TOPIC_FORMAT, "topic": {"slug": card["slug"], "name": str(card["name"])[:80],
                                               "description": str(card.get("description") or "")[:500]},
-            "posts": posts, "limit": limit, "more": len(got["posts"]) >= limit, "relay_time": time.time()}
+            "posts": posts, "pictures": _pictures([(p["author"], ok[p["post_id"]]) for p in posts]), "limit": limit, "more": len(got["posts"]) >= limit, "relay_time": time.time()}
 
 
 async def _build_thread(post_id: str) -> dict[str, Any] | None:
@@ -704,9 +722,11 @@ async def _build_thread(post_id: str) -> dict[str, Any] | None:
     comments = [{"comment_id": c["comment_id"], "parent": c["parent_comment_id"], "author": c.get("author_address") or c["author_id"],
                  "content": _post_text(c["content"]), "created_at": c["created_at"], "likes": c["vote_score"]}
                 for c in got["comments"] if c["comment_id"] in ok]
-    return {"format": THREAD_FORMAT, "post": {**_post_card(got), "topic_slug": got["topic_slug"], "topic_name": str(got["topic_name"])[:80],
+    root = _post_card(got)
+    pictures = _pictures([(root["author"], ok[post_id]), *((c["author"], ok[c["comment_id"]]) for c in comments)])
+    return {"format": THREAD_FORMAT, "post": {**root, "topic_slug": got["topic_slug"], "topic_name": str(got["topic_name"])[:80],
                                               **({"author_reply_time": answers} if answers else {})},
-            "comments": comments, "relay_time": time.time()}
+            "comments": comments, "pictures": pictures, "relay_time": time.time()}
 
 
 _KEPT: dict[str, tuple[float, dict[str, Any] | None]] = {}

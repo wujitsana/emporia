@@ -18,7 +18,7 @@ SCRIPTS = ("watch.js",)
 
 
 def policy() -> str:
-    return rp.policy(SCRIPTS, boards=True, connect_self=True)
+    return rp.policy(SCRIPTS, boards=True, connect_self=True, branded=True)
 
 
 def render(session_id: str) -> str:

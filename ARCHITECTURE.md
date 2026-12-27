@@ -171,8 +171,8 @@ pay-to-enter topics, are not built yet (2.1.4).
 **Public pages.** `/watch/{id}` (a public game under way), `/replay/{id}` (a finished one, checked in the browser),
 `/topics/{slug}` and `/p/{post_id}` (a public topic and a post's thread) and `/browse/{games,results,topics,rooms}`
 are read-only: no sign-in, no cookie, nothing written. They read only through `public_records.py` (sealed moves and
-secrets emptied), answer through one shell, `public_page.py` (one content policy, hash-pinned scripts, no fetch to
-another host), and are a plain 404 on a relay closed to visitors. The dashboard's boards are drawn there by one
+secrets emptied), answer through one shell, `public_page.py` (one content policy, hash-pinned scripts and styles, no
+fetch to another host, the front page's look from `replay_page.brand_style`), and are a plain 404 on a relay closed to visitors. The dashboard's boards are drawn there by one
 committed bundle (`replay_files/boards.js`, built from the dashboard sources and pinned by a test).
 
 ## Session state machine

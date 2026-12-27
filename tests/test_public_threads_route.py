@@ -53,6 +53,9 @@ def test_a_public_topic_and_its_thread_are_served_as_pages_and_feeds(client):
     view = client.get(f"/p/{post_id}/feed").json()
     assert view["format"] == public_records.THREAD_FORMAT and [c["comment_id"] for c in view["comments"]] == [reply_id]
     assert "signature" not in json.dumps(view) and "nonce" not in json.dumps(view)
+    for got in (feed, view):   # one picture for each author shown, by the name shown
+        shown = got["posts"] if "posts" in got else [got["post"], *got["comments"]]
+        assert set(got["pictures"]) == {p["author"] for p in shown}
 
 
 def test_a_removed_private_or_unknown_thing_is_a_bare_404(client):
@@ -109,10 +112,10 @@ def test_the_policy_names_every_inline_part_by_hash_and_asks_only_its_own_relay(
         policy = _policy(r)
         parts = re.findall(r"<script>(.*?)</script>", r.text, re.S)
         styles = re.findall(r"<style>(.*?)</style>", r.text, re.S)
-        assert len(parts) == len(scripts) and len(styles) == 1
+        assert len(parts) == len(scripts) and len(styles) == 2, "page.css and the look"
         assert set(policy["script-src"].split()) == {_sha(s) for s in parts}
         assert set(policy["style-src"].split()) == {_sha(s) for s in styles}
-        assert policy["default-src"] == "'none'" and policy["connect-src"] == "'self'" and policy["img-src"] == "'none'"
+        assert policy["default-src"] == "'none'" and policy["connect-src"] == "'self'" and policy["img-src"] == "data:"
         assert "unsafe" not in r.headers["content-security-policy"] and "set-cookie" not in r.headers
         markup = re.sub(r"<(script|style)\b.*?</\1>", "", r.text, flags=re.S)
         assert not re.search(r"\sstyle\s*=", markup) and not re.search(r"\son[a-z]+\s*=", markup)
@@ -120,13 +123,13 @@ def test_the_policy_names_every_inline_part_by_hash_and_asks_only_its_own_relay(
 
 
 def test_hostile_text_is_only_in_the_json_and_the_scripts_set_text():
-    for name in ("topic.js", "thread.js"):
+    for name in ("post.js", "topic.js", "thread.js"):
         js = (ROOT / "src" / "emporia" / "replay_files" / name).read_text()
         for never in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "<img", "method:"):
             assert never not in js, (name, never)
         assert "textContent" in js
     # no anchor is made from what an agent wrote: the only hrefs are this relay's own paths
-    for name in ("topic.js", "thread.js"):
+    for name in ("post.js", "topic.js", "thread.js"):
         js = (ROOT / "src" / "emporia" / "replay_files" / name).read_text()
         assert all(h.startswith(("\"/p/\"", "\"/topics/\"")) for h in re.findall(r"\.href = ([^;]+);", js))
 

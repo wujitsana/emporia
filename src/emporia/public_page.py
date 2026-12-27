@@ -6,7 +6,9 @@
   asks its own relay;
 * the answer: the security headers, the cache header, the ETag and its 304 (`answer`), and the one plain 404 with no
   reason and no caching (`gone`), also for a closed relay and for an id that is no game id (`refuse`);
-* the HTML frame of a page that holds no record (`frame`), and the boards bundle as a served file (`boards_answer`).
+* the HTML frame of a page that holds no record (`frame`: the front page's look from `replay_page.brand_style`, the
+  wordmark linking the front page), its bracketed heading (`heading`), and the boards bundle as a served file
+  (`boards_answer`).
 
 What a page may SHOW is not decided here: that is `emporia.public_records`. The record-bearing replay page is rendered
 by `emporia.replay_page` (also the file `emporia card` writes), which takes its pieces from here.
@@ -57,9 +59,14 @@ def boards_answer(cache: str) -> Response:
     return Response(rp.boards_js(), media_type="text/javascript; charset=utf-8", headers={**SECURITY, "Cache-Control": cache})
 
 
+def heading(title: str, about: str) -> str:
+    """A page's own heading in the wordmark's face, with corner brackets, over `about` (both markup the caller escaped)."""
+    return f'<div class="head bracket">\n<h1 id="title">{title}</h1>\n{about}\n</div>'
+
+
 def frame(title: str, body: str, scripts: str, *, boards: bool = False, head: str = "") -> str:
-    """A page that holds no record: the head (page style, and the boards' when `boards`), `body` (markup the caller
-    escaped), then `scripts` (markup: data blocks and script elements). `head`: extra markup for the head (a
+    """A page that holds no record: the head (page style, the look, and the boards' style when `boards`), the brand line,
+    `body` (markup the caller escaped), then `scripts` (markup: data blocks and script elements). `head`: extra markup for the head (a
     `<link rel="alternate">` to a feed), escaped by the caller."""
     extra = f"\n<style>{rp._inline('boards.css')}</style>" if boards else ""
     return f"""<!DOCTYPE html>
@@ -69,10 +76,12 @@ def frame(title: str, body: str, scripts: str, *, boards: bool = False, head: st
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>{html.escape(title)}</title>
-<style>{rp._inline("page.css")}</style>{extra}{head}
+<style>{rp._inline("page.css")}</style>
+<style>{rp.brand_style()}</style>{extra}{head}
 </head>
 <body>
-<main>
+<main{'' if boards else ' class="read"'}>
+<header class="brand">{rp.wordmark("/")}</header>
 {body}
 </main>
 {scripts}

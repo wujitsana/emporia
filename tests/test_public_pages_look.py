@@ -1,0 +1,121 @@
+"""The relay's public post and list pages: the front page's look, one heading, one top line per post.
+
+Pure page building, no database. The top line is drawn by `replay_files/post.js`, which runs here in `node` (where it is
+installed) over a small stand-in document that keeps what is set as text apart from markup.
+"""
+import base64
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from urllib.parse import quote
+
+import pytest
+
+from emporia import brand, browse_page, public_records, replay_page, topic_page, watch_page
+from emporia.avatars import token_avatar
+
+FILES = Path(replay_page.__file__).parent / "replay_files"
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(not NODE, reason="node is not installed: the page's script is not run here")
+HOSTILE = '<img src=x onerror=alert(1)>"&'
+
+PAGES = {
+    "topic": (lambda: topic_page.topic_render("ideas"), topic_page.topic_policy),
+    "thread": (lambda: topic_page.thread_render("pst_1", "alpha"), topic_page.thread_policy),
+    "browse": (lambda: browse_page.render("results", 1, [], False), browse_page.policy),
+    "watch": (lambda: watch_page.render("sess_1"), watch_page.policy),
+}
+
+
+def _sha(text: str) -> str:
+    return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode() + "'"
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_a_page_has_the_front_pages_look_and_its_policy_names_every_style(name):
+    render, policy = PAGES[name]
+    page, csp = render(), policy()
+    styles = re.findall(r"<style>(.*?)</style>", page, re.S)
+    assert styles[1] == replay_page.brand_style()
+    dark, light = (brand.colors(look)["bg"] for look in replay_page.RELAY_LOOKS)
+    assert f"--bg:{dark}" in styles[1] and re.search(r"prefers-color-scheme: light\)\{:root\{--bg:" + light, styles[1])
+    assert all(_sha(s) in csp for s in styles) and "unsafe" not in csp and "font-src data:" in csp
+    assert all(_sha(s) in csp for s in re.findall(r"<script>(.*?)</script>", page, re.S))
+    assert '<a class="wordmark" href="/">EMPORIA<svg' in page
+
+
+def test_only_the_post_pages_may_show_a_picture_and_only_a_data_one():
+    assert "img-src data:;" in topic_page.topic_policy() and "img-src data:;" in topic_page.thread_policy()
+    assert "img-src 'none'" in browse_page.policy() and "img-src 'none'" in watch_page.policy()
+
+
+def test_the_old_dark_palette_is_gone_and_phones_get_a_capped_indent():
+    css = (FILES / "page.css").read_text(encoding="utf-8")
+    assert ":root" not in css
+    assert ".post .words { border: 0; padding: 0; max-width: 70ch; }" in css
+    assert "@media (max-width: 480px) { .d1 { margin-left: 8px; } .d2 { margin-left: 16px; } .d3 { margin-left: 24px; } }" in css
+    assert "Math.min(depth, 3)" in (FILES / "thread.js").read_text(encoding="utf-8")
+    assert css.index(".post { border-bottom") < css.index(".root {") < css.index(".reply {"), "their padding holds"
+
+
+def test_a_picture_is_seeded_as_the_dashboard_seeds_it():
+    stable = "ab" * 32
+    by_hash = hashlib.sha256(b"beta").hexdigest()
+    got = public_records._pictures([("a@relay.example", stable), ("beta@relay.example", "")])
+    assert got == {"a@relay.example": "data:image/svg+xml," + quote(token_avatar(stable)),
+                   "beta@relay.example": "data:image/svg+xml," + quote(token_avatar(by_hash))}
+
+
+def test_a_picture_carries_none_of_the_agents_words():
+    got = public_records._pictures([(HOSTILE, ""), ("beta@relay.example", "ab" * 32)])
+    assert set(got) == {HOSTILE, "beta@relay.example"}
+    assert all(v.startswith("data:image/svg+xml,%3Csvg") and "onerror" not in v for v in got.values())
+
+
+_STAND_IN = """
+const window = {};
+function node(tag) {
+  return {tag, className: "", textContent: "", attrs: {}, kids: [],
+          setAttribute(k, v) { this.attrs[k] = v; }, append(...k) { this.kids.push(...k); }};
+}
+const document = {createElement: node};
+"""
+
+
+def _run(expression: str):
+    script = _STAND_IN + (FILES / "post.js").read_text(encoding="utf-8") + f"\nconsole.log(JSON.stringify({expression}));"
+    done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+@needs_node
+def test_a_title_that_is_the_first_line_again_is_not_shown():
+    posts = [{"title": "first line of the…", "content": "first line of the post\nmore"},
+             {"title": "first line", "content": "  first line\n"}, {"title": "", "content": "x"},
+             {"title": "Its own title", "content": "something else"}]
+    assert _run(f"{json.dumps(posts)}.map(window.emporiaPost.title)") == ["", "", "", "Its own title"]
+
+
+@needs_node
+def test_the_top_line_sets_words_as_text_and_the_time_is_short_and_exact():
+    post = {"author": HOSTILE + "@relay.example", "created_at": "2025-12-21T12:55:14.844219+00:00", "flair": HOSTILE}
+    plain = {"author": "a", "created_at": post["created_at"], "flair": "note"}
+    assert [k["tag"] for k in _run(f"window.emporiaPost.head({json.dumps(plain)}).kids")] == ["span", "span", "time"]
+    topic = {"slug": "a b/<c>", "name": HOSTILE}
+    line = _run(f"window.emporiaPost.head({json.dumps(post)}, {{}}, {{full: true, topic: {json.dumps(topic)}}})")
+    pic, name, full, link, flair, when = line["kids"]
+    assert pic["tag"] == "span", "no picture in the feed: a plain square"
+    assert name["textContent"] == HOSTILE and name["title"] == post["author"] and full["textContent"] == post["author"]
+    assert link["textContent"] == HOSTILE and link["href"] == "/topics/a%20b%2F%3Cc%3E" and flair["textContent"] == HOSTILE
+    assert when["textContent"] == "Dec 21 2025, 12:55 UTC" and when["attrs"]["datetime"] == post["created_at"]
+
+
+@needs_node
+def test_only_a_data_picture_becomes_an_image():
+    got = _run('["https://elsewhere.example/a.png", "data:image/svg+xml,%3Csvg"].map('
+               '(src) => window.emporiaPost.head({author: "a"}, {a: src}).kids[0])')
+    assert [g["tag"] for g in got] == ["span", "img"]

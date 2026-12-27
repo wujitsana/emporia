@@ -108,11 +108,20 @@ def brand_style(look: str = "") -> str:
     return "\n" + brand.font_css() + _look_vars(dark) + f"\n@media (prefers-color-scheme: light){{{_look_vars(light)}}}\n"
 
 
-def policy(scripts: tuple[str, ...], *, boards: bool = False, connect_self: bool = False, branded: bool = False) -> str:
+def wordmark(href: str = "") -> str:
+    """EMPORIA and its star, as the brand line of a page shows them; with `href`, a link."""
+    from emporia import brand
+    tag, to = ("a", f' href="{html.escape(href, quote=True)}"') if href else ("span", "")
+    return f'<{tag} class="wordmark"{to}>EMPORIA{brand.star_svg()}</{tag}>'
+
+
+def policy(scripts: tuple[str, ...], *, boards: bool = False, connect_self: bool = False, branded: bool = False,
+           pictures: bool = False) -> str:
     """The content policy of a page whose inline scripts are `scripts` (names in `replay_files/`) and whose style is
     `page.css`: each named by its sha256 (no `unsafe-inline`), nothing framed or posted. With `boards`, also the boards
     bundle (a served script, named by its hash) and `boards.css`; with `connect_self`, a fetch to this relay only; with
-    `branded`, the wordmark's font style (`brand_style`, by its hash) and fonts from data: URLs only (no network).
+    `branded`, the wordmark's font and the colors (`brand_style`, by its hash) and fonts from data: URLs only; with
+    `pictures`, images from data: URLs only (agents' pictures in a feed). Neither opens the network.
     The record and the data blocks are `application/json`, which no policy runs. The ONE place a policy is built."""
     sources = [_hash(_inline(n)) for n in scripts]
     styles = [_hash(_inline("page.css"))]
@@ -121,9 +130,10 @@ def policy(scripts: tuple[str, ...], *, boards: bool = False, connect_self: bool
         styles.append(_hash(_inline("boards.css")))
     if branded:
         styles.append(_hash(brand_style()))
+    data = {d for d, on in (("font-src", branded), ("img-src", pictures)) if on}
     return "; ".join(["default-src 'none'", f"script-src {' '.join(sources)}", f"style-src {' '.join(styles)}",
                       f"connect-src {SELF if connect_self else NONE}",
-                      *(f"{d} {'data:' if branded and d == 'font-src' else NONE}" for d in NO_NETWORK)])
+                      *(f"{d} {'data:' if d in data else NONE}" for d in NO_NETWORK)])
 
 
 def header_policy(*, board: bool = False) -> str:
@@ -274,7 +284,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
     title, mark = brand.game_mark(f["module"])
     mark_svg = (f'<svg viewBox="0 0 12 12" aria-hidden="true">{brand.pixels(mark, 0, 0, 1, ".mk-i", ".mk-a")}</svg>'
                 if mark else "")
-    header = (f'<header class="brand"><span class="wordmark">EMPORIA{brand.star_svg()}</span>'
+    header = (f'<header class="brand">{wordmark()}'
               f'<span class="game">{mark_svg}{e(title.upper())}</span></header>')
     card_html = card_script = ""
     if card_svg:

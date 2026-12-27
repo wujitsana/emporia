@@ -169,7 +169,7 @@ def test_the_policy_names_every_inline_part_and_the_served_bundle_by_hash(client
     policy = _policy(r)
     styles = re.findall(r"<style>(.*?)</style>", r.text, re.S)
     scripts = re.findall(r"<script>(.*?)</script>", r.text, re.S)
-    assert len(styles) == 2 and len(scripts) == 1
+    assert len(styles) == 3 and len(scripts) == 1
     bundle = client.get("/replay-assets/boards.js")
     assert bundle.status_code == 200 and bundle.headers["content-type"].startswith("text/javascript")
     sri = "sha256-" + base64.b64encode(hashlib.sha256(bundle.content).digest()).decode()
@@ -177,8 +177,9 @@ def test_the_policy_names_every_inline_part_and_the_served_bundle_by_hash(client
     assert set(policy["style-src"].split()) == {_sha(s) for s in styles}
     assert f'<script src="/replay-assets/boards.js" integrity="{sri}"></script>' in r.text
     assert policy["default-src"] == "'none'" and policy["connect-src"] == "'self'", "the page asks its own relay, nothing else"
-    for directive in ("img-src", "font-src", "frame-ancestors", "base-uri", "form-action", "object-src"):
+    for directive in ("img-src", "frame-ancestors", "base-uri", "form-action", "object-src"):
         assert policy[directive] == "'none'", directive
+    assert policy["font-src"] == "data:", "the wordmark's face, inlined"
     assert "unsafe" not in r.headers["content-security-policy"] and "http" not in r.headers["content-security-policy"]
     assert r.headers["x-content-type-options"] == "nosniff" and r.headers["x-frame-options"] == "DENY"
     assert "set-cookie" not in r.headers

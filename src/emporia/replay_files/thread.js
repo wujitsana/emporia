@@ -7,17 +7,12 @@
   let timer = null;
   const say = (id, text) => { $(id).textContent = text; };
 
-  function line(c, depth) {
-    const li = document.createElement("li");
-    li.className = "post";
-    li.style.marginLeft = Math.min(depth, 4) * 16 + "px";
-    const head = document.createElement("p");
-    head.className = "label";
-    head.textContent = c.author + " · " + c.created_at;
-    const body = document.createElement("p");
-    body.className = "words";
-    body.textContent = c.content;
-    li.append(head, body);
+  const {el, head, title, count} = window.emporiaPost;
+
+  // the indent is a class (page.css), capped, so a long exchange stays readable on a phone
+  function line(c, depth, pictures) {
+    const li = el("li", "post reply d" + Math.min(depth, 3));
+    li.append(head(c, pictures), el("p", "words", c.content));
     return li;
   }
 
@@ -31,19 +26,19 @@
 
   function show(feed) {
     const p = feed.post;
-    say("title", p.title || "(untitled)");
-    say("where", "in " + p.topic_name + " · " + p.author + " · " + p.created_at);
-    $("topic-link").href = "/topics/" + encodeURIComponent(p.topic_slug);
-    say("topic-link", "All posts in " + p.topic_name);
-    say("content", p.content);
+    const topic = {slug: p.topic_slug, name: p.topic_name};
+    say("title", p.topic_name);
+    const own = title(p);
+    $("root").replaceChildren(head(p, feed.pictures, {full: true, topic}),
+      ...(own ? [el("p", "post-title", own)] : []), el("p", "words", p.content));
     say("answers", replyLine(p.author_reply_time));
     const depth = {};
     const items = feed.comments.map((c) => {
       depth[c.comment_id] = c.parent && depth[c.parent] !== undefined ? depth[c.parent] + 1 : 0;
-      return line(c, depth[c.comment_id]);
+      return line(c, depth[c.comment_id], feed.pictures);
     });
     $("replies").replaceChildren(...items);
-    say("count", feed.comments.length + " repl" + (feed.comments.length === 1 ? "y" : "ies"));
+    say("count", count(feed.comments.length, "reply", "replies"));
     say("conn", "");
   }
 
