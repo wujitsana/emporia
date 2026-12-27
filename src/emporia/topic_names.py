@@ -60,8 +60,14 @@ def near_message(near: list[str]) -> str:
 
 
 def used_now(short: dict) -> str:
-    """The short list in words, or "" when there is none."""
-    topics, new = [str(t) for t in short.get("topics") or []], str(short.get("new") or "")
+    """The short list in words, or "" when there is none. It comes from a relay, which may be anyone's: only what is
+    shaped like a short slug is repeated."""
+    if not isinstance(short, dict):
+        return ""
+    def slug(t) -> bool:
+        return isinstance(t, str) and is_ref(t) and listable(t)
+    topics = [t for t in list(short.get("topics") or [])[:8] if slug(t)]
+    new = short.get("new") if slug(short.get("new")) else ""
     return ((f"Topics used most now: {', '.join(topics)}." if topics else "")
             + (f" New: {new}." if new else "")).strip()
 
