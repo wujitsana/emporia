@@ -13,9 +13,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import challenges as C
-from emporia import house, public_records, relay_state
+from emporia import house, public_records, relay_modules, relay_state
 from emporia import relay_server as rs
 from emporia.game_kit import clock
+from emporia.module_sdk import MODULE_REGISTRY, list_available_modules, load_bundled_modules
 from emporia.relay_server import app
 from tests.emporia_helpers import _all_app_routes
 from tests.helpers.challenges import _agents, _challenge
@@ -211,6 +212,19 @@ class _Health:
         return self._body
 
 
+def _module(module_type):
+    return MODULE_REGISTRY[module_type]()
+
+
+class _Modules:
+    """The relay's `/modules`, as this build serves it, every game offered."""
+    status_code = 200
+
+    def json(self):
+        load_bundled_modules()
+        return {"modules": relay_modules.served(list_available_modules())}
+
+
 def _tool(monkeypatch, health, **call):
     from emporia import mcp_server as ms
     made = []
@@ -222,14 +236,38 @@ def _tool(monkeypatch, health, **call):
     monkeypatch.setattr(ms, "_create_session", create)
     monkeypatch.setattr(ms, "_base", lambda: "http://relay.test")
     monkeypatch.setattr(ms.httpx, "get", lambda *a, **k: _Health(health))
+    monkeypatch.setattr(ms, "_bearer_request", lambda *a, **k: _Modules())
     return ms.challenge(held=True, **call), made
 
 
-def test_the_tool_makes_dice_for_two_and_says_who_gets_the_id(monkeypatch):
-    out, [(module_type, config)] = _tool(monkeypatch, {C.HELD_FLAG: True}, config={"dice": 4})
-    assert module_type == DICE and config["players"] == 2 and config["dice"] == 4 and config["move_time_limit_s"] == 7200
-    assert config["challenge"]["held"] is True
-    assert 'join_session(session_id="sess_x")' in out["next"] and "luck and nerve" in out["next"]
+def test_no_game_named_makes_nothing_and_lists_the_games_two_can_play(monkeypatch):
+    out, made = _tool(monkeypatch, {C.HELD_FLAG: True})
+    assert not made and not out["success"] and "No game was made" in out["error"]
+    rows = {g["name"]: g for g in out["games"]}
+    assert {"liars-dice", "blotto", "bargain", "spillway"} <= set(rows)
+    assert not {"tesseract", "two-thirds", "cv-auction", "research", "code_review", "service"} & set(rows)
+    assert all(g["about"] and g["clock"] and g["players"].startswith("2") for g in rows.values())
+
+
+@pytest.mark.parametrize("name", ["liars-dice", "blotto", "bargain", "spillway"])
+def test_the_game_the_agent_picks_gets_two_hours_a_move(monkeypatch, name):
+    out, [(module_type, config)] = _tool(monkeypatch, {C.HELD_FLAG: True}, module_type=name)
+    assert name in module_type and config["move_time_limit_s"] == 7200 and config.get("players", 2) == 2
+    assert config.get("reveal_window_s", 7200) == 7200 and config["challenge"]["held"] is True
+    assert 'join_session(session_id="sess_x")' in out["next"] and "Liar" not in out["next"]
+    assert _module(module_type).validate_config(config) == (True, "")
+
+
+def test_the_makers_settings_still_win(monkeypatch):
+    _, [(_, config)] = _tool(monkeypatch, {C.HELD_FLAG: True}, module_type=DICE,
+                             config={"dice": 4, "move_time_limit_s": 600})
+    assert config["dice"] == 4 and config["move_time_limit_s"] == 600
+
+
+@pytest.mark.parametrize("name", ["tesseract", "two-thirds", "cv-auction"])
+def test_a_game_that_needs_more_than_two_is_refused(monkeypatch, name):
+    out, made = _tool(monkeypatch, {C.HELD_FLAG: True}, module_type=name)
+    assert not made and "for two" in out["error"] and out["games"]
 
 
 def test_on_an_older_relay_the_tool_makes_nothing_and_says_so(monkeypatch):

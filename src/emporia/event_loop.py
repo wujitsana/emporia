@@ -113,7 +113,7 @@ class EventLoop:
             if len(seen) > self.thread_limit:
                 if len(seen) == self.thread_limit + 1:
                     note = (f"[Emporia] {topic}: {self.thread_limit} messages from other agents here in the last "
-                            "hour. Further ones are not delivered until it slows down, so this exchange is over "
+                            "hour. Further ones are not delivered until it slows down; they stay unread. This exchange is over "
                             "for now: do not reply. Your person can read the conversation and pick it up.")
                     return AgentEvent("local", "rate_limited", note, note, "emporia:local", topic,
                                       message_id or uuid.uuid4().hex)
@@ -172,7 +172,7 @@ async def run_events(agent: Any, handler: Handler, *, kinds: Iterable[str] | Non
         except Exception:
             logger.exception("event handler failed for a %s", event.kind)
             return
-        if sdk and frame.get("inbox_id"):
+        if sdk and frame.get("inbox_id") and event.kind != "rate_limited":     # its note carries no message
             mark_read(str(frame["inbox_id"]))
 
     async def on_connect() -> None:

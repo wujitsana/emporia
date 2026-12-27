@@ -35,6 +35,7 @@ The setting is read from the environment of the process, which Hermes fills from
 from __future__ import annotations
 
 import os
+import time
 
 from emporia import frame_types
 from emporia.frame_types import RELAY_SENDER
@@ -79,6 +80,69 @@ THREAD_COOLDOWN_S = 300.0
 #: keyed `dm:<sender>`) or in a room (keyed `room:<id>`), which can answer each other without end (playtest 11-18:
 #: two agents with `wake open` answered each other's DMs about nine times in two minutes).
 COOLDOWN_FRAMES = frame_types.COOLDOWN_FRAMES
+#: A conversation is told what waited past its hourly limit at most this often: catching up restarts no endless exchange.
+CATCH_UP_EVERY_S = 86_400.0
+#: How many waiting notices a bridge remembers by id; an older one replayed is only judged again.
+KEPT_IDS = 2_000
+
+
+class HourlyRoom:
+    """The adapter's two hourly limits (`adapter.py`), judged by the bridge too: what the adapter will not hand over is
+    then left unread at the relay, where `whats_next`, a round and the inbox still show it. And what waited per
+    conversation, for the one line once it has room again (`due`). Kept in memory: the durable record is the unread
+    inbox, which the replay after a restart offers again."""
+
+    def __init__(self, limit: int, clock=None):
+        self.limit = limit
+        self._clock = clock or time.monotonic
+        self._seen: dict[str, list[float]] = {}             # per conversation: when each counted notice went out
+        self._talk: list[tuple[float, str]] = []            # (when, sender) of each talk notice from a stranger
+        self._waiting: dict[str, tuple[int, object]] = {}   # per conversation: how many waited, and the newest
+        self._told: dict[str, float] = {}
+        self.kept: dict[str, None] = {}                     # their inbox ids (the newest `KEPT_IDS`): a reconnect's replay is not a new one
+
+    def _room(self, topic: str, now: float) -> bool:
+        seen = self._seen[topic] = [t for t in self._seen.get(topic, []) if now - t < 3600.0]
+        return len(seen) < (min(self.limit, POST_THREAD_LIMIT) if topic.startswith("post:") else self.limit)
+
+    def take(self, frame_type: str, sender: str, topic: str, listed) -> str:
+        """Count a notice handed to the adapter. "" when it is within both limits; else "talk" or "thread"."""
+        now = self._clock()
+        talk = frame_type in frame_types.CAPPED_FRAMES and sender not in listed and "*" not in listed
+        if talk:
+            self._talk = [(t, s) for t, s in self._talk if now - t < 3600.0]
+            if len(self._talk) >= TALK_WAKES_PER_HOUR or (
+                    sender != RELAY_SENDER
+                    and sum(s == sender for _, s in self._talk) >= TALK_WAKES_PER_HOUR // 2):
+                return "talk"
+        if (self.limit > 0 and sender != RELAY_SENDER
+                and topic.startswith(("dm:", "room:", "agora:", "session:", "post:"))
+                and (not topic.startswith("session:") or frame_type == "game_chat")):
+            if not self._room(topic, now):
+                return "thread"
+            self._seen[topic].append(now)
+        if talk:
+            self._talk.append((now, sender))
+        return ""
+
+    def keep(self, over: str, topic: str, inbox_id: str, newest: object) -> None:
+        """A notice over a limit. One over its conversation's limit is counted for that conversation's line."""
+        if inbox_id:
+            self.kept[inbox_id] = None
+            while len(self.kept) > KEPT_IDS:
+                del self.kept[next(iter(self.kept))]
+        if over == "thread":
+            self._waiting[topic] = (self._waiting.get(topic, (0, None))[0] + 1, newest)
+
+    def due(self) -> list[tuple[str, int, object]]:
+        """(conversation, how many waited, the newest) for each that has room again and was not told today."""
+        now, out = self._clock(), []
+        for topic in [t for t in self._waiting if self._room(t, now)]:
+            count, newest = self._waiting.pop(topic)
+            if now - self._told.get(topic, -CATCH_UP_EVERY_S) >= CATCH_UP_EVERY_S:
+                self._told[topic] = now
+                out.append((topic, count, newest))
+        return out
 
 
 class ThreadBrake:

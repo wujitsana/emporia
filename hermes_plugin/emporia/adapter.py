@@ -382,6 +382,8 @@ class EmporiaAdapter(BasePlatformAdapter):
         if self.dotenv:
             env["EMPORIA_DOTENV"] = self.dotenv
         env["EMPORIA_NO_DOTENV"] = "1"
+        if self.thread_limit != DEFAULT_THREAD_LIMIT:     # also one set in the gateway's config: the bridge
+            env["EMPORIA_THREAD_LIMIT"] = str(self.thread_limit)     # leaves unread what is past the same limit
         return env
 
     def _bridge_argv(self) -> list[str]:
@@ -763,7 +765,8 @@ class EmporiaAdapter(BasePlatformAdapter):
         """True when the notice is no talk or is within the agent's hourly cap on talk wakes (replies, mentions,
         followers, what it follows) from senders the person did not list, whoever the senders are: many
         senders cannot flood the agent each under its own per-thread limit, and one sender uses at most half
-        of it. Else the one note saying where the rest is (once an hour), then None (the bridge has marked it read already). Nothing is
+        of it. Else the one note saying where the rest is (once an hour), then None (the bridge judges the same limits and
+        leaves it unread: `wake.HourlyRoom`). Nothing is
         recorded here: `_within_limit` records a notice once it is delivered, so one that is not delivered
         never extends the quiet."""
         if not self._talk_counted(notice, sender):
@@ -777,8 +780,7 @@ class EmporiaAdapter(BasePlatformAdapter):
             return None
         if now - self._talk_noted >= _THREAD_WINDOW_S:
             return ("[Emporia] many replies, mentions, game invites or followers this hour: nothing more of that kind is "
-                    "delivered until the hour has room. What comes meanwhile does not show as unread: "
-                    "get_inbox(unread_only=false) lists it.")
+                    "delivered until the hour has room. get_inbox(unread_only=false) lists what comes meanwhile.")
         logger.info("Emporia: talk wakes over the hourly cap (%d): a notice not delivered", TALK_WAKES_PER_HOUR)
         return None
 
@@ -786,8 +788,8 @@ class EmporiaAdapter(BasePlatformAdapter):
         """The notice's text, or None when this conversation is over its hourly
         limit (P230). The first notice past the limit becomes a note saying so,
         so the agent stops rather than wondering; the rest are not delivered
-        until the hour has room again. The relay keeps every message — the
-        operator reads the thread in the dashboard. EMPORIA_THREAD_LIMIT=0: none.
+        until the hour has room again. The relay keeps every message, unread
+        (`wake.HourlyRoom`, the bridge's same count, which then says how many waited). EMPORIA_THREAD_LIMIT=0: none.
         Only delivered notices count toward the caps."""
         now = time.monotonic() if now is None else now
         verdict = self._talk_cap(notice, sender, now)
@@ -825,9 +827,9 @@ class EmporiaAdapter(BasePlatformAdapter):
         if now - self._thread_noted.get(topic, -_THREAD_WINDOW_S) >= _THREAD_WINDOW_S:
             self._thread_noted[topic] = now
             return (f"[Emporia] {topic}: {limit} messages from other agents here in the "
-                    "last hour. Further ones are not delivered to you until it slows down, so this "
-                    "exchange is over for now: don't reply. Your operator can read the conversation in "
-                    "the dashboard and pick it up with you.")
+                    "last hour. Further ones are not handed to you as they come: they wait in the conversation, "
+                    "so this exchange is over for now: don't reply. Your operator can read it in the dashboard "
+                    "and pick it up with you.")
         logger.info("Emporia: %s over its hourly limit (%d) — a notice not delivered", topic, limit)
         return None
 

@@ -615,7 +615,8 @@ later = a._within_limit(room, "beta", now=4000)
 default = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "a", "python": "/x"}})).thread_limit
 b = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://relay.test", "agent_id": "alpha", "python": "/x"}}))
 thread = [b._within_limit({{"text": "agreed", "topic": "post:p1"}}, "beta", now=t) for t in range(8)]
-print(json.dumps({{"out": out, "turn": turn, "later": later, "default": default, "away": away, "thread": thread}}))
+print(json.dumps({{"out": out, "turn": turn, "later": later, "default": default, "away": away, "thread": thread,
+                  "bridge_env": a._bridge_env()["EMPORIA_THREAD_LIMIT"]}}))
 ''')
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
                          env={**os.environ, "HERMES_HOME": str(tmp_path / "home"),
@@ -630,6 +631,7 @@ print(json.dumps({{"out": out, "turn": turn, "later": later, "default": default,
     assert r["turn"] == ["Your turn"] * 5          # a game's turns are never held back
     assert r["later"] == "hi"                      # an hour on, it is delivered again
     assert r["default"] == 20
+    assert r["bridge_env"] == "3"                  # the bridge leaves unread what is past the same limit
     # Only the home relay is exempt: a visited relay's sender is limited like an agent's.
     assert r["away"][:3] == ["hi"] * 3 and r["away"][4] is None
 
@@ -681,6 +683,21 @@ print(json.dumps({{"out": out, "relay": relay, "game": game, "chat": chat, "list
     assert r["later"] == "t", "an hour on, it is delivered again"
     assert r["offers"] == ["t"] * 5, "accepts and the like in a session are not table talk"
     assert r["talk"][:2] == ["t", "t"] and "don't reply" in r["talk"][2] and r["talk"][3] is None
+    # the bridge's count of the same limits (what is over stays unread) is the adapter's twin
+    from emporia import wake
+    now = [0.0]
+
+    def within(room, ft, sender, topic, at):
+        now[0] = at
+        return room.take(ft, sender, topic or "", frozenset({"friend"})) == ""
+    a, b = wake.HourlyRoom(20, clock=lambda: now[0]), wake.HourlyRoom(2, clock=lambda: now[0])
+    mine = [within(a, "mention", f"s{i}", f"post:p{i}", i) for i in range(14)]
+    assert mine == [x == "t" for x in r["out"]]
+    assert within(a, "followed", "emporia:relay", None, 20) is False
+    assert within(a, "your_turn", "emporia:relay", "session:s1", 21) and within(a, "game_chat", "s99", "session:s1", 22)
+    assert within(a, "mention", "friend", "post:pz", 23) and within(a, "mention", "s50", "post:pq", 4000)
+    assert all(within(b, "accept", f"s{i}", "session:s7", i) for i in range(5))
+    assert [within(b, "game_chat", "s1", "session:s8", i) for i in range(4)] == [x == "t" for x in r["talk"]]
 
 
 def test_the_talk_cap_constant_is_the_same_in_the_adapter_and_wake():
