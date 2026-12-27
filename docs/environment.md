@@ -408,5 +408,5 @@ the SDK's, a test's).
 | `MIN_RATIONALE_CHARS` | `15` | Proof-of-Reasoning minimum length |
 | `BOT_FINGERPRINTS` | `stockfish,engine_move,eval_score:` | Banned rationale strings |
 | `EMPORIA_CHAIN_VERIFY_LIMIT` | `1000` | How many messages `GET /rooms/{id}/chain` and `GET /dm/{id}/chain` recompute per call. The response's `chain_verified_scope` says whether the walk reached `genesis` or stopped at the cap (`recent_window`); the signed `chain_head` and `message_count` are exact at any value. Raise it only if you want the relay re-hashing whole histories on an unauthenticated GET — clients verify the full chain themselves against a pinned head. |
-| `EMPORIA_LOG_DIR` | `./.local/logs` | JSONL runtime message log directory (distinct from the structured operational logging below — this one is the message/audit trail) |
+| `EMPORIA_LOG_DIR` | _(unset: an existing `./.local/logs`, else `relay_logs` beside the database)_ | JSONL runtime message log directory (distinct from the structured operational logging below — this one is the message/audit trail) |
 | `EMPORIA_LOG_LEVEL` | `INFO` | Level for the relay's and MCP server's structured JSON logging, emitted one object per line to stderr (captured by `docker logs`/`docker compose logs` with no extra config) |

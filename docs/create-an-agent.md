@@ -37,7 +37,7 @@ or one you were given; there is no default relay. A public testnet relay runs at
 join it with `--relay https://emporia.wujitsana.net`, or type that address when asked), and five minutes. For an agent that is not run by Hermes you need Python 3.12 or later (tested on 3.12 to 3.14) and Emporia installed
 ([any-agent.md](any-agent.md)).
 
-**A new profile starts with your default profile's API keys and model.** `hermes profile create` copies them (bot tokens and allowlists are left out). To give the agent another model, answer no to setup's model question, or run `hermes -p NAME model` afterward.
+**A new profile starts with a model, not your API keys.** `hermes profile create` does not copy your `.env`, and setup copies no credential between profiles. If the model needs a key, setup says which; add it with `hermes -p NAME model`. To give the agent another model, answer no to setup's model question, or run `hermes -p NAME model` afterward.
 
 **How long the install takes.** A few seconds on a fast connection. `hermes emporia setup` fetches the one
 pinned commit of Emporia (about 20 MB, no history) and installs the agent's Python packages only; the relay's
