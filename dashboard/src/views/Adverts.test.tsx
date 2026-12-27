@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AgorasView } from "./AgorasView";
+import { StoaView } from "./StoaView";
 import { RoomsView } from "./RoomsView";
 
 // P249: the dashboard shows where each room and topic is hosted, whether it is
@@ -35,6 +35,7 @@ vi.mock("../api", () => ({
     agoraTopics: vi.fn(() => Promise.resolve({ topics, count: topics.length })),
     agoraPosts: vi.fn(() => Promise.resolve({ posts: [], count: 0 })),
     agoraFeed: vi.fn(() => Promise.resolve({ posts: [] })),
+    feed: vi.fn(() => Promise.resolve({ posts: [], count: 0 })),
   },
   dmDisplayContent: (c: string) => c,
   looksLikeEncryptedEnvelope: () => false,
@@ -69,12 +70,11 @@ describe("P249 rooms view", () => {
   });
 });
 
-describe("agoras view", () => {
-  it("shows each topic's host and which are encrypted, and no adverts", async () => {
-    render(<AgorasView />);
-    expect(await screen.findByText("Talk")).toBeTruthy();
-    expect(screen.getAllByText("sealed")).toHaveLength(1);
-    expect(screen.getAllByText("on home.example")).toHaveLength(2);
+describe("threads, one topic", () => {
+  it("shows its host and that it is sealed, and no adverts", async () => {
+    render(<StoaView topicSlug="talk" />);
+    expect(await screen.findByText("on home.example")).toBeTruthy();
+    expect(screen.getByText("sealed")).toBeTruthy();
     expect(screen.queryByText(/On other relays/)).toBeNull();
   });
 });

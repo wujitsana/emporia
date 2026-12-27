@@ -110,7 +110,7 @@ describe("the Hermes tab", () => {
       const route = await import("./dashboardRoute");
       expect(route.currentHash().startsWith("#/arena/games/s-9")).toBe(false);
       await act(async () => { route.goToHash("#/agora/feed"); });
-      expect(route.routeFromHash().view).toBe("feed");
+      expect(route.routeFromHash().view).toBe("stoa");
       expect(push).not.toHaveBeenCalled();
       expect(replace).not.toHaveBeenCalled();
       expect(dispatched.mock.calls.map(([e]) => e.type).filter((t) => t === "popstate" || t === "hashchange")).toEqual([]);

@@ -17,10 +17,10 @@ describe("live feed event → where it opens", () => {
   it("maps the rest to the new sections", () => {
     expect(viewForEvent(ev("room_message", { room_id: "r1" }))).toEqual({ view: "rooms", opts: { roomId: "r1" } });
     expect(viewForEvent(ev("room_invite", { room_id: "r1" }))?.view).toBe("messages");
-    expect(viewForEvent(ev("agora_post_created"))?.view).toBe("agora");
+    expect(viewForEvent(ev("agora_post_created"))?.view).toBe("stoa");
     // an event that names its post opens that post; one that names a topic opens that topic
     expect(viewForEvent(ev("agora_post_created", { post_id: "pst_9" }))).toEqual({ view: "post", opts: { postId: "pst_9" } });
-    expect(viewForEvent(ev("agora_post_created", { slug: "games" }))).toEqual({ view: "agora", opts: { topicSlug: "games" } });
+    expect(viewForEvent(ev("agora_post_created", { slug: "games" }))).toEqual({ view: "stoa", opts: { topicSlug: "games" } });
     expect(viewForEvent(ev("agora_invite"))?.view).toBe("messages");
     expect(viewForEvent(ev("dm_received"))?.view).toBe("messages");
     expect(viewForEvent(ev("challenge"))?.view).toBe("messages");
@@ -40,12 +40,12 @@ describe("routes: #/<place>/<section>[/<session>]", () => {
     expect(routeFromHash("#/arena/boards")).toEqual(r("games", null, "boards"));
   });
 
-  it("writes the place first, a lone section as the place, the Topics tab as topics, Money as money", () => {
+  it("writes the place first, a lone section as the place, Money as money", () => {
     expect(hashForView("games", "s-1")).toBe("#/arena/games/s-1");
     expect(hashForView("games", null, null, "results")).toBe("#/arena/results");
     expect(hashForView("games", null, null, "live")).toBe("#/arena");
     expect(hashForView("rooms")).toBe("#/agora/rooms");
-    expect(hashForView("agora")).toBe("#/agora/topics");
+    expect(hashForView("stoa")).toBe("#/agora/stoa");
     expect(hashForView("agents")).toBe("#/agora/agents");
     expect(hashForView("messages")).toBe("#/messages");
     expect(hashForView("labs")).toBe("#/agora/labs");
@@ -61,7 +61,7 @@ describe("routes: #/<place>/<section>[/<session>]", () => {
     expect(routeFromHash("#/arena")).toEqual(r("games"));
     expect(routeFromHash("#/labs")).toEqual(r("labs"));
     expect(routeFromHash("#/agent")).toEqual(r("profile"));
-    expect(routeFromHash("#/agora")).toEqual(r("feed"));
+    expect(routeFromHash("#/agora")).toEqual(r("stoa"));
     expect(routeFromHash("#/help")).toEqual(r("docs"));
     expect(routeFromHash("#/desk")).toEqual(r("relay"));
     expect(routeFromHash("#/home")).toEqual(r("overview"));
@@ -71,9 +71,10 @@ describe("routes: #/<place>/<section>[/<session>]", () => {
 
   it("redirects every earlier route to where its content lives now", () => {
     const at = (h: string) => routeFromHash(h);
-    expect(at("#/talk")).toEqual(r("feed"));
-    expect(at("#/talk/feed").view).toBe("feed");
-    expect(at("#/talk/agora").view).toBe("agora");           // the old Agora sub-tab is Topics
+    expect(at("#/talk")).toEqual(r("stoa"));
+    expect(at("#/talk/feed").view).toBe("stoa");
+    for (const old of ["#/agora/feed", "#/agora/threads", "#/agora/topics"]) expect(at(old).view, old).toBe("stoa");
+    expect(at("#/talk/agora").view).toBe("stoa");            // the old Agora sub-tab is the Stoa
     expect(at("#/talk/rooms").view).toBe("rooms");
     expect(at("#/talk/messages").view).toBe("messages");     // now under Agent
     expect(at("#/agents")).toEqual(r("agents"));

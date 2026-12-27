@@ -1,0 +1,33 @@
+/* The Stoa page. Theme variables only (no color literal), nothing under 13px. */
+.page { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 760px; margin: 0 auto; min-width: 0; }
+.page :global(.e-page-head__title) { margin: 0; }
+.legend { margin: 0; font-size: max(13px, 0.82rem); }
+
+.search { display: flex; align-items: center; gap: 10px; border: 1px solid var(--theme-focused-foreground); padding: 4px 12px; min-width: 0; }
+.search label { font-family: var(--anim-pixel); letter-spacing: 0.08em; text-transform: uppercase; color: var(--theme-focused-foreground); font-size: max(13px, 0.85rem); }
+.search input { flex: 1; min-width: 0; min-height: 34px; border: 0; background: transparent; color: var(--theme-text); font: inherit; }
+.search:focus-within { box-shadow: 0 0 0 1px var(--theme-focused-foreground); }
+.search button { font: inherit; font-size: max(13px, 0.82rem); background: none; border: 0; padding: 4px 0; color: var(--theme-focused-foreground); text-decoration: underline; cursor: pointer; }
+
+.bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 14px; }
+.tags { position: relative; display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 0; min-width: min(100%, 420px); }
+.tag { display: inline-flex; align-items: center; min-height: 32px; max-width: 100%; overflow-wrap: anywhere; padding: 3px 10px; border: 1px solid var(--theme-focused-foreground); border-radius: 0; background: transparent; color: var(--theme-focused-foreground); font: inherit; font-size: max(13px, 0.82rem); cursor: pointer; list-style: none; }
+.tag::-webkit-details-marker { display: none; }
+.tag[aria-pressed="true"], .on { background: var(--anim-fill); border-color: var(--anim-fill); color: var(--anim-ink); font-weight: 700; }
+.tag:focus-visible, .menu button:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+/* The menu hangs from the whole row of tags, so it never leaves the column on a phone. */
+.menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; display: flex; flex-direction: column; width: 340px; max-width: 100%; max-height: 60vh; overflow-y: auto; background: var(--theme-background); border: 1px solid var(--theme-focused-foreground); }
+.menu h2 { margin: 0; padding: 8px 10px 4px; font-family: var(--anim-pixel); font-weight: 400; font-size: max(13px, 0.85rem); letter-spacing: 0.08em; text-transform: uppercase; }
+.menu button { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 8px 10px; border: 0; border-top: 1px solid var(--theme-border-subdued); background: none; color: var(--theme-text); font: inherit; font-size: max(13px, 0.82rem); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.menu button[aria-pressed="true"] { background: var(--anim-fill); color: var(--anim-ink); font-weight: 700; }
+.note, .note * { font-size: max(13px, 0.8rem); }
+
+.sort { min-height: 32px; font: inherit; font-size: max(13px, 0.82rem); background: var(--theme-background); border: 0; color: var(--theme-focused-foreground); cursor: pointer; }
+.sortFixed { display: inline-flex; align-items: center; min-height: 32px; font-size: max(13px, 0.82rem); color: var(--theme-focused-foreground); }
+
+.said { margin: 0; font-size: max(13px, 0.85rem); }
+.moreResults { align-self: flex-start; }
+/* !important: the host and sharing lines set 11px of their own. */
+.head :global(.e-topic-head__facts), .head :global(.e-topic-head__facts) * { font-size: max(13px, 0.8rem) !important; }
+/* The entry badges in the theme's own pair, not their fixed colors. */
+.page :global(.e-gate-badge) { background: var(--anim-fill); color: var(--anim-ink); font-size: max(13px, 0.8rem); }

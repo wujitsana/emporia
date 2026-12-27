@@ -53,27 +53,21 @@
 .root.root { --anim-bracket: 14px; gap: 10px; padding: 14px 16px; }
 .rootText { font-size: 0.92rem; line-height: 1.55; overflow-wrap: anywhere; max-width: 72ch; }
 
-/* Feed layout: the rail (topics, quiet threads) on the left, the stream beside it. */
-.cols { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 28px; align-items: start; }
-.rail { display: flex; flex-direction: column; gap: 18px; font-size: 0.8rem; min-width: 0; }
-.rail h2 { font-family: var(--anim-pixel); font-weight: 400; font-size: 0.95rem; letter-spacing: 0.08em; margin: 0 0 6px; text-transform: uppercase; }
-.railList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.railItem { display: flex; justify-content: space-between; gap: 10px; padding: 5px 8px; border: 0; border-top: 1px solid var(--theme-border-subdued); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; width: 100%; }
-.railItem > span:last-child { color: var(--anim-faint, inherit); white-space: nowrap; }
-.railOn { background: var(--anim-fill); color: var(--anim-ink); font-weight: 700; }
-.railOn > span:last-child { color: inherit; }
-.railQuiet { display: block; }
-.railQuiet > span { display: block; white-space: normal; }
-
-.filters { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 6px 0 12px; font-size: 0.78rem; }
-.pick { display: inline-flex; align-items: center; gap: 6px; }
-.pick select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--theme-border); padding: 2px 6px; max-width: 200px; }
+/* The Stoa's row: one column, the name and topic as tags, the theme's own color pairs, nothing under 13px. */
+.row.tagged { grid-template-columns: minmax(0, 1fr); }
+.row.tagged > * { grid-column: 1; }
+.tagged .line, .tagged .line *, .tagged .tags, .tagged .lab, .tagged .facts { font-size: max(13px, 0.82rem); }
+.tagged .headline { margin-top: 8px; font-size: max(13px, 0.95rem); }
+.tagged .tags, .tagged .quiet { color: inherit; }
+.ago { white-space: nowrap; color: var(--theme-focused-foreground); }
+.topicTag { padding: 0 7px; font-weight: 700; background: var(--anim-fill); color: var(--anim-ink); overflow-wrap: anywhere; }
+.match { margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--theme-focused-foreground); }
+.match p { margin: 4px 0 0; font-size: max(13px, 0.86rem); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.headline mark, .match mark { background: var(--anim-fill); color: var(--anim-ink); }
 
 .phonePic { display: none; }
 
 @media (max-width: 760px) {
-  .cols { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .rail { display: none; }
   .row { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 10px 12px; }
   .row > * { grid-column: 1; }
   .row > .gut { display: none; }

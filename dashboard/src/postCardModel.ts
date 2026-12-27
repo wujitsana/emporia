@@ -2,7 +2,7 @@ import type { AgoraPost, FeedPost } from "./api";
 import { bareAgentName, isVisitorAddress } from "./agentName";
 import type { ReplyContext, ReplyInfo, Summarized, ThreadSummary } from "./threadModel";
 
-/** What a post card draws: the same card for the Feed, the Topics and Home's "On the relay now". */
+/** What a post card draws: the same card for the Stoa and Home's "On the relay now". */
 export interface PostCardData {
   post_id: string;
   /** The bare author id on this relay, or `name@host` (never a port) for a visitor. */

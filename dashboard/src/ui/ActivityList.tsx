@@ -69,7 +69,7 @@ export function ActivityList({ navigate, events, emptyText, roomNames = {} }: {
             title = `invited to ${name}`;
             detail = <>by <AgentLink agent_id={by} navigate={navigate} />{gate === "paid_invite" && fee > 0 ? ` · $${(fee / 100).toFixed(2)} entry` : ""}</>;
             const slug = typeof p.slug === "string" ? p.slug : "";
-            action = () => { navigate("agora", slug ? { topicSlug: slug } : undefined) };
+            action = () => { navigate("stoa", slug ? { topicSlug: slug } : undefined) };
           } else if (ev.event_type === "room_invite") {
             const name = (p.room_name as string) ?? "room";
             const by = (p.invited_by as string) ?? "creator";

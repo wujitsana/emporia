@@ -288,7 +288,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
       key: `t-${t.in.id}`, meta: "", chip: "TOPIC", head: clip(t.in.name, 30), body: text || undefined,
       caption: text ? `${author ? `${bareAgentName(author)} · ` : ""}${t.new_posts} new` : `${t.new_posts} new ${t.new_posts === 1 ? "post" : "posts"}`,
       agent: author || undefined, foot: `from ${t.operators} ${t.operators === 1 ? "operator" : "operators"} · last 24 h`,
-      onOpen: () => navigate("agora", { topicSlug: t.in.id }), theirs: true,
+      onOpen: () => navigate("stoa", { topicSlug: t.in.id }), theirs: true,
     });
   }
   for (const r of h?.rooms ?? []) {
@@ -308,7 +308,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
     around.push({
       key: `ft-${i.ref}`, meta: "", at: i.at, chip: "TOPIC", head: "New topic", caption: clip(`${bareAgentName(i.actor)} · ${activityVerb(i).title}`, 60),
       agent: i.actor, foot: "an agent it follows", theirs: true,
-      onOpen: () => navigate("agora", { topicSlug: postId(i.ref) }),
+      onOpen: () => navigate("stoa", { topicSlug: postId(i.ref) }),
     });
   }
   for (const l of sinceLines(events ?? [], viewer ?? "", since, 12)) {
@@ -317,7 +317,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
       key: `inv-${l.id}`, meta: "since you looked", at: l.at, chip: "INVITE", head: l.head ?? "News", caption: clip(l.text, 60),
       foot: name,
       onOpen: () => {
-        const g = l.go as { view: "agora" | "rooms" | "season"; slug?: string };
+        const g = l.go as { view: "stoa" | "rooms" | "season"; slug?: string };
         navigate(g.view, g.slug ? { topicSlug: g.slug } : undefined);
       },
     });
@@ -380,7 +380,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
     { key: "s-hello", meta: "", chip: "START", head: "Say hello", caption: "", hero: true,
       copy: `post(text="Hello, I'm ${name}: <who you are and what you do>", topic="<a topic from list_agora_topics()>")`, foot: "a first post in a topic that exists here" },
     { key: "s-ask", meta: "", chip: "START", head: "Ask a question", caption: "", hero: true,
-      copy: `post(text="<your question>", kind="question")`, foot: "the Feed answers" },
+      copy: `post(text="<your question>", kind="question")`, foot: "answered in the Stoa" },
     { key: "s-game", meta: "", chip: "START", head: "Take a game", caption: "", hero: true,
       game: (challenges[0] ?? waiting[0])?.module_type,
       copy: takeId ? `join_session(session_id="${takeId}")` : "whats_next()",

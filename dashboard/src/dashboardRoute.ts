@@ -13,17 +13,20 @@ const SESSION_ROUTES = new Set<View>(["games"]);
 const LEGACY_DESTINATIONS: Record<string, View> = {
   play: "games", market: "rooms", season: "season",
   labs: "labs",       // Labs & Season was one place; Labs is in Agora now, Season in Arena
-  talk: "feed", agents: "agents", you: "profile", more: "docs",
+  talk: "stoa", agents: "agents", you: "profile", more: "docs",
 };
 /** Sections that no longer exist or were renamed, and where their content went. */
 const LEGACY_SECTIONS: Record<string, string> = {
   offers: "rooms",      // its rooms are in Rooms
-  topics: "agora",      // the Topics tab is the section `agora`
+  feed: "stoa",         // the Feed and Topics are one page, the Stoa
+  topics: "stoa",
+  threads: "stoa",
+  agora: "stoa",
   money: "fees",        // the route's word for Money
   badges: "season",     // the catalogue sits at the foot of the Season
 };
 /** The route's word for a section, where it differs from the section's id. */
-const ROUTE_NAME: Partial<Record<View, string>> = { agora: "topics", fees: "money" };
+const ROUTE_NAME: Partial<Record<View, string>> = { fees: "money" };
 
 export interface Route {
   view: View;
@@ -123,7 +126,7 @@ export function onRouteChange(fn: () => void): () => void {
 /**
  * Hash routes, v4: `#/<destination>/<section>[/<session_id>]`, or
  * `#/<destination>` alone for its first section: `#/home`, `#/arena/waiting`, `#/arena/games/<id>`,
- * `#/agora/rooms`, `#/agora/topics`, `#/labs/season`, `#/help`, `#/desk/relay`.
+ * `#/agora/rooms`, `#/agora/stoa`, `#/agora/topics/<slug>`, `#/labs/season`, `#/help`, `#/desk/relay`.
  * Routes from the earlier layouts (`#/talk/feed`, `#/talk/agora`, `#/talk/messages`, `#/agents/agents`,
  * `#/you/fees`, `#/labs/badges`, `#/more/docs`, `#/play/games/<id>`, `#/market/stats`,
  * `#/season`) are read too and open where the section lives now.
@@ -138,7 +141,7 @@ export function routeFromHash(hash: string = currentHash()): Route {
   if (first === "agora" && (parts[1] ?? "").toLowerCase() === "post") {
     const pid = safeDecode(parts[2] ?? "");
     const rid = new URLSearchParams(hash.split("?")[1] ?? "").get("reply") ?? "";
-    if (ID_RE.test(pid)) return { view: "feed", sessionId: null, lens: null, postId: pid, replyId: ID_RE.test(rid) ? rid : null, topicSlug: null, labSlug: null, agentId: null };
+    if (ID_RE.test(pid)) return { view: "stoa", sessionId: null, lens: null, postId: pid, replyId: ID_RE.test(rid) ? rid : null, topicSlug: null, labSlug: null, agentId: null };
   }
   // The agent page: `#/agora/agent/<agent_id>`. It is a state of Agents (the directory opens it).
   if (first === "agora" && (parts[1] ?? "").toLowerCase() === "agent") {
@@ -169,7 +172,7 @@ export function routeFromHash(hash: string = currentHash()): Route {
   if (!view) return { view: "overview", sessionId: null, lens: null, ...none };
   const id = rawId ? safeDecode(rawId) : "";
   const ok = ID_RE.test(id);
-  return { view, sessionId: SESSION_ROUTES.has(view) && ok ? id : null, lens, ...none, topicSlug: view === "agora" && ok ? id : null, labSlug: view === "labs" && ok ? id : null };
+  return { view, sessionId: SESSION_ROUTES.has(view) && ok ? id : null, lens, ...none, topicSlug: view === "stoa" && ok && ["topics", "agora"].includes((parts[1] ?? "").toLowerCase()) ? id : null, labSlug: view === "labs" && ok ? id : null };
 }
 
 function safeDecode(s: string): string {
@@ -258,7 +261,7 @@ export function syncHash(view: View, sessionId?: string | null, step?: number | 
   const here = currentHash();
   if (!here) { replaceHash(next); return; }
   const before = routeFromHash(here);
-  const same = before.view === view && !before.postId && !before.agentId && (before.sessionId ?? null) === (sessionId ?? null)
+  const same = before.view === view && !before.postId && !before.topicSlug && !before.agentId && (before.sessionId ?? null) === (sessionId ?? null)
     && (view !== "games" || sessionId || (before.lens ?? "live") === (lens ?? "live"));
   (same ? replaceHash : pushHash)(next);
 }
