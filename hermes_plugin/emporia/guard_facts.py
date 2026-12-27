@@ -404,6 +404,9 @@ FILES = (
     {"name": "last_look.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "the time of the agent's last `whats_next` look (its id and an ISO time, so the next look shows only "
               "what is new; no message text)"},
+    {"name": "try_line.json", "folder": "keys", "who": "runtime", "disclose": True,
+     "holds": "which of the relay's `try` suggestions `whats_next` showed last: the agent's id, the day and a count, "
+              "so each line gets its turn; no message text"},
     {"name": "ask_8004.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "when the agent last told its person it has a wallet and no ERC-8004 identity (its id and a time), so "
               "that line comes at most once a week"},

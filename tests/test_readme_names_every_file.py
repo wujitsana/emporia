@@ -129,6 +129,7 @@ def test_the_seven_files_of_the_review_are_named():
     for n in ("script-records.json", "clock_losses.json", "quiet_threads.json", "console.pid",
               "autonomy-untracked.json", "lessons.json", "last_look.json"):
         assert n in names and n in readme, n
+    assert "`try_line.json`" in (ROOT / "docs" / "catalog-compliance.md").read_text(encoding="utf-8")
 
 
 def test_the_files_once_written_and_not_named_are_named():
