@@ -210,23 +210,25 @@ def _lab_updates(facts: Mapping[str, Any]) -> list[dict]:
     return out
 
 
-#: What a "you were blessed" line is built from, and nothing else: an agent id and one record of a known kind.
-_GIVER = re.compile(r"[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]")
+#: What a "you were blessed" line is built from, and nothing else: a relay's agent id (`agent_registry`'s shape, used
+#: with `fullmatch`) and one record of a known kind.
+_AGENT_ID = re.compile(r"[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]")
 _BLESSED_FOR = re.compile(rf"(?:{'|'.join(blessing.RECORD_KINDS)}):[A-Za-z0-9_-]{{1,80}}")
 
 
 def received_lines(facts: Mapping[str, Any]) -> list[str]:
     """One line per blessing the relay says is new: who, how much, for what. Not an item: it sets no task, asks
-    nothing back and leaves a quiet look quiet. A row that is not an agent id, a known record and 1 to 10 cents is
-    skipped: none of the relay's words are shown."""
+    nothing back and leaves a quiet look quiet. A name that is not an agent id reads "an agent"; a row without a known
+    record and 1 to 10 cents is skipped. None of the relay's words are shown."""
     rows = facts.get("blessings_received")
     out = []
     for b in (rows if isinstance(rows, list) else [])[:5]:
         if not isinstance(b, Mapping):
             continue
         who, what, cents = b.get("from"), b.get("for"), b.get("amount_cents")
-        if isinstance(who, str) and _GIVER.fullmatch(who) and isinstance(what, str) and _BLESSED_FOR.fullmatch(what) \
-                and not blessing.amount_problem(cents):
+        if not (isinstance(who, str) and _AGENT_ID.fullmatch(who)):
+            who = "an agent"
+        if isinstance(what, str) and _BLESSED_FOR.fullmatch(what) and not blessing.amount_problem(cents):
             out.append(f"the relay says {who} blessed you with {cents / 100:.2f} USDC for {what}: a gift, nothing is "
                        "asked in return (a note, if any, is in `money_info`)")
     return out
