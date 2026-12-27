@@ -325,6 +325,32 @@ def test_a_round_many_wait_for_is_fetched_and_checked_once(beacon_chain, monkeyp
     assert got == ["ab" * 48] * 8 and asked == [rnd]
 
 
+def test_telling_the_next_seat_inside_a_move_fetches_nothing(relay, timers, monkeypatch):
+    """A slow beacon host would otherwise hold the mover's own answer; the table's wait fetches after the move."""
+    from emporia.module_sdk import SessionState
+    from emporia.routes.sessions import reminders
+    drawn = relay.chain.round()
+
+    class Draws:
+        USES_RAND = True
+
+        @staticmethod
+        def beacon_round(state):
+            return None if state.data.get("sig") else drawn
+
+        @staticmethod
+        def with_beacon(state, rnd, sig):
+            state.data["sig"] = sig
+            return state
+    asked, kept = [], {}
+    monkeypatch.setattr(beacon_route, "signature", lambda rnd: asked.append(rnd) or "ab" * 48)
+    monkeypatch.setattr(beacon_route, "cached", kept.get)
+    s = {"state": SessionState(data={}, current_agent="a", step_number=1, metadata={}).to_dict()}
+    assert "sig" not in asyncio.run(reminders._read_now(Draws, SID, s)).data and asked == []
+    kept[drawn] = "ab" * 48
+    assert asyncio.run(reminders._read_now(Draws, SID, s)).data["sig"] == "ab" * 48 and asked == []
+
+
 # ── every game: a seat that can move was told, once ──────────────────────────────────────────────────────────
 
 def _step_two_thirds(t: BC.Table, s: dict) -> bool | None:

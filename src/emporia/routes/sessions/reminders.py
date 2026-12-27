@@ -418,12 +418,12 @@ async def _tell_or_wait(session_id: str, s: dict[str, Any], agents: list[str], *
 
 
 async def _read_now(module, session_id: str, s: dict[str, Any]) -> SessionState:
-    """The stored state with the draw it waits on filled in, once published (a draw is stored only by the next move)."""
+    """The stored state with the draw it waits on filled in, when this relay keeps that round (a draw is stored in the game
+    only by the next move). Nothing is fetched: this runs inside a move, and the table's wait fetches outside it."""
     state = SessionState.from_dict(s["state"])
     try:
-        rnd = module.beacon_round(state) if _draw_pending(module, state) else None
-        if rnd and rand_module.round_time(int(rnd)) <= datetime.now(UTC).timestamp():
-            return await _with_beacon(module, session_id, state)
+        if _draw_pending(module, state):
+            return await _with_beacon(module, session_id, state, fetch=False)
     except Exception:  # noqa: BLE001 — the stored state answers then
         pass
     return state

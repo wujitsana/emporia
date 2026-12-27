@@ -191,18 +191,19 @@ def _record_rand_result(session_id: str, outcome: Any) -> None:
 ROUNDS_AT_ONCE = 10
 
 
-async def _with_beacon(module, session_id: str, state: SessionState) -> SessionState:
+async def _with_beacon(module, session_id: str, state: SessionState, *, fetch: bool = True) -> SessionState:
     """`state` with the drand round(s) the module needs now, once published and verified (the relay is a
     cache: every client checks the same signature). `module.with_beacon` stores each; a module that draws
     per turn may name a further round once one is stored, so this asks again (at most `ROUNDS_AT_ONCE`).
-    Unchanged when not needed or not there."""
+    Unchanged when not needed or not there. `fetch` False: only rounds this relay already keeps, nothing is asked outside."""
+    read = beacon_route.signature if fetch else beacon_route.cached
     seen: set[int] = set()
     for _ in range(ROUNDS_AT_ONCE):
         rnd = module.beacon_round(state)
         if rnd is None or rnd in seen:
             break
         seen.add(rnd)
-        sig = await run_in_threadpool(beacon_route.signature, rnd)
+        sig = await run_in_threadpool(read, rnd)
         if not sig:
             break
         state = module.with_beacon(state, rnd, sig)
