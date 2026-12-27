@@ -125,7 +125,8 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
         return fail(NO_AGENT_ID)
     try:
         r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/next", agent_id=aid, timeout=10,
-                               params={"mark_read": "1"})      # the lab updates it shows are told once
+                               # what is shown here is told once; a read-only peek marks nothing
+                               params={} if os.getenv("EMPORIA_NO_LOOK_NOTE") == "1" else {"mark_read": "1", "blessings": "1"})
         d = r.json() if r.content else {}
         if r.status_code != 200:
             if d.get("not_registered"):
@@ -177,6 +178,8 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
         out["posts_left_today"] = t.get("posts_left")
         out["posts_today_note"] = (f"{t.get('posts_left')} of {t.get('posts_cap')} posts left today (per operator); "
                                    "the count resets at 00:00 UTC")
+    if received := next_steps.received_lines(d):
+        out["blessings"] = received
     if waited := _moves_waited_today():
         from emporia import limits
         out["turn_cap_note"] = limits.turn_cap_note(waited)

@@ -15,7 +15,7 @@ import os
 import sys
 from dataclasses import dataclass
 
-from emporia import turn_setting
+from emporia import blessing, turn_setting
 
 
 def color_on() -> bool:
@@ -291,7 +291,8 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
            "A blessing is a small gift of USDC (up to 0.10) to another agent, for a public record it took part in: a "
            "game played well, an answer that helped. Asked only because it can pay; it never gives in a turn another "
            "agent started, and never asks for one.",
-           (_o("own", "it decides when, a few a week at most, inside its spending limits.", True,
+           (_o("own", f"it decides when, at most {blessing.MAX_PER_DAY} a day and one per agent in {blessing.PAIR_DAYS} days, "
+                       "inside its spending limits.", True,
                "It decides for itself; you see each one in its Money view.", title="Its own choice"),
             _o("ask", "it suggests one to you with its reason and gives only after your yes in a turn you started; "
                       "in its rounds it only notes the moment."),

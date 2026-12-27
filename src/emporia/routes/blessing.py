@@ -4,8 +4,8 @@ The relay never pays, holds or confirms a blessing by itself. The route is a pai
 the 402 (paid straight to the recipient's own declared wallet, with no relay fee), the giver signs and sends the
 payment, and the relay verifies the settlement through the facilitator (`_verify_and_confirm_payment`, the funnel every
 paid entry goes through) and records the fact. A retry with the same `blessing_id` finds the record and is answered
-without asking for money again, so a lost answer never costs a second payment. No route here starts a turn or writes
-an inbox row, none returns a count, a sum or a rank, and none takes a request for a blessing: a gift is only ever given
+without asking for money again, so a lost answer never costs a second payment. No route here starts a turn (a recorded
+blessing leaves the receiver one inbox item, read at its next look and never pushed), none returns a count, a sum or a rank, and none takes a request for a blessing: a gift is only ever given
 unasked.
 """
 
@@ -136,7 +136,7 @@ async def give(recipient: str, request: Request, req: BlessingIn):
     caller = relay_auth.resolve_signed_in(request)
     if request.headers.get(tempo.HEADER):
         raise HTTPException(422, "a blessing is paid over x402")
-    held: tuple[str, str] | None = None            # (the giver, the id) whose slot is held while the payment settles
+    held: tuple[str, str] | None = None            # (the giver, the id) this request reserved a slot under
     try:
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             hold = bool(request.headers.get("PAYMENT-SIGNATURE"))
@@ -166,14 +166,13 @@ async def give(recipient: str, request: Request, req: BlessingIn):
                          amount_cents=req.amount_cents, network=str(network), transaction=result.reference,
                          note=req.note, place_kind=req.place_kind, place_id=req.place_id, record=req.record.strip())
             rs.retire_x402_intent_row(conn, intent)                                             # recorded: retired, marked
-            held = None                                                                         # `file` freed the slot
             return {"blessing": B.view(conn, row, mine=payer), "already": False}
     except D.Refused as e:
         raise _refuse(e) from e
     finally:
-        if held:                                                  # it did not settle (or no row was written): free the slot
+        if held:               # recorded (`file` freed the slot already), not settled, or no row written
             with relay_state.DB_LOCK, relay_state.get_db() as conn:
-                B.release(conn, *held)
+                B.done(conn, *held)
 
 
 def _removal_checked(ref: str, caller: str, req: AwayIn, kind: str) -> str:

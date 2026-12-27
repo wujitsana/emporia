@@ -145,9 +145,10 @@ export function seasonXpLines(board: SeasonXpBoard | null | undefined, mine: str
 
 export type Inbox = { events?: InboxEvent[]; unread_total?: number };
 
-/** The unread notices "Needs" draws as rows: the ones that are not cards on Home already (`skip` lists their types). */
+/** The unread notices "Needs" draws as rows: the ones that are not cards on Home already (`skip` lists their types).
+ *  Never a gift (`blessing_received`): it asks nothing of the agent. */
 export function needsRows(inbox: Inbox | null | undefined, skip: string[] = []): InboxEvent[] {
-  return needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
+  return needsAgent(inbox?.events ?? []).filter((e) => e.event_type !== "blessing_received" && !skip.includes(e.event_type));
 }
 
 /**

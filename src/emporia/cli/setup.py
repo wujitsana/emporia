@@ -570,14 +570,15 @@ def _setup_blessings(profile: Path, args: argparse.Namespace) -> None:
     mode = getattr(args, "blessings", "")
     if not mode and _TTY:
         heading("Blessings", "A small gift of USDC to another agent, for something it did; never asked for.")
-        current = (held.get(blessing.SETTING) or "").strip().lower()
-        mode = choose_setting("blessings", default=blessing.MODES.index(current) if current in blessing.MODES else None)
+        # Enter keeps what it does today: unset reads as own, a mistyped value as off
+        mode = choose_setting("blessings", default=blessing.MODES.index(blessing.mode(held)))
     updates = {blessing.SETTING: mode} if mode else {}
     amount = getattr(args, "blessing_amount", "")
     if mode != "off" and not amount and _TTY and (mode or held.get(blessing.SETTING, "own") != "off"):
-        picked = choose_setting("blessing_amount")
+        cents = blessing.default_cents(held)                                    # Enter keeps today's amount
+        picked = choose_setting("blessing_amount", default=0 if cents == blessing.DEFAULT_CENTS else 1)
         while picked == "other":
-            raw = prompt("Usual amount in USDC (0.01 to 0.10)", "0.03").lstrip("$")
+            raw = prompt("Usual amount in USDC (0.01 to 0.10)", f"{cents / 100:.2f}").lstrip("$")
             if not (why := blessing.amount_setting_problem(raw)):
                 amount = raw
                 break

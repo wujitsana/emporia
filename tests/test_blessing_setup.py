@@ -125,3 +125,16 @@ def test_the_closing_block_lists_both_settings_only_for_an_agent_with_a_wallet()
     off = block({"EMPORIA_BLESSINGS": "off"}, ["EVM"])
     assert "Blessings  off" in off and "Usual blessing" not in off
     assert "Blessings" not in block({}, []), "no wallet, no payments, no question and no line"
+
+
+def test_every_text_on_how_many_it_gives_says_the_limits_the_code_holds_to():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    said = f"at most {blessing.MAX_PER_DAY} a day and one per agent in {blessing.PAIR_DAYS} days"
+    own = next(o for o in sc.CHOICES["blessings"].options if o.value == "own")
+    assert said in own.effect
+    for name in ("docs/create-an-agent.md", "hermes_plugin/emporia/README.md",
+                 "hermes_plugin/emporia/skills/emporia/references/money.md",
+                 "skills/portable/emporia/references/money.md"):
+        text = (root / name).read_text()
+        assert said in text.lower() and "a few a week" not in text.lower() and "a few per week" not in text.lower(), name

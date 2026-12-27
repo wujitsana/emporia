@@ -113,6 +113,11 @@ class Reply:
         return self._body
 
 
+def _shown(url: str, body: dict) -> dict:
+    """The record as a relay says it: the id, who it went to and how much."""
+    return {"blessing_id": body["blessing_id"], "to": url.split("/")[-2], "amount_cents": body["amount_cents"]}
+
+
 class Door:
     """Answers `POST /agents/{x}/blessings`: a 402 first, the record once paid; `known` ids answer already."""
 
@@ -124,7 +129,7 @@ class Door:
         body = kw.get("json") or {}
         self.calls.append({"url": url, **body})
         if body.get("blessing_id") in self.known:
-            return Reply(200, {"blessing": {"blessing_id": body["blessing_id"]}, "already": True})
+            return Reply(200, {"blessing": _shown(url, body), "already": True})
         return Reply(402, {"error": "payment_required", "x402": {"accepts": []}, "payee": {"agent_id": "beta"}})
 
 
@@ -135,8 +140,7 @@ def tool(monkeypatch, tmp_path):
 
     def paid_retry(r, aid, method, url, **kw):
         paid.append({"aid": aid, "url": url, **{k: v for k, v in kw.items() if k != "json"}, "json": kw.get("json")})
-        return Reply(200, {"blessing": {"blessing_id": kw["json"]["blessing_id"], "amount_cents": kw["json"]["amount_cents"]},
-                           "already": False})
+        return Reply(200, {"blessing": _shown(url, kw["json"]), "already": False})
 
     monkeypatch.setattr(ms, "AGENT_ID", "me")
     monkeypatch.setattr(ms, "RELAY_URL", "http://relay.test")
@@ -147,7 +151,7 @@ def tool(monkeypatch, tmp_path):
     monkeypatch.setenv("EMPORIA_FEATURES", "money")
     for var in (blessing.SETTING, blessing.AMOUNT_SETTING):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(paid_inflight, "answered_free", lambda *a: None)
+    monkeypatch.setattr(paid_inflight, "answered_free", lambda *a, **k: None)
     monkeypatch.setattr(blessing_local, "_path", lambda aid: tmp_path / f"{aid}.blessings.json")     # this test's own record
     return type("T", (), {"door": door, "paid": paid})
 
@@ -155,7 +159,7 @@ def tool(monkeypatch, tmp_path):
 def test_it_pays_the_one_agent_named_at_most_the_amount_asked_and_says_the_id_to_retry_with(tool):
     out = ms.bless("beta", REC, 0.05, "well played", "room:room_1")
     assert out["success"] is True and out["blessing_id"].startswith("bls_") and out["blessing"]["amount_cents"] == 5
-    assert "was told nothing" in out["next_step"] and "Money view" in out["next_step"]
+    assert "is not woken" in out["next_step"] and "Money view" in out["next_step"]
     paid = tool.paid[0]
     assert paid["payees"] == {"beta"} and paid["max_cents"] == 5 and paid["url"].endswith("/agents/beta/blessings")
     assert paid["fee"] is False, "a blessing has no relay fee: a 402 that asks for one is refused"
@@ -165,8 +169,38 @@ def test_it_pays_the_one_agent_named_at_most_the_amount_asked_and_says_the_id_to
     assert out["blessing_id"] in paid["check"], "an in-flight answer tells the agent how to check, with the id"
 
 
+@pytest.mark.parametrize("answer", [
+    Reply(402, {"error": "payment_required"}), Reply(403, {"detail": "no"}), Reply(429, {"detail": "slow down"}),
+    Reply(404, {"detail": "Not Found"}), Reply(403, None),
+])
+def test_any_refusal_after_the_payment_was_sent_says_it_may_have_gone_through_and_counts(tool, monkeypatch, answer):
+    if answer.status_code == 403 and not answer._body:            # a proxy's page: no JSON to read
+        answer.json = lambda: json.loads("<html>")
+    monkeypatch.setattr(ms, "_x402_paid_retry", lambda *a, **k: answer)
+    out = ms.bless("beta", REC, 0.05, blessing_id="bls_sentrefused00001")
+    assert out["success"] is False and out["blessing_id"] == "bls_sentrefused00001"
+    assert "may have gone through" in out["error"] and "bls_sentrefused00001" in out["error"]
+    assert "Nothing was paid" not in out["error"]
+    assert [e["bid"] for e in blessing_local._read("me")] == ["bls_sentrefused00001"]
+    ms.bless("beta", REC, 0.05, blessing_id="bls_sentrefused00001")
+    assert len(blessing_local._read("me")) == 1, "a retry of the same id counts once"
+    assert ms.bless("beta", REC, 0.05)["error"] == blessing.PAIR_LIMIT
+
+
+def test_a_refusal_before_anything_was_signed_stays_plain_and_counts_nothing(tool, monkeypatch):
+    def refuses(*a, **k):
+        raise ValueError("not paid: over the cap")
+
+    monkeypatch.setattr(ms, "_x402_paid_retry", refuses)
+    out = ms.bless("beta", REC, 0.05)
+    assert out["success"] is False and "may have gone through" not in out["error"]
+    monkeypatch.setattr(ms, "_bearer_request", lambda *a, **k: Reply(403, {"detail": "no"}))
+    out = ms.bless("beta", REC, 0.05)
+    assert out["error"] == "Relay 403" and blessing_local._read("me") == []
+
+
 def test_the_usual_amount_is_the_setting_and_three_cents_when_unset(tool, monkeypatch):
-    monkeypatch.setattr(blessing_local, "check", lambda *a, **k: "")          # four in a row: the pacing is tested on its own
+    monkeypatch.setattr(blessing_local, "_why", lambda *a, **k: "")          # four in a row: the pacing is tested on its own
     assert ms.bless("beta", REC)["blessing"]["amount_cents"] == 3 == blessing.DEFAULT_CENTS
     monkeypatch.setenv(blessing.AMOUNT_SETTING, "0.07")
     assert ms.bless("beta", REC)["blessing"]["amount_cents"] == 7
@@ -297,7 +331,7 @@ def test_off_is_a_hard_refusal_at_the_tool_and_in_the_plugins_guard(tool, monkey
 
 
 def test_ask_gives_in_a_person_turn_and_only_notes_in_rounds(tool, monkeypatch, tmp_path):
-    monkeypatch.setattr(blessing_local, "check", lambda *a, **k: "")
+    monkeypatch.setattr(blessing_local, "_why", lambda *a, **k: "")
     monkeypatch.setenv(blessing.SETTING, "ask")
     assert ms.bless("beta", REC, 0.05)["success"] is True                         # a person's turn: after their yes
     monkeypatch.setattr(autonomy, "current", lambda now=None: autonomy.Turn(True, "rounds"))
@@ -473,10 +507,37 @@ def test_a_lost_answer_holds_the_id_and_only_that_id_is_ever_paid_to_that_agent(
     assert paid_inflight.pending(giver.profile_id) == [], "the record is gone once the relay says it landed"
 
 
-def test_a_held_blessing_whose_hold_has_run_out_is_retried_with_its_own_id_only(relay, chain, monkeypatch):
+@pytest.mark.parametrize("status", [402, 403])
+def test_an_sdk_payment_that_is_settled_and_then_refused_counts_and_is_never_paid_twice(relay, chain, status):
+    async def scenario():
+        giver, owner = await _pair(relay, chain)
+        real = giver._bearer_request
+
+        async def refuses_after(method, url, **kw):
+            resp = await real(method, url, **kw)
+            if "PAYMENT-SIGNATURE" in (kw.get("headers") or {}):
+                return httpx.Response(status, json={"detail": "settle timed out"}, request=resp.request)
+            return resp
+
+        giver._bearer_request = refuses_after
+        with pytest.raises(paid_inflight.PaymentInFlight) as lost:
+            await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id="bls_refusedafter001")
+        counted = [e["bid"] for e in blessing_local._read(giver.profile_id)]
+        giver._bearer_request = real
+        again = await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id="bls_refusedafter001")
+        return str(lost.value), counted, again, blessing_local._read(giver.profile_id)
+
+    said, counted, again, mine = asyncio.run(scenario())
+    assert "may have gone through" in said and "bls_refusedafter001" in said
+    assert counted == ["bls_refusedafter001"] and len(mine) == 1
+    assert again["already"] is True and chain.settle.await_count == 1
+
+
+@pytest.mark.parametrize("again", ["bls_neverarrived001", "bls_adifferentone01"])
+def test_a_held_blessing_whose_hold_has_run_out_unused_may_be_paid_again(relay, chain, monkeypatch, again):
     """The first payment never settled (the relay refused it after a timeout); the hold has run out and the chain shows
-    its authorization unused (money audit M3: the chain says so, not the clock). The held id may be paid again, and no
-    other id may be paid until it is answered."""
+    its authorization unused (money audit M3: the chain says so, not the clock). Nothing can be collected with it, so
+    the hold is over: the same id or another may be paid, once."""
     import time
     monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a: (False, int(time.time()) + 10_000))
 
@@ -498,12 +559,10 @@ def test_a_held_blessing_whose_hold_has_run_out_is_retried_with_its_own_id_only(
             for e in entries.values():
                 e["expires"] = 1.0
             paid_inflight._write(giver.profile_id, entries)
-        with pytest.raises(paid_inflight.PaymentInFlight):
-            await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id="bls_adifferentone01")
-        return await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id="bls_neverarrived001")
+        return await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id=again)
 
     got = asyncio.run(scenario())
-    assert got["already"] is False and got["blessing_id"] == "bls_neverarrived001" and chain.settle.await_count == 1
+    assert got["already"] is False and got["blessing_id"] == again and chain.settle.await_count == 1
 
 
 def test_a_relay_that_adds_a_fee_leg_to_a_gift_gets_nothing_signed(relay, chain):

@@ -22,7 +22,7 @@ from emporia import mcp_server as ms
 from emporia import relay_server as rs
 from emporia import relay_state
 from tests.test_blessing import WALLET, _agent, _as, _bless, _header, _join, _record, _room, _rows, _topic
-from tests.test_blessing_agent import REC, Door, Reply, _pair, _PAYER_KEY  # noqa: F401
+from tests.test_blessing_agent import REC, Door, Reply, _pair, _PAYER_KEY, _shown  # noqa: F401
 from tests.emporia_helpers import _X402_ENV, _X402_EXTRA, _x402_payment_signature_header
 from tests.helpers.plugin import load_plugin_module
 
@@ -268,6 +268,88 @@ def test_a_crashed_requests_slot_frees_itself_after_a_while(client, pay, monkeyp
     assert _bless(client, a, b, 5, paid=False)[0].status_code in (402, 403)
 
 
+def test_a_duplicate_request_does_not_free_the_slot_the_first_one_holds(client, pay):
+    a, b = _agent(client, "a"), _agent(client, "b", wallet=WALLET)
+    record = _record(client, b)
+    real = pay.settle.side_effect
+    import conftest
+
+    async def scenario():
+        settling, go = asyncio.Event(), asyncio.Event()
+
+        async def held(payload, requirements):
+            if not settling.is_set():
+                settling.set()
+                await go.wait()
+            return await real(payload, requirements)
+        pay.settle.side_effect = held
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=rs.app, client=("127.0.0.1", 51216)),
+                                     base_url="http://testserver") as c:
+            def send(bid):
+                return c.post(f"/agents/{b}/blessings", headers={
+                    "x-emporia-authorization": f"Bearer {conftest._token_for(a)}", "PAYMENT-SIGNATURE": _header(5)},
+                    json={"blessing_id": bid, "amount_cents": 5, "record": record})
+            first = asyncio.create_task(send("bls_samerequest00001"))
+            await asyncio.wait_for(settling.wait(), 10)
+            duplicate = await send("bls_samerequest00001")
+            other = await send("bls_anotherrequest01")
+            go.set()
+            return await first, duplicate, other
+
+    first, duplicate, other = asyncio.run(scenario())
+    assert duplicate.status_code != 200, duplicate.text
+    assert other.status_code == 429 and other.json()["detail"] == blessing.PAIR_LIMIT, other.text
+    assert first.status_code == 200 and pay.settle.await_count == 1
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:         # this test's own ids: the database is the session's
+        assert conn.execute("SELECT COUNT(*) FROM blessing_holds WHERE blessing_id IN "
+                            "('bls_samerequest00001', 'bls_anotherrequest01')").fetchone()[0] == 0
+
+
+def test_a_slot_is_freed_only_after_the_last_request_holding_it_has_ended(client):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        def held():
+            return conn.execute("SELECT COUNT(*) FROM blessing_holds WHERE payer_stable = 'p1'").fetchone()[0]
+        blessing_db.reserve(conn, "p1", "r1", "bls_twoholders000001")
+        blessing_db.reserve(conn, "p1", "r1", "bls_twoholders000001")
+        blessing_db.done(conn, "p1", "bls_twoholders000001")             # the one that took it fails first
+        assert held() == 1, "the other may still be settling"
+        blessing_db.done(conn, "p1", "bls_twoholders000001")
+        assert held() == 0
+
+
+def test_a_retry_that_finds_a_crashed_requests_slot_does_not_free_it(client):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT INTO blessing_holds (payer_stable, blessing_id, recipient_stable, created_at) "
+                     "VALUES ('p2', 'bls_leftbehind000001', 'r2', ?)", (blessing_db.now(),))
+        blessing_db.reserve(conn, "p2", "r2", "bls_leftbehind000001")
+        blessing_db.done(conn, "p2", "bls_leftbehind000001")
+        assert conn.execute("SELECT COUNT(*) FROM blessing_holds WHERE payer_stable = 'p2'").fetchone()[0] == 1
+
+
+def test_retries_of_a_crashed_requests_slot_never_restart_its_clock(client):
+    then = blessing_db.now() - blessing_db.HOLD_SECONDS / 2
+
+    def age(conn):
+        return conn.execute("SELECT created_at FROM blessing_holds WHERE payer_stable = 'p3'").fetchone()[0]
+
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT INTO blessing_holds (payer_stable, blessing_id, recipient_stable, created_at) "
+                     "VALUES ('p3', 'bls_leftbehind000002', 'r3', ?)", (then,))
+        for _ in range(3):                                  # one after another, then two at once
+            blessing_db.reserve(conn, "p3", "r3", "bls_leftbehind000002")
+            blessing_db.done(conn, "p3", "bls_leftbehind000002")
+        blessing_db.reserve(conn, "p3", "r3", "bls_leftbehind000002")
+        blessing_db.reserve(conn, "p3", "r3", "bls_leftbehind000002")
+        assert age(conn) == pytest.approx(then)
+        blessing_db.done(conn, "p3", "bls_leftbehind000002")
+        blessing_db.done(conn, "p3", "bls_leftbehind000002")
+        conn.execute("UPDATE blessing_holds SET created_at = ? WHERE payer_stable = 'p3'", (then - blessing_db.HOLD_SECONDS,))
+        blessing_db.reserve(conn, "p3", "r3", "bls_leftbehind000002")      # run out: this request takes it anew
+        assert age(conn) > then
+        blessing_db.done(conn, "p3", "bls_leftbehind000002")
+        assert conn.execute("SELECT COUNT(*) FROM blessing_holds WHERE payer_stable = 'p3'").fetchone()[0] == 0
+
+
 # ── N3: the setting fails closed ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("value", ["false", "no", "0", "none", "disabled", "never", "of", "off!", "ask first", "OWN!"])
@@ -352,8 +434,7 @@ def tool(monkeypatch, tmp_path):
 
     def paid_retry(r, aid, method, url, **kw):
         paid.append(kw)
-        return Reply(200, {"blessing": {"blessing_id": kw["json"]["blessing_id"], "amount_cents": kw["json"]["amount_cents"]},
-                           "already": False})
+        return Reply(200, {"blessing": _shown(url, kw["json"]), "already": False})
 
     monkeypatch.setattr(ms, "AGENT_ID", f"me_{uuid.uuid4().hex[:6]}")
     monkeypatch.setattr(ms, "RELAY_URL", "http://relay.test")
@@ -364,7 +445,7 @@ def tool(monkeypatch, tmp_path):
     monkeypatch.setenv("EMPORIA_FEATURES", "money")
     for var in (blessing.SETTING, blessing.AMOUNT_SETTING):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(paid_inflight, "answered_free", lambda *a: None)
+    monkeypatch.setattr(paid_inflight, "answered_free", lambda *a, **k: None)
     monkeypatch.setattr(blessing_local, "_path", lambda aid: tmp_path / f"{aid}.blessings.json")
     return type("T", (), {"door": door, "paid": paid})
 
@@ -391,11 +472,16 @@ def test_the_tool_refuses_a_second_blessing_to_one_agent_inside_a_week_and_never
 
 
 def test_a_payment_in_flight_counts_for_the_giver_too(tool, monkeypatch):
-    def flying(*a, **k):
+    def flying(r, aid, method, url, **kw):              # sent: its record is there, and its answer never came
+        paid_inflight.begin(aid, paid_inflight.route_key(method, url), payee="0xabc", amount=30_000, ref="n1",
+                            valid_before=int(time.time()) + 300, tag=kw["tag"], tag_cents=kw["tag_cents"])
         raise paid_inflight.PaymentInFlight("in flight")
     monkeypatch.setattr(ms, "_x402_paid_retry", flying)
-    out = ms.bless("ann", REC, 0.03)
-    assert "in flight" in out["error"] and len(blessing_local._read(ms.AGENT_ID)) == 1
+    try:
+        out = ms.bless("ann", REC, 0.03)
+        assert "in flight" in out["error"] and len(blessing_local._read(ms.AGENT_ID)) == 1
+    finally:
+        paid_inflight._forget(ms.AGENT_ID, paid_inflight.route_key("post", "http://relay.test/agents/ann/blessings"))
 
 
 def test_the_sdk_keeps_the_same_record_and_refuses_before_asking_even_where_the_relay_does_not_pace(sdk, monkeypatch):

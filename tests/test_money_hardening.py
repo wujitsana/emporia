@@ -375,7 +375,7 @@ def test_a_refusal_keeps_an_x402_record_and_closes_any_other_and_a_200_closes_al
     paid_inflight.begin("mh_refused_old", ROUTE, payee="p", amount=1, valid_before=int(time.time()) + 300)
     paid_inflight.sending("mh_refused_old", ROUTE, "c").answered(_Resp(403, {}))
     assert paid_inflight._read("mh_refused_old") == {}, "a record with nothing on chain to ask about: closed"
-    paid_inflight.sending("mh_refused", ROUTE, "c").answered(_Resp(200, {}))
+    paid_inflight.sending("mh_refused", ROUTE, "c", lambda d: True).answered(_Resp(200, {}))
     assert paid_inflight._read("mh_refused") == {}
 
 

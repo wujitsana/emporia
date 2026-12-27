@@ -26,6 +26,11 @@ describe("NeedsAgent", () => {
     expect(needsRows({ events }, ["post_reply", "mention"]).map((e) => e.event_type)).toEqual(["challenge"]);
     expect(needsRows({ events }).map((e) => e.event_type)).toContain("post_reply");
   });
+  it("never lists an unread gift: it asks nothing of the agent", () => {
+    const gift: InboxEvent = { inbox_id: "5", event_type: "blessing_received", payload: { from: "beta" }, is_read: false, created_at: "2026-11-13T10:04:00Z" };
+    expect(needsRows({ events: [gift] })).toEqual([]);
+    expect(render(<NeedsAgent inbox={{ events: [gift] }} navigate={vi.fn()} />).container.textContent).toBe("");
+  });
   it("draws nothing when nothing waits", () => {
     const { container } = render(<NeedsAgent inbox={{ events: [] }} navigate={vi.fn()} />);
     expect(container.textContent).toBe("");

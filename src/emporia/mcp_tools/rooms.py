@@ -308,7 +308,8 @@ def join_room(
         # wallet, straight to the creator — the relay checks the receipt.
         url = f"{ms._base()}/rooms/{_seg(room_id)}/join"
         r = ms._bearer_request("post", url, agent_id=agent_id, json=body, timeout=15)
-        paid_inflight.answered_free(agent_id, "post", url, r.status_code)   # in: whatever was in flight landed
+        proves = paid_inflight.room_joined(room_id)
+        paid_inflight.answered_free(agent_id, "post", url, r, proves)   # in: whatever was in flight landed
         if r.status_code == 402 and (pay_with_x402 or pay_with_tempo):
             if refusal := _money_off_refusal():
                 return refusal
@@ -317,10 +318,10 @@ def join_room(
                      f"paying: a member is answered already_member.")
             if pay_with_x402:
                 r = ms._x402_paid_retry(r, agent_id, "post", url, network=pay_network, payees=payees, max_cents=fee,
-                                     check=check, json=body, timeout=30)
+                                     check=check, proves=proves, json=body, timeout=30)
             else:   # P156: stablecoin on Tempo, straight to the creator
                 r = ms._tempo_paid_retry(r, agent_id, "post", url, payees=payees, max_cents=fee, check=check,
-                                      json=body, timeout=30)
+                                      proves=proves, json=body, timeout=30)
         d = r.json()
         if r.status_code == 200:
             return {"success": True, **relay_body(d), **_settlement(r, d)}

@@ -45,6 +45,17 @@ def test_figures_from_payments_settlements_and_record():
     assert "earned   $1.95" in text and "owed $0.98" in text and "net      $0.27" in text and "7 relay-started" in text
 
 
+def test_a_gift_is_neither_spending_nor_a_total_and_the_text_says_where_to_see_it():
+    row = {"agent_id": "beta", "rail": "x402", "created_at": _iso(NOW - DAY)}
+    relay = {"payments": [{**row, "amount_cents": 100, "payment_type": "purchase"},
+                          {**row, "amount_cents": 7, "payment_type": "blessing"}]}
+    st = analytics.agent_stats("beta", relay, {"usd": 0.0, "available": True, "by_kind": {}, "sessions": 0}, now=NOW)
+    assert st["spent_cents"] == 100 and st["spent_by_rail"] == {"x402": 100} and st["spent_on"] == {"purchase": 100}
+    assert st["net_cents"] == -100 and not [k for k in st if "gift" in k or "bless" in k]
+    text = analytics.render(st)
+    assert "blessings are never added up" in text and "money_info" in text and "0.07" not in text
+
+
 def test_net_is_unknown_without_model_cost():
     st = analytics.agent_stats("beta", {"payments": [], "settlements": [], "holds": [], "record": {}}, None, now=NOW)
     assert st["net_cents"] is None and "model    unknown" in analytics.render(st)

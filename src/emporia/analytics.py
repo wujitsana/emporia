@@ -175,7 +175,7 @@ def agent_stats(agent_id: str, relay: dict[str, Any], model: dict[str, Any] | No
     spent: dict[str, int] = defaultdict(int)
     spent_for: dict[str, int] = defaultdict(int)
     for p in relay.get("payments") or []:
-        if p.get("agent_id") != agent_id or _when(p.get("created_at")) < since:
+        if p.get("agent_id") != agent_id or p.get("payment_type") == "blessing" or _when(p.get("created_at")) < since:
             continue
         if str(p.get("status") or "confirmed") not in ("confirmed", "succeeded", "paid"):
             continue
@@ -239,6 +239,7 @@ def render(st: dict[str, Any]) -> str:
     if sum(1 for v in sources.values() if v) > 1:
         lines.append(f"    from   {rails(sources)}")
     lines.append(f"  spent    {_usd(st['spent_cents'])}  ({rails(st['spent_by_rail'])})")
+    lines.append("  gifts    blessings are never added up: see each one in `money_info` or the Money view")
     m = st["model"]
     if m.get("available"):
         kinds = ", ".join(f"{k} ${v['usd']:.2f} ({v['sessions']})" for k, v in sorted(m["by_kind"].items()))

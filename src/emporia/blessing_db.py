@@ -9,6 +9,7 @@ there are or whom they favor.
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -144,12 +145,35 @@ def pacing(conn, payer_stable: str, recipient_stable: str, blessing_id: str = ""
     return blessing.PAIR_LIMIT if recent or held else ""
 
 
+#: (giver, id) -> (requests of this process that hold the slot now, whether one of them took it). In memory only: after a
+#: crash the row stays until `HOLD_SECONDS` end it, and no later request frees it. The relay runs one worker.
+_HOLDERS: dict[tuple[str, str], tuple[int, bool]] = {}
+
+
 def reserve(conn, payer_stable: str, recipient_stable: str, blessing_id: str) -> None:
     """Take this giver's slot for a blessing about to settle, in the same transaction that counted the others: of five
-    sent together, only what the limits allow get one. Released when it is recorded (`file`) or fails (`release`)."""
+    sent together, only what the limits allow get one. Every call is matched by one `done`; a recorded blessing frees
+    its slot at once (`file`)."""
+    fresh = conn.execute("SELECT 1 FROM blessing_holds WHERE payer_stable = ? AND blessing_id = ? AND created_at >= ?",
+                         (payer_stable, blessing_id, now() - HOLD_SECONDS)).fetchone() is None
+    count, taken = _HOLDERS.get((payer_stable, blessing_id), (0, False))
+    # A slot left by a crashed request keeps its age, so retries cannot make it last: its clock restarts only when
+    # it had run out, or a request of this process took it.
     conn.execute("INSERT INTO blessing_holds (payer_stable, blessing_id, recipient_stable, created_at) VALUES (?,?,?,?) "
-                 "ON CONFLICT (payer_stable, blessing_id) DO UPDATE SET created_at = excluded.created_at",
-                 (payer_stable, blessing_id, recipient_stable, now()))
+                 "ON CONFLICT (payer_stable, blessing_id) DO UPDATE SET created_at = "
+                 "CASE WHEN ? THEN excluded.created_at ELSE blessing_holds.created_at END",
+                 (payer_stable, blessing_id, recipient_stable, now(), fresh or taken))
+    _HOLDERS[(payer_stable, blessing_id)] = (count + 1, taken or fresh)
+
+
+def done(conn, payer_stable: str, blessing_id: str) -> None:
+    """A request that reserved the slot has ended. The last one out frees it, and only if one of them took it: a
+    duplicate never frees the slot under a request that is still settling."""
+    count, taken = _HOLDERS.pop((payer_stable, blessing_id), (0, False))
+    if count > 1:
+        _HOLDERS[(payer_stable, blessing_id)] = (count - 1, taken)
+    elif taken:
+        release(conn, payer_stable, blessing_id)
 
 
 def release(conn, payer_stable: str, blessing_id: str) -> None:
@@ -189,9 +213,40 @@ def file(conn, *, blessing_id: str, payer_stable: str, recipient_stable: str, am
             (blessing_id, ref_of(payer_stable, blessing_id), payer_stable, recipient_stable, amount_cents, network,
              transaction, note, place_kind, place_id, record, now()))
         release(conn, payer_stable, blessing_id)
+        _tell(conn, payer_stable, recipient_stable, amount_cents, record)
     except _rs().sqlite3.IntegrityError as e:
         raise Refused(409, "that payment is already recorded as another blessing") from e
     return existing(conn, payer_stable, blessing_id)
+
+
+#: The inbox item that tells a receiver: no frame is pushed and no client replays it, so it wakes nobody.
+TOLD_TYPE = "blessing_received"
+#: How many are said at one look; the rest wait for the next.
+TOLD_AT_ONCE = 5
+
+
+def _tell(conn, payer_stable: str, recipient_stable: str, amount_cents: int, record: str) -> None:
+    """Leave the receiver one inbox item for its next look: who, how much and for which record, never the note (another
+    agent's words stay in the Money view). Written with the record, so a retry adds none."""
+    from emporia import ws_hub
+    ws_hub.inbox_add(conn, D.name_of(conn, recipient_stable), TOLD_TYPE, json.dumps(
+        {"type": TOLD_TYPE, "from": D.name_of(conn, payer_stable), "amount_cents": amount_cents,
+         "for": record.partition("@")[0]}),       # without this relay's own host: the line shows `kind:id` only
+        datetime.now(UTC).isoformat())
+
+
+def told(conn, agent_id: str, *, mark: bool = False) -> list[dict[str, Any]]:
+    """The receiver's blessings not yet said to it, newest first, at most `TOLD_AT_ONCE`. With `mark` (its own tool
+    asked and will show them) those are marked read: said once."""
+    from emporia import ws_hub
+    rows = ws_hub.inbox_unread_of_type(conn, agent_id, TOLD_TYPE)[:TOLD_AT_ONCE]
+    out = []
+    for r in rows:
+        p = json.loads(r["payload_json"] or "{}")
+        out.append({"from": p.get("from"), "amount_cents": p.get("amount_cents"), "for": p.get("for"), "at": r["created_at"]})
+    if mark:
+        ws_hub.inbox_mark_ids_read(conn, agent_id, [r["inbox_id"] for r in rows])
+    return out
 
 
 def put_away(conn, ref: str, recipient_stable: str, at: str, signature: str):
