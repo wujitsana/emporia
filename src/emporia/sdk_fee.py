@@ -9,6 +9,13 @@ from __future__ import annotations
 from typing import Any
 
 
+def asked_in_all(detail: dict | None, requirement: dict) -> int:
+    """What a 402 asks for, both legs, in atomic units: the creator's share and the relay's fee on the same network."""
+    fee = next((r for r in ((detail or {}).get("x402_fee") or {}).get("accepts") or []
+                if r.get("network") == requirement.get("network")), {})
+    return int(requirement.get("amount") or 0) + int(fee.get("amount") or 0)
+
+
 async def fee_leg(agent: Any, detail: dict | None, requirement: dict,
                   max_cents: int | None = None) -> dict[str, str]:
     """`{"PAYMENT-SIGNATURE-FEE": ...}` for a 402 that carries `x402_fee`, else `{}`. Raises `PayeeError` for a fee that is

@@ -28,10 +28,10 @@ from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod
 from emporia import compat, move_attempt, rand_moves, turn_witness
-from emporia import paid_inflight, session_cache, signing
+from emporia import paid_inflight, payment_receipts, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
-from emporia.sdk_fee import fee_leg; from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
+from emporia.sdk_fee import asked_in_all, fee_leg; from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
 
 
@@ -953,6 +953,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         max_cents: int | None = None,
         gift: dict[str, str] | None = None,
         proves: paid_inflight.Proof | None = None,
+        buys: tuple[str, str] = ("", ""),
     ) -> httpx.Response:
         """Turn one 402 into a paid retry. Shared by all three paid-entry
         methods rather than written into each — the relay's own history is full
@@ -1021,8 +1022,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             raise
         headers = {"PAYMENT-SIGNATURE": header}
         headers.update(await fee_leg(self, detail, requirement, max_cents))
+        asked = asked_in_all(detail, requirement)
         paid_inflight.begin_signed(self.profile_id, key, headers, tag=(gift or {}).get("tag", ""),
-                                   tag_cents=(gift or {}).get("cents", 0), allowance=False)
+                                   tag_cents=(gift or {}).get("cents", 0), allowance=False,
+                                   receipt=payment_receipts.facts(self.relay_url, buys, max_cents, asked, payees))
         with paid_inflight.sending(self.profile_id, key, check, proves) as paid:
             paid_resp = await retry(headers)
             paid.answered(paid_resp)
@@ -1654,7 +1657,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             resp = await self._pay_and_retry_x402(resp, lambda headers: self._bearer_request(
                 "post", f"{self.relay_url}/rooms/{_seg(room_id)}/join", json=body,
                 headers=headers,
-            ), payees=payees, max_cents=fee, proves=proves)
+            ), payees=payees, max_cents=fee, proves=proves, buys=("room", room_id))
         _raise_for_status_or_payment(resp)
         return resp.json()
 
@@ -2223,7 +2226,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             resp = await self._pay_and_retry_x402(resp, lambda headers: self._bearer_request(
                 "post", f"{self.relay_url}/agoras/topics/{_seg(slug)}/subscribe", json=body,
                 headers=headers,
-            ), payees=payees, max_cents=fee, proves=proves)
+            ), payees=payees, max_cents=fee, proves=proves, buys=("topic", slug))
         _raise_for_status_or_payment(resp)
         return resp.json()
 

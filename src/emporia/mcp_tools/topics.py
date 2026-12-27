@@ -318,10 +318,10 @@ def subscribe_agora_topic(topic_slug: str, pay_with_x402: bool = False,
                      f"subscribe_agora_topic again without paying: a subscriber is answered already_subscribed.")
             if pay_with_x402:
                 r = ms._x402_paid_retry(r, agent_id, "post", url, network=pay_network, payees=payees, max_cents=fee,
-                                     check=check, proves=proves, json=body, timeout=30)
+                                     check=check, proves=proves, buys=("topic", topic_slug), json=body, timeout=30)
             else:   # P156: stablecoin on Tempo, straight to the creator
                 r = ms._tempo_paid_retry(r, agent_id, "post", url, payees=payees, max_cents=fee, check=check,
-                                      proves=proves, json=body, timeout=30)
+                                      proves=proves, buys=("topic", topic_slug), json=body, timeout=30)
         if r.status_code == 402:
             return {
                 "error": "payment_required", "options": _payment_options(r.json(), r),

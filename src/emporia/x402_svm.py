@@ -279,6 +279,19 @@ def memo_of_transaction(transaction_b64: str) -> str | None:
     return None
 
 
+def amount_of_transaction(transaction_b64: str) -> int | None:
+    """What a signed x402 transaction moves, in atomic units: its one TransferChecked instruction. None when it has
+    none, or more than one."""
+    tx = _transaction(transaction_b64)
+    if tx is None:
+        return None
+    keys = tx.message.account_keys
+    found = [struct.unpack("<Q", bytes(ix.data)[1:9])[0] for ix in tx.message.instructions
+             if str(keys[ix.program_id_index]) in (TOKEN_PROGRAM, TOKEN_2022_PROGRAM)
+             and len(bytes(ix.data)) == 10 and bytes(ix.data)[0] == 12]
+    return found[0] if len(found) == 1 else None
+
+
 def blockhash_of_transaction(transaction_b64: str) -> str | None:
     tx = _transaction(transaction_b64)
     return None if tx is None else str(tx.message.recent_blockhash)

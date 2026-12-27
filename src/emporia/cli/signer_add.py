@@ -11,7 +11,7 @@ from pathlib import Path
 from emporia.cli.common import _persons_terminal, installer, profile_dir, prompt
 
 #: `<agent>.x402.*` files that are the agent's own records, not key material: they stay in the profile on a move.
-_AGENT_RECORDS = (".x402.inflight.json", ".x402.blessings.json")
+_AGENT_RECORDS = (".x402.inflight.json", ".x402.blessings.json", ".x402.receipts.json")
 
 
 def _signer_backup(args: argparse.Namespace) -> int:
@@ -397,8 +397,8 @@ def _signer_add(args: argparse.Namespace, url: str) -> int:
             return 1
         ledger = agent_wallet._ledger_path(name)
     from emporia.identity import keyfile_stem
-    # The payments in flight and the blessings given are the agent's own records, read by its process from the
-    # profile's keys folder whoever signs (paid_inflight, blessing_local): they stay where they are. Dropping them
+    # The payments in flight, their receipts and the blessings given are the agent's own records, read by its process from the
+    # profile's keys folder whoever signs (paid_inflight, payment_receipts, blessing_local): they stay where they are. Dropping them
     # mid-payment would let a retry pay again. (The payee pins, payee_pins.json, are not `.x402.` files.)
     old = [f for f in key_dir.glob(f"{keyfile_stem(name)}.x402.*") if f.is_file() and not f.is_symlink()
            and not f.name.endswith(_AGENT_RECORDS)]

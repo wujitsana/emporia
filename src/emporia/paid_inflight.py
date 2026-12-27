@@ -43,6 +43,9 @@ the route may be paid again. Anything in between (it could still land; one leg o
 cannot; the RPC cannot answer) keeps the record, and only its person can release it (`emporia wallet release`):
 this host's clock decides nothing about a Solana payment, and a record is never dropped on an error.
 
+What a payment was for and what became of it outlives its record: every place here that makes, changes or removes one
+also writes the payment's receipt (`payment_receipts`), under the same lock.
+
 One module for the MCP tools (`mcp_server._x402_paid_retry`, `_tempo_paid_retry`) and the SDK
 (`agent_sdk._pay_and_retry_x402`): the same file, the same words.
 """
@@ -56,6 +59,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from emporia import payment_receipts as receipts
 from emporia.agent_wallet import AgentWalletError, inflight_path
 
 #: How long a payment with no expiry of its own (a Tempo transfer, a Solana one) counts as in flight.
@@ -136,10 +140,12 @@ def _write(aid: str, entries: dict[str, dict[str, Any]]) -> None:
     os.replace(tmp, path)
 
 
-def _forget(aid: str, key: str) -> None:
+def _forget(aid: str, key: str, state: str | None = None) -> None:
+    """Remove a record; `state`: what its receipt says from now on, when that is known."""
     with _held(aid):
         entries = _read(aid)
-        if entries.pop(key, None) is not None:
+        if (entry := entries.pop(key, None)) is not None:
+            receipts.put(aid, entry, state=state)
             _write(aid, entries)
 
 
@@ -153,7 +159,9 @@ def _proved(aid: str, key: str, tag: str | None = None) -> None:
     with _held(aid):
         entries = _read(aid)
         entry = entries.get(key)
-        if not entry or (tag is not None and str(entry.get("tag") or "") != tag):
+        ours = entry if entry and tag in (None, str(entry.get("tag") or "")) else None
+        receipts.shown(aid, key, str((entry or {}).get("tag") or "") if tag is None else tag, ours)
+        if not entry or not ours:
             return
         if (entry.get("evm") or entry.get("svm")) and not any(entry.get(k) for k in ("tag", "tempo", "hold", "landed")):
             entry["shown"] = True
@@ -274,6 +282,27 @@ def _svm_legs(svm: dict[str, str]) -> list[tuple[str, str]]:
     return legs
 
 
+def _over(aid: str, key: str, entry: dict[str, Any], over: bool, used: bool, facts: dict[str, Any],
+          kept: dict[str, Any]) -> tuple[dict[str, Any] | None, bool, bool]:
+    """What a look at the chain changes, written in one hold: the receipt (`facts`), and the record, only if it is still
+    the one looked up (same time, same nonce or memo). It goes when nothing of it can be collected (`over`), or when it
+    was (`used`) and the relay had shown it done; else `kept` is noted on it. Answers (the record held now, whether it
+    is the one looked up, whether it went)."""
+    with _held(aid):
+        entries = _read(aid)
+        current = entries.get(key)
+        receipts.put(aid, entry, **facts)
+        same = bool(current) and current.get("at") == entry.get("at") and current.get("ref") == entry.get("ref")
+        if same and (over or (used and current.get("shown"))):
+            del entries[key]
+            _write(aid, entries)
+            return current, True, True
+        if same and any(current.get(k) != v for k, v in kept.items()):
+            current.update(kept)
+            _write(aid, entries)
+        return current, same, False
+
+
 def _svm_verdict(entry: dict[str, Any]) -> tuple[str, str | None, dict[str, Any]]:
     """(state, detail, updates to keep on the record) for a Solana record, from the chain.
     landed: every leg's memo is in its token account, finalized (detail: the signature).
@@ -322,6 +351,7 @@ def _svm_verdict(entry: dict[str, Any]) -> tuple[str, str | None, dict[str, Any]
     if hits:
         which = ("the payment to the payee landed" if found[0]
                  else "the relay's fee landed, but the payment to the payee did not")
+        updates["part"] = "payee" if found[0] else "fee"
         return ("partial" if over else "open"), f"{which} (transaction {hits[0]})", updates
     return ("absent" if over else "open"), None, updates
 
@@ -333,24 +363,26 @@ def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     it is over, and the route asks for a new one. The lookup is made outside the file
     lock; the record is changed or removed only if it is still the one that was looked up (same memo, same start)."""
     state, detail, updates = _svm_verdict(entry)
-    with _held(aid):
-        entries = _read(aid)
-        current = entries.get(key)
-        if not current:
-            return
-        same = current.get("at") == entry.get("at") and (current.get("svm") or {}).get("memo") == (entry.get("svm") or {}).get("memo")
-        if same and (state == "absent" or (state == "landed" and current.get("shown"))):
-            del entries[key]
-            _write(aid, entries)
-            return
-        if same and (updates or (state == "landed" and not current.get("landed"))):
-            current.update(updates)
-            if state == "landed":
-                current["landed"] = detail
-            _write(aid, entries)
+    current, same, gone = _over(aid, key, entry, state == "absent", state == "landed", _svm_facts(entry, state, detail, updates),
+                                {**updates, **({"landed": detail} if state == "landed" else {})})
+    if gone or not current:
+        return
     if not same:                    # a newer payment took the route meanwhile: it is what is held now
         state, detail = "open", None
     raise PaymentInFlight(_svm_words(current, state, detail, check))
+
+
+def _svm_facts(entry: dict[str, Any], state: str, detail: str | None, updates: dict[str, Any]) -> dict[str, Any]:
+    """What a look at a Solana payment says for its receipt: landed is this agent's own signed transaction run whole."""
+    if state == "absent":
+        return {"state": receipts.UNUSED}
+    svm, part = entry.get("svm") or {}, updates.get("part") if state == "partial" else ""
+    values = {"payee": svm.get("value"), "fee": svm.get("fee_value") if svm.get("fee_account") else "0"}
+    moved = [values[part]] if part else list(values.values()) if state == "landed" else []
+    if not moved:
+        return {}
+    return {"state": receipts.SETTLED, "part": part or None, "tx": detail if state == "landed" else None,
+            "moved": str(sum(int(v) for v in moved)) if all(str(v or "").isdigit() for v in moved) else None}
 
 
 #: The whole chain read for one record (every leg, on every RPC): past it the record is held, "unresolved".
@@ -400,24 +432,36 @@ def _evm_read(network: str, asset: str, authorizer: str, nonce: str, until: floa
 
 
 def _evm_verdict(entry: dict[str, Any]) -> str:
-    """An EVM x402 record, from the chain: "used" (a leg's nonce is spent: the money moved), "unused" (no leg's nonce
+    return _evm_look(entry)[0]
+
+
+def _evm_look(entry: dict[str, Any], until: float | None = None) -> tuple[str, dict[str, Any]]:
+    """(what the chain says, the facts for its receipt). An EVM x402 record, from the chain: "used" (a leg's nonce is spent: the money moved), "unused" (no leg's nonce
     is spent, and the chain's own time is past every leg's `validBefore` and a margin, so none can be:
     `transferWithAuthorization` refuses a late one), "open" (it could still be used) or "unknown" (the chain, or the
     record, could not be read): held, never dropped."""
     if entry.get("landed"):
-        return "used"
+        return "used", {}
+    spent: list[bool] = []
     try:
         evm = entry["evm"]
-        times, until = [], time.monotonic() + _READ_DEADLINE_S          # one deadline for every leg's read
+        times, until = [], time.monotonic() + _READ_DEADLINE_S if until is None else until   # one deadline for every leg
         for leg in evm["legs"]:
             used, at = _evm_read(evm["network"], leg["asset"], leg["from"], leg["nonce"], until)
-            if used:
-                return "used"
+            spent.append(used)
             times.append(at)
         latest = max([int(evm["valid_before"]), *(int(leg.get("valid_before") or 0) for leg in evm["legs"])])
-        return "unused" if times and min(times) > latest + _GRACE_S else "open"
+        over = bool(times) and min(times) > latest + _GRACE_S
     except Exception:  # noqa: BLE001 - whatever is unclear about the chain or the record: held, never dropped
-        return "unknown"
+        return ("used" if any(spent) else "unknown"), {}
+    if not any(spent):
+        return ("unused", {"state": receipts.UNUSED}) if over else ("open", {})
+    if not (over or all(spent)):                 # one leg moved and the other still can: its receipt waits
+        return "used", {}
+    # a used nonce moved exactly what was signed under it, to the payee it was signed for
+    values = [leg.get("value") for leg, used in zip(evm["legs"], spent, strict=True) if used]
+    return "used", {"state": receipts.SETTLED, "closed": over or None, "part": None if all(spent) else "payee" if spent[0] else "fee",
+                    "moved": str(sum(int(v) for v in values)) if all(str(v or "").isdigit() for v in values) else None}
 
 
 def _evm_words(entry: dict[str, Any], state: str, check: str) -> str:
@@ -443,20 +487,11 @@ def _guard_evm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     marked `landed` and kept until the route shows the purchase or its person releases it, unless the relay had shown
     it done (`shown`): then it is over, and the route asks for a new one. The chain is read outside the file
     lock; the record is changed only if it is still the one read (same time, same nonce)."""
-    state = _evm_verdict(entry)
-    with _held(aid):
-        entries = _read(aid)
-        current = entries.get(key)
-        if not current:
-            return
-        same = current.get("at") == entry.get("at") and current.get("ref") == entry.get("ref")
-        if same and (state == "unused" or (state == "used" and current.get("shown"))):
-            del entries[key]
-            _write(aid, entries)
-            return
-        if same and state == "used" and not current.get("landed"):
-            current["landed"] = True
-            _write(aid, entries)
+    state, facts = _evm_look(entry)
+    current, same, gone = _over(aid, key, entry, state == "unused", state == "used", facts,
+                                {"landed": True} if state == "used" else {})
+    if gone or not current:
+        return
     raise PaymentInFlight(_evm_words(current, state, check) if same else _words(current, check))
 
 
@@ -493,8 +528,9 @@ def release(aid: str, route: str) -> bool:
                                f"a person releases a held payment, in their own terminal, when none is")
     with _held(aid):
         entries = _read(aid)
-        if entries.pop(route, None) is None:
+        if (entry := entries.pop(route, None)) is None:
             return False
+        receipts.put(aid, entry)
         _write(aid, entries)
         return True
 
@@ -573,6 +609,7 @@ def keep_credential(aid: str, key: str, credential: str) -> None:
             entries[key]["tempo"] = str(credential)
             entries[key].pop("hold", None)
             _write(aid, entries)
+            receipts.put(aid, entries[key], tx=receipts.tempo_tx(credential))
 
 
 def _nothing_moved(aid: str, key: str) -> None:
@@ -581,6 +618,7 @@ def _nothing_moved(aid: str, key: str) -> None:
         entries = _read(aid)
         if key in entries and entries[key].pop("hold", None):
             _write(aid, entries)
+            receipts.put(aid, entries[key], state=receipts.UNUSED)
 
 
 def held_credential(aid: str, key: str) -> str:
@@ -601,7 +639,7 @@ def held_terms(aid: str, key: str) -> tuple[str, int]:
 
 def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", valid_before: int = 0,
           svm: dict[str, str] | None = None, now: float | None = None, tag: str = "", tag_cents: int = 0,
-          evm: dict[str, Any] | None = None, hold: bool = False) -> None:
+          evm: dict[str, Any] | None = None, hold: bool = False, receipt: dict[str, Any] | None = None) -> None:
     """Record the payment about to be sent, before it is, and only if none is open for `key`: of two calls
     that both passed `guard`, the second is refused here (PaymentInFlight), before anything is sent. `ref`:
     the authorization's id (an x402 nonce, a Tempo memo; text a relay chose, so cut to plain text);
@@ -613,7 +651,8 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
     {network, valid_before (the latest leg's), legs: [{asset, from, nonce, valid_before}], headers}: what the chain is asked about it, and what is
     handed to the relay again on a repeat (`held_x402`); such a record ends only on a 200 or the chain's word. `hold`: the payment is made inside this
     process next (a Tempo transfer), so from now on, whatever becomes of this process, a transfer may have been sent: the
-    record does not run out on the clock until `keep_credential` or `unsent` says what became of it."""
+    record does not run out on the clock until `keep_credential` or `unsent` says what became of it. `receipt`: what the
+    payment is for (`payment_receipts.facts`), kept in the record so its receipt can be made again from it."""
     from emporia.agent_wallet import plain_text
     now = time.time() if now is None else now
     expires = (valid_before + _GRACE_S) if valid_before else (now + WINDOW_S)
@@ -625,6 +664,8 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
         entry["evm"] = evm
     if hold:
         entry["hold"] = True
+    if receipt:
+        entry["receipt"] = receipt
     if tag:
         entry["tag"], entry["tag_cents"] = plain_text(tag, 80), int(tag_cents or 0)
     with _held(aid):
@@ -639,17 +680,18 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
             raise PaymentInFlight(_words(held, "read your membership first."))
         entries[key] = entry
         _write(aid, entries)
+        receipts.put(aid, entry)
 
 
 def begin_signed(aid: str, key: str, headers: dict[str, str], *, tag: str = "", tag_cents: int = 0,
-                 allowance: bool = True) -> None:
+                 allowance: bool = True, receipt: dict[str, Any] | None = None) -> None:
     """`begin` for a signed x402 entry (its `headers`), the last step before it is sent. Refused here (the loser of two
     calls for one route; an entry that cannot be recorded), it was never written down or sent, so nobody can ever collect
     it and what it was charged is given back. Any other error keeps the charge: the record may be written. `allowance`:
     whether it was counted against the unattended allowance too (an SDK program counts only the day's total)."""
     from emporia import agent_wallet
     try:
-        begin(aid, key, **x402_authorization(headers), tag=tag, tag_cents=tag_cents)
+        begin(aid, key, **x402_authorization(headers), tag=tag, tag_cents=tag_cents, receipt=receipt)
     except AgentWalletError:
         agent_wallet.refund_signed(aid, headers, allowance=allowance)
         raise
@@ -684,7 +726,7 @@ def x402_authorization(headers: dict[str, str]) -> dict[str, Any]:
 
 
 def _evm_leg(payload: dict[str, Any]) -> dict[str, str] | None:
-    """{asset, from, nonce, valid_before} of one signed EVM authorization, or None when any of it is not the shape
+    """{asset, from, to, value, nonce, valid_before} of one signed EVM authorization, or None when any of it is not the shape
     the chain is asked about with. The token is recorded in this client's own spelling when it knows it (a signer may
     allow one this process does not). Each leg keeps its own deadline: the relay sets each leg's window."""
     import re
@@ -700,7 +742,7 @@ def _evm_leg(payload: dict[str, Any]) -> dict[str, str] | None:
             or not re.fullmatch(r"0x[0-9a-fA-F]{64}", nonce):
         return None
     return {"asset": known_token(str(accepted.get("network") or ""), asset) or asset, "from": payer, "nonce": nonce,
-            "valid_before": until}
+            "valid_before": until, "to": str(auth.get("to") or ""), "value": str(auth.get("value") or "")}
 
 
 def _evm_identity(headers: dict[str, str], payload: dict[str, Any], valid_before: int) -> dict[str, Any] | None:
@@ -723,7 +765,7 @@ class PaymentNotRecorded(AgentWalletError):
     """A signed payment could not be recorded before it was sent: it is not sent."""
 
 
-def _svm_leg(payload: dict[str, Any], network: str) -> tuple[str, str, tuple[int, int]]:
+def _svm_leg(payload: dict[str, Any], network: str) -> tuple[str, str, tuple[int, int], str]:
     """(memo, payee token account, (slot, last valid height) of the blockhash it was signed with) of one signed
     Solana payment on `network`. Raises when any of it cannot be read."""
     from emporia import x402_svm
@@ -738,7 +780,8 @@ def _svm_leg(payload: dict[str, Any], network: str) -> tuple[str, str, tuple[int
     if anchor is None:
         raise ValueError("this process did not sign it, so the chain position it was signed at is not known")
     program = (accepted.get("extra") or {}).get("tokenProgram") or x402_svm.TOKEN_PROGRAM
-    return memo, x402_svm.associated_token_account(accepted["payTo"], accepted["asset"], program), anchor
+    return memo, x402_svm.associated_token_account(accepted["payTo"], accepted["asset"], program), anchor, \
+        str(x402_svm.amount_of_transaction(transaction) or "")
 
 
 def _svm_identity(headers: dict[str, str], payload: dict[str, Any], accepted: dict[str, Any]) -> dict[str, Any]:
@@ -749,11 +792,11 @@ def _svm_identity(headers: dict[str, str], payload: dict[str, Any], accepted: di
     from emporia.payments import extract_x402_payload
     try:
         network = accepted["network"]
-        memo, account, anchor = _svm_leg(payload, network)
-        svm = {"network": network, "account": account, "memo": memo}
+        memo, account, anchor, value = _svm_leg(payload, network)
+        svm = {"network": network, "account": account, "memo": memo, "value": value}
         anchors = [anchor]
         if fee := extract_x402_payload(headers.get("PAYMENT-SIGNATURE-FEE")):
-            svm["fee_memo"], svm["fee_account"], fee_anchor = _svm_leg(fee, network)
+            svm["fee_memo"], svm["fee_account"], fee_anchor, svm["fee_value"] = _svm_leg(fee, network)
             anchors.append(fee_anchor)
         svm["slot"], svm["last_valid"] = min(a[0] for a in anchors), max(a[1] for a in anchors)
     except Exception as e:      # whatever it was, the payment is not sent
@@ -830,7 +873,7 @@ def unsent(aid: str, key: str, *refusals: type[BaseException]):
         yield
     except refusals as e:
         if not getattr(e, "maybe_sent", False):     # a signer's timeout or failed answer may follow a broadcast
-            _forget(aid, key)
+            _forget(aid, key, receipts.UNUSED)
         elif credential := str(getattr(e, "credential", "") or ""):     # the signer named the transfer it sent
             keep_credential(aid, key, credential)
         elif not getattr(e, "hold", False):         # the signer says it sent one and it failed on chain

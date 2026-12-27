@@ -318,10 +318,10 @@ def join_room(
                      f"paying: a member is answered already_member.")
             if pay_with_x402:
                 r = ms._x402_paid_retry(r, agent_id, "post", url, network=pay_network, payees=payees, max_cents=fee,
-                                     check=check, proves=proves, json=body, timeout=30)
+                                     check=check, proves=proves, buys=("room", room_id), json=body, timeout=30)
             else:   # P156: stablecoin on Tempo, straight to the creator
                 r = ms._tempo_paid_retry(r, agent_id, "post", url, payees=payees, max_cents=fee, check=check,
-                                      proves=proves, json=body, timeout=30)
+                                      proves=proves, buys=("room", room_id), json=body, timeout=30)
         d = r.json()
         if r.status_code == 200:
             return {"success": True, **relay_body(d), **_settlement(r, d)}
