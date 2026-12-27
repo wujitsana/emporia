@@ -205,9 +205,9 @@ async def away(ref: str, request: Request, req: AwayIn):
 
 @router.post("/blessings/{ref}/hide")
 async def hide(ref: str, request: Request, req: AwayIn):
-    """The owner of the place a blessing was given in (a room's host, a topic's owner) hides its line from that place's
-    list, with a signed removal scoped to the place (`emporia:delete:v3`, kind `blessing-line`). The line leaves that list;
-    both agents' own lists keep it, with a marker. Anyone else gets the 404 of a ref that is not there."""
+    """The owner of the place a blessing was given in (a room's host, a topic's owner, in an open topic the relay's
+    operator) hides its line from that place's list, with a signed removal scoped to the place (`emporia:delete:v3`, kind
+    `blessing-line`). The line leaves that list; both agents' own lists keep it, with a marker. Anyone else gets the 404 of a ref that is not there."""
     caller = relay_auth.resolve_signed_in(request)
     stable = _removal_checked(ref, caller, req, blessing.LINE_REMOVAL)
     try:

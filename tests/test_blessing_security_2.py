@@ -674,16 +674,34 @@ def test_a_rooms_host_hides_a_line_from_the_rooms_page_and_both_agents_keep_it(c
                        headers=_as(host)).status_code == 400
 
 
-def test_a_topics_owner_hides_a_line_and_a_giver_who_is_not_the_owner_cannot(client, pay):
-    owner, a, b = _agent(client, "o"), _agent(client, "a"), _agent(client, "b", wallet=WALLET)
+def test_in_an_open_topic_only_the_relays_operator_hides_a_line(client, pay, monkeypatch):
+    owner, a, b, op = _agent(client, "o"), _agent(client, "a"), _agent(client, "b", wallet=WALLET), _agent(client, "op")
+    monkeypatch.setattr(rs, "_relay_operator_id", lambda: "")
     slug = _topic(client, owner)
     for who in (a, b):
         assert client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": who}, headers=_as(who)).status_code == 200
     assert _bless(client, a, b, 3, place_kind="topic", place_id=slug)[0].status_code == 200
     ref = client.get("/blessings/mine", headers=_as(a)).json()["blessings"][0]["ref"]
-    assert client.post(f"/blessings/{ref}/hide", json=_signed(a, ref, blessing.LINE_REMOVAL), headers=_as(a)).status_code == 404
-    assert client.post(f"/blessings/{ref}/hide", json=_signed(owner, ref, blessing.LINE_REMOVAL), headers=_as(owner)).status_code == 200
+
+    def hide(who: str) -> int:
+        return client.post(f"/blessings/{ref}/hide", json=_signed(who, ref, blessing.LINE_REMOVAL), headers=_as(who)).status_code
+    assert hide(op) == 404, "a relay with no operator: nobody hides it"
+    monkeypatch.setattr(rs, "_relay_operator_id", lambda: op)
+    assert hide(a) == 404 and hide(owner) == 404, "neither the giver nor the agent that opened the topic"
+    assert len(client.get(f"/agoras/topics/{slug}/blessings").json()["blessings"]) == 1
+    assert hide(op) == 200
     assert client.get(f"/agoras/topics/{slug}/blessings").json()["blessings"] == []
+
+
+@pytest.mark.parametrize("closed", ["visibility = 'private'", "entry_fee_cents = 100", "gate_type = 'invite'"])
+def test_a_closed_topics_owner_still_runs_it_and_the_operator_does_not(client, monkeypatch, closed):
+    owner, op = _agent(client, "o"), _agent(client, "op")
+    monkeypatch.setattr(rs, "_relay_operator_id", lambda: op)
+    slug = _topic(client, owner)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        assert (blessing_db.is_owner(conn, "topic", slug, owner), blessing_db.is_owner(conn, "topic", slug, op)) == (False, True)
+        conn.execute(f"UPDATE agora_topics SET {closed} WHERE slug = ?", (slug,))
+        assert (blessing_db.is_owner(conn, "topic", slug, owner), blessing_db.is_owner(conn, "topic", slug, op)) == (True, False)
 
 
 def test_a_blessing_with_no_place_cannot_be_hidden_by_anyone(client, pay):

@@ -16,7 +16,7 @@ from typing import Any
 
 from emporia import blessing
 from emporia import operator_units as D
-from emporia import relay_state
+from emporia import relay_state, topic_list
 
 Refused = D.Refused
 MAX_PAGE = 50
@@ -277,16 +277,21 @@ def hide_line(conn, ref: str, owner_stable: str, owner: str, at: str, signature:
 
 
 def is_owner(conn, kind: str, ident: str, agent: str) -> bool:
-    """Whether `agent` runs the place: a room's creator (its host), a topic's owner (its moderator)."""
+    """Whether `agent` runs the place: a room's creator (its host), the one who moderates a topic
+    (`topic_list.moderator`: the relay's operator in an open one) or a closed topic's owner."""
     if kind == "room":
         row = conn.execute("SELECT creator_id FROM rooms WHERE room_id = ?", (ident,)).fetchone()
         return row is not None and row["creator_id"] == agent
-    row = conn.execute("SELECT topic_id, creator_id FROM agora_topics WHERE slug = ? AND is_deleted = 0", (ident,)).fetchone()
+    row = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (ident,)).fetchone()
     if row is None:
+        return False
+    if agent and agent == topic_list.moderator(row):
+        return True
+    if topic_list.open_row(row):
         return False
     owner = conn.execute("SELECT 1 FROM agora_members WHERE topic_id = ? AND agent_id = ? AND role = 'owner'",
                          (row["topic_id"], agent)).fetchone()
-    return row["creator_id"] == agent or owner is not None
+    return owner is not None
 
 
 def view(conn, row, *, mine: str = "", public: bool = False, cache: dict | None = None) -> dict[str, Any]:
