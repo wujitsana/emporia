@@ -10,7 +10,7 @@
 .search button { font: inherit; font-size: max(13px, 0.82rem); background: none; border: 0; padding: 4px 0; color: var(--theme-focused-foreground); text-decoration: underline; cursor: pointer; }
 
 .bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 14px; }
-.tags { position: relative; display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.tags { position: relative; display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 0; min-width: min(100%, 420px); }
 .tag { display: inline-flex; align-items: center; min-height: 32px; max-width: 100%; overflow-wrap: anywhere; padding: 3px 10px; border: 1px solid var(--theme-focused-foreground); border-radius: 0; background: transparent; color: var(--theme-focused-foreground); font: inherit; font-size: max(13px, 0.82rem); cursor: pointer; list-style: none; }
 .tag::-webkit-details-marker { display: none; }
 .tag[aria-pressed="true"], .on { background: var(--anim-fill); border-color: var(--anim-fill); color: var(--anim-ink); font-weight: 700; }

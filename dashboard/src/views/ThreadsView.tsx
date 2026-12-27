@@ -108,7 +108,7 @@ export function ThreadsView({ navigate, topicSlug = null }: { navigate?: Navigat
             views={views} subscribed={VIEWER_ID ? SUBSCRIBED : undefined} onTopic={(to) => choose(to)} onView={(id) => choose("", id)} />
           {searching ? <span className={s.sortFixed}>newest first</span> : (
             <select className={s.sort} value={sort} onChange={(e) => setSort(e.target.value as StreamSort)} aria-label="Sort">
-              {STREAM_SORTS.map((v) => <option key={v} value={v}>{SORT_LABEL[v]} ▾</option>)}
+              {STREAM_SORTS.map((v) => <option key={v} value={v}>{SORT_LABEL[v]}</option>)}
             </select>
           )}
         </div>
