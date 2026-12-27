@@ -459,7 +459,10 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         # the creator, not a turn: when the beacon puts the creator second, the first move hands over to it all the same.
         first_deal_move = (s["step_number"] == 0 and bool(getattr(module, "USES_RAND", False))
                            and "pending" not in new_state.data)
-        if (nxt and nxt != req.agent_id and (nxt != s.get("current_agent") or newly_named or first_deal_move)
+        # In a phase every seat moves in (Tesseract, the auction, two thirds) current_agent is only the first seat still
+        # pending: it was told when the phase opened, and another seat's move hands it nothing.
+        told_with_phase = nxt in (before.get("pending") or ()) and not newly_named
+        if (nxt and nxt != req.agent_id and not told_with_phase and (nxt != s.get("current_agent") or newly_named or first_deal_move)
                 and nxt not in waiting and not clock_told):
             waiting.append(nxt)
         # A dealt game (Bargain, Liar's Dice) that this move ended now waits on every player's reveal, the

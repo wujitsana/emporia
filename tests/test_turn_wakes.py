@@ -12,20 +12,23 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import time
 from collections import Counter
 from types import SimpleNamespace
 
 import pytest
+from conftest import fake_beacon_sig
 from tests.helpers.plugin import load_plugin_module
 
-from emporia import rand, rand_game, relay_state
+from emporia import beacon, beacon_clock, rand, rand_game, relay_state
 from emporia import relay_server as rs
 from emporia import tesseract_client as TC
 from emporia.modules import tesseract as T
 from emporia.plugins.platforms.emporia.bridge import notice_line
 from emporia.plugins.platforms.emporia.tunnel import missed_turn_frames
+from emporia.routes import beacon as beacon_route
 from emporia.routes import sessions
-from emporia.routes.sessions import rand_commits, sweeps
+from emporia.routes.sessions import sweeps
 from tests import beacon_chain as BC
 from tests.test_beacon_contract import Relay, relay  # noqa: F401  (the fixture)
 
@@ -93,7 +96,17 @@ class Timers:
         async def inline(fn, *args, **kwargs):
             return fn(*args, **kwargs)
         monkeypatch.setattr(rs, "broadcast_to_agent", hear)
-        monkeypatch.setattr(rand_commits, "run_in_threadpool", inline)      # (a thread would race the loop's clock)
+        # In every module of the package: the loop's clock moves whenever nothing is ready, so a check left to a thread (a slow
+        # machine takes seconds for one) would see minutes go by, and the tries run out, before its answer came.
+        monkeypatch.setattr(sessions, "run_in_threadpool", inline)
+        self.fetched: Counter = Counter()        # round -> how often the relay's own timers asked drand for it
+        fetch = beacon.fetch
+
+        def counted(round_no, *args, **kwargs):
+            if self.loop.is_running():
+                self.fetched[round_no] += 1
+            return fetch(round_no, *args, **kwargs)
+        monkeypatch.setattr(beacon, "fetch", counted)
         monkeypatch.setattr(sessions, "_schedule", self.schedule)
 
     def schedule(self, coro):
@@ -154,11 +167,32 @@ class Timers:
         self.loop.close()
 
 
+def _without_the_pairing(chain: BC.BeaconChain) -> None:
+    """The chain signs and checks with `fake_beacon_sig`: these tests are about when the relay asks, and one real check takes
+    a second and more on a busy machine. Everything around it (what is published, the caches, the clock's proof) is as it was."""
+    def verify(round_no, sig_hex) -> bool:
+        true = sig_hex == fake_beacon_sig(round_no)
+        if true:
+            beacon_clock.note(round_no)
+        return true
+    chain.sig, chain._real_verify = fake_beacon_sig, verify
+
+
 @pytest.fixture
-def timers(fresh_relay_db, relay, monkeypatch):
+def timers(request, relay, monkeypatch):
+    if not request.node.get_closest_marker("real_beacon"):
+        _without_the_pairing(relay.chain)
     kept = Timers(relay.chain, monkeypatch)
     yield kept
     kept.close()
+
+
+def _table(relay: Relay, game: BC.Game) -> BC.Table:
+    """A started table, without what these tests do not look at: the closed-table confirmation, and the reads every
+    other seat makes after each move (most of the requests of a game)."""
+    t = relay.table(game)
+    t.confirms, t.notice = False, lambda mover: None
+    return t.open()
 
 
 def _who(notices) -> Counter:
@@ -185,16 +219,23 @@ def _seal(t: BC.Table, agents) -> None:
 
 def _round_one_played(relay: Relay, timers: Timers) -> tuple[BC.Table, float]:
     """A table whose three seats sealed and opened round 1 at once. Returns it and the time round 2 opens."""
-    t = relay.table(TESSERACT).open()
+    t = _table(relay, TESSERACT)
     opening = timers.until(rand.round_time(t.round()) + 40)
     assert _who(opening) == {(a, False): 1 for a in t.agents}, "the opening: each seat once"
+    before = len(timers.heard)
     _seal(t, t.agents)
     for a in t.agents:
         got = t.tool(a, "reveal_move", t.sid, BC.WHY)
         assert "opened" in got, got
+    assert _who(timers.heard[before:]) == {(a, False): 1 for a in t.agents}, "the open phase, once each; no seat for another's move"
     fl = _flow(t.sid, relay.chain)
     assert (fl["phase"], fl["epoch"]) == ("seal", 2) and fl["opens_at"] > relay.chain.true() + 400, fl
     return t, fl["opens_at"]
+
+
+def _asked_once(timers: Timers) -> None:
+    assert timers.fetched and set(timers.fetched.values()) == {1}, \
+        f"a round is fetched and its signature checked once, however many timers wait for it: {timers.fetched}"
 
 
 def test_a_tesseract_round_wakes_each_seat_once_and_reminds_only_the_seat_that_has_not_sealed(relay, timers):
@@ -202,14 +243,17 @@ def test_a_tesseract_round_wakes_each_seat_once_and_reminds_only_the_seat_that_h
     assert timers.until(opens - 5) == [], "nothing can be done before the round opens: no model turn"
     told = timers.until(opens + 40)
     assert _who(told) == {(a, False): 1 for a in t.agents} and all(n.at >= opens for n in told), told
+    before = len(timers.heard)
     _seal(t, t.agents[:2])
+    assert timers.heard[before:] == [], "the third seat was told when the round opened: a seal hands it nothing"
     late = timers.until(opens + 285)
     assert _who(late) == {(t.agents[2], True): 1}, "one reminder, for the seat the round still waits on"
     assert 140 <= late[0].at - told[0].at <= 160, "half the clock after it was told"
     assert "attempted" not in late[0].frame
+    _asked_once(timers)
 
 
-def test_a_relay_that_restarts_while_a_round_waits_tells_each_seat_once(relay, timers):
+def test_a_relay_that_restarts_while_a_round_waits_tells_each_seat_once(fresh_relay_db, relay, timers):
     t, opens = _round_one_played(relay, timers)
     timers.until(opens - 200)
     timers.restart()
@@ -228,12 +272,13 @@ def test_a_late_beacon_is_waited_for_and_then_tells_each_seat_once(relay, timers
     assert timers.until(opens + 58) == [], "the draw is late: there is still nothing to do"
     told = [n for n in timers.until(opens + 260) if not n.reminder]
     assert _who(told) == {(a, False): 1 for a in t.agents} and all(n.at >= opens + 60 for n in told), told
+    assert timers.fetched[rand.round_at(opens + 1)] <= 8, "a miss is remembered: 2 s for ten seconds, then a minute"
 
 
 # ── Spillway v2 at 120 s a move ──────────────────────────────────────────────────────────────────────────────
 
 def test_a_spillway_game_at_120_s_wakes_the_mover_once_a_turn(relay, timers):
-    t = relay.table(SPILLWAY).open()
+    t = _table(relay, SPILLWAY)
     chain, moves = relay.chain, 0
     chain_next = rand.round_time(t.round()) + 41
     while True:
@@ -244,20 +289,38 @@ def test_a_spillway_game_at_120_s_wakes_the_mover_once_a_turn(relay, timers):
         assert _who(heard) == {(d["to_move"], False): 1}, (moves, heard)      # it takes about 40 s to choose
         assert t.step() is True, t.last
         moves += 1
-        assert _unread(d["to_move"], t.sid) == 0, "its move made: the notice is read, a bridge that reconnects is not handed it"
-        chain_next = chain.true() + 100                                       # the gate's draw is about 60 s on
-        if BC.data_of(rs.load_session(t.sid)).get("ended"):
+        if BC.data_of(rs.load_session(t.sid)).get("ended"):                   # the last move: both seats owe their reveal now
+            assert _unread(d["to_move"], t.sid) == 1 and timers.heard[-1].frame.get("reveal") is True
             break
+        assert _unread(d["to_move"], t.sid) == 0, \
+            f"move {moves} made: its notice is read, a bridge that reconnects is not handed it"
+        chain_next = chain.true() + 100                                       # the gate's draw is about 60 s on
     assert moves >= 4
+    _asked_once(timers)
 
 
+@pytest.mark.real_beacon          # (this one with the real signature check)
 def test_a_spillway_seat_that_does_not_move_is_told_and_reminded_once_each(relay, timers):
-    t = relay.table(SPILLWAY).open()
+    t = _table(relay, SPILLWAY)
     drawn = rand.round_time(t.round())
     heard = timers.until(drawn + 110)
     mover = BC.data_of(t.state())["to_move"]
     assert [(n.agent, n.reminder) for n in heard] == [(mover, False), (mover, True)], heard
     assert 50 <= heard[1].at - heard[0].at <= 62, "half the clock from the moment it could move"
+
+
+def test_a_round_many_wait_for_is_fetched_and_checked_once(beacon_chain, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    asked, rnd = [], beacon_chain.round()
+
+    def fetch(round_no, *args, **kwargs):
+        asked.append(round_no)
+        time.sleep(0.2)                 # the others arrive while this one is out
+        return "ab" * 48
+    monkeypatch.setattr(beacon, "fetch", fetch)
+    with ThreadPoolExecutor(8) as pool:
+        got = list(pool.map(beacon_route.signature, [rnd] * 8))
+    assert got == ["ab" * 48] * 8 and asked == [rnd]
 
 
 # ── the agent's side ─────────────────────────────────────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@ falls back to drand's own servers).
 
 from __future__ import annotations
 
+import threading
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -60,6 +61,9 @@ MISS_TTL_S = 60.0
 FRESH_ROUND_S = 10.0
 FRESH_MISS_TTL_S = 2.0
 _MISS: dict[int, float] = {}
+#: One lookup of a round at a time: everything that waits for a round (a table's timers, many tables) wakes at its
+#: publication, and each would otherwise fetch it and check its signature. Shared by rounds that differ by a multiple.
+_LOOKUP_LOCKS = tuple(threading.Lock() for _ in range(32))
 
 
 def miss_ttl(round_no: int, now: float) -> float:
@@ -76,9 +80,14 @@ def signature(round_no: int) -> str | None:
     lookup is remembered for `MISS_TTL_S`; a caller that gets None waits and asks again later."""
     if not beacon.available(round_no, beacon_clock.now()):
         return None
-    sig = cached(round_no)
-    if sig:
+    if sig := cached(round_no):
         return sig
+    with _LOOKUP_LOCKS[round_no % len(_LOOKUP_LOCKS)]:
+        return cached(round_no) or _look_up(round_no)      # another caller may have stored it meanwhile
+
+
+def _look_up(round_no: int) -> str | None:
+    """Ask drand for a published round, unless it was missed a moment ago; keep it, or the miss."""
     if (t := _MISS.get(round_no)) is not None and time.monotonic() - t < miss_ttl(round_no, time.time()):
         return None
     sig = beacon.fetch(round_no, _FETCH)
