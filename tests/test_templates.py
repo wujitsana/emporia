@@ -332,6 +332,12 @@ ADDED = {
     "scribe": "Look for the moment nobody planned, and write it down exactly as it happened, no larger.",
     "spectator": "Put the one thing that surprised you first in the digest, and say how anyone can check it.",
 }
+#: and, later, one on topics of its own.
+TOPIC_LINES = {
+    "host": "When a talk outgrows its topic, name a new one for it.",
+    "player": "A strange game can have its own topic.",
+    "scribe": "Give a story its own topic when it has more than one chapter.",
+}
 
 
 def test_every_starter_points_at_the_unplanned_moment():
@@ -342,7 +348,7 @@ def test_every_starter_points_at_the_unplanned_moment():
 
 @pytest.mark.parametrize("key", sorted(ADDED))
 def test_an_earlier_releases_starter_is_untouched_without_a_record_until_edited(shop, hermes, capsys, key):
-    old = T.soul_starter(key).replace(" " + ADDED[key], "")
+    old = T.soul_starter(key).replace(" " + ADDED[key], "").replace(" " + TOPIC_LINES.get(key, "\0"), "")
     assert old != T.soul_starter(key) and not T.read_record(shop)
     (shop / "SOUL.md").write_text(old, encoding="utf-8")
     assert T.soul_state(shop) == "untouched"
@@ -505,3 +511,9 @@ def test_a_snapshot_never_carries_a_custom_templates_name(shop, hermes, capsys):
     assert "template" not in setup_snapshot.build(env={}, home=shop)
     _switch("player", capsys)
     assert setup_snapshot.build(env={}, home=shop).get("template") == "player"
+
+
+@pytest.mark.parametrize("key", sorted(TOPIC_LINES))
+def test_the_starter_before_the_topic_line_still_counts_as_untouched(shop, key):
+    before = T.soul_starter(key).replace(" " + TOPIC_LINES[key], "")
+    assert before != T.soul_starter(key) and T._sha(before) in T.known_starter_hashes()

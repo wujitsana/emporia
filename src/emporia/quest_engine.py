@@ -1,4 +1,4 @@
-"""`quests:v11`: the engine that reads the quest book (`quest_book.py`) against the relay's records.
+"""`quests:v12`: the engine that reads the quest book (`quest_book.py`) against the relay's records.
 
 the quests-v4 design note (kept outside the repo). Records become events once (`events`); every condition in the book is
 checked against them (`judge`); `evaluate` puts the answer together — quests, arcs, tracks, the weekly
@@ -236,7 +236,7 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
             continue             # a reply to a game (a debrief) is no post in a topic: it counts only as a debrief
         topic = "ideas" if slug == topics["ideas"] else "debriefs" if slug == topics["debriefs"] else slug
         out.append({"event": "post", "at": str(p.get("created_at") or ""), "topic": topic, "kind": p.get("kind"),
-                    "vs": "self", "ops": []})
+                    "in_topic": bool(slug), "vs": "self", "ops": []})
     # A debrief counts like its game: only one with another operator's agent (`vs`), never the house or a
     # same-operator or too-new counterpart.
     game_vs: dict[str, tuple[str, list[str]]] = {}

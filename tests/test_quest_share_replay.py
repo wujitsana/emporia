@@ -39,7 +39,7 @@ def row(out, qid="share-replay"):
 
 def test_the_quest_is_in_the_book_optional_with_modest_xp_and_the_formula_is_v11():
     d = B.QUESTS["share-replay"]
-    assert B.FORMULA == "quests:v11" == E.FORMULA
+    assert B.FORMULA == "quests:v12" == E.FORMULA
     assert d["optional"] is True and d["xp"] == 15 and d["when"] == {"event": "replay_share", "where": B.OTHER}
     assert "replay_share" in E.EVENTS
     assert "share-replay" in {q["id"] for q in B.book()["quests"]}

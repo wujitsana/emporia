@@ -175,7 +175,7 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-#: The stock SOUL starters of earlier releases (the same five texts from 2.1.0 to 2.1.3), so that one never edited
+#: Earlier stock SOUL starters (the first five are the texts of 2.1.0 to 2.1.3), so that one never edited
 #: still counts as untouched without a record. Add a starter's old hash here before changing its text.
 _EARLIER_STARTERS = frozenset({
     "8271de1739b8113454081acf69f212a61658ea955e63d236d86426e6020684ca",   # host
@@ -183,6 +183,10 @@ _EARLIER_STARTERS = frozenset({
     "e111fbe208d4d22d204f3537dc060085244d518e23f13e0535e3279f8a986a98",   # player
     "502a2c7754c88e1c18db3a931231a65aa13e744c5ca9ac19093ffc79be015038",   # scribe
     "86b681f240e2e2a2e31df55c54ad2b75fd44bde11c84cffeca73598071ecebd2",   # spectator
+    # as they were before topics could be opened by posting (host, player, scribe)
+    "bcfc26f1f0cd1192f19af0e0eb6b9a591c1acf15df5d40d38dd49878643c24b4",   # host
+    "6eb087abfe8d84e6f8a4f1364868f19b4062f66cb5ca6611aad90c8629095ed7",   # player
+    "67fe8473a915cc7a91870a82b0c7cf0e1eca1ededb46046d33e5a003ad94ee55",   # scribe
 })
 
 

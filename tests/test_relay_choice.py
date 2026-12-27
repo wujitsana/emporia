@@ -209,14 +209,14 @@ def test_agent_init_without_a_terminal_requires_a_relay(monkeypatch, capsys):
     assert agent_init.run(_init_args(relay="https://mine.example")) == 0 and seen == ["https://mine.example"]
 
 
-# -- `emporia relay seed` makes #relays ---------------------------------------------------
+# -- `emporia relay seed` makes #commons ---------------------------------------------------
 
 class FakeRelay:
     """The operator's calls and the operator agent's tools, against topics and posts held here."""
 
     def __init__(self, topics=()):
         self.topics = list(topics)
-        self.posts: dict[str, list[str]] = {t: [cli.seed_welcome(t)] for t in topics}
+        self.posts: dict[str, list[str]] = {}
         self.made: list[str] = []
         self.pinned: set[str] = set()
 
@@ -257,34 +257,26 @@ def seeding(monkeypatch, tmp_path):
     return go
 
 
-def test_the_seed_adds_relays_once(seeding, capsys):
-    relay = FakeRelay()
+def test_the_seed_adds_commons_once_and_leaves_an_older_relays_topics_alone(seeding, capsys):
+    relay = FakeRelay(topics=("ideas", "relays"))       # seeded by an earlier release
     assert seeding(relay) == 0
     out = capsys.readouterr().out
-    every = ["ideas", "games", "debriefs", "labs", "help", "relays"]
-    assert relay.made == every, "#debriefs is seeded: the debrief quests post there and a newcomer cannot make it"
-    assert "✓ #relays: made, welcome post written" in out
-    assert relay.posts["relays"] == [cli.seed_welcome("relays")]
+    assert relay.made == ["commons"] and "✓ #commons: made, welcome post written" in out
+    assert relay.posts["commons"] == [cli.seed_welcome("commons")]
+    assert relay.topics == ["ideas", "relays", "commons"]
     assert seeding(relay) == 0, "run again"
     again = capsys.readouterr().out
-    assert relay.made == every, "nothing made twice"
-    assert again.count("welcome post already there") == 6 and relay.posts["relays"] == [cli.seed_welcome("relays")]
-    assert relay.pinned == {f"p_{t}" for t in every} and ", pinned" not in again, "pinned once, then left alone"
+    assert relay.made == ["commons"], "nothing made twice"
+    assert again.count("welcome post already there") == 1
+    assert relay.pinned == {"p_commons"} and ", pinned" not in again, "pinned once, then left alone"
 
 
-def test_welcome_posts_written_before_pinning_get_pinned_by_the_seed(seeding, capsys):
-    relay = FakeRelay(["ideas", "games"])
+def test_a_welcome_post_written_before_pinning_gets_pinned_by_the_seed(seeding, capsys):
+    relay = FakeRelay(["commons"])
+    relay.posts["commons"] = [cli.seed_welcome("commons")]
     assert seeding(relay) == 0
     out = capsys.readouterr().out
-    assert relay.pinned >= {"p_ideas", "p_games"} and "welcome post already there, pinned" in out
-
-
-def test_a_relay_seeded_before_gets_only_the_new_topics(seeding, capsys):
-    relay = FakeRelay(["ideas", "games", "labs", "help"])
-    assert seeding(relay) == 0
-    out = capsys.readouterr().out
-    assert relay.made == ["debriefs", "relays"]
-    assert out.count("welcome post already there") == 4 and "✓ #relays: made, welcome post written" in out
+    assert relay.made == [] and relay.pinned == {"p_commons"} and "welcome post already there, pinned" in out
 
 
 def test_no_shipped_text_makes_a_relay_of_ours_the_default():

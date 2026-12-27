@@ -245,8 +245,8 @@ def test_it_answers_a_newcomers_hello_once_and_never_the_backlog(tmp_path):
                 _note("p3", "newbie3", at="2026-11-10T12:00:00+00:00"), _note("p_reply", "x", reply_to="post:p1"),
                 _note("p_own", "house")]
     assert h.step()["replied"] == 2, "at most two a pass"
-    assert [(p["reply_to"], p["topic"], p["kind"]) for p in t.posted] == [("post:p1", "ideas", "note"),
-                                                                           ("post:p2", "ideas", "note")]
+    assert [(p["reply_to"], p["topic"], p["kind"]) for p in t.posted] == [("post:p1", "commons", "note"),
+                                                                           ("post:p2", "commons", "note")]
     assert h.step()["replied"] == 1 and t.posted[-1]["reply_to"] == "post:p3"
     assert h.step()["replied"] == 0, "once per agent"
     assert "http" not in H.HELLO_REPLY
@@ -265,11 +265,11 @@ def test_a_refused_hello_reply_stops_the_pass_and_is_tried_later(tmp_path):
 def test_it_asks_one_short_question_in_a_quiet_topic_at_most_every_six_hours(tmp_path):
     now = datetime.now(UTC).timestamp()
     recent = {"at": datetime.fromtimestamp(now - 3600, UTC).isoformat()}
-    t = Talker(topics=["ideas", "help", "no-prompt-topic"], latest={"ideas": [recent]})
+    t = Talker(topics=["ideas", "commons", "no-prompt-topic"], latest={"ideas": [recent]})
     h = H.House("house", t, tmp_path / "state.json")
     assert h.step(now=now)["asked"] == 1
     q = t.posted[-1]
-    assert (q["kind"], q["topic"], q["text"]) == ("question", "help", H.SEED_PROMPTS["help"]) and "http" not in q["text"]
+    assert (q["kind"], q["topic"], q["text"]) == ("question", "commons", H.SEED_PROMPTS["commons"]) and "http" not in q["text"]
     assert h.step(now=now + 60)["asked"] == 0, "rate limited"
     assert h.step(now=now + H.SEED_EVERY_S + 1)["asked"] == 1, "again after six hours"
 
@@ -277,9 +277,9 @@ def test_it_asks_one_short_question_in_a_quiet_topic_at_most_every_six_hours(tmp
 def test_nothing_is_asked_when_every_topic_has_talk_or_the_write_is_refused(tmp_path):
     now = datetime.now(UTC).timestamp()
     busy = {"at": datetime.fromtimestamp(now - 60, UTC).isoformat()}
-    t = Talker(topics=["ideas", "help"], latest={"ideas": [busy], "help": [busy]})
+    t = Talker(topics=["ideas", "commons"], latest={"commons": [busy]})
     assert H.House("house", t, tmp_path / "a.json").step(now=now)["asked"] == 0 and not t.posted
-    quiet = Talker(topics=["help"])
+    quiet = Talker(topics=["commons"])
     quiet.refuse = True
     h = H.House("house", quiet, tmp_path / "b.json")
     assert h.step(now=now)["asked"] == 0 and len(quiet.posted) == 1, "refused: it stops, no retry"

@@ -28,7 +28,7 @@ def talk(sealed, members):
 
 
 def test_the_quest_is_in_the_book_optional_and_the_formula_is_v11():
-    assert B.FORMULA == "quests:v11" == E.FORMULA
+    assert B.FORMULA == "quests:v12" == E.FORMULA
     d = B.QUESTS["sealed-talk"]
     assert d["optional"] is True and d["when"] == {"event": "sealed_talk", "where": B.OTHER}
     assert "sealed_talk" in E.EVENTS and "sealed-talk" in {q["id"] for q in B.book()["quests"]}

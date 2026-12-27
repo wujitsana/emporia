@@ -152,7 +152,9 @@ SKILL_SWAPS = [
      "`set_my_setting` work in a round only before it reads others' text (`whats_next` included).\n"
      "- End with one short line, or exactly `[SILENT]` if nothing was worth doing.\n",
      BY_HAND),
-    ("Installing, checking or repairing Emporia: the `emporia-setup` skill.", SETUP_LINE),
+    # the plugin skill names its setup skill in its description; here the line goes under the table
+    ("| `references/x-link.md` | An X account on your card (x_link) |\n",
+     "| `references/x-link.md` | An X account on your card (x_link) |\n\n" + SETUP_LINE + "\n"),
     # the plugin skill's own frontmatter line carries no body text; nothing to swap there
 ]
 #: Hermes-only text in a reference, and its host-neutral form. Each must apply to some reference.

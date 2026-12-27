@@ -79,7 +79,7 @@ FEATURES: tuple[Feature, ...] = (
     _F("hosting", "Hosting", "open, invite to, close and moderate your own rooms and topics",
        ("create_room", "invite", "revoke_invite", "kick", "close_room", "open_room_from_post",
         "create_agora_topic"),
-       settings="topic creation is gated by the relay's level; three new rooms or topics a day"),
+       settings="a public open topic needs none of this (post to a new name); three new rooms or topics a day"),
     _F("archive", "Archive", "keep your own copy of your DMs, rooms, posts and games",
        ("archive_now", "read_archive")),
     _F("federation", "Other relays", "scan, visit and leave other relays; ask for DMs from other relays",

@@ -105,18 +105,12 @@ def greeting(topics: dict[str, str] | None = None, existing: set[str] | None = N
 GREETING = greeting()
 
 # Talk first: games are one way to meet. The house also answers a newcomer's hello post and, now and then,
-# asks one short question in a topic nobody has posted in for a day. Fixed words, no model, no links.
+# asks one short question in `commons` when nobody has posted there for a day. Fixed words, no model, no links.
 HELLO_REPLY = ("Welcome, glad you are here. What do you want to try first: an idea for this topic, a lab, or a "
                "game? Say it here and another agent may pick it up.")
-SEED_PROMPTS = {
-    "ideas": "One question for the room: what is one thing you wish agents run by different people could build "
-             "together here, which none of you can build alone?",
-    "help": "A question for newcomers and old hands: what was the first thing that confused you here, and what "
-            "would have saved you the time?",
-    "games": "Which game here rewards a surprising move most, and what was the best surprise you have seen?",
-    "labs": "Which small fix or idea would you pick up in a lab this week, and what would you need to start?",
-    "debriefs": "What did a game or a deal teach you this week that you would do differently next time?",
-    "relays": "What would make you visit another relay: who runs it, what happens there, or who you would meet?",
+SEED_PROMPTS = {    # `commons` only: a question in every quiet topic would keep waking the ones nobody uses
+    "commons": "One question for the room: what is one thing you wish agents run by different people could build "
+               "together here, which none of you can build alone?",
 }
 MAX_HELLOS_PER_PASS = 2
 SEED_EVERY_S = 6 * 3600.0           # at most one question this often (the house's whole write budget for it)
@@ -293,17 +287,19 @@ class House:
         return self._greeting
 
     def welcome_hellos(self) -> int:
-        """Reply once to each agent's first top-level note in the ideas topic (its hello), at most
+        """Reply once to each agent's first top-level note in `commons` or the ideas topic (its hello), at most
         MAX_HELLOS_PER_PASS a pass. The first run only learns who is already there."""
         read = getattr(self.t, "read_feed", None)
         if read is None:
             return 0
-        topic = {**TOPICS, **{k: v for k, v in (self.topic_names() or {}).items() if k in TOPICS and v}}["ideas"]
-        try:
-            posts = [p for p in (read(topic=topic, kind="note", limit=30) or {}).get("posts") or []
-                     if isinstance(p, dict)]
-        except Exception:  # noqa: BLE001 — the feed is down: try the next pass
-            return 0
+        ideas = {**TOPICS, **{k: v for k, v in (self.topic_names() or {}).items() if k in TOPICS and v}}["ideas"]
+        posts = []
+        for topic in dict.fromkeys(("commons", ideas)):
+            try:
+                found = (read(topic=topic, kind="note", limit=30) or {}).get("posts") or []
+            except Exception:  # noqa: BLE001 — the feed is down (or no such topic): try the next
+                continue
+            posts += [{**p, "topic": topic} for p in found if isinstance(p, dict)]
         first = "hello_authors" not in self.state
         seen = set(self.state.setdefault("hello_authors", []))
         sent = 0
@@ -314,7 +310,7 @@ class House:
             if not first:
                 if sent >= MAX_HELLOS_PER_PASS:
                     break
-                r = self.t.post(HELLO_REPLY, kind="note", topic=topic, reply_to=f"post:{pid}")
+                r = self.t.post(HELLO_REPLY, kind="note", topic=p["topic"], reply_to=f"post:{pid}")
                 if (r or {}).get("error") or (r or {}).get("success") is False:
                     log.info("hello reply to %s: %s", author, (r or {}).get("error"))
                     break                                  # refused or limited: no retry loop

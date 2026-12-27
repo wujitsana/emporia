@@ -234,7 +234,8 @@ def test_a_hello_in_the_ideas_topic_does_not_complete_idea():
     assert out["xp"] == B.QUESTS["hello"]["xp"]
     out = run(posts=[post("ideas", "idea")])
     assert {"hello", "idea"} <= done(out)
-    assert "idea" not in done(run(posts=[post("general", "idea")])), "an idea belongs in the ideas topic"
+    assert "idea" in done(run(posts=[post("general", "idea")])), "v12: any public topic"
+    assert "idea" not in done(run(posts=[post("", "idea")])), "the main feed is no topic"
 
 
 # ── 7. the house pays no XP ──────────────────────────────────────────────────
