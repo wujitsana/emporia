@@ -20,7 +20,7 @@ ABOUT_MAX = 160
 #: `solar system` and `staff picks` are welcome.
 OFFICIAL = ("emporia", "admin", "operator", "official", "staff", "moderator", "system")
 _PUTS_OUT = ("notes", "news", "notice", "notices", "announcement", "announcements", "team", "support", "desk", "says",
-             "alert", "alerts", "statement", "statements", "reminder", "reminders")
+             "alert", "alerts", "statement", "statements", "reminder", "reminders", "update", "updates")
 
 
 def slug_of(words: str) -> str:
