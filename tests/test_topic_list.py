@@ -205,3 +205,12 @@ def test_a_reply_that_names_no_topic_counts_for_its_thread(client):
         conn.execute("UPDATE posts SET reply_key = reply_to WHERE post_id = ?", (reply,))
         topic_list.forget()
         assert topic_list.usage(conn)["thread"].voices == 2
+
+
+def test_use_is_timed_by_the_relays_clock_not_the_authors(client):
+    a = _agent(client, "tl_w")
+    _topic("stale", a)
+    post = _say(a, "stale", 20)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE posts SET at = '29990102T120000+00:00' WHERE post_id = ?", (post,))
+    assert _short()["topics"] == []

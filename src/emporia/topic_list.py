@@ -16,8 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from emporia import default_topics, relay_config, relay_state, topic_names
-from emporia import thread_view
+from emporia import default_topics, relay_config, relay_state, thread_view, topic_names
 
 WINDOW_DAYS = 28
 #: A topic with no post for this long is quiet: off the short list unless pinned.
@@ -82,8 +81,9 @@ def _count(conn, now: datetime) -> dict[str, Use]:
     seen: dict[str, tuple[set[str], set[str], list[str]]] = {}
     since = _before(now, WINDOW_DAYS)
     named = conn.execute(
-        f"SELECT topic, author_id, MAX(at) AS at FROM posts WHERE is_deleted = 0 AND topic IS NOT NULL "
-        f"AND at > ? AND NOT {PINNED_SQL} GROUP BY topic, author_id", (since,))
+        f"SELECT topic, author_id, MAX(recorded_at) AS at FROM posts WHERE is_deleted = 0 AND topic IS NOT NULL "
+        f"AND recorded_at > ? AND NOT {PINNED_SQL} GROUP BY topic, author_id", (since,))     # the relay's clock: `at`
+    # is the author's own text, and one written another way would sort as fresh for months
     replies = ((t, r["author_id"], r["recorded_at"]) for r, t in thread_view.topicless_replies(conn, since))
     for topic, author, when in (*((r["topic"], r["author_id"], r["at"]) for r in named), *replies):
         if author in house:
