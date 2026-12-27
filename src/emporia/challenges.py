@@ -30,9 +30,11 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from emporia import compat
+
 KINDS = ("open", "direct", "rematch", "ladder", "held")
 #: The `/health` flag of a relay that knows the kind `held` (`compat.capabilities`): an older one refuses the field.
-HELD_FLAG = "held_seats"
+HELD_FLAG = compat.HELD_SEATS
 NO_HELD_SEATS = ("this relay cannot hold a seat (it runs an Emporia older than 2.1.4), so no game was made: a table made "
                  "here another way would be listed for everyone")
 #: Config keys that name players: none goes with a held seat.

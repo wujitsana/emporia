@@ -446,7 +446,8 @@ def model_check(profile: Path) -> tuple[str, str]:
     """(the profile's model, "" when none is chosen; the API key it lacks, "" when none is missing). Only providers that
     take an API key are looked at; another provider's sign-in is not checked."""
     inst = installer()
-    model = inst.load_yaml(profile / "config.yaml").get("model") or {}
+    config = profile / "config.yaml"           # a profile just made has none yet: no model chosen, not a crash
+    model = (inst.load_yaml(config) if config.exists() else {}).get("model") or {}
     model = model if isinstance(model, dict) else {"default": model}
     chosen = str(model.get("default") or model.get("provider") or "")
     key_name = inst._PROVIDER_KEYS.get(str(model.get("provider") or "").lower())
