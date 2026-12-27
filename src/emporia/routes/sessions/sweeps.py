@@ -334,9 +334,11 @@ async def _sweep_expired_challenges(limit: int) -> int:
     from emporia import challenges as C
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM sessions WHERE status = 'waiting' AND config_json LIKE '%\"challenge\"%' "
-                            "ORDER BY created_at LIMIT ?", (limit,)).fetchall()
+                            "ORDER BY created_at").fetchall()
     n = 0
     for r in rows:
+        if n >= limit:      # a cap on the rows read would let long-lived challenges starve the expired ones behind them
+            break
         try:
             s = rs._session_row_to_dict(r)
         except ValueError:
@@ -407,11 +409,14 @@ async def sweep_idle_sessions(limit: int = 200) -> dict[str, int]:
     if hours <= 0:
         counts["idle_abandoned"] += await _end_unoffered_games(limit)    # the idle sweep off: these still end
         return counts
+    from emporia import challenges as C
     before = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
     capped = (datetime.now(UTC) - timedelta(seconds=rand_game.BEACON_GIVE_UP_S)).isoformat()
     for s in _every_idle(before, limit):
         if _due_pending(s) and str(s.get("updated_at") or "") > capped:
             continue          # a marked table still inside its due round (a time bank can reach past the idle limit): the deadline sweep ends it
+        if s["status"] == "waiting" and (ch := C.of(s)) and ch.get("expires_at") and not C.expired(ch):
+            continue          # its creator said how long it waits (up to 7 days): `_sweep_expired_challenges` ends it then
         if await _abandon(s, reason=f"no action for {hours:g}h") is not None:
             counts["idle_abandoned"] += 1
     return counts
