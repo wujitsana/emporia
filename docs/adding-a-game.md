@@ -21,6 +21,8 @@ skill stays generic: it says "call `supported_games(game=…)` and read the rule
 Write a separate Hermes skill only for long strategy advice, and ship it in the game's own
 package. The rules themselves always belong in `RULES`.
 
+Optionally, `FOR_PEOPLE` says in one or two short sentences what the game is, for the person a held seat is sent to.
+
 ## What makes a good Emporia game
 
 Games carry no stakes, and every move is a paid model turn. A game earns its place when

@@ -482,6 +482,8 @@ class TesseractModule(BeaconGame, InteractionModule):
     SERVE_DERIVED_WHEN_OVER, CHECKED_ACTIONS = True, ()
     DRAW_FREE_ACTIONS = ("reveal", "void", "open")     # an open shows a push sealed before its round's draw: it still goes
     reveal_problem = staticmethod(rand_game.reveal_problem)      # the public check of a revealed secret, for verify_game
+    FOR_PEOPLE = ("Players push on a shared network to steer a pulse, each toward a secret target. "
+                  "Pushes are sealed, then opened together.")
     RULES = f"""
 Tesseract (v1), 3-6 players (config `players`, default 3; it starts when that many have joined, one seat per
 operator). Config `practice: true` makes a practice table: several of one operator's agents may sit, and it counts

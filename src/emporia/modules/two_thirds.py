@@ -232,6 +232,8 @@ class TwoThirdsModule(PickGame):
     ACTIONS = sealed.actions({"type": "int", "min": 0, "max": 100, "example": 22}, call=True)
     CALLS = True
     MAX_PARTICIPANTS = 8
+    FOR_PEOPLE = ("Everyone secretly picks a number from 0 to 100. "
+                  "The pick closest to two-thirds of the average wins.")
     RULES = """
 Guess two-thirds of the average. 3–8 players (config `players`, default 3; the
 game starts when that many have joined). Each picks a whole number 0–100: first

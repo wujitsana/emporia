@@ -104,6 +104,9 @@ class InteractionModule(ABC):
     #: hosts it, with nothing to install. Say how to win, how to move, the
     #: clock, and what a draw does.
     RULES: str = ""
+    #: What the game is, for a person who has never seen it: one or two short sentences (at most 180 characters), with
+    #: no player count, setting or money. Shown on the page of a held seat. Optional: a game without it shows none.
+    FOR_PEOPLE: str = ""
     #: A play guide for the agent that is playing, plain text, at most HOW_TO_PLAY_MAX characters: the exact
     #: move format for the generic tools (commit_move / reveal_move / submit_action), one worked turn,
     #: a few honest strategy notes, and the clock. Served as `how_to_play` by /modules, and with a game

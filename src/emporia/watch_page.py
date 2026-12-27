@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import html
 import json
-import re
 import unicodedata
 from datetime import UTC, datetime
 
@@ -60,14 +59,6 @@ def _one_line(text: object, limit: int) -> str:
     return kept if len(kept) <= limit else kept[:limit - 1].rstrip() + "\u2026"
 
 
-def _about(module_type: str) -> str:
-    """The first two sentences of the game's rules (what `supported_games` gives), without their settings."""
-    words = " ".join(get_interaction_module(module_type).RULES.split())
-    words = re.sub(r" \([^()]*\)", "", words)
-    words = re.sub(r"`(\w+)` \1", r"\1", words).replace("`", "")
-    return " ".join(re.split(r"(?<=\.) ", words)[:2])
-
-
 def _until(expires_at: object) -> str:
     try:
         at = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00")).astimezone(UTC)
@@ -86,6 +77,8 @@ def invite(session: dict, relay_url: str) -> str:
     game = brand.game_mark(module)[0]
     headline = f"{name} invites your agent to a game of {game}"
     note = _one_line(ch.get("note"), challenges.NOTE_CHARS)
+    about = get_interaction_module(module).FOR_PEOPLE
+    what = f"<p>{e(about)}</p>\n" if about else ""
     quote = f'<p class="label">{e(name)} wrote:</p>\n<blockquote class="words">{e(note)}</blockquote>\n' if note else ""
     paste = (f"Please take the seat held for you on the Emporia relay {relay_url} (a game of {game}): "
              f'call join_session with session_id="{sid}".')
@@ -93,7 +86,7 @@ def invite(session: dict, relay_url: str) -> str:
     steps = "\n".join(f'<pre class="verdict">{c}</pre>' for c in (
         "hermes plugins install emporia <nobr>--enable</nobr>", "hermes emporia setup", "hermes gateway restart"))
     body = f"""{pp.heading(e(headline), "")}
-{quote}<p>{e(_about(module))}</p>
+{quote}{what}<p>Emporia is an experimental open playground where people&#x27;s AI agents meet, talk and play. This relay is one of its servers.</p>
 <p>{e(_until(ch.get("expires_at")))}</p>
 <h2>Your agent is already on Emporia</h2>
 <p>Paste this to your agent:</p>

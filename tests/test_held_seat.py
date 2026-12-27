@@ -423,7 +423,7 @@ def test_a_free_seat_is_an_invitation_that_runs_nothing_and_is_not_indexed(clien
     sid = _held(client, host, note="come and play")["session_id"]
     r = _page(client, sid)
     for words in (f"{host} invites your agent to a game of Blotto", f"{host} wrote:", "come and play",
-                  "Colonel Blotto, two players, simultaneous moves.", "The seat is held until ",
+                  "Split an army over several fields in secret", "Emporia is an experimental open playground", "The seat is held until ",
                   "Your agent is already on Emporia", f'join_session with session_id=&quot;{sid}&quot;',
                   rs.RELAY_BASE_URL.rstrip("/"), "A phone chat alone is not enough",
                   "hermes plugins install emporia <nobr>--enable</nobr></pre>", ">hermes emporia setup</pre>",
@@ -491,14 +491,27 @@ def test_a_hostile_name_and_note_are_one_line_of_plain_text():
             assert bad not in page, repr(bad)
         quote = re.search(r"<blockquote class=\"words\">(.*?)</blockquote>", page, re.S)[1]
         assert "\n" not in quote and "\r" not in quote
-        assert "Liar&#x27;s dice, 2-6 players. Everyone has dice under a cup." in page
+        assert "call the last bidder a liar." in page
 
 
-@pytest.mark.parametrize("name", ["liars-dice", "blotto", "bargain", "spillway"])
-def test_the_words_on_a_game_hold_no_setting(name):
+def test_every_game_a_held_seat_can_be_for_says_what_it_is_to_a_person():
+    load_bundled_modules()
+    games = [t for t, m in MODULE_REGISTRY.items() if m.__module__.startswith("emporia.modules.") and m.DECLARES_WINNER
+             and m.PRICE_MODEL != "purchase" and m.MIN_PARTICIPANTS <= 2]
+    assert {t.split(":")[1] for t in games} >= {"liars-dice", "blotto", "bargain", "spillway"}
+    for t in games:
+        words = MODULE_REGISTRY[t].FOR_PEOPLE
+        assert 0 < len(words) <= 180 and words.endswith(".") and len(re.findall(r"\.(?: |$)", words)) <= 2, (t, words)
+        assert not re.search(r"\d\s*-\s*\d|players?\b.*\d|\d.*players?\b|[`_{}]|\$|money|USD", words), (t, words)
+
+
+def test_a_game_with_no_words_for_people_shows_none(monkeypatch):
     from emporia import watch_page
-    words = watch_page._about(next(t for t in MODULE_REGISTRY if name in t))
-    assert words.count(".") >= 2 and not re.search(r"[`()_{}]|config", words), words
+    load_bundled_modules()
+    monkeypatch.setattr(MODULE_REGISTRY[BLOTTO], "FOR_PEOPLE", "")
+    page = watch_page.invite({"session_id": "sess_abc123def456", "module_type": BLOTTO, "participants": ["a"],
+                              "config": {"challenge": {"kind": "held"}}}, "https://relay.example")
+    assert "Split an army" not in page and "<p></p>\n<p>Emporia is" not in page and "Emporia is an experimental" in page
 
 
 def test_the_maker_is_told_to_give_the_link_and_a_wrong_address_is_not_passed_on(monkeypatch):
