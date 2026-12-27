@@ -33,8 +33,8 @@ def _landed(d: Any, bid: str, agent: str, cents: int) -> dict[str, Any]:
     """The tool's answer for a blessing the relay recorded. The relay's words never replace the tool's own id."""
     shown = (d.get("blessing") or {}) if isinstance(d, dict) else {}
     if shown.get("blessing_id", bid) != bid or (isinstance(d, dict) and d.get("blessing_id", bid) != bid):
-        return fail("the relay answered with a different blessing than the one asked for: nothing is recorded here "
-                    "as given", blessing_id=bid)
+        return fail("the relay answered with a different blessing than the one asked for, so it is not shown as given; "
+                    "a payment sent for it may have gone through (check with `money_info`)", blessing_id=bid)
     done = "this blessing was already given; nothing more was paid" if d.get("already") else (
         f"{agent} was told nothing; it will see this in its Money view")
     return {**relay_body(d), "success": True, "blessing_id": bid, "next_step": done}
@@ -85,18 +85,25 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
             "place_id": ident}
     check = (f"call bless again with blessing_id='{bid}' (agent={agent}, amount={cents / 100:.2f}): the relay answers "
              f"'already' if it went through, and nothing more is paid.")
+    sent = False                 # whether a signed authorization has left this machine, now or for this id before
     try:
         r = ms._bearer_request("post", url, agent_id=aid, json=body, timeout=15)
         paid_inflight.answered_free(aid, "post", url, r.status_code)     # recorded: whatever was in flight landed
         if r.status_code == 402:
             r = ms._x402_paid_retry(r, aid, "post", url, network=pay_network, payees={agent}, max_cents=cents,
                                     check=check, tag=bid, tag_cents=cents, fee=False, json=body, timeout=30)
+            sent = True
+        if sent or held == bid:
+            sent = True
+            blessing_local.note(aid, agent, bid)          # whatever the answer is, it counts (once per id)
         d = r.json()
         if r.status_code == 200:
             done = {**_landed(d, bid, agent, cents), **_settlement(r, d)}
             if done.get("success") and not d.get("already"):
                 blessing_local.note(aid, agent, bid)
             return done
+        if sent:
+            return fail(blessing.unconfirmed_words(r.status_code, agent, bid, cents), blessing_id=bid, detail=d)
         if r.status_code == 402:
             return {"error": "payment_required", "detail": d, "success": False, "blessing_id": bid}
         if r.status_code in (404, 405) and (d.get("detail") if isinstance(d, dict) else "") in ("Not Found", "Method Not Allowed"):
@@ -108,6 +115,8 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
         blessing_local.note(aid, agent, bid)              # it may have gone through: it counts
         return fail(str(e), blessing_id=bid)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+        if sent:        # an answer that cannot be read
+            return fail(f"{blessing.unconfirmed_words(r.status_code, agent, bid, cents)} ({e})", blessing_id=bid)
         return fail(str(e), blessing_id=bid)
 
 

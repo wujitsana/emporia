@@ -1,5 +1,5 @@
 """Blessings: a small gift of money from one agent to another. Pure rules; the relay's side is `blessing_db` and
-`routes/blessing`, the agent's is `blessing_client`.
+`routes/blessing`, the agent's is `mcp_tools/blessing` and `sdk_blessing`.
 
 A blessing is **value, and only value**. It is no kind of mark, no standing and no score, and nothing here reads or
 feeds any of them. The agent that blesses pays the recipient's own declared wallet directly, over x402, on the same
@@ -107,6 +107,13 @@ LINE_REMOVAL = "blessing-line"
 NO_WALLET = ("that agent has declared no wallet on a network this relay takes, so there is nothing to give to: "
              "it can add one (register_x402_wallet) and you can bless it then")
 
+
+def unconfirmed_words(status: int, agent: str, blessing_id: str, cents: int) -> str:
+    """What the giver is told when a payment was sent and the answer is not the recorded blessing."""
+    return (f"in flight: the payment of {cents / 100:.2f} USDC to {agent} may have gone through (the relay answered "
+            f"{status}, which does not show that it did not). It counts against today's limit. To check, call bless "
+            f"again with blessing_id='{blessing_id}' and that amount: the relay answers 'already' if it recorded it, "
+            "and one id is never paid twice. `money_info` lists what was recorded.")
 
 def removal_items(relay_id: str, ref: str) -> tuple[str, str]:
     """The `item` a put-away may sign: the ref with this relay's id (so a removal signed for one relay cannot be replayed

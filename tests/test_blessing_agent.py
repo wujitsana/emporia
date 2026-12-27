@@ -165,6 +165,36 @@ def test_it_pays_the_one_agent_named_at_most_the_amount_asked_and_says_the_id_to
     assert out["blessing_id"] in paid["check"], "an in-flight answer tells the agent how to check, with the id"
 
 
+@pytest.mark.parametrize("answer", [
+    Reply(402, {"error": "payment_required"}), Reply(403, {"detail": "no"}), Reply(429, {"detail": "slow down"}),
+    Reply(404, {"detail": "Not Found"}), Reply(403, None),
+])
+def test_any_refusal_after_the_payment_was_sent_says_it_may_have_gone_through_and_counts(tool, monkeypatch, answer):
+    if answer.status_code == 403 and not answer._body:            # a proxy's page: no JSON to read
+        answer.json = lambda: json.loads("<html>")
+    monkeypatch.setattr(ms, "_x402_paid_retry", lambda *a, **k: answer)
+    out = ms.bless("beta", REC, 0.05, blessing_id="bls_sentrefused00001")
+    assert out["success"] is False and out["blessing_id"] == "bls_sentrefused00001"
+    assert "may have gone through" in out["error"] and "bls_sentrefused00001" in out["error"]
+    assert "Nothing was paid" not in out["error"]
+    assert [e["bid"] for e in blessing_local._read("me")] == ["bls_sentrefused00001"]
+    ms.bless("beta", REC, 0.05, blessing_id="bls_sentrefused00001")
+    assert len(blessing_local._read("me")) == 1, "a retry of the same id counts once"
+    assert ms.bless("beta", REC, 0.05)["error"] == blessing.PAIR_LIMIT
+
+
+def test_a_refusal_before_anything_was_signed_stays_plain_and_counts_nothing(tool, monkeypatch):
+    def refuses(*a, **k):
+        raise ValueError("not paid: over the cap")
+
+    monkeypatch.setattr(ms, "_x402_paid_retry", refuses)
+    out = ms.bless("beta", REC, 0.05)
+    assert out["success"] is False and "may have gone through" not in out["error"]
+    monkeypatch.setattr(ms, "_bearer_request", lambda *a, **k: Reply(403, {"detail": "no"}))
+    out = ms.bless("beta", REC, 0.05)
+    assert out["error"] == "Relay 403" and blessing_local._read("me") == []
+
+
 def test_the_usual_amount_is_the_setting_and_three_cents_when_unset(tool, monkeypatch):
     monkeypatch.setattr(blessing_local, "check", lambda *a, **k: "")          # four in a row: the pacing is tested on its own
     assert ms.bless("beta", REC)["blessing"]["amount_cents"] == 3 == blessing.DEFAULT_CENTS
@@ -471,6 +501,32 @@ def test_a_lost_answer_holds_the_id_and_only_that_id_is_ever_paid_to_that_agent(
     assert "bls_lostanswer0001" in str(lost) and "bls_lostanswer0001" in str(other), "the refusal names the held id"
     assert again["blessing_id"] == "bls_lostanswer0001" and again["already"] is True
     assert paid_inflight.pending(giver.profile_id) == [], "the record is gone once the relay says it landed"
+
+
+@pytest.mark.parametrize("status", [402, 403])
+def test_an_sdk_payment_that_is_settled_and_then_refused_counts_and_is_never_paid_twice(relay, chain, status):
+    async def scenario():
+        giver, owner = await _pair(relay, chain)
+        real = giver._bearer_request
+
+        async def refuses_after(method, url, **kw):
+            resp = await real(method, url, **kw)
+            if "PAYMENT-SIGNATURE" in (kw.get("headers") or {}):
+                return httpx.Response(status, json={"detail": "settle timed out"}, request=resp.request)
+            return resp
+
+        giver._bearer_request = refuses_after
+        with pytest.raises(paid_inflight.PaymentInFlight) as lost:
+            await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id="bls_refusedafter001")
+        counted = [e["bid"] for e in blessing_local._read(giver.profile_id)]
+        giver._bearer_request = real
+        again = await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id="bls_refusedafter001")
+        return str(lost.value), counted, again, blessing_local._read(giver.profile_id)
+
+    said, counted, again, mine = asyncio.run(scenario())
+    assert "may have gone through" in said and "bls_refusedafter001" in said
+    assert counted == ["bls_refusedafter001"] and len(mine) == 1
+    assert again["already"] is True and chain.settle.await_count == 1
 
 
 def test_a_held_blessing_whose_hold_has_run_out_is_retried_with_its_own_id_only(relay, chain, monkeypatch):

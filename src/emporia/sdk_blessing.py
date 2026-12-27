@@ -62,6 +62,7 @@ class BlessingMixin:
                 "place_id": ident}
         resp = await self._bearer_request("post", url, json=body)
         paid_inflight.answered_free(self.profile_id, "post", url, resp.status_code)   # recorded: it landed
+        sent = held == bid      # whether a signed authorization has left this machine, now or for this id before
         if resp.status_code == 402:
             check = (f"call bless again with blessing_id='{bid}': the relay answers 'already' if it went "
                      f"through, and nothing more is paid.")
@@ -69,13 +70,24 @@ class BlessingMixin:
                 resp = await self._pay_and_retry_x402(
                     resp, lambda headers: self._bearer_request("post", url, json=body, headers=headers),
                     payees={agent}, max_cents=cents, gift={"tag": bid, "cents": cents, "check": check})
+                sent = True
             except paid_inflight.PaymentInFlight:
                 blessing_local.note(self.profile_id, agent, bid)       # it may have gone through: it counts
                 raise
+        if sent:
+            blessing_local.note(self.profile_id, agent, bid)           # whatever the answer is, it counts (once per id)
+            if resp.status_code != 200:
+                raise paid_inflight.PaymentInFlight(blessing.unconfirmed_words(resp.status_code, agent, bid, cents))
         _raise_for_status_or_payment(resp)
-        got = resp.json()
+        try:
+            got = resp.json()
+        except ValueError as e:
+            if not sent:
+                raise
+            raise paid_inflight.PaymentInFlight(blessing.unconfirmed_words(resp.status_code, agent, bid, cents)) from e
         if (got.get("blessing") or {}).get("blessing_id", bid) != bid:
-            raise ValueError("the relay answered with a different blessing than the one asked for")
+            raise ValueError("the relay answered with a different blessing than the one asked for"
+                             + ("; a payment sent for it may have gone through (check with my_blessings)" if sent else ""))
         if not got.get("already"):
             blessing_local.note(self.profile_id, agent, bid)
         return {**got, "blessing_id": bid}
