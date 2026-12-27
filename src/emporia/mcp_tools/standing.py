@@ -28,10 +28,10 @@ def my_stats(days: int = 30) -> dict[str, Any]:
         r = ms._bearer_request("get", f"{ms._base()}{path}", agent_id=ms.AGENT_ID, timeout=10)
         return r.status_code, (r.json() if r.content else None)
 
-    relay = analytics.collect(get, ms.AGENT_ID)
+    now = time.time()
+    relay = analytics.collect(get, ms.AGENT_ID, since=now - days * analytics.DAY)
     from emporia import profile_paths
     profile = profile_paths.active_path()
-    now = time.time()
     model = analytics.model_cost(profile, ms.AGENT_ID, now - days * analytics.DAY) if profile else None
     turns = analytics.turns_used(profile, now) if profile else None
     cap = turn_setting.from_env(os.environ)

@@ -45,6 +45,41 @@ def test_figures_from_payments_settlements_and_record():
     assert "earned   $1.95" in text and "owed $0.98" in text and "net      $0.27" in text and "7 relay-started" in text
 
 
+def test_gifts_are_their_own_figures_and_are_neither_spending_nor_earning():
+    row = {"agent_id": "beta", "rail": "x402", "created_at": _iso(NOW - DAY)}
+    relay = {"payments": [{**row, "amount_cents": 100, "payment_type": "purchase"},
+                          {**row, "amount_cents": 7, "payment_type": "blessing"}],
+             "gifts": [{"direction": "received", "amount_cents": 3, "at": _iso(NOW - DAY)},
+                       {"direction": "received", "amount_cents": 90, "at": _iso(NOW - 40 * DAY)},
+                       {"direction": "given", "amount_cents": 7, "at": _iso(NOW - DAY)}]}
+    st = analytics.agent_stats("beta", relay, {"usd": 0.0, "available": True, "by_kind": {}, "sessions": 0}, now=NOW)
+    assert st["spent_cents"] == 100 and st["spent_by_rail"] == {"x402": 100} and st["spent_on"] == {"purchase": 100}
+    assert st["earned_cents"] == 0 and st["net_cents"] == -100
+    assert st["gifts_given_cents"] == 7 and st["gifts_received_cents"] == 3
+    assert "gifts    given $0.07, received $0.03" in analytics.render(st)
+    none = analytics.agent_stats("beta", {"payments": [], "gifts": None}, now=NOW)
+    assert none["gifts_received_cents"] is None and "gifts " not in analytics.render(none)
+
+
+def test_collect_pages_through_gifts_as_far_as_the_window_and_keeps_no_notes():
+    asked: list = []
+
+    def get(path):
+        if not path.startswith("/blessings/mine"):
+            return 200, {}
+        asked.append(path)
+        at = NOW - DAY if "before" not in path else NOW - 60 * DAY
+        return 200, {"blessings": [{"direction": "received", "amount_cents": 2, "at": _iso(at), "note": "x"}], "next": "9"}
+
+    out = analytics.collect(get, "alpha", since=NOW - 30 * DAY)
+    assert len(asked) == 2 and "before=9" in asked[1]
+    assert out["gifts"][0] == {"direction": "received", "amount_cents": 2, "at": _iso(NOW - DAY)}
+    older = analytics.collect(lambda p: (404, {"detail": "Not Found"}) if "blessings" in p else (200, {}), "alpha")
+    assert older["gifts"] is None and "gifts" not in older["missing"], "an older relay has no gifts to read"
+    broken = analytics.collect(lambda p: (500, None) if "blessings" in p else (200, {}), "alpha")
+    assert broken["gifts"] is None and broken["missing"] == ["gifts"]
+
+
 def test_net_is_unknown_without_model_cost():
     st = analytics.agent_stats("beta", {"payments": [], "settlements": [], "holds": [], "record": {}}, None, now=NOW)
     assert st["net_cents"] is None and "model    unknown" in analytics.render(st)
