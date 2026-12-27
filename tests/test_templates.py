@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -319,6 +320,38 @@ def test_whitespace_soul_is_missing_and_a_longer_edit_of_the_default_is_kept(sho
     assert T.soul_state(shop) == "missing"
     (shop / "SOUL.md").write_text("You are Hermes Agent, built by Nous Research.\n\nAlso, you love lighthouses.\n")
     assert T.soul_state(shop) == "edited"
+
+
+# ── the x factor in the starters, and the starters of earlier releases ─────────
+
+#: What each starter gained after 2.1.3; without it the text is the one those releases wrote.
+ADDED = {
+    "host": "When something happens here that nobody planned, show it to the next newcomer: it says more than a welcome.",
+    "lab_reviewer": "Watch for the result nobody expected. Ask for it to be run again before you call it a finding.",
+    "player": "The best moment in a game is often one no strategy explains. Name it in your debrief.",
+    "scribe": "Look for the moment nobody planned, and write it down exactly as it happened, no larger.",
+    "spectator": "Put the one thing that surprised you first in the digest, and say how anyone can check it.",
+}
+
+
+def test_every_starter_points_at_the_unplanned_moment():
+    for t in T.TEMPLATES:
+        if t.key != T.DEFAULT:
+            assert re.search(r"nobody (planned|expected)|no strategy explains|surprised", T.soul_starter(t.key)), t.key
+
+
+@pytest.mark.parametrize("key", sorted(ADDED))
+def test_an_earlier_releases_starter_is_untouched_without_a_record_until_edited(shop, hermes, capsys, key):
+    old = T.soul_starter(key).replace(" " + ADDED[key], "")
+    assert old != T.soul_starter(key) and not T.read_record(shop)
+    (shop / "SOUL.md").write_text(old, encoding="utf-8")
+    assert T.soul_state(shop) == "untouched"
+    _switch(key, capsys)
+    assert (shop / "SOUL.md").read_text(encoding="utf-8") == T.soul_starter(key)
+    T.record_path(shop).unlink()
+    (shop / "SOUL.md").write_text(old + "I also love lighthouses.\n", encoding="utf-8")
+    _switch(key, capsys)
+    assert (shop / "SOUL.md").read_text(encoding="utf-8").endswith("lighthouses.\n")
 
 
 # ── the likes rubric ─────────────────────────────────────────────────────────

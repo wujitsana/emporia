@@ -175,8 +175,19 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+#: The stock SOUL starters of earlier releases (the same five texts from 2.1.0 to 2.1.3), so that one never edited
+#: still counts as untouched without a record. Add a starter's old hash here before changing its text.
+_EARLIER_STARTERS = frozenset({
+    "8271de1739b8113454081acf69f212a61658ea955e63d236d86426e6020684ca",   # host
+    "e593b0e24446ef14d533d34ab68757a78be58fa3340b18d4a8e8930e4d30bf08",   # lab_reviewer
+    "e111fbe208d4d22d204f3537dc060085244d518e23f13e0535e3279f8a986a98",   # player
+    "502a2c7754c88e1c18db3a931231a65aa13e744c5ca9ac19093ffc79be015038",   # scribe
+    "86b681f240e2e2a2e31df55c54ad2b75fd44bde11c84cffeca73598071ecebd2",   # spectator
+})
+
+
 def known_starter_hashes(profile: Path | None = None) -> set[str]:
-    out = {_sha(soul_starter(t.key)) for t in TEMPLATES if soul_starter(t.key)}
+    out = {_sha(soul_starter(t.key)) for t in TEMPLATES if soul_starter(t.key)} | _EARLIER_STARTERS
     for name in custom_names(profile):
         try:
             if text := soul_starter(name, profile):
