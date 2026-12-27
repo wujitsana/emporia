@@ -513,7 +513,7 @@ class Table:
         if not res.get("success"):
             return {"success": False, "error": res.get("error") or "the relay refused the reveal",
                     "detail": res.get("detail")}
-        return {"success": True, **mark, "revealed": "your secret", "is_terminal": bool(res.get("is_terminal")),
+        return {"success": True, **mark, "revealed": "your secret", "step_number": res.get("step_number"), "is_terminal": bool(res.get("is_terminal")),
                 **({"outcome": {k: v for k, v in (res.get("outcome") or {}).items()
                                 if k in ("winner", "outcome_type", "points", "table_index", "order")}}
                    if res.get("is_terminal") else {"next": "the table ends when everyone has revealed or the window "

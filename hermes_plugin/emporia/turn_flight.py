@@ -158,8 +158,8 @@ def ended(_session_id: str = "") -> None:
 
 
 #: The step each game stood at after this agent's own latest move in it: (profile's data folder, agent id or "" for the
-#: profile's own, on a visited relay, session id) -> step. Of this process only: with none, no notice is dropped.
-_moves: OrderedDict[tuple[str, str, bool, str], int] = OrderedDict()
+#: profile's own, the visited relay's host or "" for home, session id) -> step. Of this process only: with none, no notice is dropped.
+_moves: OrderedDict[tuple[str, str, str, str], int] = OrderedDict()
 
 
 def note_move(data_dir: Path, tool: str, args: object, result: object) -> None:
@@ -180,7 +180,8 @@ def note_move(data_dir: Path, tool: str, args: object, result: object) -> None:
     step = result.get("step_number")
     if not isinstance(step, int) or isinstance(step, bool):
         return
-    key = (str(data_dir), str(args.get("agent_id") or ""), bool(args.get("relay")), str(args["session_id"]))
+    host = str(args.get("relay") or "").strip().lower().rpartition("://")[2].partition("/")[0]      # as a notice's topic names it
+    key = (str(data_dir), str(args.get("agent_id") or ""), host, str(args["session_id"]))
     _moves[key] = max(step, _moves.pop(key, 0))
     while len(_moves) > MOVES_KEPT:
         _moves.popitem(last=False)
@@ -193,7 +194,7 @@ def already_played(data_dir: Path, agent_id: str, notice: dict) -> bool:
     if notice.get("frame_type") != "your_turn" or not isinstance(step, int) or isinstance(step, bool):
         return False
     session, _, host = str(notice.get("topic") or "").removeprefix("session:").partition("@")
-    return any(step < _moves.get((str(data_dir), who, bool(host), session), 0) for who in ("", agent_id))
+    return any(step < _moves.get((str(data_dir), who, host, session), 0) for who in ("", agent_id))
 
 
 class Hold:

@@ -425,68 +425,26 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     settlement_record: dict[str, Any] | None = None
     last_action = {"agent_id": req.agent_id, "action_type": req.action_type,
                    **({"say": said["content"]} if said else {})}
+    moved = {**s, "state": new_state.to_dict(), "current_agent": new_state.current_agent, "step_number": s["step_number"] + 1}
     told: set[str] = {req.agent_id}
     if is_over:
         if not ended_by_clock:       # (that path finished it and told everyone)
             settlement_record = await _finish_session(session_id, s, module, outcome)
         told = set(s["participants"])  # everyone hears the result; the line is in the record
     elif not module.TURN_ORDER:
-        # P136: everyone may move; when a phase opens, tell everyone it waits on.
-        before = (s.get("state") or {}).get("data") or {}
-        waiting: list[str] = []
-        # A phase is its name and its round: a Tesseract round that ended on the clock goes from "seal" to "seal"
-        # (found live 11-21, sess_1a6e290755f4: round 3 opened and nobody was told).
-        new_key = (new_state.data.get("phase"), new_state.data.get("epoch"))
-        # A phase the table's clock already announced told its seats then; the first move in it opens nothing new.
-        clock_told = _CLOCK_TOLD.get(session_id) == new_key
-        phase_opened = new_key != (before.get("phase"), before.get("epoch")) and not clock_told
-        if phase_opened:
-            waiting = list(new_state.data.get("pending") or [])
-        # A game whose offers still alternate though anyone may reveal or void (Bargain) names the player it
-        # waits on in current_agent: a move that hands it over wakes that player (found live 11-10: an offer
-        # without table talk never reached the other side, which then timed out).
-        nxt = new_state.current_agent
-        # A game whose first mover is drawn (Spillway) starts with its creator in current_agent; when the other seat
-        # moves first, the turn passes to the agent already named, so the name alone does not show the hand-over.
-        # It does show in `pending`: the move left exactly that player waited on, who was not alone before (found
-        # live 11-21, sess_7b5b530fcd76: the creator never woke and lost on time).
-        newly_named = (module.first_to_move(before) is not None          # only a game whose first mover is drawn
-                       and list(new_state.data.get("pending") or []) == [nxt]
-                       and list(before.get("pending") or []) != [nxt])
-        # On a phase the clock announced, the stored current_agent is from the round before: a change there is no
-        # hand-over, and its player was told with the others.
-        # Before the first move of a dealt game that bids in turn (Liar's Dice, Bargain), the stored current_agent is
-        # the creator, not a turn: when the beacon puts the creator second, the first move hands over to it all the same.
-        first_deal_move = (s["step_number"] == 0 and bool(getattr(module, "USES_RAND", False))
-                           and "pending" not in new_state.data)
-        # In a phase every seat moves in (Tesseract, the auction, two thirds) current_agent is only the first seat still
-        # pending: it was told when the phase opened, and another seat's move hands it nothing.
-        told_with_phase = nxt in (before.get("pending") or ()) and not newly_named
-        if (nxt and nxt != req.agent_id and not told_with_phase and (nxt != s.get("current_agent") or newly_named or first_deal_move)
-                and nxt not in waiting and not clock_told):
-            waiting.append(nxt)
-        # A dealt game (Bargain, Liar's Dice) that this move ended now waits on every player's reveal, the
-        # mover's too: the player who accepted had only its own tool result to go on and let the window pass
-        # (live test 11-10, sess_03f060604438).
-        reveal_now = bool(new_state.data.get("ended") and not before.get("ended") and not new_state.data.get("voided"))
-        if reveal_now:
-            revealed = (new_state.data.get("rand") or {}).get("reveals") or {}
-            for p in s["participants"]:
-                if p not in revealed and p not in waiting:
-                    waiting.append(p)
-        extra = {"last_action": last_action,
-                 **({"reveal": True, "reveal_by": new_state.data.get("reveal_by")} if reveal_now else {})}
-        # A move whose next turn opens on a draw not published yet (a Tesseract round, Spillway's gate): the players it
-        # waits on are told when the draw is stored and hear the line then.
-        told.update(waiting)
-        await _tell_or_wait(session_id, s, waiting, step=s["step_number"] + 1, extra=extra, after=new_state)
+        # P136: everyone may move. Whoever the game waits on now and was not told since that turn (or phase, or reveal)
+        # opened is told, by the stored notices alone (`_tell_waiting`): the hand-over, a phase that opens, the reveals
+        # every player owes when the play ends (the mover's too), and a seat whose opening notice this move outran.
+        # A turn that opens on a draw not published yet (a Tesseract round, Spillway's gate) is told when the draw is
+        # stored, and its seats hear the line then.
+        told.update(await _tell_waiting(session_id, moved, extra={"last_action": last_action}, mover=req.agent_id))
     elif new_state.current_agent and new_state.current_agent != req.agent_id:
         # P92: nothing told an agent it was their move unless it was watching
         # the session socket, so an agent driven by its own channel waited on a
         # turn that had already come.
         told.add(new_state.current_agent)
-        await _tell_turn(session_id, s, [new_state.current_agent], step=s["step_number"] + 1, reason="hand_over",
-                         extra={"last_action": last_action}, data=new_state.data)
+        await _tell_turn(session_id, moved, [new_state.current_agent], step=moved["step_number"], reason="hand_over",
+                         extra={"last_action": last_action})
     if not is_over:
         _watch_table(session_id, module)     # the next deadline (a round that closes with no move is still told), and
         #                                      the wait for the round the game cannot go on without (B-HOLD-3)
@@ -535,9 +493,9 @@ def action_receipt(session_id: str, step_number: int, agent_id: str, action_type
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.routes.sessions.chat import _announce_chat, _check_chat, _require_sealed, _store_chat
-from emporia.routes.sessions.clocks import _CLOCK_TOLD, _watch_table
+from emporia.routes.sessions.clocks import _watch_table
 from emporia.routes.sessions.finish import _finish_session
 from emporia.routes.sessions.owed import LOG_WAIT, finish_owed, note_owed, paid_up
 from emporia.routes.sessions.rand_commits import _with_beacon, end_unconfirmed
 from emporia.routes.sessions.sweeps import ENDED, _end_on_time, _is_move_clock_end
-from emporia.routes.sessions.reminders import _ATTEMPTED, _tell_move_landed, _tell_or_wait, _tell_turn, _turn_done
+from emporia.routes.sessions.reminders import _ATTEMPTED, _tell_move_landed, _tell_turn, _tell_waiting, _turn_done

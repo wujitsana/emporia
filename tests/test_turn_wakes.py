@@ -23,11 +23,13 @@ from tests.helpers.plugin import load_plugin_module
 from emporia import beacon, beacon_clock, rand, rand_game, relay_state
 from emporia import relay_server as rs
 from emporia import tesseract_client as TC
+from emporia.game_kit import leavers
+from emporia.module_sdk import MODULE_REGISTRY, SessionState, get_interaction_module
 from emporia.modules import tesseract as T
 from emporia.plugins.platforms.emporia.bridge import notice_line
 from emporia.plugins.platforms.emporia.tunnel import missed_turn_frames
 from emporia.routes import beacon as beacon_route
-from emporia.routes import sessions
+from emporia.routes import sessions, whats_next
 from emporia.routes.sessions import sweeps
 from tests import beacon_chain as BC
 from tests.test_beacon_contract import Relay, relay  # noqa: F401  (the fixture)
@@ -323,6 +325,185 @@ def test_a_round_many_wait_for_is_fetched_and_checked_once(beacon_chain, monkeyp
     assert got == ["ab" * 48] * 8 and asked == [rnd]
 
 
+# ── every game: a seat that can move was told, once ──────────────────────────────────────────────────────────
+
+def _step_two_thirds(t: BC.Table, s: dict) -> bool | None:
+    d = BC.data_of(s)
+    me = d["pending"][0]
+    return t.move(me, "commit_move", t.sid, 50, BC.WHY) if d["phase"] == "commit" else t.move(me, "reveal_move", t.sid, BC.WHY)
+
+
+def _step_tesseract(t: BC.Table, s: dict) -> bool | None:
+    """The next seat the round waits on, and it alone (the shared driver asks every seat, most of them for nothing)."""
+    fl = _flow(t.sid, t.chain)
+    if fl["opens_at"] > t.chain.true():
+        return None
+    if fl["phase"] == "seal":
+        return t.move(fl["pending"][0], "commit_move", t.sid, {"push": {}}, BC.WHY)
+    return t.move(fl["pending"][0], "reveal_move", t.sid, BC.WHY)
+
+
+def _seats(module_type: str, seats: int, **config) -> BC.Game:
+    return dataclasses.replace(BC.GAMES[module_type], seats=seats, config=config)
+
+
+CLOCK = {"move_time_limit_s": 300}
+AUCTION = _seats("emporia:cv-auction:v1", 3, players=3, **CLOCK)
+DICE = _seats("emporia:liars-dice:v1", 3, players=3, **CLOCK)
+TABLES = {g.module_type: g for g in (
+    AUCTION, DICE, SPILLWAY, dataclasses.replace(TESSERACT, step=_step_tesseract),
+    dataclasses.replace(_seats(T.GAME_ID, 3, players=3, **CLOCK), step=_step_tesseract), _seats("emporia:bargain:v2", 2, **CLOCK),
+    _seats("emporia:spillway:v1", 2, drops=4, **CLOCK), _seats("emporia:blotto:v2", 2, **CLOCK),
+    BC.Game("emporia:two-thirds:v2", 3, dict(CLOCK), _step_two_thirds, lambda t, a: {}, commits=False, everyone_moves=True))}
+
+
+def test_every_timed_game_of_the_relay_is_in_the_table():
+    own = {k for k, m in MODULE_REGISTRY.items() if m.TIMED and m.__module__.startswith("emporia.")}
+    assert own - {"emporia:service:v1"} == set(TABLES), "a game played against a clock has a row here"
+
+
+class Watched:
+    """A table whose every move is followed by the question: was each seat that can move told, once, since it last did?"""
+
+    def __init__(self, relay: Relay, timers: Timers, game: BC.Game) -> None:
+        self.timers, self.chain, self.acted = timers, relay.chain, Counter()
+        self.t = _table(relay, game)
+        self.module = get_interaction_module(game.module_type)
+        self._tool, self.t.tool = self.t.tool, self.tool
+
+    def stored(self) -> dict:
+        return rs.load_session(self.t.sid)
+
+    def tool(self, agent, name, *args, **kwargs):
+        heard, step = len(self.timers.heard), self.stored()["step_number"]
+        got = self._tool(agent, name, *args, **kwargs)
+        now = self.stored()["step_number"]
+        if now != step:
+            self.acted[agent] = heard
+            assert got.get("step_number") == now, f"{name} answers with the step it led to: {got}"
+        return got
+
+    def can_move(self) -> list[str]:
+        """Who owes an act now, by the game's own rules (its first draw read, stored or not)."""
+        s = self.stored()
+        if s["status"] != "active":
+            return []
+        st = asyncio.run(sessions._with_beacon(self.module, self.t.sid, SessionState.from_dict(s["state"])))
+        d, gone = rand_game.ruled(st.data, st.metadata), leavers.out_of(st.metadata)
+        if d.get("ended"):
+            who = BC._unrevealed(self.t, d)
+        elif self.module.HAS_CLOCK_PHASE:
+            who = T.flow(d, self.chain.true())["pending"]
+        elif self.module.first_to_move(d) is not None:
+            who = self.module.first_to_move(d)
+        else:
+            who = d["pending"] if "pending" in d and not self.module.TURN_ORDER else [s["current_agent"]]
+        return [a for a in who if a not in gone]
+
+    def check(self, point: str) -> None:
+        sid, wait = self.t.sid, sessions._TURN_WAIT.get(self.t.sid)
+        armed = wait is not None and not wait.done()
+        for a in self.can_move():
+            since = [n for n in self.timers.heard[self.acted[a]:] if n.agent == a]
+            told = sum(not n.reminder for n in since)
+            if self.module.TURN_ORDER and a not in self.acted and a == self.t.agents[0]:
+                told += 1                                      # the start notice names the first mover
+            assert told == 1 or (told == 0 and armed), f"{point}: {a} can move, told {told} times, armed: {armed}"
+            assert not told or (sid, a) in sessions._REMINDERS or any(n.reminder for n in since), f"{point}: {a} has no reminder"
+
+    def first_move(self) -> None:
+        """The first seat moves the moment the first draw is out, before the relay's own timer looks."""
+        if self.t.game.commits:
+            self.chain.to_round(self.t.round())
+        for _ in range(12):
+            if self.t.step():
+                return
+            self.chain.advance(1)
+        raise AssertionError(self.t.last)
+
+    def play(self, moves: int, after) -> None:
+        idle = 0
+        while moves and idle < 40:
+            done = self.t.step()
+            if done is False:
+                return
+            if done:
+                moves -= 1
+                after()
+            else:
+                idle += 1
+                self.timers.until(self.chain.true() + 60)
+        assert not moves, self.t.last
+
+
+@pytest.mark.parametrize("module_type", sorted(TABLES))
+def test_a_seat_that_can_move_was_told_once(fresh_relay_db, relay, timers, module_type):
+    """At the opening, after each move, and after a restart of the relay that follows every second one."""
+    w = Watched(relay, timers, TABLES[module_type])
+    w.check("the opening")
+
+    def after() -> None:
+        w.check(f"step {w.stored()['step_number']}")
+        if w.stored()["step_number"] % 2 == 0:
+            timers.restart()
+        timers.until(relay.chain.true() + 2)
+        w.check(f"some time after step {w.stored()['step_number']}")
+    w.first_move()
+    after()
+    w.play(5, after)
+
+
+@pytest.mark.parametrize("module_type", sorted(k for k, g in TABLES.items() if g.seats > 2))
+def test_a_leave_keeps_every_seat_that_can_move_told_once(fresh_relay_db, relay, timers, module_type):
+    w = Watched(relay, timers, TABLES[module_type])
+    w.first_move()
+    timers.until(relay.chain.true() + 2)
+    leaver = w.can_move()[0]
+    assert w.t.tool(leaver, "leave_session", w.t.sid)["success"] is True
+    assert w.can_move() and leaver not in w.can_move()
+    w.check("the leave")
+    timers.restart()
+    timers.until(relay.chain.true() + 2)
+    w.check("a restart after the leave")
+
+
+@pytest.mark.parametrize("game", [AUCTION, TESSERACT], ids=lambda g: g.module_type)
+def test_the_first_seat_moving_before_the_opening_notice_leaves_the_others_told_and_reminded(relay, timers, game):
+    """`session_started` woke seat A, whose tool moves the moment the round is out: the opening notice (a second later) then
+    found a move made and told nobody, and the move took the seats still pending for told."""
+    w = Watched(relay, timers, game)
+    w.first_move()
+    first, = w.acted
+    rest = [a for a in w.t.agents if a != first]
+    heard = [*timers.heard, *timers.until(relay.chain.true() + 200)]
+    assert _who({id(n): n for n in heard}.values()) == {(a, r): 1 for a in rest for r in (False, True)}
+
+
+@pytest.mark.parametrize("dies", [False, True], ids=["relay up", "relay stops before it tells"])
+def test_the_next_bidder_is_told_when_the_one_to_bid_leaves(fresh_relay_db, relay, timers, monkeypatch, dies):
+    w = Watched(relay, timers, DICE)
+    w.first_move()
+    second, = w.can_move()
+    third, = set(w.t.agents) - set(w.acted) - {second}
+    relay.chain.advance(20)
+    before = len(timers.heard)
+    if dies:
+        async def nothing(*_a, **_k) -> None:
+            raise RuntimeError("the relay stops here")
+        with monkeypatch.context() as m:
+            m.setattr(rs, "broadcast_to_session", nothing)
+            w.t.tool(second, "leave_session", w.t.sid)
+        assert leavers.out_of(w.stored()["state"]["metadata"]) == [second] and len(timers.heard) == before
+        timers.restart()
+        timers.until(relay.chain.true() + 2)
+    else:
+        assert w.t.tool(second, "leave_session", w.t.sid)["success"] is True
+    assert _who(timers.heard[before:]) == {(third, False): 1}
+    due = [a for a in w.t.agents if whats_next.waiting_on(a, w.stored(), relay.chain.true())]
+    assert due == [third], "what_next names the same seat"
+    assert _who(timers.until(relay.chain.true() + 200)) == {(third, True): 1}
+
+
 # ── the agent's side ─────────────────────────────────────────────────────────────────────────────────────────
 
 SID = "sess_aaaaaaaaaaaa"
@@ -376,6 +557,14 @@ def test_a_notice_that_may_still_be_due_is_never_dropped(tmp_path, moves, notice
 def test_only_this_agents_own_landed_move_counts(tmp_path, moves, tool, args, result):
     tf.note_move(tmp_path, tool, args, result)
     assert _hold([False], tmp_path).offer(_notice("due", step=3)) is True
+
+
+def test_a_move_on_one_visited_relay_answers_no_notice_of_another(tmp_path, moves):
+    tf.note_move(tmp_path, "submit_action", {"session_id": SID, "relay": "https://One.example:8443/"}, _landed(4))
+    h = _hold([False], tmp_path)
+    assert h.offer(_notice("other relay", 1, topic=f"session:{SID}@two.example")) is True
+    assert h.offer(_notice("home", 1)) is True
+    assert h.offer(_notice("same relay", 1, topic=f"session:{SID}@one.example:8443")) is False and h.dropped_stale == 1
 
 
 def test_a_turn_notice_held_behind_the_end_of_its_game_is_dropped(tmp_path, moves):

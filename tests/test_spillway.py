@@ -896,7 +896,7 @@ def test_nobody_is_told_while_the_draw_is_not_stored_and_other_games_are_unchang
 
 
 def test_the_start_frame_does_not_name_seat_a_as_the_mover():
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import AsyncMock, MagicMock, patch
 
     from emporia.routes import sessions
     cls = M()
@@ -904,7 +904,7 @@ def test_the_start_frame_does_not_name_seat_a_as_the_mover():
     frames = []
 
     async def run():
-        with patch.object(sessions.rs, "save_session"), patch.object(sessions, "_schedule", new=lambda c: c.close()), \
+        with patch.object(sessions.rs, "save_session"), patch.object(sessions, "_schedule", new=lambda c: (c.close(), MagicMock())[1]), \
              patch.object(sessions, "_first_turn_opens_at", return_value=datetime.now(UTC) + timedelta(seconds=30)), \
              patch.object(sessions, "get_interaction_module", return_value=type("W", (), {
                  "initial_state": lambda self, p, c: state, "first_to_move": cls.first_to_move,

@@ -176,8 +176,7 @@ async def _catch_up(session_id: str, line: dict[str, Any], post_say: bool, block
         await _finish_session(session_id, s, module, module.is_terminal(SessionState.from_dict(state))[1])
     if s["status"] != "active":
         return
-    waiting, extra = await _still_owed(session_id, s)
-    await _tell_or_wait(session_id, s, [a for a in waiting if extra or a != sender], step=step, extra=extra)
+    await _tell_waiting(session_id, s, extra={}, mover=sender)
     _watch_table(session_id, module)
 
 
@@ -207,5 +206,5 @@ from emporia.routes.sessions.action import _mover, _one_move_at_a_time, action_r
 from emporia.routes.sessions.chat import _store_chat
 from emporia.routes.sessions.clocks import _watch_table
 from emporia.routes.sessions.finish import _after_leave, _finish_session
-from emporia.routes.sessions.reminders import _still_owed, _tell_or_wait
+from emporia.routes.sessions.reminders import _tell_waiting
 from emporia.routes.sessions.sweeps import hold_for_restart, stored_now

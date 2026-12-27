@@ -119,9 +119,12 @@ def waiting_on(agent_id: str, sess: dict[str, Any], now: float) -> tuple[str, in
     elif data.get("ended") or data.get("voided"):
         return None          # a reveal is anyone's and has its own notice; no bid or offer is due
     else:
-        # Offers and bids that still go in turn though a reveal is anyone's (Bargain, Liar's dice): the stored
-        # current agent (before the first move of a drawn game, above: found live 12-08, sess_fef88f14756f).
-        mine = sess.get("current_agent") == agent_id
+        # Offers and bids that still go in turn though a reveal is anyone's (Bargain, Liar's dice): the seat the game's
+        # rules name (the stored current agent may have left), else the stored current agent (before the first move of a
+        # drawn game, above: found live 12-08, sess_fef88f14756f).
+        from emporia.routes.sessions.reminders import mover_of
+        named = mover_of(get_interaction_module(sess["module_type"]), data, sess["state"].get("metadata"))
+        mine = (named or sess.get("current_agent")) == agent_id
     if not mine:
         return None
     if phase in ("commit", "reveal"):

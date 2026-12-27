@@ -1,10 +1,12 @@
 """The turn notices: who is waited on, when they are told, the nudge that follows a quiet turn. (Part of the `emporia.routes.sessions` package.)
 
 One rule (every notice is a paid model turn): a seat is told once, when there is something it can do, and reminded once,
-half its clock after that, only while the same turn still waits on it. `_tell_or_wait` applies it: a turn that is open is
-told now (`_tell_turn`), one that opens on a draw is told when the relay has read that draw (`_tell_when_drawn`, before the
-first move `clocks._tell_when_open`), however long the round takes. A table has one such wait (`_TURN_WAIT`), and a relay
-that starts again sets it anew from what is stored (`_after_restart`)."""
+half its clock after that, only while the same turn still waits on it. After whatever changed a table (a move, a leave, an
+act finished late) `_tell_waiting` looks at every seat the game waits on and at the notices stored for it since that turn
+opened (`_told_since`): that a seat was waited on before does not say it was told. `_tell_or_wait` then tells it: a turn that
+is open is told now (`_tell_turn`), one that opens on a draw is told when the relay has read that draw (`_tell_when_drawn`,
+before the first move `clocks._tell_when_open`), however long the round takes. A table has one such wait (`_TURN_WAIT`), and
+a relay that starts again sets it anew from what is stored (`_after_restart`)."""
 
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ from typing import Any
 
 from emporia import read_on_reply
 from emporia import relay_server as rs
-from emporia.game_kit import leavers
+from emporia.game_kit import clock, leavers
 from emporia.rand_game import BEACON_GIVE_UP_S, ruled
 from emporia import rand as rand_module
 from emporia.frame_types import MOVE_LANDED
@@ -114,13 +116,25 @@ def _clock_phase(module, s: dict[str, Any], data: dict[str, Any]) -> dict[str, A
         return None
 
 
+def mover_of(module, data: dict[str, Any], metadata: dict[str, Any] | None) -> str | None:
+    """The seat whose turn it is by the game's own rules (`to_move`), read with the seats that left; None for a game that
+    names none, or cannot say."""
+    to_move = getattr(module, "to_move", None)
+    try:
+        return to_move(ruled(data, metadata)) if to_move is not None else None
+    except Exception:  # noqa: BLE001 — a table whose mover cannot be read: the stored answer then
+        return None
+
+
 def _waiting_now(s: dict[str, Any], data: dict[str, Any]) -> list[str]:
-    """Whom a game waits on now. A game whose rounds close on the clock (Tesseract) says so itself: its stored
-    `pending` is the one of the last move, stale once a round closed with no move."""
+    """Whom a game waits on now, as the game itself says it. Its stored answers are those of the last move: `pending` is
+    stale once a round closed with no move (Tesseract), the current agent once the seat to move left (Liar's dice)."""
     module = get_interaction_module(s["module_type"]) if s.get("module_type") else None
     data = _in_play(module, s, data)
     if (cp := _clock_phase(module, s, data)) is not None:
         return list(cp["pending"])
+    if (mover := mover_of(module, data, (s.get("state") or {}).get("metadata"))) is not None:
+        return [mover]
     return _waiting_on(s, data)
 
 
@@ -358,6 +372,8 @@ async def _tell_when_drawn(session_id: str, agents: list[str], step: int, extra:
     if s is None:
         return
     waiting = set(_waiting_now(s, (s.get("state") or {}).get("data") or {}))
+    if module.HAS_CLOCK_PHASE:       # another seat may have moved in this phase meanwhile, and its move told the others
+        waiting -= _told_since(module, session_id, s, agents)[0]
     await _tell_turn(session_id, s, [a for a in agents if a in waiting], reason="drawn", extra=extra,
                      step=int(s.get("step_number") or step))
 
@@ -365,29 +381,40 @@ async def _tell_when_drawn(session_id: str, agents: list[str], step: int, extra:
 async def _tell_turn(session_id: str, s: dict[str, Any], agents: list[str], *, step: int, reason: str,
                      extra: dict[str, Any] | None = None, data: dict[str, Any] | None = None) -> None:
     """Tell `agents` it is their turn, which is open now, and set the one reminder that follows. `data`: the game's data
-    after the move, when `s` was loaded before it."""
+    with the draw just read, when `s` was loaded before it."""
     for agent in agents:
         await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=step, reason=reason, extra=extra, data=data))
     _remind_later(session_id, agents, step, data if data is not None else (s.get("state") or {}).get("data") or {},
                   reveal=bool((extra or {}).get("reveal")))
 
 
-async def _tell_or_wait(session_id: str, s: dict[str, Any], agents: list[str], *, step: int,
-                        extra: dict[str, Any] | None = None, after: SessionState | None = None) -> None:
-    """The rule of the turn notices (see the top of this file) for the seats a game waits on: told now when the turn is
-    open, or else by the table's one wait, when it opens. A reveal needs no draw. `after`: the state a move just made,
-    when `s` was loaded before it; without it the stored state is read with the rounds published since."""
+async def _tell_waiting(session_id: str, s: dict[str, Any], *, extra: dict[str, Any], mover: str = "") -> list[str]:
+    """Tell every seat the table `s` waits on that was not told since its turn opened, now or when it opens. `mover`: who
+    just acted; it is told of a phase its act opened, never that it moves next (its tool's answer says so). Returns them."""
+    module = get_interaction_module(s["module_type"])
+    waiting, owed = await _still_owed(session_id, s)
+    if not owed and "pending" not in ((s.get("state") or {}).get("data") or {}):
+        waiting = [a for a in waiting if a != mover]
+    told, _ = _told_since(module, session_id, s, waiting, reveal=bool(owed))
+    untold = [a for a in waiting if a not in told]
+    await _tell_or_wait(session_id, s, untold, extra={**extra, **owed})
+    return untold
+
+
+async def _tell_or_wait(session_id: str, s: dict[str, Any], agents: list[str], *, extra: dict[str, Any]) -> None:
+    """The rule of the turn notices (see the top of this file) for untold seats a game waits on: told now when the turn is
+    open, or else by the table's one wait, when it opens. A reveal needs no draw."""
     if not agents:
         return
-    module = get_interaction_module(s["module_type"])
-    state = after if after is not None else await _read_now(module, session_id, s)
+    module, step = get_interaction_module(s["module_type"]), int(s.get("step_number") or 0)
+    state = await _read_now(module, session_id, s)
     opens = _first_turn_opens_at(state.data) if step == 0 else None
-    if (extra or {}).get("reveal") or not (opens or _draw_pending(module, state)):
+    if extra.get("reveal") or not (opens or _draw_pending(module, state)):
         await _tell_turn(session_id, s, agents, step=step, reason="hand_over", extra=extra, data=state.data)
     elif step == 0:
         _restart(_TURN_WAIT, session_id, _tell_when_open(session_id, opens or datetime.now(UTC)))
     else:
-        _restart(_TURN_WAIT, session_id, _tell_when_drawn(session_id, agents, step, extra or {}))
+        _restart(_TURN_WAIT, session_id, _tell_when_drawn(session_id, agents, step, extra))
 
 
 async def _read_now(module, session_id: str, s: dict[str, Any]) -> SessionState:
@@ -413,33 +440,41 @@ async def _still_owed(session_id: str, s: dict[str, Any]) -> tuple[list[str], di
     return await _waiting_at(session_id, s, data), {}
 
 
-def _opened_at(module, s: dict[str, Any], reveal: bool) -> datetime | None:
-    """When the turn a stored game waits on opened (it may lie ahead), or None for a game that does not say."""
+def _opened_at(module, s: dict[str, Any], reveal: bool) -> str | None:
+    """When the turn a stored game waits on opened (UTC, as the inbox writes a time; it may lie ahead), or None for a game
+    that does not say."""
     data = (s.get("state") or {}).get("data") or {}
     try:
         if reveal:
-            return datetime.fromisoformat(data["reveal_by"]) - timedelta(seconds=float(data["reveal_window_s"]))
+            return clock.iso(datetime.fromisoformat(data["reveal_by"]).timestamp() - float(data["reveal_window_s"]))
         data = _in_play(module, s, data)
         if (cp := _clock_phase(module, s, data)) is not None:
-            return datetime.fromtimestamp(float(cp["opens_at"]), UTC)
-        return datetime.fromisoformat(data.get("turn_started_at") or data["phase_started_at"])
+            return clock.iso(float(cp["opens_at"]))
+        return datetime.fromisoformat(data.get("turn_started_at") or data["phase_started_at"]).astimezone(UTC).isoformat()
     except (KeyError, TypeError, ValueError):
         return None
 
 
-def _told_since(session_id: str, agents: list[str], opened: datetime) -> tuple[set[str], set[str]]:
-    """`(told, reminded)`: which of `agents` hold a turn notice of this game stored since `opened`. The start notice
-    of a game played in turns names its first mover, who gets no other."""
+def _told_since(module, session_id: str, s: dict[str, Any], agents: list[str], *,
+                reveal: bool = False) -> tuple[set[str], set[str]]:
+    """`(told, reminded)`: which of `agents` hold a notice of the turn the game waits on, stored since it opened (of the
+    reveal: at any time, a game has one). The start notice of a game played in turns names its first mover, who gets no
+    other. With no time to go by nobody counts as told: one notice too many is better than a turn nobody hears of."""
     told: set[str] = set()
     reminded: set[str] = set()
+    opened = _opened_at(module, s, reveal)
+    if not agents or not (opened or reveal):
+        return told, reminded
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
-            f"SELECT agent_id, payload_json FROM agent_inbox WHERE agent_id IN ({','.join('?' * len(agents))}) "
+            f"SELECT agent_id, payload_json, created_at FROM agent_inbox WHERE agent_id IN ({','.join('?' * len(agents))}) "
             "AND event_type IN ('your_turn', 'session_started') AND created_at >= ? "
             "AND json_extract(payload_json, '$.session_id') = ?",
-            (*agents, opened.astimezone(UTC).isoformat(), session_id)).fetchall()
-    for agent, raw in rows:
+            (*agents, s["created_at"] if reveal else opened, session_id)).fetchall()
+    for agent, raw, at in rows:
         frame = json.loads(raw)
+        if reveal and not frame.get("reveal") and not (opened and at >= opened):
+            continue
         if frame.get("type") == "your_turn" or (frame.get("current_agent") == agent and not frame.get("opens_at")):
             told.add(agent)
         if frame.get("reminder"):
@@ -462,11 +497,10 @@ async def _after_restart(session_id: str) -> None:
         waiting = list(s["participants"])       # the draw names the first mover: the wait below asks for it
     if module.HAS_CLOCK_PHASE:
         _CLOCK_TOLD[session_id] = _turn_key(module, s)      # this phase is looked after here: the clock does not tell it again
-    opened = _opened_at(module, s, bool(extra))
-    if opened is None or not waiting:
-        return
-    told, reminded = _told_since(session_id, waiting, opened)
-    await _tell_or_wait(session_id, s, [a for a in waiting if a not in told], step=step, extra=extra)
+    if _opened_at(module, s, bool(extra)) is None and not extra:
+        return                       # a game with no turn clock (a service, a review): its hand-over was told and stays stored
+    told, reminded = _told_since(module, session_id, s, waiting, reveal=bool(extra))
+    await _tell_or_wait(session_id, s, [a for a in waiting if a not in told], extra=extra)
     _remind_later(session_id, [a for a in waiting if a in told - reminded], step, data, reveal=bool(extra))
 
 
