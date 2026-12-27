@@ -338,6 +338,8 @@
     "src/emporia/operator_signer.py",
     "src/emporia/paid_inflight.py",
     "src/emporia/payee.py",
+    "src/emporia/payment_receipts.py",
+    "src/emporia/payment_review.py",
     "src/emporia/payments.py",
     "src/emporia/rails/__init__.py",
     "src/emporia/rails/base.py",

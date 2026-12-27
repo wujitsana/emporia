@@ -13,7 +13,9 @@ PLUGIN = REPO / "hermes_plugin" / "emporia"
 def _plugin_literal(filename: str, name: str):
     """The value of a top-level `NAME = <literal>` (or `frozenset(<literal>)`) in a plugin file, without importing it."""
     body = ast.parse((PLUGIN / filename).read_text()).body
-    consts = {n.targets[0].id: n.value for n in body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+    shared = ast.parse((PLUGIN / "_common.py").read_text()).body      # a constant may live in the plugin's shared file
+    consts = {n.targets[0].id: n.value for n in [*shared, *body] if isinstance(n, ast.Assign)
+              and isinstance(n.targets[0], ast.Name)
               and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)}
     for node in body:
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == name:

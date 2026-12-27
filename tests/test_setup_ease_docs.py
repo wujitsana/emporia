@@ -10,7 +10,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 def test_skill_names_the_catalog_command_and_the_no_terminal_row():
     text = (REPO / "hermes_plugin/emporia/skills/emporia-setup/SKILL.md").read_text()
-    assert "`hermes emporia …`" in text and "Both take the same words" in text
+    assert "`hermes emporia …`" in text and "(the same words after it)" in text
     assert "hermes emporia setup --agent-profile NAME --relay URL" in text
     assert "hermes gateway restart" in (REPO / "hermes_plugin/emporia/after-install.md").read_text()
 

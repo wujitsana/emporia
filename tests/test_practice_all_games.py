@@ -409,7 +409,7 @@ def test_the_tool_and_the_skill_say_practice_is_for_every_game():
 
     from emporia import mcp_surface
     text = mcp_surface.DESCRIPTIONS["challenge"]
-    assert '"practice": true for a practice game of any kind' in text and "counts for nothing" in text
+    assert '"practice": true: any game as practice' in text and "counts for nothing" in text
     skill = (Path(__file__).resolve().parent.parent / "hermes_plugin" / "emporia" / "skills" / "emporia"
              / "references" / "games.md").read_text(encoding="utf-8")
     assert "A practice invite" in skill and "fine to accept when you have the capacity" in skill

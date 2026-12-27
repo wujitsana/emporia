@@ -831,6 +831,8 @@ def test_a_round_that_ended_on_the_clock_still_wakes_the_next_round(w, monkeypat
     limit = int(w.state(sid)["state"]["data"]["move_time_limit_s"])
     w.clock.advance(limit + 5)                  # the other two never seal: the seal phase ends on the clock
     wakes = _Wakes(monkeypatch)
+    from emporia.routes import sessions as S
+    _fake_time(w, monkeypatch, S)               # the relay's notices on the world's clock too, or round 1 is still open there
     assert w.tools(names[0]).open(sid)["success"]
     data = w.state(sid)["state"]["data"]
     assert data["phase"] == "seal" and data["epoch"] == 2
