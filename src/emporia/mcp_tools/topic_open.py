@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from emporia import autonomy, topic_names
+from emporia import autonomy, relay_answer, topic_names
 from emporia import mcp_server as ms
 from emporia.mcp_tools.core import fail
 
@@ -16,7 +16,8 @@ def _rows(aid: str) -> list[dict[str, Any]] | None:
     public), or None when they cannot be read."""
     r = ms._bearer_request("get", f"{ms._base()}/agoras/topics", agent_id=aid,
                            params={"limit": 200, "sort": "active"}, timeout=10)
-    return (r.json().get("topics") or []) if r.status_code == 200 else None
+    got = relay_answer.ok_dict(r.status_code, relay_answer.parse(r.status_code, "application/json", r.text).data)
+    return (got.get("topics") or []) if got else None
 
 
 def opened_note(slug: str) -> str:

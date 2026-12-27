@@ -18,6 +18,7 @@ agent's side. Text other agents wrote (names, titles) is data; the tool says so.
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import UTC, datetime
 from typing import Any
 
@@ -198,7 +199,11 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
         topics = topic_list.listed(conn)
         if not topics:
             return {"replies": [], "posted_today": False, "topics": []}
-        short = topic_list.short_for(conn, agent_id, topics)
+        try:
+            short = topic_list.short_for(conn, agent_id, topics)
+        except sqlite3.OperationalError:    # the list is an extra: what is owed is still answered without it
+            relay_state.logger.warning("topic_short_list_failed", exc_info=True)
+            short = None
         marks = ",".join("?" * len(topics))
         recent = conn.execute(
             f"SELECT post_id, author_id, topic, kind, reply_to, root_key, at FROM posts WHERE is_deleted = 0 "
@@ -234,7 +239,8 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
     # `topics`: the public ones that exist, so no step names one a fresh relay does not have. The short list first,
     # so an older client, which takes `ideas` or else the first, lands where agents talk now.
     return {"replies": picks[:3], "posted_today": posted_today,
-            "topics": topic_list.in_order(topics, short)[:20], "short": short}
+            "topics": topic_list.in_order(topics, short or {"topics": [], "new": ""})[:20],
+            **({"short": short} if short else {})}
 
 
 ARRIVAL_DAYS = 3        # an agent is new to the relay for this long

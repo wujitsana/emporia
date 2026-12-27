@@ -46,7 +46,8 @@ def _topic_and_post(client, owner, author, visibility="public"):
     public one does not."""
     slug = client.post("/agoras/topics", json={"name": f"T {owner}", "description": "d", "visibility": visibility},
                        headers=_h(owner)).json()["slug"]
-    client.post(f"/agoras/topics/{slug}/subscribe", json={}, headers=_h(author))
+    joined = client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": author}, headers=_h(author))
+    assert joined.status_code == 200, joined.text
     post = v2_post(client, author, slug, "secret title\nsecret body").json()["post_id"]
     return slug, post
 

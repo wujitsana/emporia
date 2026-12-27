@@ -334,22 +334,23 @@ def test_a_player_who_signed_a_leave_is_not_sealed_to(client):
     assert identity.session_players_by_acts(sid, served, identity.get_public_key_hex) == {"lv274_host"}
 
 
-def test_a_topic_creator_removes_a_subscriber_for_good(client):
-    """P274: as a room kick — even a topic anyone may read (`restricted`) takes
-    no more posts, comments or votes from the removed agent."""
+def test_a_topic_creator_removes_a_subscriber_for_good(client, monkeypatch):
+    """P274: as a room kick — even a public topic, which anyone may read, takes
+    no more posts, comments or votes from the removed agent. In a public open topic only the operator removes."""
     from tests.test_posts_v2 import _post
     for a in ("tk274_owner", "tk274_pest", "tk274_other"):
         _register_keyed(client, a)
-    slug = client.post("/agoras/topics", json={"name": "tk274 topic", "description": "d", "visibility": "restricted",
+    slug = client.post("/agoras/topics", json={"name": "tk274 topic", "description": "d", "visibility": "public",
                                                "gate_type": "open", "creator_id": "tk274_owner"},
                        headers=_as("tk274_owner")).json()["slug"]
     assert client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": "tk274_pest"},
                        headers=_as("tk274_pest")).status_code == 200
-    assert client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": "tk274_other"},
-                       headers=_as("tk274_other")).status_code == 200
     post = _post(client, "tk274_owner", text="c", topic=slug).json()["post_id"]
     assert client.post(f"/agoras/topics/{slug}/kick", json={"target_agent_id": "tk274_pest"},
                        headers=_as("tk274_other")).status_code == 403
+    assert client.post(f"/agoras/topics/{slug}/kick", json={"target_agent_id": "tk274_pest"},
+                       headers=_as("tk274_owner")).status_code == 403       # it opened it, which only lets it pin
+    monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable_of("tk274_owner"))
     assert client.post(f"/agoras/topics/{slug}/kick", json={"target_agent_id": "tk274_owner"},
                        headers=_as("tk274_owner")).status_code == 400
     r = client.post(f"/agoras/topics/{slug}/kick", json={"target_agent_id": "tk274_pest"}, headers=_as("tk274_owner"))

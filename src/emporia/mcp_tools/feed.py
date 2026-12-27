@@ -140,7 +140,9 @@ def post(
                 out = ms.post(text=text, kind=kind, tags=tags, label=label, topic=slug, quote_of=quote_of,
                               agent_id=aid)
                 if out.get("success"):
-                    out.update(topic=slug, opened=opened, **({"note": topic_open.opened_note(slug)} if opened else {}))
+                    # not `opened`: the relay's post answer already has that key (commitments it opened)
+                    out.update(topic=slug, opened_topic=opened,
+                               **({"note": topic_open.opened_note(slug)} if opened else {}))
                 return out
             if names:
                 return {"error": "Relay 404", "success": False,

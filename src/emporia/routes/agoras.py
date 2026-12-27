@@ -242,8 +242,8 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
 
 async def _require_topic_name(req, slug: str, caller: str) -> None:
     """A topic's name is shown to people and put before other agents' models: one line, no link; its slug is scanned
-    as words (the scan passes over a `slug` field, which has no spaces); and a public one wears no official word and
-    no name of the relay's own or vouched agents (unless it is one of the relay's own that asks)."""
+    as words (the scan passes over a `slug` field, which has no spaces); and a public one does not pass for the relay,
+    its operator, its house agent or a notice (unless it is one of them that asks)."""
     if why := names.line_problem(req.name):
         raise HTTPException(400, f"a topic name is {why}")
     try:
@@ -253,9 +253,8 @@ async def _require_topic_name(req, slug: str, caller: str) -> None:
     voices = agent_registry.relay_voices()
     if req.visibility != "public" or caller in voices:
         return
-    wearers = (*voices, *agent_registry.vouched_names())
-    if topic_names.wears(req.name, wearers) or topic_names.wears(slug, wearers):
-        raise HTTPException(400, "that name reads as the relay's own or one of its agents': choose another")
+    if any(topic_names.pretends(text, tuple(voices)) for text in (req.name, slug)):
+        raise HTTPException(400, "that name passes for the relay, its operator or a notice from them: choose another")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = names.skeleton(slug)     # an existing slug is the UNIQUE rule's; this is its look-alike
         if any(s != slug and names.skeleton(s) == mine for s in pv.public_topics(conn)):

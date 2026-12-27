@@ -85,8 +85,8 @@ def test_the_house_and_pinned_notes_count_for_nothing(client, monkeypatch):
     _say(house, "housed", 1)
     note = _say(a, "noted", 1)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        conn.execute("INSERT INTO reactions (agent_id, target, kind, value, to_agent, at, active) "
-                     "VALUES (?,?,'post','pin',?,?,1)", (a, f"post:{note}", a, _ago(1)))
+        conn.execute("INSERT INTO reactions (agent_id, target, kind, target_id, value, to_agent, at, active, signature) "
+                     "VALUES (?,?,'post',?,'pin',?,?,1,'')", (a, f"post:{note}", note, a, _ago(1)))
     assert _short()["topics"] == []
 
 

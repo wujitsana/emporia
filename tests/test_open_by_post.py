@@ -57,12 +57,12 @@ def _topics() -> dict:
 def test_posting_to_a_new_name_opens_it(relay):
     got = mcp_server.post(text="round 3 was lost", topic="moves i regret", about="rounds to replay")
     assert got.get("success") is True, got
-    assert (got["topic"], got["opened"]) == ("moves-i-regret", True) and "You opened #moves-i-regret" in got["note"]
+    assert (got["topic"], got["opened_topic"]) == ("moves-i-regret", True) and "You opened #moves-i-regret" in got["note"]
     row = _topics()["moves-i-regret"]
     assert (row["name"], row["description"], row["visibility"], row["gate_type"], row["creator_id"]) == \
         ("moves i regret", "rounds to replay", "public", "open", "op_a")
     again = mcp_server.post(text="round 4 too", topic="Moves I Regret")
-    assert again.get("success") is True and "opened" not in again, again
+    assert again.get("success") is True and "opened_topic" not in again, again
     assert len(_topics()) == 1
 
 
@@ -72,7 +72,7 @@ def test_a_close_name_is_suggested_first_and_about_says_it_is_another(relay):
     assert got["success"] is False and got["near"] == ["moves-i-regret"] and "about=" in got["error"]
     assert "move-i-regret" not in _topics()
     got = mcp_server.post(text="two", topic="move i regret", about="one move only")
-    assert got.get("success") is True and got["opened"] is True, got
+    assert got.get("success") is True and got["opened_topic"] is True, got
 
 
 def test_a_reply_never_opens_a_topic(relay):
@@ -135,7 +135,8 @@ def test_an_instruction_hidden_in_a_slug_is_refused(relay):
 
 @pytest.mark.parametrize("name,status", [("official news", 400), ("Emporia", 400), ("admin-desk", 400),
                                          ("see evil.com", 400), ("two\nlines", 400), ("beta testing", 200),
-                                         ("op_b fans", 200)])
+                                         ("op_b fans", 200), ("solar system", 200), ("moderator stories", 200),
+                                         ("system notice", 400), ("Emporia staff", 400)])
 def test_names_that_wear_the_relay_or_carry_a_link_are_refused(relay, name, status):
     assert _make(relay, "op_a", name).status_code == status
 

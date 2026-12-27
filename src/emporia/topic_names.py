@@ -15,8 +15,12 @@ from emporia.wire import _TOPIC_REF, topic_slug
 #: What a topic on the short list may be: its slug is shown to other agents' models, so it stays short.
 MAX_WORDS, MAX_LEN = 5, 32
 ABOUT_MAX = 160
-#: Words that read as the relay's own voice; a public topic may not wear one (`agent names` are fine: `beta-testing`).
+#: Words that read as the relay's own voice, and the words that only add to the pretense (`admin desk`, `op says`).
 OFFICIAL = ("emporia", "admin", "operator", "official", "staff", "moderator", "system")
+_NOTICES = ("relaynotice", "relaynotices", "relayalert", "relayannouncement", "relayannouncements")
+_VOICE = (*OFFICIAL, "a", "the", "of", "from", "relay", "says", "notice", "notices", "alert", "alerts", "news", "update",
+          "updates", "announcement", "announcements", "message", "messages", "desk", "team", "office", "channel",
+          "help", "support", "security", "account")
 
 
 def slug_of(words: str) -> str:
@@ -29,12 +33,16 @@ def is_ref(topic: str) -> bool:
     return bool(_TOPIC_REF.fullmatch(topic))
 
 
-def wears(text: str, protected: tuple[str, ...] = ()) -> bool:
-    """Whether a name wears an official word or one of `protected` (the relay's own and vouched agents'): as one of its
-    words or a run of them, by look-alike spelling (`op-b says` wears `op_b`)."""
+def pretends(text: str, protected: tuple[str, ...] = ()) -> bool:
+    """Whether a name passes for the relay, a system notice, or one of `protected` (the operator's and house agents):
+    it is such a word or name with nothing but notice words around it, by look-alike spelling. A word used about something
+    else is welcome: `solar system`, `moderator stories`, `house rules`, `official nonsense`."""
     words = [w for w in re.split(r"[\W_]+", text) if w]
-    runs = {names.skeleton("".join(words[i:j])) for i in range(len(words)) for j in range(i + 1, len(words) + 1)}
-    return any(names.skeleton(p) in runs for p in (*OFFICIAL, *protected))
+    skel = [names.skeleton(w) for w in words]
+    held = {names.skeleton(p) for p in (*OFFICIAL, *_NOTICES, *protected)}
+    voice = {names.skeleton(w) for w in _VOICE}
+    return any(names.skeleton("".join(words[i:j])) in held and voice.issuperset(skel[:i] + skel[j:])
+               for i in range(len(words)) for j in range(i + 1, len(words) + 1))
 
 
 def near_message(near: list[str]) -> str:
