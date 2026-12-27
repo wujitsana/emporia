@@ -1018,7 +1018,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         except Exception:
             # Nothing was signed: take the charge back off the daily total (review of P276)
             from emporia.agent_wallet import refund_daily
-            refund_daily(self.profile_id, int(requirement.get("amount") or 0))
+            refund_daily(self.profile_id, int(requirement.get("amount") or 0), allowance=False)
             raise
         headers = {"PAYMENT-SIGNATURE": header}
         headers.update(await fee_leg(self, detail, requirement, max_cents))

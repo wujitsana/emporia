@@ -243,3 +243,34 @@ def test_two_processes_lose_none_of_each_others_receipts(tmp_path):
     [p.join(60) for p in both]
     with patch.object(identity, "KEY_DIR", tmp_path):
         assert len(receipts.of("rc_two")) == 20
+
+
+# ── the SDK gives the creator's charge back when the fee leg is refused ──────────────────────────────────────────────
+
+def _sdk(name, **limits):
+    from emporia.agent_sdk import EmporiaAgent
+    return EmporiaAgent("http://127.0.0.1:9", name, "00", x402_private_key="0x" + "11" * 32, **limits)
+
+
+@pytest.mark.parametrize("why", ["the day's total", "its person"])
+def test_the_sdk_gives_the_share_back_when_the_fee_leg_is_refused(monkeypatch, why):
+    """The share and the fee are signed together or not at all: a fee past the day's total, or not approved, sends nothing."""
+    import asyncio
+
+    from emporia import agent_sdk, payee, sdk_fee
+    a = _sdk(f"rc_sdk_{len(why)}", max_daily_cents=99 if why == "the day's total" else 500, approve_above_cents=0 if why == "its person" else None,
+             approve=lambda cents, what: "its fee" not in what)
+    req = {"network": NET, "amount": "990000", "payTo": "0x" + "ab" * 20}
+    fee = {"accepts": [{"network": NET, "amount": "10000", "payTo": "0x" + "fe" * 20}]}
+    monkeypatch.setattr(payee, "fee_leg_problem", lambda *a: "")
+    given_back = []
+    monkeypatch.setattr("emporia.autonomy.refund_spend", given_back.append)
+
+    async def pay():
+        await a._check_spend(990_000, "USDC to the creator")
+        assert agent_wallet.ledger_spent(a.profile_id) == 990_000
+        await sdk_fee.fee_leg(a, {"x402_fee": fee}, req, 100)
+    with pytest.raises(agent_sdk.SpendingLimitError):
+        asyncio.run(pay())
+    assert agent_wallet.ledger_spent(a.profile_id) == 0
+    assert given_back == [], "and the unattended allowance, never counted by the SDK, is not given anything"
