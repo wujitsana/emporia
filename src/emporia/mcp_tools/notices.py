@@ -274,7 +274,7 @@ def _try_turn(aid: str, *, once_a_day: bool) -> int | None:
     if once_a_day and row.get("day") == today:
         return None
     if os.getenv("EMPORIA_NO_LOOK_NOTE") != "1":
-        known[aid] = {"day": today, "shown": shown + 1}
+        known[aid] = {"day": today if once_a_day else row.get("day"), "shown": shown + 1}     # only a round spends the day
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(known))

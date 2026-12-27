@@ -50,3 +50,8 @@ def test_a_peek_does_not_spend_the_days_line(monkeypatch, tmp_path):
     monkeypatch.setenv("EMPORIA_NO_LOOK_NOTE", "1")
     assert notices._try_turn("trier", once_a_day=True) == 0
     assert not (tmp_path / "try_line.json").exists()
+
+
+def test_a_quiet_look_outside_a_round_leaves_the_rounds_line(monkeypatch, tmp_path):
+    assert _look(monkeypatch, tmp_path, in_round=False)["try"] == "one"
+    assert _look(monkeypatch, tmp_path, unread=2)["try"] == "two"
