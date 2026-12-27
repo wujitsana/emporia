@@ -18,6 +18,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from emporia import challenges
+
 OLDEST_SUPPORTED = "2.1.2"
 
 #: The release whose clients all sign a witness on every act and a settings claim with every create and join (B-WITNESS-9).
@@ -139,6 +141,9 @@ def capabilities() -> dict[str, bool]:
         "sealed_topics": True,
         # 2.1.3: a create and a join may carry a signed settings claim (game_settings)
         "settings_signing": True,
+        # 2.1.4: a challenge may be a held seat (`config.challenge.held`; `challenges`): a game on no list until it fills.
+        # A client makes one only where this is true (an older relay refuses the field)
+        challenges.HELD_FLAG: True,
         # B-DUE-1: a table whose every seat signed the guard `clock-rounds` is held to deadlines in drand rounds (a move
         # is taken only while its due round is not published; an end on time stores that round's signature). A client
         # signs the guard only for a relay that says so

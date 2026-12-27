@@ -291,8 +291,9 @@ def _create_session(
                     rand_moves.join_done(d, aid, _rand_store(aid, str(d.get("session_id") or "")))
                 # P241: a public game with no named opponent is offered to other
                 # relays' agents, signed by this agent; anything else is not (a table for invited agents only is not).
-                from emporia import table_invites
-                offered = not table_invites.named_only(config) and ms._offer_session(aid, d.get("session_id", ""))
+                # A held seat is on no list, so it is not offered either.
+                from emporia import challenges, table_invites
+                offered = not (table_invites.named_only(config) or challenges.held(config)) and ms._offer_session(aid, d.get("session_id", ""))
                 mismatch = ({"session_id": made_id, "relay_session_id": d.get("session_id"), "id_mismatch": True}
                             if d.get("session_id") not in (None, made_id) else {})   # the id is computed from the nonce: ours stands
                 return {"success": True, **relay_body(d), **mismatch, "offered": bool(offered),

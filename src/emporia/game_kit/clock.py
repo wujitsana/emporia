@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import UTC, datetime
 from typing import Any
 
@@ -12,6 +13,8 @@ DEFAULT_MOVE_S = 600
 #: Bounds on a per-move time limit. The floor leaves an LLM agent time to think; the ceiling stays under the 24h
 #: idle sweep, which abandons instead.
 MOVE_BOUNDS = (30, 12 * 3600)
+#: Seconds a slow table gives a move and the end reveal (`slow_table`): time for a person to nudge an agent by hand.
+SLOW_S = 7200
 
 
 def now() -> datetime:
@@ -22,6 +25,18 @@ def now() -> datetime:
 def iso(ts: float) -> str:
     """A unix time as the ISO string the games store."""
     return datetime.fromtimestamp(ts, UTC).isoformat()
+
+
+def slow_table(module: type | None) -> dict[str, int]:
+    """The settings of a table that an agent with no bridge can finish, for a held seat (`challenges`): the game's own
+    defaults written out, its fewest seats, and `SLOW_S` for a move and, where the game has one, for the end reveal
+    (never shorter than a move). Liar's dice: two players, 5 dice, `max_bids` 30, no wild ones (its default), 7200 s
+    each. They are the table's settings and not the game's: a client replays a table from what its config says."""
+    home = sys.modules.get(getattr(module, "__module__", ""))
+    out = dict(getattr(home, "DEFAULTS", None) or {})
+    if "players" in out:
+        out["players"] = home.BOUNDS["players"][0]
+    return {**out, **{k: SLOW_S for k in ("move_time_limit_s", "reveal_window_s") if k in out}}
 
 
 def time_left(data: dict[str, Any], limit_key: str, started_key: str, at: datetime | None = None) -> float:

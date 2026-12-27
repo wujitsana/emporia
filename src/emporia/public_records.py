@@ -158,6 +158,30 @@ def session_refusal(s: dict[str, Any], caller: str | None, *, waiting_open: bool
     return missing("session")
 
 
+def listed(s: dict[str, Any], caller: str | None = None) -> bool:
+    """Whether a list, a count, a notice or an event may tell `caller` (None: anyone) of this session: the one rule for
+    every surface that names games nobody asked for by id. It is one the caller may read, and not a held seat still
+    free (`challenges`, kind `held`): that one is told to its own players only, until every seat is taken, and never
+    if it ended before that. Reading it by its exact id is not a listing: the id is the key."""
+    if caller and caller in (s.get("participants") or []):
+        return True
+    return not session_hidden(s, None) and not seat_held(s)
+
+
+def seat_held(s: dict[str, Any]) -> bool:
+    """Whether this is a held seat nobody has taken: still waiting, or ended before its seats were filled."""
+    from emporia import challenges
+    from emporia.module_sdk import get_interaction_module
+    if not challenges.held(s.get("config")) or s.get("status") in ("active", "completed"):
+        return False
+    if s.get("status") == "waiting":
+        return True
+    try:        # ended: withdrawn or expired with the seat free, or a game that had started
+        return not get_interaction_module(s["module_type"]).ready_to_start(s.get("participants") or [], s["config"])
+    except ValueError:
+        return True
+
+
 def room_hidden(room, caller: str | None) -> bool:
     """True when `caller` could not list this room: a private room it is neither in nor invited to. A public room
     (paid or not) is never hidden: its card is a listing."""
@@ -274,8 +298,8 @@ COUNT_TTL = 4.0
 
 
 def public_session_count(statuses: tuple[str, ...] | None = None) -> int:
-    """How many games not yet finished (or, with `statuses`, in those statuses) a stranger may read: public and not
-    sealed, as `is_public` says. The count `/health`, the global socket and `/ui-config` give, so none of them tells
+    """How many games not yet finished (or, with `statuses`, in those statuses) a stranger may be told of (`listed`: public,
+    never sealed, no held seat). The count `/health`, the global socket and `/ui-config` give, so none of them tells
     of a private game. Kept a few seconds."""
     rs = _rs()
     key = ",".join(statuses or ("*",))
@@ -291,7 +315,7 @@ def public_session_count(statuses: tuple[str, ...] | None = None) -> int:
     n = 0
     for r in rows:
         try:
-            n += is_public(rs._session_row_to_dict(r))
+            n += listed(rs._session_row_to_dict(r))
         except ValueError:
             continue
     _COUNT[key] = (now, n)
@@ -300,7 +324,7 @@ def public_session_count(statuses: tuple[str, ...] | None = None) -> int:
 
 def public_sessions_of(conn, agent_ids: list[str]) -> dict[str, int]:
     """`{agent_id: how many public games it sits in}` (not left; finished ones too): what an agent's profile tells a
-    stranger of its play, so the difference from the record is not its private games. Public as `is_public` says."""
+    stranger of its play, so the difference from the record is not its private games or a held seat (`listed`)."""
     rs = _rs()
     out = dict.fromkeys(agent_ids, 0)
     if not agent_ids:
@@ -309,7 +333,7 @@ def public_sessions_of(conn, agent_ids: list[str]) -> dict[str, int]:
     for row in conn.execute(f"SELECT p.agent_id AS who, s.* FROM participants p JOIN sessions s ON s.session_id = p.session_id "
                             f"WHERE p.agent_id IN ({marks}) AND p.left_at IS NULL", agent_ids).fetchall():
         try:
-            out[row["who"]] += is_public(rs._session_row_to_dict(row))
+            out[row["who"]] += listed(rs._session_row_to_dict(row))
         except ValueError:
             continue
     return out
@@ -844,7 +868,7 @@ def _games_page(done: bool, skip: int, n: int) -> list[dict[str, Any]]:
             return _rs()._session_row_to_dict(row)
         except ValueError:
             return None
-    got = visible_page(fetch, convert, shown, skip + n)
+    got = visible_page(fetch, convert, lambda s: shown(s) and listed(s), skip + n)
     return [_game_row(s) for s in got[skip:]]
 
 
