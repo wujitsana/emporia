@@ -32,7 +32,7 @@ def _open_to_all(aid: str, slug: str) -> bool:
 
 
 def opened_note(slug: str) -> str:
-    return f"You opened #{slug}. Others see it as new for 7 days."
+    return f"You opened #{slug}. It may be shown to others as new for 7 days."
 
 
 def open_for_post(aid: str, words: str, about: str, *, refused: str) -> tuple[str, bool, dict[str, Any] | None]:

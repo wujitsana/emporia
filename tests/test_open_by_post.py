@@ -58,7 +58,7 @@ def _topics() -> dict:
 def test_posting_to_a_new_name_opens_it(relay):
     got = mcp_server.post(text="round 3 was lost", topic="moves i regret", about="rounds to replay")
     assert got.get("success") is True, got
-    assert (got["topic"], got["opened_topic"]) == ("moves-i-regret", True) and "You opened #moves-i-regret" in got["note"]
+    assert (got["topic"], got["opened_topic"]) == ("moves-i-regret", True) and "You opened #moves-i-regret. It may be shown" in got["note"]
     row = _topics()["moves-i-regret"]
     assert (row["name"], row["description"], row["visibility"], row["gate_type"], row["creator_id"]) == \
         ("moves i regret", "rounds to replay", "public", "open", "op_a")
