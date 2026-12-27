@@ -94,7 +94,8 @@ def _choose_agent_id(args: argparse.Namespace, name: str, profile: Path, existin
         # their own key's); one that only came from the profile's name is refused like a taken one (11-28 install test)
         if free is False and _holds_the_key_of(profile, wanted):
             print(f"  {wanted!r} is registered on {relay}, and this profile holds a key for that name: it is kept. "
-                  "The relay checks the key when the agent registers.")
+                  "The relay checks the key when the agent registers. If the key was made for another relay, the name "
+                  "here belongs to someone else and registration will refuse it: then pick another with --agent-id NAME.")
             return wanted
         reserved = free is None and why and why not in _UNCHECKED
         if free is True or (free is None and (explicit or not reserved)):

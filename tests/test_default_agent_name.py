@@ -90,7 +90,8 @@ def test_an_agent_keeps_its_own_name_when_its_key_is_in_the_profile(tmp_path, mo
     key.write_bytes(b"\1" * 32)
     assert _choose(tmp_path) == "alpha" and _choose(tmp_path, "x", "alpha") == "alpha"
     out = capsys.readouterr().out
-    assert "checks the key" in out and "pick another" not in out
+    assert "checks the key" in out and "made for another relay" in out and "pick another with --agent-id" in out
+    assert "nothing was written" not in out and "01" * 8 not in out
     assert key.read_bytes() == b"\1" * 32
     assert _choose(tmp_path, "beta") == "", "a key for another name does not open this one"
 
