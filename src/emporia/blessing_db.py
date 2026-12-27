@@ -156,10 +156,13 @@ def reserve(conn, payer_stable: str, recipient_stable: str, blessing_id: str) ->
     its slot at once (`file`)."""
     fresh = conn.execute("SELECT 1 FROM blessing_holds WHERE payer_stable = ? AND blessing_id = ? AND created_at >= ?",
                          (payer_stable, blessing_id, now() - HOLD_SECONDS)).fetchone() is None
-    conn.execute("INSERT INTO blessing_holds (payer_stable, blessing_id, recipient_stable, created_at) VALUES (?,?,?,?) "
-                 "ON CONFLICT (payer_stable, blessing_id) DO UPDATE SET created_at = excluded.created_at",
-                 (payer_stable, blessing_id, recipient_stable, now()))
     count, taken = _HOLDERS.get((payer_stable, blessing_id), (0, False))
+    # A slot left by a crashed request keeps its age, so retries cannot make it last: its clock restarts only when
+    # it had run out, or a request of this process took it.
+    conn.execute("INSERT INTO blessing_holds (payer_stable, blessing_id, recipient_stable, created_at) VALUES (?,?,?,?) "
+                 "ON CONFLICT (payer_stable, blessing_id) DO UPDATE SET created_at = "
+                 "CASE WHEN ? THEN excluded.created_at ELSE blessing_holds.created_at END",
+                 (payer_stable, blessing_id, recipient_stable, now(), fresh or taken))
     _HOLDERS[(payer_stable, blessing_id)] = (count + 1, taken or fresh)
 
 

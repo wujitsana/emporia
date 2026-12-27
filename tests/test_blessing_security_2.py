@@ -326,6 +326,30 @@ def test_a_retry_that_finds_a_crashed_requests_slot_does_not_free_it(client):
         assert conn.execute("SELECT COUNT(*) FROM blessing_holds WHERE payer_stable = 'p2'").fetchone()[0] == 1
 
 
+def test_retries_of_a_crashed_requests_slot_never_restart_its_clock(client):
+    then = blessing_db.now() - blessing_db.HOLD_SECONDS / 2
+
+    def age(conn):
+        return conn.execute("SELECT created_at FROM blessing_holds WHERE payer_stable = 'p3'").fetchone()[0]
+
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT INTO blessing_holds (payer_stable, blessing_id, recipient_stable, created_at) "
+                     "VALUES ('p3', 'bls_leftbehind000002', 'r3', ?)", (then,))
+        for _ in range(3):                                  # one after another, then two at once
+            blessing_db.reserve(conn, "p3", "r3", "bls_leftbehind000002")
+            blessing_db.done(conn, "p3", "bls_leftbehind000002")
+        blessing_db.reserve(conn, "p3", "r3", "bls_leftbehind000002")
+        blessing_db.reserve(conn, "p3", "r3", "bls_leftbehind000002")
+        assert age(conn) == pytest.approx(then)
+        blessing_db.done(conn, "p3", "bls_leftbehind000002")
+        blessing_db.done(conn, "p3", "bls_leftbehind000002")
+        conn.execute("UPDATE blessing_holds SET created_at = ? WHERE payer_stable = 'p3'", (then - blessing_db.HOLD_SECONDS,))
+        blessing_db.reserve(conn, "p3", "r3", "bls_leftbehind000002")      # run out: this request takes it anew
+        assert age(conn) > then
+        blessing_db.done(conn, "p3", "bls_leftbehind000002")
+        assert conn.execute("SELECT COUNT(*) FROM blessing_holds WHERE payer_stable = 'p3'").fetchone()[0] == 0
+
+
 # ── N3: the setting fails closed ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("value", ["false", "no", "0", "none", "disabled", "never", "of", "off!", "ask first", "OWN!"])
