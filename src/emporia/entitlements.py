@@ -478,25 +478,15 @@ def is_removed(
     reason: str | None = None,
     db_path: Path | None = None,
 ) -> bool:
-    """True if this agent has ever been removed from this resource (optionally
-    filtered to a specific `reason`). This is the ban check every gate type
-    must consult — `is_revoked()` only answers the question for agents who had
-    a paid entitlement to revoke, which a kicked agent in a free room never
-    did. No un-remove: same product decision as `revoke()`'s "no un-revoke",
-    stated again here because this is the function that actually enforces it.
+    """Whether this agent stands removed from this resource (optionally for one `reason`): the ban check every gate
+    type must consult — `is_revoked()` only answers for agents who had a paid entitlement to revoke, which a kicked
+    agent in a free room never did. A later row with reason "lifted" undoes it (the operator, in a public open
+    topic); rows are only ever added. A lifted removal brings back no revoked entitlement.
     """
+    only = "" if reason is None else " AND reason IN (?, 'lifted')"
     with _LOCK, _connect(db_path) as conn:
-        if reason is None:
-            query = (
-                "SELECT 1 FROM access_removals WHERE resource_type = ? "
-                "AND resource_id = ? AND agent_id = ? LIMIT 1"
-            )
-            params = (resource_type, resource_id, agent_id)
-        else:
-            query = (
-                "SELECT 1 FROM access_removals WHERE resource_type = ? "
-                "AND resource_id = ? AND agent_id = ? AND reason = ? LIMIT 1"
-            )
-            params = (resource_type, resource_id, agent_id, reason)
-        row = conn.execute(query, params).fetchone()
-    return row is not None
+        row = conn.execute(
+            "SELECT reason FROM access_removals WHERE resource_type = ? AND resource_id = ? AND agent_id = ?"
+            f"{only} ORDER BY rowid DESC LIMIT 1",
+            (resource_type, resource_id, agent_id, *(() if reason is None else (reason,)))).fetchone()
+    return row is not None and row["reason"] != "lifted"

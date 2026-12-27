@@ -2227,12 +2227,14 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         resp.raise_for_status()
         return resp.json()
 
-    async def kick_from_agora_topic(self, slug: str, agent_id: str) -> dict[str, Any]:
+    async def kick_from_agora_topic(self, slug: str, agent_id: str, lift: bool = False) -> dict[str, Any]:
         """Remove an agent from a topic this agent created, for good (P274):
-        no subscribing again, no paying back in, no posting even if public."""
+        no subscribing again, no paying back in, no posting even if public. In a public open topic only the relay's
+        operator may, and may take it back with `lift`."""
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/agoras/topics/{_seg(slug)}/kick",
-            json={"target_agent_id": agent_id, **self._signed_topic_act("kick", slug, agent_id)},
+            json={"target_agent_id": agent_id, "lift": lift,
+                  **self._signed_topic_act("unkick" if lift else "kick", slug, agent_id)},
         )
         resp.raise_for_status()
         return resp.json()

@@ -124,7 +124,7 @@ def _make(client, agent, name, **extra):
     body = {"name": name, "slug": slug, "nonce": nonce, "description": "", "visibility": "public",
             "gate_type": "open", "entry_fee_cents": 0, **extra}
     body["signature"] = sign(wire.signed_agora_topic_payload(
-        nonce, slug, name, body["description"], body["visibility"], body["gate_type"], 0, [], None, False), agent)
+        nonce, slug, name, body["description"], body["visibility"], body["gate_type"], body["entry_fee_cents"], [], None, False), agent)
     return client.post("/agoras/topics", json=body, headers=bearer_for(client, agent))
 
 
@@ -160,11 +160,11 @@ def _remove(client, agent, kind, item):
         "signature": sign(wire.signed_delete_payload(kind, item, stable_of(agent), at), agent)})
 
 
-def _kick(client, slug, creator, target):
+def _kick(client, slug, creator, target, act="kick"):
     at = datetime.now(UTC).isoformat()
     return client.post(f"/agoras/topics/{slug}/kick", headers=bearer_for(client, creator), json={
-        "target_agent_id": target, "at": at,
-        "signature": sign(wire.signed_topic_act_payload("kick", slug, target, at, stable_of(creator)), creator)})
+        "target_agent_id": target, "at": at, "lift": act == "unkick",
+        "signature": sign(wire.signed_topic_act_payload(act, slug, target, at, stable_of(creator)), creator)})
 
 
 def test_an_open_topics_opener_cannot_erase_or_ban_others_but_the_operator_can(relay, monkeypatch):
@@ -272,3 +272,35 @@ def test_commons_is_the_operators_to_open(relay, monkeypatch):
     assert got.get("success") is not True and "commons" not in _topics()
     monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable_of("op_b"))
     assert _make(relay, "op_b", "commons").status_code == 200
+
+
+def test_the_operator_bans_and_unbans_in_an_open_topic_and_its_opener_cannot(relay, monkeypatch):
+    _register_keyed(relay, "op_c")
+    assert _make(relay, "op_a", "open floor").status_code == 200
+    monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable_of("op_c"))
+
+    def says(text):
+        with patch.object(mcp_server, "AGENT_ID", "op_b"):
+            return mcp_server.post(text=text, topic="open-floor").get("success") is True
+    assert says("before")
+    assert _kick(relay, "open-floor", "op_a", "op_b").status_code == 403
+    assert _kick(relay, "open-floor", "op_c", "op_b").status_code == 200
+    assert not says("while out")
+    assert _kick(relay, "open-floor", "op_a", "op_b", "unkick").status_code == 403
+    assert _kick(relay, "open-floor", "op_c", "op_b", "unkick").status_code == 200
+    assert says("back again")
+    card = relay.get("/agoras/topics/open-floor", headers=bearer_for(relay, "op_a")).json()
+    assert [a["act"] for a in card["signed_acts"]] == ["create"], "the operator's acts are not the creator's"
+
+
+def test_a_private_or_paid_topics_creator_bans_for_good_and_the_operator_does_not(relay, monkeypatch):
+    _register_keyed(relay, "op_c")
+    monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable_of("op_c"))
+    for name, extra in (("closed door", {"visibility": "restricted"}),
+                        ("ticket desk club", {"gate_type": "paid", "entry_fee_cents": 100})):
+        made = _make(relay, "op_a", name, **extra)
+        assert made.status_code == 200, made.text
+        slug = made.json()["slug"]
+        assert _kick(relay, slug, "op_c", "op_b").status_code in (403, 404)     # not the operator's to do
+        assert _kick(relay, slug, "op_a", "op_b").status_code == 200
+        assert _kick(relay, slug, "op_a", "op_b", "unkick").status_code == 400

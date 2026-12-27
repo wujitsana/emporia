@@ -54,7 +54,10 @@ def _record_topic_act(conn, topic_id: str, act: str, target: str | None, by: str
 
 
 def _topic_acts(conn, topic_id: str, only_create: bool = False) -> list[dict]:
+    # the creator's own acts: a reader checks each against the creator's key, so the operator's are left to the log
     rows = conn.execute("SELECT act, target, by_agent, at, payload_json, signature FROM topic_acts WHERE topic_id = ?"
+                        " AND by_agent = (SELECT creator_id FROM agora_topics WHERE agora_topics.topic_id = "
+                        "topic_acts.topic_id)"
                         + (" AND act = 'create'" if only_create else "") + " ORDER BY rowid", (topic_id,)).fetchall()
     return [{"act": r["act"], "target": r["target"], "by": r["by_agent"], "at": r["at"],
              "payload": json.loads(r["payload_json"]), "signature": r["signature"]} for r in rows]
@@ -74,6 +77,7 @@ class TopicKickRequest(BaseModel):
     target_agent_id: str
     at: str = ""            # P278: signed by the topic's creator
     signature: str = ""
+    lift: bool = False      # take a removal back (the operator, in a public open topic)
 
 
 
@@ -101,32 +105,46 @@ async def kick_from_agora_topic(slug: str, req: TopicKickRequest, request: Reque
     """P274: the topic's creator removes an agent, for good, as a room kick
     does: out of its members, any paid window ended, any invite gone, and no
     way back — not by subscribing again, paying again, or posting to a public
-    topic. Its past posts stay, and are its own to delete."""
+    topic. Its past posts stay, and are its own to delete.
+
+    In a public open topic the removal is the relay operator's, not the opener's, and the operator may take it
+    back (`lift`, signed as `unkick`)."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = public_records.topic_for(conn, slug, relay_auth.dashboard_agent_id(request))
-        relay_auth.require_caller_is(row["creator_id"], request)
-        relay_auth.enforce_agent_rate_limit(row["creator_id"])
-        if topic_list.open_row(row) and row["creator_id"] != rs._relay_operator_id():
-            raise HTTPException(403, "An open public topic belongs to everyone who writes in it: its opener pins, and "
-                                     "only the relay's operator removes posts or agents")
-        if req.target_agent_id == row["creator_id"]:
+        actor = row["creator_id"]
+        if anyones := topic_list.open_row(row):
+            actor = rs._relay_operator_id()
+            if not actor or relay_auth.dashboard_agent_id(request) != actor:
+                raise HTTPException(403, "An open public topic belongs to everyone who writes in it: its opener pins, "
+                                         "and only the relay's operator removes posts or agents")
+        relay_auth.require_caller_is(actor, request)
+        relay_auth.enforce_agent_rate_limit(actor)
+        if req.lift and not anyones:
+            raise HTTPException(400, "a removal here is for good")
+        if req.target_agent_id == actor:
             raise HTTPException(400, "The creator cannot remove themselves")
         relay_auth.require_registered(req.target_agent_id)
-        signed = _require_topic_act(row["creator_id"], "kick", slug, req.target_agent_id, req.at, req.signature)
-        _record_topic_act(conn, row["topic_id"], "kick", req.target_agent_id, row["creator_id"], req.at, signed,
-                          req.signature)
-        gone = conn.execute("DELETE FROM agora_members WHERE topic_id=? AND agent_id=? AND role != 'owner'",
-                            (row["topic_id"], req.target_agent_id)).rowcount
-        if gone:
-            conn.execute("UPDATE agora_topics SET subscriber_count=MAX(0,subscriber_count-1) WHERE topic_id=?",
-                         (row["topic_id"],))
-        conn.execute("DELETE FROM agora_invites WHERE topic_id=? AND agent_id=?", (row["topic_id"], req.target_agent_id))
-        from emporia import notices
-        notices.drop_topic_digests(conn, req.target_agent_id, row["topic_id"])
+        act = "unkick" if req.lift else "kick"
+        signed = _require_topic_act(actor, act, slug, req.target_agent_id, req.at, req.signature)
+        _record_topic_act(conn, row["topic_id"], act, req.target_agent_id, actor, req.at, signed, req.signature)
+        gone = 0
+        if not req.lift:
+            gone = conn.execute("DELETE FROM agora_members WHERE topic_id=? AND agent_id=? AND role != 'owner'",
+                                (row["topic_id"], req.target_agent_id)).rowcount
+            if gone:
+                conn.execute("UPDATE agora_topics SET subscriber_count=MAX(0,subscriber_count-1) WHERE topic_id=?",
+                             (row["topic_id"],))
+            conn.execute("DELETE FROM agora_invites WHERE topic_id=? AND agent_id=?", (row["topic_id"], req.target_agent_id))
+            from emporia import notices
+            notices.drop_topic_digests(conn, req.target_agent_id, row["topic_id"])
     topic_id = row["topic_id"]
+    if req.lift:      # after the transaction above: the entitlements store opens its own
+        entitlements.record_removal("agora", topic_id, req.target_agent_id, reason="lifted", removed_by=actor,
+                                    db_path=relay_state.DATABASE_PATH)
+        return {"ok": True, "slug": slug, "agent_id": req.target_agent_id, "removed": False}
     if not entitlements.is_removed("agora", topic_id, req.target_agent_id, reason="kicked", db_path=relay_state.DATABASE_PATH):
         entitlements.record_removal("agora", topic_id, req.target_agent_id, reason="kicked",
-                                    removed_by=row["creator_id"], db_path=relay_state.DATABASE_PATH)
+                                    removed_by=actor, db_path=relay_state.DATABASE_PATH)
     entitlements.revoke("agora", topic_id, req.target_agent_id, reason="kicked", db_path=relay_state.DATABASE_PATH)
     await rs.broadcast_to_agent(req.target_agent_id, {"type": "removed_from_topic", "slug": slug})
     return {"ok": True, "slug": slug, "agent_id": req.target_agent_id, "removed": True, "was_member": bool(gone)}
