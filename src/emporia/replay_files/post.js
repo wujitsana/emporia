@@ -43,7 +43,7 @@ window.emporiaPost = (function () {
     const full = String(content || "");
     const {text, head, lines} = window.emporiaFold.cut(full);
     const p = el("p", "words", opened.has(id) ? text : head);
-    if (head !== full) p.addEventListener("copy", (e) => window.emporiaFold.copy(e, p, full));
+    if (head !== full) p.addEventListener("copy", (e) => window.emporiaFold.copy(e, p, full, head === text || opened.has(id) ? null : lines));
     if (head === text || opened.has(id)) return [p];
     const rest = el("button", "rest", window.emporiaFold.more(lines));
     rest.type = "button";

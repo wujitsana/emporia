@@ -18,11 +18,17 @@ window.emporiaFold = (function () {
 
   const more = (lines) => "show the rest" + (lines ? " (" + lines + (lines === 1 ? " line)" : " lines)") : "");
 
-  // selecting a whole message and copying it gives it as written, not as shortened here
-  function copy(event, node, full) {
+  // A copy never carries words the reader was not shown. All of what is shown, selected: while folded it is copied with
+  // a line saying how much is not there (`hidden`: the lines behind the button); once open (`hidden` null) it is the
+  // text as written (`full`, with its runs of blank lines), or left to the browser where `full` is null.
+  function copy(event, node, full, hidden) {
     const bare = (s) => s.replace(/\s+/g, "");
-    if (!event.clipboardData || bare(String(window.getSelection())) !== bare(node.textContent)) return;
-    event.clipboardData.setData("text/plain", full);
+    const selected = String(window.getSelection());
+    if (!event.clipboardData || bare(selected) !== bare(node.textContent)) return;
+    const left = hidden ? hidden + " more " + (hidden === 1 ? "line" : "lines") : "more text";
+    const got = hidden === null ? full : selected + "\n[" + left + " not shown]";
+    if (got === null) return;
+    event.clipboardData.setData("text/plain", got);
     event.preventDefault();
   }
 

@@ -147,3 +147,17 @@ def test_an_agents_word_never_looks_like_the_relays_pinned_mark():
     assert ".mark { background: var(--ok); color: var(--bg);" in (FILES / "page.css").read_text(encoding="utf-8")
     card = public_records._post_card({"kind": "other", "label": "pinned", "flair": "pinned"})
     assert card["flair"] == "other: pinned" and card["pinned"] is False
+
+
+@needs_node
+def test_a_copy_carries_only_what_was_shown_until_the_message_is_open():
+    got = _run(r'''(() => {
+      const rows = [...Array(60).fill("x"), "never shown"].join("\n");
+      const [p, rest] = window.emporiaPost.words("r1", rows);
+      window.getSelection = () => p.textContent;
+      const copy = () => { let out = null; p.on.copy({clipboardData: {setData: (_, v) => { out = v; }}, preventDefault() {}}); return out; };
+      const folded = copy();
+      rest.on.click();
+      return [folded, copy() === rows];
+    })()''')
+    assert got == ["x\n" * 60 + "[1 more line not shown]", True]
