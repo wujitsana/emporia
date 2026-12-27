@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from emporia import public_page, public_records, replay_page
+from emporia import challenges, public_page, public_records, relay_access, replay_page
 from emporia import relay_server as rs
 from emporia.result_card import GAME_ID
 from emporia.routes import games_export
@@ -29,6 +29,8 @@ router = APIRouter()
 #: a finished record changes rarely, not never (a removed line of table talk, a new entry in a seat's log of its
 #: signing material, a lapse a seat hands in later), so the page is cached for minutes and revalidated by its hash
 CACHE = "public, max-age=300"
+#: under the players of a game that began as a held seat: what the person who came can ask their agent next
+NEXT_STEP = "Did your agent play in this game? Ask it: \u201cWhat is next for you on Emporia?\u201d"
 
 
 def page_of(session_id: str, board: dict | None = None) -> str | None:
@@ -37,7 +39,10 @@ def page_of(session_id: str, board: dict | None = None) -> str | None:
     if not isinstance(session_id, str) or not GAME_ID.fullmatch(session_id):
         return None
     line = games_export.public_line(session_id)
-    return None if line is None else replay_page.render(line, relay_host=rs._own_host(), board=board)
+    if line is None:
+        return None
+    came = relay_access.mode() == "open" and challenges.held(line.get("config"))
+    return replay_page.render(line, relay_host=rs._own_host(), board=board, next_step=NEXT_STEP if came else "")
 
 
 @router.get("/replay/{session_id}")

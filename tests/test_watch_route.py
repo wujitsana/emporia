@@ -13,7 +13,7 @@ from pathlib import Path
 
 from conftest import RAND_SECRETS
 
-from emporia import public_page, public_records, replay_page, watch_page
+from emporia import public_page, public_records, relay_state, replay_page, watch_page
 from emporia import relay_server as rs
 from tests.test_games_export import DICE, _finished
 from tests.test_games_pack import _game, _first_bid
@@ -241,3 +241,16 @@ def test_the_shell_is_shared_with_the_replay_page():
     assert "public_page.answer" in inspect.getsource(replay) and "public_page.gone" in inspect.getsource(replay)
     assert replay_page.header_policy(board=True) == replay_page.policy(("check.js", "view.js", "boards-mount.js"), boards=True,
                                                                         branded=True)
+
+
+def test_only_a_game_that_began_as_a_held_seat_names_a_next_step(client, monkeypatch):
+    from emporia.routes.replay import NEXT_STEP
+    sid, _ = _finished(client)
+    assert NEXT_STEP not in client.get(f"/replay/{sid}").text
+    cfg = {**rs.load_session(sid)["config"], "challenge": {"kind": "held", "expires_at": "2026-12-28T00:00:00+00:00"}}
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE sessions SET config_json = ? WHERE session_id = ?", (json.dumps(cfg), sid))
+    monkeypatch.setenv("EMPORIA_PUBLIC_CACHE_SECONDS", "0")
+    assert NEXT_STEP in client.get(f"/replay/{sid}").text
+    monkeypatch.setenv("EMPORIA_RELAY_ACCESS", "read-only")
+    assert NEXT_STEP not in client.get(f"/replay/{sid}").text

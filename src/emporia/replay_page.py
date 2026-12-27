@@ -241,7 +241,7 @@ def _report(report: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any] | None = None,
            made_by: str = "", made_at: str = "", board: dict[str, Any] | None = None, card_svg: str = "",
-           look: str = "") -> str:
+           look: str = "", next_step: str = "") -> str:
     """The replay page of one public record, as text. `relay_host`: where the record was read (shown, never fetched);
     `report`: the full checker's answer for this line (`game_export.verify_line`), shown as `made_by`'s word.
     `board`: a relay's public view of the game (`watch_feed.view`: session, actions, talk), which the page draws as
@@ -249,7 +249,8 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
     read it; without it (a file `emporia card` writes) the page is the same text as ever and loads nothing.
     `card_svg`: the result card (`result_card.svg`), shown at the top as a data: image with a button that saves it as a
     PNG in the browser; only the file `emporia card` writes carries it (a relay's page does not). `look`: the page's
-    colors (`brand_style`; a relay's page names none)."""
+    colors (`brand_style`; a relay's page names none). `next_step`: one line of the serving relay's own, under the
+    players."""
     if not isinstance(line, dict) or line.get("format") != FORMAT:
         raise ValueError(f"not an {FORMAT} record")
     text = record_text(line)
@@ -294,6 +295,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
                      '<div class="bar"><button id="save-card" type="button">Save card as PNG</button>'
                      '<span class="note">drawn here from the card above; nothing is sent</span></div></section>\n')
         card_script = f'\n<script>{_inline("card.js")}</script>'
+    next_html = f'\n<p>{e(next_step)}</p>' if next_step else ""
     page_policy = POLICY_BOARD if board else POLICY_CARD if card_svg else POLICY
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -309,7 +311,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 <body>
 <main>
 {card_html or header}
-<h1>{players}{notes}</h1>
+<h1>{players}{notes}</h1>{next_html}
 <p class="sub">An Emporia game record, whole in this file, which loads nothing. The line below says what your browser could check of it just now: at most the signatures, the log and the relay's signed result. It never works out the result from the rules; the command at the end does.</p>
 <dl class="facts">{facts_html}</dl>
 <p id="verdict" class="verdict v-unchecked">Not checked yet: this page needs scripts to run its checks. Without them nothing here is checked.</p>

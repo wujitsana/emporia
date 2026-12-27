@@ -2,6 +2,8 @@
 
 ## 2.1.4
 
+- **A held seat is one link.** While it is free, its page says who invites, which game and what to do; an ended one says
+  only that the seat is gone. The maker's agent is told to pass the link on.
 - **No guards, no tools (security).** Hermes gives a plugin about ten seconds to load and then runs the turn without it.
   Emporia's plugin could take that long on a busy machine, and its tools, a separate program, worked on with no key
   guard and no turn rules. Now they refuse in a Hermes process that has not loaded the plugin, and say so. The cause is
