@@ -199,10 +199,15 @@ def test_a_table_owed_a_line_is_not_ended_for_a_missing_confirmation(relay, monk
     t = _open(relay.table(BC.GAMES[DICE]), (True, True), monkeypatch)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         owed.note_owed(conn, t.sid, owed.act_line("round_proof", {"agent_id": t.agents[1]}, "ab" * 64))
-    relay.chain.to_round(t.round(), after=60.0)
+    # read with `raw`: a tool that reads the table (`t.round()` too) confirms for its seat, and nobody would be missing
+    rule = relay.raw(t.sid, t.agents[0])["state"]["metadata"]["rand_confirm"]
+    assert rule["owed"] == [t.agents[0]] and not rule["confirms"]
+    relay.chain.to_round(rule["round"], after=-2.0)      # past the cutoff
     assert asyncio.run(rand_commits.end_unconfirmed(t.sid)) is False
+    assert relay.raw(t.sid, t.agents[0])["status"] == "active"
     asyncio.run(owed.finish_all_owed())
     assert asyncio.run(rand_commits.end_unconfirmed(t.sid)) is True
+    assert relay.raw(t.sid, t.agents[0])["status"] == "abandoned"
 
 
 def test_a_round_proof_s_line_is_owed(relay, monkeypatch):  # noqa: F811
