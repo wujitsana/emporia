@@ -31,6 +31,7 @@ from emporia import (
     frame_types,
     notices,
     operators,
+    public_records,
     relay_modules,
     table_invites,
     topic_list,

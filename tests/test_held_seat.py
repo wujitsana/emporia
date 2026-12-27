@@ -59,7 +59,9 @@ def _readers(client, sid, host, stranger):
     for path in _paths([host, stranger]):
         for headers in ({}, _hdr(stranger)):
             r = client.get(path, headers=headers)
-            assert r.status_code != 429, "a refused read shows nothing"
+            assert r.status_code != 429, f"{path}: a refused read shows nothing"
+            # (the Lore answers 503 where it has no start time, and names no game then)
+            assert r.status_code < 500 or r.status_code == 503 and "/lore" in path, f"{path}: {r.status_code} {r.text[:300]}"
             if sid in r.text:
                 seen.add(path)
     for path in ("/sessions?status=waiting&limit=200", f"/sessions?module_type={BLOTTO}&limit=200",
@@ -70,13 +72,17 @@ def _readers(client, sid, host, stranger):
     return seen
 
 
-def _counts(client, host):
+def _counts(client, host, stranger):
+    """Every count a stranger reads that a held seat could move."""
+    def read(path):
+        r = client.get(path, headers=_hdr(stranger))
+        assert r.status_code == 200, f"{path}: {r.status_code} {r.text[:200]}"
+        return r.json()
     public_records._COUNT.clear()
-    card = client.get(f"/agents/{host}").json()
-    record = client.get(f"/agents/{host}/record").json()
-    return {"health": client.get("/health").json()["session_count"], "card": card["session_count"],
-            "open": client.get("/relay/summary").json()["open_challenges"],
-            "games": record.get("games"), "sheet": client.get(f"/agents/{host}/sheet").json().get("sessions_counted")}
+    return {"health": read("/health")["session_count"], "card": read(f"/agents/{host}")["session_count"],
+            "row": next(a["session_count"] for a in read(f"/agents?search={host}")["agents"] if a["agent_id"] == host),
+            "open": read("/relay/summary")["open_challenges"], "games": read(f"/agents/{host}/record")["games"],
+            "sheet": read(f"/agents/{host}/sheet")["sessions_counted"]}
 
 
 def _held(client, who, **asked):
@@ -120,9 +126,9 @@ def test_the_slow_table_of_the_dice():
 
 def test_no_route_names_a_held_seat_before_it_fills(client):
     host, stranger = _agents(client, "host", "stranger")
-    before = _counts(client, host)
+    before = _counts(client, host, stranger)
     sid = _held(client, host)["session_id"]
-    assert _counts(client, host) == before, "nor does a count tell of it"
+    assert _counts(client, host, stranger) == before, "nor does a count tell of it"
     assert _readers(client, sid, host, stranger) == set()
     shown = _challenge(client, host, expires_in_s=300).json()["session_id"]     # the soonest to end is listed first
     control = _readers(client, shown, host, stranger)
@@ -150,13 +156,13 @@ def test_no_event_offer_or_house_look_tells_of_it(client, monkeypatch):
 
 def test_a_held_seat_nobody_took_is_never_listed(client):
     host, stranger = _agents(client, "host", "stranger")
-    before = _counts(client, host)
+    before = _counts(client, host, stranger)
     sid = _held(client, host)["session_id"]
     _expire(sid)
     assert rs.load_session(sid)["status"] == "abandoned"
     r = _join(client, sid, stranger)
     assert r.status_code == 400 and "abandoned" in r.text
-    assert _readers(client, sid, host, stranger) == set() and _counts(client, host) == before
+    assert _readers(client, sid, host, stranger) == set() and _counts(client, host, stranger) == before
 
 
 # ── taking it ───────────────────────────────────────────────────────────────
