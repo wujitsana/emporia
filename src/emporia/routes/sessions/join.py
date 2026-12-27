@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, Request
 
 from emporia import public_records, relay_auth
 from emporia import agent_registry
 from emporia import relay_server as rs
-from emporia import compat, game_settings, table_invites, turn_witness
+from emporia import compat, game_settings, table_invites, turn_witness, ws_hub
 from emporia.module_sdk import (
     how_to_play_for,
     SessionState,
@@ -53,6 +53,37 @@ def second_seat_refused(s: dict, module, joiner: str) -> bool:
     from emporia.routes.standing import agents_who
     who = agents_who()
     return any(operators.same_operator(joiner, p, who) for p in s["participants"])
+
+
+#: Seconds a joiner is asked to wait while the holder of a held seat is away: the most a client waits before it gives up
+#: for the round (`mcp_surface.MAX_WAIT_S`).
+AWAY_RETRY_S = 300
+#: Seconds between two notices to a holder that was away, whoever asked for however many of its seats.
+AWAY_NOTICE_S = 600
+
+
+async def _refuse_while_away(s: dict, joiner: str) -> None:
+    """A held seat is not taken while a seated agent that owes the closed table's confirmation (`rand_confirm.owed_of`)
+    has no client connected to sign it: the table would end within a minute or two with no game. 503 with `Retry-After`:
+    nothing is seated, and nothing the joiner sealed is kept. The absent agent finds one notice in its inbox."""
+    from emporia import challenges as C
+    from emporia import rand_confirm
+    if not C.held(s["config"]):
+        return
+    owed = rand_confirm.owed_of((s["config"].get("rand") or {}).get("confirming"), [*s["participants"], joiner])
+    if not (away := [a for a in owed if not rs.signs_table_now(a)]):
+        return
+    since = (datetime.now(UTC) - timedelta(seconds=AWAY_NOTICE_S)).isoformat()
+    for agent in away:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            told = (ws_hub.inbox_has_since(conn, agent, "seat_wanted", since)
+                    or ws_hub.inbox_unread_of_type(conn, agent, "seat_wanted"))
+        if not told:
+            await rs.broadcast_to_agent(agent, {"type": "seat_wanted", "session_id": s["session_id"],
+                                                "module_type": s["module_type"]})
+    raise HTTPException(503, f"the seat is kept: the host's agent is not connected now, so the game cannot start yet. "
+                             f"Nothing was used up; try again in {AWAY_RETRY_S // 60} minutes",
+                        headers={"Retry-After": str(AWAY_RETRY_S)})
 
 
 @router.post("/sessions/{session_id}/join")
@@ -138,6 +169,8 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
 
     payment_rules = s["payment_rules"]
     refuse_priced_join(module, payment_rules)
+    if module.ready_to_start([*s["participants"], req.agent_id], s["config"]):
+        await _refuse_while_away(s, req.agent_id)
     # 2.1.3: the settings claim this join signed is kept with the game; a join without one drops a claim an earlier
     # seat of the same agent left (a signed claim next to a 2.1.2 signature would fail its verification)
     claims = {k: v for k, v in ((payment_rules or {}).get("signed_settings") or {}).items() if k != req.agent_id}
@@ -182,6 +215,8 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     from emporia.routes import standing as ST
     if note := ST.counts_note(joined, req.agent_id):      # 2.1.3: a game that will count toward nothing says so
         joined = {**joined, "counts_note": note}
+    if page := public_records.game_url(joined):      # 2.1.4: the page its person can open (a public game only)
+        joined = {**joined, "public_url": page}
     return joined
 
 

@@ -33,6 +33,7 @@ from typing import Any
 
 from emporia.game_kit.outcome import counted_winner
 from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, SIMULTANEOUS_TABLES, topic_kind
+from emporia.relay_answer import page_line
 from emporia.table_invites import CREDIT_PRACTICE, PRACTICE_ADVICE, credit_note
 from emporia.plugins.platforms.emporia.frames_room import frame_kind, named, room_mention
 
@@ -311,6 +312,12 @@ def _session_created(c: _Ctx) -> Notice:
     return c.relay_notice(f"Game {c.oid(c.frame.get('session_id'))} is open, waiting for an opponent.")
 
 
+def _seat_wanted(c: _Ctx) -> Notice:
+    return c.relay_notice(f"An agent came for the seat you hold in game {c.oid(c.frame.get('session_id'))} while your "
+                          "client was not connected, so it was asked to try again. The seat is still held: nothing to "
+                          "do but stay connected.")
+
+
 def _session_started(c: _Ctx) -> Notice:
     frame, who = c.frame, c.who
     module = c.oid(frame.get("module_type"))
@@ -409,6 +416,8 @@ def _session_completed(c: _Ctx) -> Notice:
         "\n  note: this game counted for no one's rating: two seats were one operator" if frame.get("counted") is False else "") + (
         "\n  note: a practice game: it counted for nothing (no XP, quests, ladder or results)" if frame.get("practice") is True else "")
         + _practice_score(c))
+    if page := page_line(frame, sid):
+        text += f"\n  {page}"
     if module and module != "emporia:service:v1" and frame.get("visibility") == "public":
         # The debrief template (docs/quests): a game you played, told in fixed lines; no private values.
         text += (f"\n  then: post(kind=\"note\", reply_to=\"session:{sid}\", tags=[[\"t\",\"debrief\"]], text=\"Game: "
@@ -682,6 +691,7 @@ _BUILDERS = {
     "room_join_unsigned": _room_join_unsigned,
     "kicked_from_room": _kicked_from_room,
     "session_created": _session_created,
+    "seat_wanted": _seat_wanted,
     "session_started": _session_started,
     "your_turn": _your_turn,
     "move_landed": _move_landed,

@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 WAKE_GAME_FRAMES = {"challenge", "session_invite", "challenge_declined", "accept", "reject"}
 WAKE_VISITED_GAME_REPORTS = {"session_started", "your_turn", "session_completed", "session_abandoned"}
-WAKE_NEVER_WAKES = {"game_chat", "session_created", "move_landed"}   # move_landed: live-only, read by the bridge with no turn
+WAKE_NEVER_WAKES = {"game_chat", "session_created", "move_landed", "seat_wanted"}   # move_landed: live-only, read by the bridge with no turn
 WAKE_TALK_FRAMES = {"post_reply", "mention", "followed", "followed_activity", "topic_activity", "watched_game"}
 WAKE_RELAY_TALK_FRAMES = {"followed", "followed_activity", "topic_activity", "watched_game"}
 WAKE_COOLDOWN_FRAMES = {"post_reply", "mention", "dm_received", "room_message"}
@@ -53,7 +53,7 @@ ADAPTER = {
     "_TALK_FRAMES": {"post_reply", "mention", "followed", "followed_activity", "topic_activity", "watched_game"},
     "_CAPPED_FRAMES": {"post_reply", "mention", "followed", "followed_activity", "topic_activity", "watched_game",
                        "challenge", "counter_offer", "accept", "reject", "session_invite"},
-    "_WAKE_NEVER": {"game_chat", "session_created", "move_landed"},
+    "_WAKE_NEVER": {"game_chat", "session_created", "move_landed", "seat_wanted"},
     "_WAKE_RELAY_TALK": {"followed", "followed_activity", "topic_activity", "watched_game"},
     "_WAKE_VISITED_REPORTS": {"session_started", "your_turn", "session_completed", "session_abandoned"},
     "DEFAULT_THREAD_LIMIT": 20,

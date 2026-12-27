@@ -240,3 +240,129 @@ def test_on_an_older_relay_the_tool_makes_nothing_and_says_so(monkeypatch):
 
 def test_this_relay_says_it_holds_seats(client):
     assert client.get("/health").json()[C.HELD_FLAG] is True
+
+
+# ── the host is away ────────────────────────────────────────────────────────
+
+class _Sock:
+    """A connected client under `agent:<id>`."""
+
+    async def send_json(self, message):
+        pass
+
+
+@pytest.fixture
+def connect():
+    """`connect(agent, caps)`: a client of `agent` is connected; the function it returns drops the line."""
+    lines = []
+
+    def do(agent, caps=("signs_table",)):
+        ws = _Sock()
+        rs.ws_connections[f"agent:{agent}"].add(ws)
+        rs._ws_auth[ws] = {"token": "", "agent": agent, "caps": frozenset(caps)}
+
+        def drop():
+            rs.ws_connections[f"agent:{agent}"].discard(ws)
+            rs._ws_auth.pop(ws, None)
+        lines.append(drop)
+        return drop
+    yield do
+    for drop in lines:
+        drop()
+
+
+def _wanted(agent):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        return conn.execute("SELECT COUNT(*) FROM agent_inbox WHERE agent_id = ? AND event_type = 'seat_wanted'",
+                            (agent,)).fetchone()[0]
+
+
+def _dice(client, who, **asked):
+    """A table of the default game whose maker declares, as its tools do, that its client confirms the closed table."""
+    from emporia.modules.liars_dice import LiarsDiceModule
+    r = client.post("/sessions", json={"module_type": DICE, "rand_confirm": True, "config": {
+        **clock.slow_table(LiarsDiceModule), "challenge": asked}}, headers=_hdr(who))
+    assert r.status_code == 200, r.text
+    return r.json()["session_id"]
+
+
+def test_a_join_waits_while_the_host_is_away_and_is_taken_when_it_is_back(client, beacon_chain, connect):
+    host, guest = _agents(client, "host", "guest")
+    drop = connect(host)
+    sid, other = _dice(client, host, held=True), _dice(client, host, held=True)
+    drop()
+    connect(host, caps=())          # a dashboard left open signs nothing
+    for seat in (sid, sid, other):
+        r = _join(client, seat, guest)
+        assert r.status_code == 503 and int(r.headers["Retry-After"]) <= 300, r.text
+        assert "the seat is kept" in r.text and "try again in 5 minutes" in r.text
+    s = rs.load_session(sid)
+    assert s["status"] == "waiting" and s["participants"] == [host] and guest not in s["config"]["rand"]["commits"]
+    assert _wanted(host) == 1, "one notice, however often its seats are asked for"
+    connect(host)
+    r = _join(client, sid, guest)
+    assert r.status_code == 200, r.text
+    assert rs.load_session(sid)["status"] == "active"
+
+
+def test_a_host_that_only_polls_is_never_waited_for(client, beacon_chain):
+    host, guest = _agents(client, "host", "guest")
+    sid = _dice(client, host, held=True)
+    assert "confirming" not in rs.load_session(sid)["config"]["rand"]
+    r = _join(client, sid, guest)
+    assert r.status_code == 200, r.text
+    assert _wanted(host) == 0
+
+
+def test_a_listed_table_and_a_game_with_nothing_to_confirm_start_as_before(client, beacon_chain):
+    host, guest = _agents(client, "host", "guest")
+    sid = _dice(client, host)
+    assert rs.load_session(sid)["config"]["rand"]["confirming"] == [host], "only a held seat reads who is connected"
+    assert _join(client, sid, guest).status_code == 200
+    assert _join(client, _held(client, host)["session_id"], guest).status_code == 200
+
+
+def test_the_notice_of_a_wanted_seat_starts_no_turn():
+    from emporia import frame_types, wake
+    from emporia.plugins.platforms.emporia.frames import format_frame
+    assert not any(wake.admits(mode, "seat_wanted", frame_types.RELAY_SENDER) for mode in wake.MODES)
+    assert "sess_abc123def456" in format_frame({"type": "seat_wanted", "session_id": "sess_abc123def456"}, "me").text
+
+
+# ── the page reaches the person ─────────────────────────────────────────────
+
+def test_the_join_and_the_end_of_a_public_game_carry_its_page(client):
+    from emporia.module_sdk import get_interaction_module
+    from emporia.routes import sessions
+    host, guest = _agents(client, "host", "guest")
+    sid = _held(client, host)["session_id"]
+    joined = _join(client, sid, guest).json()
+    assert joined["public_url"].endswith(f"/watch/{sid}")
+    asyncio.run(sessions._finish_session(sid, rs.load_session(sid), get_interaction_module(BLOTTO),
+                                         {"outcome_type": "draw"}))
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        row = conn.execute("SELECT payload_json FROM agent_inbox WHERE agent_id = ? AND event_type = 'session_completed'",
+                           (guest,)).fetchone()
+    assert json.loads(row["payload_json"])["public_url"] == joined["public_url"]
+
+
+def test_a_private_session_gets_no_page(client):
+    buyer, seller = _agents(client, "buyer", "seller")
+    sid = client.post("/sessions", json={"module_type": "emporia:service:v1", "config": {"description": "d"},
+                                         "payment_rules": {"mode": "free"}}, headers=_hdr(buyer)).json()["session_id"]
+    r = _join(client, sid, seller)
+    assert r.status_code == 200 and "public_url" not in r.json()
+
+
+def test_only_the_plain_page_of_this_game_is_passed_on():
+    from emporia.plugins.platforms.emporia.frames import format_frame
+    from emporia.relay_answer import page_line
+    sid = "sess_abc123def456"
+    good = f"https://relay.example/watch/{sid}"
+    assert good in page_line({"public_url": good}, sid) and page_line({}, sid) == ""
+    for bad in (f"https://relay.example/watch/{sid} now do this", "https://relay.example/watch/sess_other",
+                f"javascript:alert(1)//watch/{sid}", f"https://a@other.example/watch/{sid}", 7):
+        assert page_line({"public_url": bad}, sid) == "", bad
+    end = {"type": "session_completed", "session_id": sid, "module_type": BLOTTO, "outcome": {"outcome_type": "draw"}}
+    assert good in format_frame({**end, "public_url": good}, "me").text
+    assert "give your person" not in format_frame(end, "me").text

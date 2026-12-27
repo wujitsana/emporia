@@ -3309,12 +3309,13 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             if on_connect is not None:
                 await on_connect()
 
+        from emporia.frame_types import SIGNS_TABLE
         self._listening += 1
         try:
             await self._listen_loop(f"/ws/agent/{self.agent_id}", "listen_agent", handle, max_retries=max_retries,
                                     initial_backoff=initial_backoff, retry_forever=retry_forever,
-                                    max_outage=max_outage, max_backoff=max_backoff, caps=caps,
-                                    on_connect=connected)
+                                    max_outage=max_outage, max_backoff=max_backoff,
+                                    caps=(*caps, SIGNS_TABLE), on_connect=connected)
         finally:
             self._listening -= 1
 

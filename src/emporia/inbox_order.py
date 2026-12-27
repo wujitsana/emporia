@@ -19,7 +19,8 @@ from emporia import frame_types
 #: Frames that are somebody's words to the agent or something asked of it: they head the page.
 ASKED = tuple(t for t, f in frame_types.FRAME_TYPES.items() if f.owed_kind)
 #: A game's own notices: tally once the game is over. Not an invite (an ask) and not a reply.
-GAME_ROWS = ("session_created", "session_started", "your_turn", "session_completed", "session_abandoned", "game_chat")
+GAME_ROWS = ("session_created", "session_started", "your_turn", "session_completed", "session_abandoned", "game_chat",
+             "seat_wanted")
 #: At most this many rows are marked by one listing.
 DRAIN_LIMIT = 500
 

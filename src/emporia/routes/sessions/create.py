@@ -356,6 +356,15 @@ def _open_games_limit(caller: str, module_type: str, config: dict) -> str:
     return ST.limit_refusal(a, f"{who}, the limit as {a['name']} is {cap}; finish or leave one first")
 
 
+def _signs_if_held(config: dict | None, caller: str) -> bool:
+    """Whether the maker of a table is taken at its word that its client confirms a closed table by itself. For a held
+    seat only while such a client is connected: one that never connects (its agent is woken by a schedule and polls)
+    would owe a confirmation nobody signs, and `join._refuse_while_away` would refuse every join. Its table states no such
+    rule and starts at once, as an older client's does."""
+    from emporia import challenges as C
+    return not C.held(config) or rs.signs_table_now(caller)
+
+
 @router.post("/sessions")
 async def create_session(req: rs.CreateSessionRequest, request: Request):
     caller = relay_auth.dashboard_agent_id(request)
@@ -485,7 +494,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     if module.USES_RAND:     # emporia:rand:v1: the creator's signed commitment, seat 0
         req.config = {**(req.config or {}), "rand": {"scope": session_id, "commits": {
             caller: _take_rand_commit(session_id, caller, 0, req.rand_commit, req.rand_seen, {})},
-            **declared_confirming([], caller, req.rand_confirm)}}
+            **declared_confirming([], caller, req.rand_confirm and _signs_if_held(req.config, caller))}}
     if req.settings is not None and req.settings["sha256"] != game_settings.settings_sha256(req.config):
         # what was signed is not the settings this relay would keep (it adds some, as a rematch does): nothing is made
         raise HTTPException(400, {"code": game_settings.ERR_SETTINGS_DIFFER,

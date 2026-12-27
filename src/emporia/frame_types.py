@@ -69,6 +69,9 @@ FRAME_TYPES: dict[str, FrameType] = {
     # table talk, and the notice of the agent's own just-opened game, wake no one in any mode
     "game_chat": _F("silent", (), line=True),
     "session_created": _F("silent", ()),
+    # someone came for a seat the agent holds while its client was not connected (`routes.sessions.join`): it waits in
+    # the inbox and starts no turn, so nobody can spend a host's turns by asking for its seat
+    "seat_wanted": _F("silent", ()),
     # addressed to the agent through its posts
     "post_reply": _F("talk", _DIRECT, cooldown=True, topic="reply", line=True, owed_kind="reply", capped=True),
     "mention": _F("talk", _DIRECT, cooldown=True, topic="mention", line=True, owed_kind="reply", capped=True),
@@ -98,6 +101,9 @@ SIMULTANEOUS_TABLES = frozenset({"emporia:tesseract:v1", "emporia:tesseract:v2"}
 
 MOVE_LANDED = "move_landed"
 LIVE_CAPS = frozenset({MOVE_LANDED})
+#: Declared beside them (2.1.4): what listens here signs a closed table by itself (B-COMMIT-6), as the bridge and the
+#: SDK's listener do and a dashboard's socket does not. A relay that does not know it ignores it.
+SIGNS_TABLE = "signs_table"
 
 
 def types_where(**fields) -> tuple[str, ...]:

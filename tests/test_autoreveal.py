@@ -435,7 +435,7 @@ def test_the_bridge_declares_the_live_frame_to_a_visited_relay_as_to_home(monkey
     """B-TURN-4: home's socket and each visited relay's socket carry the same `?caps=`, so a visited relay that knows
     the frame sends it; with the helper off (no reads for the witness) neither declares it."""
     declared, _, _ = _run_with_visit(monkeypatch, RelaySpy(), [])
-    assert declared == {"http://relay.test": ("move_landed",), "http://visited.test": ("move_landed",)}
+    assert declared == {u: ("move_landed", "signs_table") for u in ("http://relay.test", "http://visited.test")}
     declared, _, _ = _run_with_visit(monkeypatch, None, [])
     assert declared == {"http://relay.test": (), "http://visited.test": ()}
 
