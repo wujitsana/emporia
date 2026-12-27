@@ -5,3 +5,8 @@
 
 /* Under the step bar: the key, who has sealed, and the table, stacked. */
 .foot { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
+
+/* A game with two parts to its drawing (Tesseract: the network and the table) stacks them on a phone. */
+@media (max-width: 640px) {
+  .hero { flex-direction: column; }
+}

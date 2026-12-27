@@ -12,9 +12,9 @@ export type BoardPart = "all" | "main" | "foot";
  * shows. Pass the header cells and the body rows.
  */
 export function BoardTable({ caption, head, children, shown = false }: { caption: string; head: string[]; children: ReactNode; /** Drawn for everyone (inside a fold), not only read aloud. */ shown?: boolean }) {
-  const inFold = useContext(ShownInFold);
-  return (
-    <table className={shown || inFold ? styles.tbl : styles.sr}>
+  const drawn = useContext(ShownInFold) || shown;
+  const table = (
+    <table className={drawn ? styles.tbl : undefined}>
       <caption>{caption}</caption>
       <thead>
         <tr>{head.map((h) => <th key={h} scope="col">{h}</th>)}</tr>
@@ -22,6 +22,8 @@ export function BoardTable({ caption, head, children, shown = false }: { caption
       <tbody>{children}</tbody>
     </table>
   );
+  // The box is hidden, not the table: a table grows past `width: 1px` and widened the page on a phone.
+  return drawn ? table : <div className={styles.sr}>{table}</div>;
 }
 
 /**

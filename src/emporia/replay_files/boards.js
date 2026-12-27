@@ -12638,8 +12638,8 @@ var EmporiaBoards = (function(exports) {
 		});
 	}
 	var boardStage_module_default = {
-		hero: "boardStage_hero_xs3hx",
-		foot: "boardStage_foot_xs3hx"
+		hero: "boardStage_hero_ekzfm",
+		foot: "boardStage_foot_ekzfm"
 	};
 	var BoardKit_module_default = {
 		board: "BoardKit_board_qe7h8",
@@ -12663,9 +12663,9 @@ var EmporiaBoards = (function(exports) {
 	* shows. Pass the header cells and the body rows.
 	*/
 	function BoardTable({ caption, head, children, shown = false }) {
-		const inFold = (0, import_react.useContext)(ShownInFold);
-		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("table", {
-			className: shown || inFold ? BoardKit_module_default.tbl : BoardKit_module_default.sr,
+		const drawn = (0, import_react.useContext)(ShownInFold) || shown;
+		const table = /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("table", {
+			className: drawn ? BoardKit_module_default.tbl : void 0,
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("caption", { children: caption }),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tr", { children: head.map((h) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
@@ -12674,6 +12674,10 @@ var EmporiaBoards = (function(exports) {
 				}, h)) }) }),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", { children })
 			]
+		});
+		return drawn ? table : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: BoardKit_module_default.sr,
+			children: table
 		});
 	}
 	/**

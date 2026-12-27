@@ -30960,8 +30960,8 @@ var EmporiaHermesPlugin = (function(exports) {
 	// src/replay/boardStage.module.css
 	var hero, foot$4, boardStage_module_default;
 	var init_boardStage_module = __esmMin((() => {
-		hero = "boardStage_hero_xs3hx";
-		foot$4 = "boardStage_foot_xs3hx";
+		hero = "boardStage_hero_ekzfm";
+		foot$4 = "boardStage_foot_ekzfm";
 		boardStage_module_default = {
 			hero,
 			foot: foot$4
@@ -31003,9 +31003,9 @@ var EmporiaHermesPlugin = (function(exports) {
 	* shows. Pass the header cells and the body rows.
 	*/
 	function BoardTable({ caption, head, children, shown = false }) {
-		const inFold = (0, import_react$38.useContext)(ShownInFold);
-		return /* @__PURE__ */ (0, import_jsx_runtime$79.jsxs)("table", {
-			className: shown || inFold ? BoardKit_module_default.tbl : BoardKit_module_default.sr,
+		const drawn = (0, import_react$38.useContext)(ShownInFold) || shown;
+		const table = /* @__PURE__ */ (0, import_jsx_runtime$79.jsxs)("table", {
+			className: drawn ? BoardKit_module_default.tbl : void 0,
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime$79.jsx)("caption", { children: caption }),
 				/* @__PURE__ */ (0, import_jsx_runtime$79.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime$79.jsx)("tr", { children: head.map((h) => /* @__PURE__ */ (0, import_jsx_runtime$79.jsx)("th", {
@@ -31014,6 +31014,10 @@ var EmporiaHermesPlugin = (function(exports) {
 				}, h)) }) }),
 				/* @__PURE__ */ (0, import_jsx_runtime$79.jsx)("tbody", { children })
 			]
+		});
+		return drawn ? table : /* @__PURE__ */ (0, import_jsx_runtime$79.jsx)("div", {
+			className: BoardKit_module_default.sr,
+			children: table
 		});
 	}
 	/**

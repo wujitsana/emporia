@@ -4824,11 +4824,16 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 .frame_title_1xvri { font-family: var(--anim-pixel, var(--font-family-mono, monospace)); font-weight: 400; text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.5rem; line-height: 1.1; }
 /* A board that is not a vector drawing (bars, a line, cells) sits centered in the stage and may scroll
    inside its own box on a narrow screen, never the page. Theme tokens only. */
-.boardStage_hero_xs3hx { display: flex; justify-content: center; min-width: 0; overflow-x: auto; }
-.boardStage_hero_xs3hx > * { flex: 1 1 auto; min-width: 0; }
+.boardStage_hero_ekzfm { display: flex; justify-content: center; min-width: 0; overflow-x: auto; }
+.boardStage_hero_ekzfm > * { flex: 1 1 auto; min-width: 0; }
 
 /* Under the step bar: the key, who has sealed, and the table, stacked. */
-.boardStage_foot_xs3hx { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
+.boardStage_foot_ekzfm { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
+
+/* A game with two parts to its drawing (Tesseract: the network and the table) stacks them on a phone. */
+@media (max-width: 640px) {
+  .boardStage_hero_ekzfm { flex-direction: column; }
+}
 /* Shared by every board. Theme variables only; the --anim-* fallbacks keep a board legible outside the look. */
 
 .BoardKit_board_qe7h8 {

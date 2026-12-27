@@ -1,4 +1,4 @@
-import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-B5FnzS5f.js";
+import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-bViAV_2-.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -18997,8 +18997,8 @@ function Verdict({ children, live = true }) {
 	});
 }
 var boardStage_module_default = {
-	hero: "boardStage_hero_xs3hx",
-	foot: "boardStage_foot_xs3hx"
+	hero: "boardStage_hero_ekzfm",
+	foot: "boardStage_foot_ekzfm"
 };
 var BoardKit_module_default = {
 	board: "BoardKit_board_qe7h8",
@@ -19022,9 +19022,9 @@ var ShownInFold = (0, import_react.createContext)(false);
 * shows. Pass the header cells and the body rows.
 */
 function BoardTable({ caption, head, children, shown = false }) {
-	const inFold = (0, import_react.useContext)(ShownInFold);
-	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("table", {
-		className: shown || inFold ? BoardKit_module_default.tbl : BoardKit_module_default.sr,
+	const drawn = (0, import_react.useContext)(ShownInFold) || shown;
+	const table = /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("table", {
+		className: drawn ? BoardKit_module_default.tbl : void 0,
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("caption", { children: caption }),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tr", { children: head.map((h) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
@@ -19033,6 +19033,10 @@ function BoardTable({ caption, head, children, shown = false }) {
 			}, h)) }) }),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", { children })
 		]
+	});
+	return drawn ? table : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: BoardKit_module_default.sr,
+		children: table
 	});
 }
 /**
