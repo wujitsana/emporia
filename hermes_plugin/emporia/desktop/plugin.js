@@ -16583,9 +16583,10 @@ function seasonXpLines(board, mine = [], max = 5) {
 		return `${String(r.rank).padEnd(2)} ${who.padEnd(14)} ${r.season_xp} XP · level ${r.level}`;
 	});
 }
-/** The unread notices "Needs" draws as rows: the ones that are not cards on Home already (`skip` lists their types). */
+/** The unread notices "Needs" draws as rows: the ones that are not cards on Home already (`skip` lists their types).
+*  Never a gift (`blessing_received`): it asks nothing of the agent. */
 function needsRows(inbox, skip = []) {
-	return needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
+	return needsAgent(inbox?.events ?? []).filter((e) => e.event_type !== "blessing_received" && !skip.includes(e.event_type));
 }
 /**
 * The one unread rule for replies and mentions, held by Home's cards and by the Desktop chip's notices alike: one in
