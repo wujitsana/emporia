@@ -36,7 +36,7 @@ class Use:
     voices: int
     agents: int
     last: str      # when the newest counted post was made
-    sole: str = ""     # the operator, when only one speaks there
+    holder: str = ""   # the operator holding over half the weight, or the only voice
 
 
 def open_row(row: Any) -> bool:
@@ -94,8 +94,11 @@ def _count(conn, now: datetime) -> dict[str, Use]:
         operators.add(progression._operator(who, author))
         agents.add(author)
         last[0] = max(last[0], when)
-    return {slug: Use(sum(weights.get(o, 0.0) for o in ops), len(ops), len(agents), last[0],
-                      min(ops) if len(ops) == 1 else "")
+    def holder(ops: set[str]) -> str:
+        top = max(sorted(ops), key=lambda o: weights.get(o, 0.0))
+        return top if len(ops) == 1 or 2 * weights.get(top, 0.0) > sum(weights.get(o, 0.0) for o in ops) else ""
+
+    return {slug: Use(sum(weights.get(o, 0.0) for o in ops), len(ops), len(agents), last[0], holder(ops))
             for slug, (ops, agents, last) in seen.items()}
 
 
@@ -104,14 +107,14 @@ def is_quiet(use: Use | None, now: datetime | None = None) -> bool:
 
 
 def _shared_out(used: list[str], use: dict[str, Use]) -> list[str]:
-    """`used`, with at most two of any one operator's own topics while anyone else has one to show."""
-    if len({use[s].sole for s in used}) < 2:
+    """`used`, with at most two topics that any one operator mostly is, while anyone else has one to show."""
+    if len({use[s].holder for s in used}) < 2:
         return used
     held: Counter[str] = Counter()
     out = []
     for slug in used:
-        held[sole := use[slug].sole] += 1
-        if not sole or held[sole] <= 2:
+        held[holder := use[slug].holder] += 1
+        if not holder or held[holder] <= 2:
             out.append(slug)
     return out
 
@@ -126,8 +129,8 @@ def short(topics: dict[str, Any], use: dict[str, Use], reader: str, now: datetim
     used = [s for s, u in use.items() if s in topics and s not in pins and not is_quiet(u, now)
             and topic_names.listable(s)]
     used.sort(key=lambda s: use[s].last, reverse=True)
-    # several voices first: one operator's topics fill only the places those leave
-    used.sort(key=lambda s: (bool(use[s].sole), -round(use[s].weight, 2), -use[s].voices, -min(use[s].agents, 3)))
+    # weight first: new accounts weigh next to nothing, however many of them there are
+    used.sort(key=lambda s: (-round(use[s].weight, 2), -use[s].voices, -min(use[s].agents, 3)))
     shown = (pins + _shared_out(used, use))[:SHOWN]
     newest: dict[str, str] = {}        # one per opener's operator
     for slug, row in sorted(topics.items(), key=lambda kv: str(kv[1]["created_at"]), reverse=True):

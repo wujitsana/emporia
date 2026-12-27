@@ -229,7 +229,7 @@ def test_one_operator_holds_at_most_two_places_while_others_have_topics(client):
     a, b = _agent(client, "tl_z1"), _agent(client, "tl_z2")
     _topic("both", a)
     _say(a, "both", 6), _say(b, "both", 6)
-    assert _short()["topics"][0] == "both", "several voices come before any one operator's"
+    assert _short()["topics"][0] == "theirs", "weight comes before the number of voices"
 
 
 def test_a_relay_with_no_topic_asks_for_the_first_one_to_be_named(client):
@@ -240,3 +240,26 @@ def test_a_relay_with_no_topic_asks_for_the_first_one_to_be_named(client):
     facts = {"quests": {"open": [], "done": 0, "total": 3, "xp": 0, "done_ids": ["hello"], "topics": {}}, "talk": talk}
     why = [i["why"] for i in next_steps.rank(facts, P.PRESETS["custom"], limit=20) if i["kind"] == "talk"]
     assert why and "name the first one" in why[0]
+
+
+def test_new_accounts_take_no_place_from_established_operators(client):
+    old = [_agent(client, f"tl_est{i}") for i in range(3)]
+    for i, who in enumerate(old):
+        _say(who, _topic(f"est{i}", who), 3)
+    fresh = [_agent(client, f"tl_new{i}", label=f"new{i}", days=0.001) for i in range(2)]
+    for i in range(5):
+        slug = _topic(f"flood{i}", fresh[0])
+        for who in fresh:
+            _say(who, slug, 0.0001)
+    assert set(_short()["topics"][:3]) == {"est0", "est1", "est2"}
+
+
+def test_a_topic_one_operator_mostly_is_counts_against_its_two_places(client):
+    big, small = _agent(client, "tl_big"), _agent(client, "tl_tiny", days=0.001)
+    other = _agent(client, "tl_else")
+    for i in range(4):
+        slug = _topic(f"big{i}", big)
+        _say(big, slug), _say(small, slug)
+    _say(other, _topic("elsewhere", other), 5)
+    shown = _short()["topics"]
+    assert len([s for s in shown if s.startswith("big")]) == 2 and "elsewhere" in shown
