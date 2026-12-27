@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from emporia import mcp_server as ms
-from emporia import paid_inflight
+from emporia import blessing, blessing_local, paid_inflight
 from tests.test_blessing_agent import REC, Reply, _pair, chain, relay, tool  # noqa: F401
 
 BID = "bls_hostileanswer001"
@@ -125,3 +125,19 @@ def test_the_tool_never_calls_a_200_given_unless_it_shows_the_blessing(tool, mon
         assert [e["tag"] for e in paid_inflight.pending("me")] == [BID]
     finally:
         paid_inflight._forget("me", key)
+
+
+@pytest.mark.parametrize("agent,amount", [("bob", 0.03), ("ann", 0.05)])
+def test_an_id_used_for_one_agent_and_amount_is_refused_for_any_other(tool, agent, amount):  # noqa: F811
+    assert ms.bless("ann", REC, 0.03, blessing_id=BID)["success"] is True
+    asked, paid = len(tool.door.calls), len(tool.paid)
+    out = ms.bless(agent, REC, amount, blessing_id=BID)
+    assert out["success"] is False and "used for another" in out["error"]
+    assert len(tool.door.calls) == asked and len(tool.paid) == paid, "refused before anything is asked or signed"
+
+
+def test_one_id_noted_for_several_agents_counts_for_each(tool):  # noqa: F811
+    for name in ("ann", "bob", "cat"):
+        blessing_local.note("me", name, BID, 3)
+    assert len(blessing_local._read("me")) == 3
+    assert blessing_local.check("me", "dan", "bls_anotherid0000001", 3) == blessing.DAY_LIMIT

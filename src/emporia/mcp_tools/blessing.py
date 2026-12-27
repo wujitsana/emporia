@@ -82,7 +82,7 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
     bid = blessing_id or held or "bls_" + secrets.token_hex(8)
     if why := blessing.id_problem(bid):
         return fail(why)
-    if why := blessing_local.check(aid, agent, bid):
+    if why := blessing_local.check(aid, agent, bid, cents):
         return fail(why, blessing_id=bid)
     body = {"blessing_id": bid, "amount_cents": cents, "record": record, "note": note, "place_kind": kind,
             "place_id": ident}
@@ -99,13 +99,13 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
             sent = True
         if sent or held == bid:
             sent = True
-            blessing_local.note(aid, agent, bid)          # whatever the answer is, it counts (once per id)
+            blessing_local.note(aid, agent, bid, cents)          # whatever the answer is, it counts (once per id)
         d = r.json()
         if r.status_code == 200:
             done = _landed(d, bid, agent, cents)
             if done["success"]:
                 if not d.get("already"):
-                    blessing_local.note(aid, agent, bid)
+                    blessing_local.note(aid, agent, bid, cents)
                 blessing_local.given(aid, agent, bid)
                 paid_inflight.settled(aid, "post", url, bid)
                 return {**done, **_settlement(r, d)}
@@ -121,7 +121,7 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
             return fail(said["error"].replace("Nothing is wrong", "Nothing was paid and nothing is wrong"))
         return fail(f"Relay {r.status_code}", detail=d)
     except paid_inflight.PaymentInFlight as e:
-        blessing_local.note(aid, agent, bid)              # it may have gone through: it counts
+        blessing_local.note(aid, agent, bid, cents)              # it may have gone through: it counts
         return fail(str(e), blessing_id=bid)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         if sent:        # an answer that cannot be read

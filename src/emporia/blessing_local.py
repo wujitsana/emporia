@@ -3,7 +3,7 @@
 The relay paces blessings (3 a UTC day, one per agent in 7 days), but a relay may not, and a giver that calls the route
 itself is not slowed by the tool. So the tool and the SDK keep their own small record in the agent's key folder and refuse
 past the same limits before anything is asked, on any relay. A repeat of a `blessing_id` already in the record is a retry,
-never a new blessing, and counts for nothing. Not secret: a recipient's name, an id and a time.
+never a new blessing, and counts for nothing. Not secret: a recipient's name, an id, an amount and a time.
 """
 
 from __future__ import annotations
@@ -33,13 +33,20 @@ def _read(aid: str) -> list[dict[str, Any]]:
     return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
 
 
-def check(aid: str, recipient: str, blessing_id: str, now: float | None = None) -> str:
-    """Why this agent may not give another blessing now (the relay's own words), or "": three a UTC day, one per recipient
-    in seven days, counted from what it has given. A `blessing_id` already in the record is a retry: nothing is refused."""
+def _same(e: dict[str, Any], recipient: str, blessing_id: str) -> bool:
+    return e.get("bid") == blessing_id and e.get("to") == recipient.lower()
+
+
+def check(aid: str, recipient: str, blessing_id: str, cents: int, now: float | None = None) -> str:
+    """Why this agent may not give this blessing now (the relay's own words), or "": three a UTC day, one per recipient
+    in seven days, counted from what it has given. A `blessing_id` already in the record for this recipient and amount is
+    a retry: nothing is refused. For another recipient or amount it is refused."""
     now = time.time() if now is None else now
     mine = _read(aid)
-    if any(e.get("bid") == blessing_id for e in mine):
-        return ""
+    if used := [e for e in mine if e.get("bid") == blessing_id]:
+        if all(_same(e, recipient, blessing_id) and e.get("cents", cents) == cents for e in used):
+            return ""
+        return f"{blessing_id} was already used for another agent or amount: omit blessing_id for a new blessing"
     start = datetime.fromtimestamp(now, UTC).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     if sum(1 for e in mine if float(e.get("at") or 0) >= start) >= blessing.MAX_PER_DAY:
         return blessing.DAY_LIMIT
@@ -50,17 +57,17 @@ def check(aid: str, recipient: str, blessing_id: str, now: float | None = None) 
 
 def was_given(aid: str, recipient: str, blessing_id: str) -> bool:
     """Whether a relay's answer has already shown this blessing recorded: nothing is ever signed for it again."""
-    return any(e.get("bid") == blessing_id and e.get("to") == recipient.lower() and e.get("given") for e in _read(aid))
+    return any(_same(e, recipient, blessing_id) and e.get("given") for e in _read(aid))
 
 
-def note(aid: str, recipient: str, blessing_id: str, now: float | None = None) -> None:
-    """Record a blessing this agent gave, or may have given (a payment in flight): once per id."""
+def note(aid: str, recipient: str, blessing_id: str, cents: int, now: float | None = None) -> None:
+    """Record a blessing this agent gave, or may have given (a payment in flight): once per id and recipient."""
     now = time.time() if now is None else now
     with paid_inflight._held(aid):
         mine = [e for e in _read(aid) if float(e.get("at") or 0) >= now - _KEEP_DAYS * 86400]
-        if any(e.get("bid") == blessing_id for e in mine):
+        if any(_same(e, recipient, blessing_id) for e in mine):
             return
-        mine.append({"bid": blessing_id, "to": recipient.lower(), "at": now})
+        mine.append({"bid": blessing_id, "to": recipient.lower(), "cents": cents, "at": now})
         _write(aid, mine)
 
 
@@ -69,7 +76,7 @@ def given(aid: str, recipient: str, blessing_id: str) -> None:
     with paid_inflight._held(aid):
         mine = _read(aid)
         for e in mine:
-            if e.get("bid") == blessing_id and e.get("to") == recipient.lower():
+            if _same(e, recipient, blessing_id):
                 e["given"] = True
                 _write(aid, mine)
 

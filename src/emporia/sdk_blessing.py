@@ -56,7 +56,7 @@ class BlessingMixin:
         bid = blessing_id or held or "bls_" + secrets.token_hex(8)
         if why := blessing.id_problem(bid):
             raise ValueError(why)
-        if why := blessing_local.check(self.profile_id, agent, bid):
+        if why := blessing_local.check(self.profile_id, agent, bid, cents):
             raise ValueError(why)
         body = {"blessing_id": bid, "amount_cents": cents, "record": record, "note": note, "place_kind": kind,
                 "place_id": ident}
@@ -73,10 +73,10 @@ class BlessingMixin:
                     payees={agent}, max_cents=cents, gift={"tag": bid, "cents": cents, "check": check})
                 sent = True
             except paid_inflight.PaymentInFlight:
-                blessing_local.note(self.profile_id, agent, bid)       # it may have gone through: it counts
+                blessing_local.note(self.profile_id, agent, bid, cents)       # it may have gone through: it counts
                 raise
         if sent:
-            blessing_local.note(self.profile_id, agent, bid)           # whatever the answer is, it counts (once per id)
+            blessing_local.note(self.profile_id, agent, bid, cents)           # whatever the answer is, it counts (once per id)
             if resp.status_code != 200:
                 raise paid_inflight.PaymentInFlight(blessing.unconfirmed_words(resp.status_code, agent, bid, cents))
         _raise_for_status_or_payment(resp)
@@ -90,7 +90,7 @@ class BlessingMixin:
             raise ValueError("the relay's answer does not show the blessing asked for, so it is not given; nothing was "
                              "signed")
         if not got.get("already"):
-            blessing_local.note(self.profile_id, agent, bid)
+            blessing_local.note(self.profile_id, agent, bid, cents)
         blessing_local.given(self.profile_id, agent, bid)
         paid_inflight.settled(self.profile_id, "post", url, bid)
         return {**got, "blessing_id": bid}
