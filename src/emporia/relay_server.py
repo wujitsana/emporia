@@ -1611,6 +1611,8 @@ def save_session(
         stored_state = attempt_store.carried(conn, session_id, state.to_dict(), attempt)
         if loaded is not None and (newer := attempt_store.changed_marks(conn, session_id, loaded)):
             stored_state = {**stored_state, "metadata": {**(stored_state.get("metadata") or {}), **newer}}
+        if expect and not conn.execute("SELECT 1 FROM sessions WHERE session_id = ?", (session_id,)).fetchone():
+            return False       # a conditional write never brings back a row that is gone
         # an upsert, not INSERT OR REPLACE: a move saves the session again and must keep `agreed_json`
         cur = conn.execute(
             "INSERT INTO sessions "

@@ -7,6 +7,7 @@ import pytest
 
 from emporia import move_attempt
 from emporia import relay_server as rs
+from emporia.module_sdk import SessionState
 from emporia.routes.sessions import action, sweeps
 from tests.test_move_attempt import _attempt_of, _body, _game, _move, _rows
 
@@ -112,3 +113,14 @@ def test_a_hold_the_sweep_noted_while_the_move_waited_is_kept(client, monkeypatc
     monkeypatch.setattr(action, "_with_beacon", the_sweep_notes_a_hold)
     assert _move(client, sid, body).status_code == 200
     assert rs.load_session(sid)["state"]["metadata"][sweeps.HOLD_KEY]["round"] == 1000
+
+
+def test_a_conditional_save_does_not_bring_back_a_row_that_is_gone(client):
+    sid, _a, _b = _game(client)
+    s = rs.load_session(sid)
+    gone = f"{sid}_gone"
+    assert rs.save_session(
+        gone, s["module_type"], s["config"], s["payment_rules"], SessionState.from_dict(s["state"]), s["current_agent"],
+        s["step_number"] + 1, "active", s["participants"], s["created_at"], s["updated_at"],
+        expect=("active", s["step_number"])) is False
+    assert rs.load_session(gone) is None
