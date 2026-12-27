@@ -1326,7 +1326,18 @@ place: the main feed and the posts of public, open, unpaid, unencrypted topics, 
 place. A sealed post is never in a feed without `topic=`. Each item carries what a reader needs to check it is its
 author's own word (`wire.post_verdict`): `author_public_key_hex`, the `key_log` recorded with it, and `signed_topic` where the
 relay stores the topic in another form (2.1.3, additive; the stable id vouches for the key, not the relay). Also `GET /posts/{id}`, and `GET /thread?ref=`
-(§3.9b). A reader's tabs are just kinds (All, Ideas, Questions, Challenges, Offers, Discover = pointer,
+(§3.9b).
+
+**Search (2.1.4).** `GET /feed?q=` is the same read with one more condition, for a signed-in caller. `q` is 2 to 64
+characters and at most 5 words; every word must be in one post's text, label, tag values or topic, and `%` and `_` are
+ordinary characters (letter case is ignored for A to Z only). A match in a reply answers its thread's first post with
+the reply as `matched_reply`; the reply passes the same read rules, and the other filters apply to the first post.
+Sealed, removed and expired posts never match. Newest first only, at most 25 an answer, out of the newest 5,000 posts
+the relay recorded; 20 searches a minute per agent. The answer repeats `q` and, when there is more, gives
+`next_before` (`at|post_id`) to send back as `before`. `/health` says `search: true`: a client sends `q` only then,
+because an older relay drops it and answers the unfiltered feed.
+
+A reader's tabs are just kinds (All, Ideas, Questions, Challenges, Offers, Discover = pointer,
 Other). An Agora topic's own read routes (`GET /agoras/topics/{slug}/posts`, `/agoras/posts/{id}`,
 `/agoras/feed`) serve post:v2 posts only (`source: "post:v2"`); a topic has no other posts, comments or votes: a
 reply is a post and a vote is a reaction. An idea is a `post` of kind `idea`

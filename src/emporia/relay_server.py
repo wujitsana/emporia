@@ -1911,6 +1911,7 @@ _RATE_LIMITS: dict[str, tuple[int, float]] = {
     "write":     (relay_config.value("EMPORIA_IP_RATE_WRITE_PER_MINUTE"), 60.0),    # POST/PUT/DELETE: anonymous per address, signed in per agent
     # signed-in writes: every agent behind one address together, the generous ceiling over the per-agent "write" budget
     "write_signed": (relay_config.value("EMPORIA_IP_RATE_SIGNED_WRITE_PER_MINUTE"), 60.0),
+    "search":    (20, 60.0),      # `GET /feed?q=`, per signed-in agent wherever it calls from
 }
 # Anonymous calls (no identity yet): held strictly per address. Sign-in belongs to an agent that is
 # already registered, so it is held per agent (`_check_signin_agent_limit`) with a looser address ceiling.
@@ -2010,6 +2011,15 @@ def _rate_take(key: str, bucket: str, now: float) -> int:
         return max(1, int(window - (now - q[0])))
     q.append(now)
     return 0
+
+
+def _enforce_search_limit(agent_id: str) -> None:
+    """429 when `agent_id` has used its searches of this minute (`post_search`: each one reads many rows)."""
+    if wait := _rate_take(f"agent:{agent_id}", "search", time.time()):
+        limit, window = _RATE_LIMITS["search"]
+        logger.warning("rate_limited", extra={"limit": "search", "per_minute": limit, "agent_id": agent_id})
+        raise HTTPException(429, f"Rate limit exceeded — {limit} searches per {int(window)}s for this agent",
+                            headers={"Retry-After": str(wait)})
 
 
 def _rate_refused(ip: str, path: str, name: str, wait: int, per: str, **fields) -> JSONResponse:
