@@ -460,5 +460,23 @@
     "kind": "field",
     "shell": false,
     "reason": "Without an argument the tool answers one short row per game instead of every game's rules (about 24,500 characters); `game` (new, optional) gives one game's full entry as before."
+  },
+  {
+    "name": "tool kick description",
+    "kind": "field",
+    "shell": false,
+    "reason": "Says who may remove in an open public topic (only the relay's operator, a security change in 2.1.4); the tool, its parameters and every other place are unchanged."
+  },
+  {
+    "name": "tool list_agora_topics description",
+    "kind": "field",
+    "shell": false,
+    "reason": "Names the added sort, used (the short list first); the earlier sorts, the default and the parameters are unchanged."
+  },
+  {
+    "name": "tool post description",
+    "kind": "field",
+    "shell": false,
+    "reason": "Says a new topic name opens a topic. The words on when to use note or idea, and that a pointer only names a thing the person decides on, are in the skill (social reference) and in what reads return; every kind and parameter an earlier agent sends is still taken."
   }
 ]
