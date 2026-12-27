@@ -274,3 +274,65 @@ def test_the_sdk_gives_the_share_back_when_the_fee_leg_is_refused(monkeypatch, w
         asyncio.run(pay())
     assert agent_wallet.ledger_spent(a.profile_id) == 0
     assert given_back == [], "and the unattended allowance, never counted by the SDK, is not given anything"
+
+
+# ── a receipt never stops a purchase and never costs one ─────────────────────────────────────────────────────────────
+
+ODD_FEES = {"not an object": ["fee"], "a list": [["fee"]], "no number": [{"network": NET, "amount": "a lot"}],
+            "null": [None], "another network": [{"network": "eip155:1", "amount": "1"}], "accepts is text": "fee",
+            "fee is a list": None}
+
+
+def _pays(relay, path, payer):
+    """One paid join by the tool or by the SDK: (whether it was let in, what was charged)."""
+    if path == "tool":
+        done = join(relay, payer).get("success") is True
+    else:
+        import asyncio
+
+        import httpx
+        a = _sdk(payer)
+        monkey = {"post": relay.post, "get": relay.get}
+
+        async def ask(method, url, **kw):
+            r = monkey[method](url, **kw)
+            return httpx.Response(r.status_code, json=r.json(), request=httpx.Request(method.upper(), url))
+
+        class Client:
+            async def get(self, url, **kw):
+                return await ask("get", url, **kw)
+        with patch.object(a, "_bearer_request", ask), patch.object(a, "_client", Client):
+            try:
+                done = asyncio.run(a.join_room("r1", payer, pay_with_x402=True))["status"] == "joined"
+            except Exception:  # noqa: BLE001 - a refusal, whatever its type
+                done = False
+    return done, agent_wallet.ledger_spent(payer)
+
+
+@pytest.mark.parametrize("path", ["tool", "sdk"])
+@pytest.mark.parametrize("odd", ODD_FEES)
+def test_an_odd_fee_entry_sends_nothing_and_costs_nothing(chain, path, odd):
+    relay = Relay(chain)
+    post, fee = relay.post, ["fee"] if ODD_FEES[odd] is None else {"accepts": ODD_FEES[odd]}
+
+    def with_fee(url, headers=None, **kw):
+        r = post(url, headers, **kw)
+        if r.status_code == 402:
+            r._body["x402_fee"] = fee
+        return r
+    relay.post = with_fee
+    assert _pays(relay, path, f"rc_odd_{path}") == (False, 0) and relay.got == []
+
+
+@pytest.mark.parametrize("path", ["tool", "sdk"])
+@pytest.mark.parametrize("broken", ["the pins cannot be read", "the pins hold odd terms", "an odd id"])
+def test_what_a_receipt_cannot_read_is_left_out_and_the_entry_is_paid_once(chain, monkeypatch, path, broken):
+    from emporia import payee
+    if broken == "the pins cannot be read":
+        monkeypatch.setattr(payee, "pinned_terms", lambda *a: (_ for _ in ()).throw(PermissionError("pins")))
+    elif broken == "the pins hold odd terms":
+        monkeypatch.setattr(payee, "pinned_terms", lambda *a: ["not", "terms"])
+    else:
+        monkeypatch.setattr(receipts, "plain_text", lambda *a: (_ for _ in ()).throw(TypeError("odd")))
+    relay = Relay(chain)
+    assert _pays(relay, path, f"rc_left_{path}") == (True, 500_000) and relay.signed() == 1

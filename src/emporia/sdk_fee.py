@@ -9,11 +9,15 @@ from __future__ import annotations
 from typing import Any
 
 
-def asked_in_all(detail: dict | None, requirement: dict) -> int:
-    """What a 402 asks for, both legs, in atomic units: the creator's share and the relay's fee on the same network."""
-    fee = next((r for r in ((detail or {}).get("x402_fee") or {}).get("accepts") or []
-                if r.get("network") == requirement.get("network")), {})
-    return int(requirement.get("amount") or 0) + int(fee.get("amount") or 0)
+def asked_in_all(detail: dict | None, requirement: dict) -> int | None:
+    """What a 402 asks for, both legs, in atomic units: the creator's share and the relay's fee on the same network.
+    None when it cannot be read: `fee_leg` is what refuses such a fee."""
+    try:
+        fee = next((r for r in ((detail or {}).get("x402_fee") or {}).get("accepts") or []
+                    if r.get("network") == requirement.get("network")), {})
+        return int(requirement.get("amount") or 0) + int(fee.get("amount") or 0)
+    except (AttributeError, TypeError, ValueError):
+        return None
 
 
 async def fee_leg(agent: Any, detail: dict | None, requirement: dict,

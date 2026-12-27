@@ -103,7 +103,7 @@ def change(aid: str, edit) -> bool:
         if json.dumps(data, sort_keys=True) != before:
             _save(aid, data)
         return True
-    except (OSError, ValueError, TypeError, AttributeError) as e:
+    except Exception as e:  # noqa: BLE001 - a receipt never stops a purchase, and never costs one
         logger.warning("payment_receipt_not_written", extra={"agent": aid, "error": type(e).__name__})
         return False
 
@@ -112,12 +112,23 @@ def id_of(entry: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps([entry.get("route"), entry.get("ref"), entry.get("at")]).encode()).hexdigest()[:16]
 
 
-def facts(relay_url: str, buys: tuple[str, str], listed_cents: int | None, asked: int, payees: Any = ()) -> dict[str, Any]:
+def facts(relay_url: str, buys: tuple[str, str], listed_cents: int | None, asked: int | None,
+          payees: Any = ()) -> dict[str, Any]:
     """What a payment is for and what it should cost, for the in-flight record (its `receipt`, which older versions
     pass over) and from there the receipt. `buys`: ("room", id), ("topic", slug) or ("blessing", id), the id the agent
-    itself asked for; `listed_cents`: the price its creator signed; `asked`: every leg the relay asks for, atomic."""
+    itself asked for; `listed_cents`: the price its creator signed; `asked`: every leg the relay asks for, atomic. Called once the wallet has signed and charged, so it never raises: what cannot be read is left out."""
+    try:
+        return _facts(relay_url, buys, listed_cents, asked, payees)
+    except Exception as e:  # noqa: BLE001 - a receipt never stops a purchase, and never costs one
+        logger.warning("payment_receipt_facts_unread", extra={"error": type(e).__name__})
+        return {}
+
+
+def _facts(relay_url: str, buys: tuple[str, str], listed_cents: int | None, asked: int | None, payees: Any) -> dict[str, Any]:
     kind, ident = buys
-    out: dict[str, Any] = {"kind": kind, "ident": plain_text(ident, 80), "asked": str(int(asked))}
+    out: dict[str, Any] = {"kind": kind, "ident": plain_text(ident, 80)}
+    if asked is not None:
+        out["asked"] = str(int(asked))
     if listed_cents is not None:
         out["listed"] = str(listed_cents * 10_000)
     if len(payees) == 1:
