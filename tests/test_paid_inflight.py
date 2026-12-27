@@ -97,7 +97,7 @@ def test_after_a_check_shows_membership_nothing_is_paid(wallet_env):  # noqa: F8
     out = _join(relay, "pi_payer2", pay_with_x402=True)          # the relay now answers already_member
     assert out["success"] is True and out["status"] == "already_member"
     assert len(_signatures(relay)) == 1 and relay.paid == 1
-    assert paid_inflight._read("pi_payer2") == {}, "and the record is closed"
+    assert paid_inflight.pending("pi_payer2") == [], "and nothing is in flight"
 
 
 def test_after_the_authorization_ran_out_unsettled_a_payment_is_allowed_again(wallet_env, monkeypatch):  # noqa: F811

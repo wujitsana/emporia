@@ -141,12 +141,41 @@ def _forget(aid: str, key: str) -> None:
             _write(aid, entries)
 
 
+def _over(entry: dict[str, Any], now: float) -> bool:
+    """A payment the relay showed as done (`_proved`) whose authorization has ended: nothing can be collected with it."""
+    return bool(entry.get("shown")) and float(entry.get("expires") or 0) <= now
+
+
+def _proved(aid: str, key: str, tag: str | None = None) -> None:
+    """A proven answer (of `tag`'s record only, when given). "Proven" is the relay's word: it may not have collected,
+    and a signed EVM entry can be collected until its own end. So that record is marked `shown` and kept until then,
+    out of sight (not in flight, blocking no other route): a relay that asks again for the same purchase is handed the
+    same authorization, never a second one. Every other record goes; so does a tagged one, whose id the giver's own
+    record never signs again (`blessing_local`)."""
+    with _held(aid):
+        entries = _read(aid)
+        entry = entries.get(key)
+        if not entry or (tag is not None and str(entry.get("tag") or "") != tag):
+            return
+        if entry.get("evm") and not any(entry.get(k) for k in ("tag", "tempo", "hold", "landed")) \
+                and float(entry.get("expires") or 0) > time.time():
+            entry["shown"] = True
+        else:
+            del entries[key]
+        _write(aid, entries)
+
+
 def _release_words(entry: dict[str, Any]) -> str:
     return ("Your person can see and release it with `emporia wallet pending NAME` and "
             f"`emporia wallet release NAME --route '{entry['route']}'`.")
 
 
 def _words(entry: dict[str, Any], check: str) -> str:
+    if entry.get("shown"):
+        until = time.strftime("%H:%M:%S UTC", time.gmtime(float(entry.get("expires") or 0)))
+        return (f"not paid again: you already signed a payment for {entry['route']} (authorization "
+                f"{entry['ref'] or 'unknown'}) and the relay showed it done. It can be collected until {until}, so until "
+                "then only that same payment is handed to the relay, never a new one: try again after that.")
     if entry.get("svm"):
         return _svm_words(entry, "open", None, check)
     if entry.get("tempo"):
@@ -214,6 +243,15 @@ def guard(aid: str, key: str, check: str, now: float | None = None) -> None:
     (`_guard_evm`), tagged or not: the chain, not the clock, says it did not settle (money audit M3)."""
     now = time.time() if now is None else now
     entry = _read(aid).get(key)
+    if entry and entry.get("shown"):
+        if not _over(entry, now):
+            raise PaymentInFlight(_words(entry, check))
+        with _held(aid):
+            entries = _read(aid)
+            if _over(entries.get(key) or {}, now):
+                del entries[key]
+                _write(aid, entries)
+        return
     if entry and entry.get("svm"):
         _guard_svm(aid, key, entry, check)
         return
@@ -395,8 +433,8 @@ def _evm_words(entry: dict[str, Any], state: str, check: str) -> str:
     release = _release_words(entry)
     if state == "used":
         return (f"in flight: {what} went through on chain, but the route has not shown you in. Nothing more is "
-                f"signed for this route, so you do not pay twice. Check: {check} If it never shows you in, ask the "
-                f"payee. {release}")
+                f"signed for this route, so you do not pay twice. Check: {check} If your paid access has since ended, "
+                f"that is why the route asks again; if it never showed you in, ask the payee. {release}")
     if state == "unknown":
         return (f"in flight, unresolved: {what} may have gone through, and the chain could not be read just now to "
                 f"see whether its authorization was used. It is held, not paid again; calling again later reads the "
@@ -446,7 +484,8 @@ def held_x402(aid: str, key: str, tag: str = "", now: float | None = None) -> di
 
 def pending(aid: str) -> list[dict[str, Any]]:
     """The records an agent has in flight (route, payee, amount, memo or authorization, when), oldest first."""
-    return sorted(_read(aid, strict=False).values(), key=lambda e: float(e.get("at") or 0))
+    held = [e for e in _read(aid, strict=False).values() if not e.get("shown")]      # shown: nothing is in flight
+    return sorted(held, key=lambda e: float(e.get("at") or 0))
 
 
 def release(aid: str, route: str) -> bool:
@@ -496,7 +535,7 @@ def lapse(aid: str, key: str, now: float | None = None) -> str:
     now = time.time() if now is None else now
     entry = _read(aid, strict=False).get(key) or {}
     over = entry.get("svm") or (entry.get("evm") and float(entry.get("expires") or 0) <= now)
-    if not over or entry.get("tempo") or entry.get("hold"):
+    if not over or entry.get("tempo") or entry.get("hold") or entry.get("shown"):
         return ""
     with contextlib.suppress(PaymentInFlight):
         guard(aid, key, "", now)
@@ -522,16 +561,10 @@ def _ends(entry: dict[str, Any]) -> str:
 
 def answered_free(aid: str, method: str, url: Any, resp: Any, proves: Proof | None = None, tag: str = "") -> None:
     """The route answered without asking for money. When its body shows the purchase (`proven`), whatever was in
-    flight for it has landed: the record goes (a tagged one only for its own `tag`). Called wherever an unpaid
-    request is answered."""
+    flight for it has landed (`_proved`; only for its own `tag`). Called wherever an unpaid request is answered."""
     if not proven(resp, proves):
         return
-    key = route_key(method, url)
-    with _held(aid):
-        entries = _read(aid)
-        if key in entries and str(entries[key].get("tag") or "") == tag:
-            del entries[key]
-            _write(aid, entries)
+    _proved(aid, route_key(method, url), tag)
 
 
 def keep_credential(aid: str, key: str, credential: str) -> None:
@@ -564,6 +597,8 @@ def held_credential(aid: str, key: str) -> str:
 def held_terms(aid: str, key: str) -> tuple[str, int]:
     """(the tag, its cents) of the record held for `key`: what the held payment was for, so a retry can only be that."""
     entry = _read(aid).get(key) or {}
+    if entry.get("shown"):
+        return "", 0
     try:
         return str(entry.get("tag") or ""), int(entry.get("tag_cents") or 0)
     except (TypeError, ValueError):
@@ -598,8 +633,8 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
         # A Solana or EVM record is never pruned here: only `_guard_svm` and `_guard_evm` remove one, on the chain's
         # word; nor is a tagged one. Nor one that holds a Tempo transfer (the money was sent), or is held for its person.
         entries = {k: v for k, v in _read(aid).items()
-                   if v.get("svm") or v.get("evm") or v.get("tag") or v.get("tempo") or v.get("hold")
-                   or float(v.get("expires") or 0) > now}
+                   if not _over(v, now) and (v.get("svm") or v.get("evm") or v.get("tag") or v.get("tempo")
+                                             or v.get("hold") or float(v.get("expires") or 0) > now)}
         held = entries.get(key)
         if held and (float(held.get("expires") or 0) > now or held.get("tempo") or held.get("hold")
                      or held.get("evm") or held.get("tag") != entry.get("tag")):
@@ -729,7 +764,7 @@ class sending:
         entry = _read(self.aid).get(self.key) or {}
         if resp.status_code == 200:
             if proven(resp, self.proves):
-                _forget(self.aid, self.key)
+                _proved(self.aid, self.key)
             elif self.proves is not None:
                 raise PaymentInFlight(f"{self._words()} (The relay answered 200 with a body that does not show it.)")
             return
@@ -741,8 +776,15 @@ class sending:
     def handed_in(self, resp: Any) -> None:
         """After a payment held for the route was handed to the relay again (a Tempo transfer, an EVM authorization):
         anything but a 200 leaves it in flight, and says so (PaymentInFlight). Nothing new was paid."""
-        if resp.status_code != 200:
-            raise PaymentInFlight(f"{self._words()} (The relay answered {resp.status_code} to it just now.)")
+        if resp.status_code == 200:
+            return
+        entry = _read(self.aid, strict=False).get(self.key) or {}
+        if entry.get("shown") and _evm_verdict(entry) == "used":        # collected: it can never be collected again
+            _forget(self.aid, self.key)
+            raise PaymentInFlight(f"not paid: the relay answered {resp.status_code} to the payment already made for "
+                                  f"{self.key}, which the chain shows collected. Nothing is held now: call again to pay "
+                                  "for a new entry.")
+        raise PaymentInFlight(f"{self._words()} (The relay answered {resp.status_code} to it just now.)")
 
     def _words(self) -> str:
         entry = _read(self.aid, strict=False).get(self.key) or {"route": self.key, "payee": "", "amount": "?", "ref": "",

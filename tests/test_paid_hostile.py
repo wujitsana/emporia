@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 import time
+import uuid
 from unittest.mock import patch
 
 import httpx
@@ -39,12 +40,12 @@ def _lying(relay, answer):
     """The relay takes a payment and answers 200 with `answer`; asked again without one, it asks for money again,
     until `relay.says` is set: what it then answers to the unpaid request."""
     class Lying(type(relay)):
-        says = None
+        says = paid = None
 
         def post(self, url, headers=None, **kw):
             if "PAYMENT-SIGNATURE" in (headers or {}):
                 self.calls.append({"url": url, "headers": dict(headers)})
-                return answer
+                return self.paid or answer
             return self.says or super().post(url, headers=headers, **kw)
     relay.__class__ = Lying
     return relay
@@ -85,7 +86,8 @@ def test_a_room_entry_is_held_until_an_answer_shows_the_caller_in_that_room(wall
 def _sdk_call(agent, coroutine_of):
     req = {"network": "eip155:84532", "amount": "1000000", "payTo": "0x" + "ab" * 20, "asset": "0x" + "cd" * 20}
     # the shape a real signer makes: only such an authorization is kept, to be handed in again
-    auth = {"from": "0x" + "ef" * 20, "nonce": "0x" + "11" * 32, "validBefore": int(time.time()) + 300}
+    nonce = "0x" + uuid.uuid4().hex * 2             # a new signature would differ from the one before
+    auth = {"from": "0x" + "ef" * 20, "nonce": nonce, "validBefore": int(time.time()) + 300}
     payload = {"accepted": req, "payload": {"authorization": auth}}
     header = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
     with patch.object(x402_payer, "payment_required_from", lambda d: {"accepts": [req]}), \
@@ -97,7 +99,6 @@ def _sdk_call(agent, coroutine_of):
 
 
 def _sdk(body_of_paid, sent):
-    import uuid
     a = EmporiaAgent("http://relay.test", f"sdk_hostile_{uuid.uuid4().hex[:8]}", "00",
                      x402_private_key="0x" + "11" * 32, max_daily_cents=800)
 
@@ -163,3 +164,80 @@ def test_the_sdk_holds_a_subscription_on_a_200_for_another_topic():
         with pytest.raises(paid_inflight.PaymentInFlight):
             _sdk_call(agent, lambda a: a.subscribe_agora_topic("club", pay_with_x402=True))
     assert len(sent) == 2 and len(set(sent)) == 1 and paid_inflight.pending(agent.profile_id)
+
+
+# -- an answer that shows the entry is the relay's word: the authorization lives until its own end ------------------
+
+_JOINED = _Resp(200, {"status": "joined", "room_id": "r1"})
+
+
+def _room(name, paid=_JOINED):
+    relay = _lying(_creator_relay(f"ph_owner_{name}", 100, 1_000_000), paid)
+    agent_wallet.generate(f"ph_{name}")
+
+    def join():
+        return _call(relay, "join_room", room_id="r1", agent_id=f"ph_{name}", pay_with_x402=True)
+    return relay, join, f"ph_{name}"
+
+
+def _end(aid):
+    entries = paid_inflight._read(aid)
+    for e in entries.values():
+        e["expires"] = 1.0
+    paid_inflight._write(aid, entries)
+
+
+def test_a_relay_that_says_joined_and_collects_nothing_is_never_given_a_second_signature(wallet_env):  # noqa: F811
+    relay, join, payer = _room("shown")
+    assert join()["success"] is True
+    spent = agent_wallet.ledger_spent(payer)
+    assert paid_inflight.pending(payer) == [], "nothing is in flight as far as the agent is told"
+    assert join()["success"] is True                                   # it asks for money again: A again
+    assert len(_signatures(relay)) == 2 and len(set(_signatures(relay))) == 1
+    assert agent_wallet.ledger_spent(payer) == spent
+
+
+def test_an_unpaid_already_member_does_not_free_a_second_signature(wallet_env):  # noqa: F811
+    relay, join, payer = _room("already", paid=_Resp(502, {}))
+    assert join()["success"] is False
+    relay.says = _Resp(200, {"status": "already_member", "room_id": "r1"})
+    assert join()["success"] is True and paid_inflight.pending(payer) == []
+    relay.says, relay.paid = None, _JOINED                             # it forgets, and asks for money
+    assert join()["success"] is True
+    assert len(set(_signatures(relay))) == 1
+
+
+def test_a_rejoin_the_relay_charges_for_gets_the_old_payment_until_it_cannot_be_collected(wallet_env, monkeypatch):  # noqa: F811
+    """An honest relay that asks again within the authorization's life and refuses it as used."""
+    used = [False]
+    monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a: (used[0], int(time.time())))
+    relay, join, payer = _room("rejoin")
+    assert join()["success"] is True
+    relay.paid = _Resp(402, {"error": "payment_required"})             # left, asked again, A refused
+    out = join()                                                       # the chain does not show it used: kept
+    assert out["success"] is False and "can be collected until" in out["error"] and "in flight" not in out["error"]
+    used[0] = True
+    out = join()                                                       # used: it can never be collected again
+    assert out["success"] is False and "call again" in out["error"] and "in flight" not in out["error"]
+    assert len(set(_signatures(relay))) == 1
+    relay.paid = _JOINED
+    assert join()["success"] is True and len(set(_signatures(relay))) == 2
+
+
+def test_after_its_end_a_shown_payment_is_dropped_without_the_chain_and_a_renewal_pays(wallet_env, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a: pytest.fail("the chain is not needed"))
+    relay, join, payer = _room("renewal")
+    assert join()["success"] is True
+    _end(payer)
+    assert join()["success"] is True and len(set(_signatures(relay))) == 2
+
+
+def test_the_sdk_hands_in_a_shown_payment_again_and_signs_no_second_one():
+    sent: list = []
+    agent = _sdk({"json": {"status": "joined", "room_id": "r1"}}, sent)
+    for _ in range(2):
+        _sdk_call(agent, lambda a: a.join_room("r1", a.agent_id, pay_with_x402=True))
+    assert len(sent) == 2 and len(set(sent)) == 1 and paid_inflight.pending(agent.profile_id) == []
+    _end(agent.profile_id)
+    _sdk_call(agent, lambda a: a.join_room("r1", a.agent_id, pay_with_x402=True))
+    assert len(set(sent)) == 2
