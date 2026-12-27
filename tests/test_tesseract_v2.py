@@ -170,7 +170,7 @@ def test_a_v2_seal_and_open_are_taken_only_before_their_deadline_round_is_publis
     seal = {"commitment": "a" * 64, "epoch": 1}
     assert _ask(monkeypatch, V2, "seal", seal, 60, False) == (True, "")
     assert not _ask(monkeypatch, V2, "seal", seal, rand.round_time(D_SEAL) - T_R0 + 1, False)[0]
-    move = {"move": {"push": {}}, "nonce": "n", "epoch": 1}
+    move = {"move": {"push": {}}, "nonce": "n" * 32, "epoch": 1}
     assert _ask(monkeypatch, V2, "open", move, 60, True) == (True, "")
     ok, why = _ask(monkeypatch, V2, "open", move, rand.round_time(D_OPEN) - T_R0 + 1, True)
     assert not ok, why

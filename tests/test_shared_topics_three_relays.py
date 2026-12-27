@@ -108,12 +108,12 @@ def test_a_reply_crosses_and_every_relay_agrees(three):
     assert _count(tmp, pa, "SELECT COUNT(*) FROM posts WHERE federated_from IS NULL AND author_id LIKE 'bob%'") == 0
     assert _count(tmp, pa, "SELECT COUNT(*) FROM authorized_agents WHERE agent_id LIKE 'bob%'") == 0
 
-    # C3: a topic the relay made has no agent owner; its operator hands it to alice (a direct write, as an operator
-    # would with the relay's own tools), and alice, the topic's owner, removes bob's reply on A: gone on A, gone on B after a sync, markers on both
+    # C3: an open public topic has no agent in charge, not even its opener; the operator makes alice its moderator (a
+    # direct write, as an operator would with the relay's own tools), and alice removes bob's reply on A: gone on A, gone on B after a sync, markers on both
     with sqlite3.connect(tmp / f"r{pa}" / "r.sqlite3") as conn:
         conn.execute("UPDATE agora_topics SET creator_id = 'alice' WHERE slug = 'town'")
         conn.execute("INSERT OR REPLACE INTO agora_members (topic_id, agent_id, role, joined_at) "
-                     "SELECT topic_id, 'alice', 'owner', created_at FROM agora_topics WHERE slug = 'town'")
+                     "SELECT topic_id, 'alice', 'moderator', created_at FROM agora_topics WHERE slug = 'town'")
     # (a moderator's removal is the person's: an untracked turn would count as unattended)
     gone = _as(tmp, "alice", a, "import os; os.environ['EMPORIA_UNTRACKED_TURNS'] = 'person'\n"
                                 f"r = m.delete_item('post', {reply['post_id']!r})")

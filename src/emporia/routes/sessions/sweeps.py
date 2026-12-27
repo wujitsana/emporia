@@ -134,6 +134,7 @@ async def _end_on_time(module, s: dict) -> str:
     round lands (`clocks._end_when_read`, started with its clock timer); for every game the sweep is the lazy twin,
     and the only look for a game with no clock timer."""
     try:
+        from emporia.routes.sessions.owed import owes_line      # here: loaded first, it would change the routes' order
         if owes_line(s["session_id"]):      # the waiting seat's moves are refused meanwhile: no clock ends the table
             return GOES_ON
         state = SessionState.from_dict(s["state"])
@@ -416,6 +417,7 @@ async def sweep_idle_sessions(limit: int = 200) -> dict[str, int]:
     before = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
     capped = (datetime.now(UTC) - timedelta(seconds=rand_game.BEACON_GIVE_UP_S)).isoformat()
     for s in _every_idle(before, limit):
+        from emporia.routes.sessions.owed import owes_line
         if owes_line(s["session_id"]):
             continue
         if _due_pending(s) and str(s.get("updated_at") or "") > capped:
@@ -454,6 +456,5 @@ async def _end_unoffered_games(limit: int) -> int:
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.routes.sessions.clocks import _CLOCK_WATCH, _ROUND_WATCH, _announce_clock_phase, _watch_clock, _watch_round, _watch_table
 from emporia.routes.sessions.constants import SERVICE_MODULE
-from emporia.routes.sessions.owed import owes_line
 from emporia.routes.sessions.finish import _abandon, _finish_session, _store_clock_end
 from emporia.routes.sessions.rand_commits import _with_beacon, sweep_unconfirmed

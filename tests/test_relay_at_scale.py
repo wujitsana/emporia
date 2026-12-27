@@ -169,7 +169,8 @@ def test_everything_is_read_again_once_an_hour_whatever_the_keys_say(client, mon
 STATE_ONLY_WRITERS = {"attempt_store.py": 1, "relay_server.py": 1, "routes/sessions/create.py": 1,
                       "routes/sessions/finish.py": 2, "routes/sessions/invites.py": 1, "routes/sessions/lifecycle.py": 1,
                       "routes/sessions/rand_commits.py": 2, "routes/sessions/sweeps.py": 2,
-                      "routes/sessions/lapses.py": 1, "routes/sessions/round_proofs.py": 1}
+                      "routes/sessions/lapses.py": 1, "routes/sessions/owed.py": 1,
+                      "routes/sessions/round_proofs.py": 1}
 
 
 def test_every_write_that_leaves_updated_at_is_one_the_standing_cache_knows():

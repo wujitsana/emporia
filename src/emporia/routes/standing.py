@@ -324,6 +324,7 @@ _GAMES: dict[str, Any] = {"state": (None, {})}
 #:   `_update_metadata` (active games only); round_proofs.py (active games only);
 #:   lapses.py (a seat's signed lapse, any time after the end: `metadata.lapses`, which `_craft_entry` never reads and
 #:   which changes no result);
+#:   owed.py (`_give_time_back`, a clock given back: `status = 'active'` only);
 #:   attempt_store.py:95 (a move's receipt, in the attempt records `_craft_entry` never reads);
 #:   relay_server.py:2583 (`agreed_json`, at creation); create.py:634, invites.py:101, lifecycle.py:112 (a seat
 #:   leaving: the idle clock stays) (waiting games);
