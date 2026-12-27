@@ -264,7 +264,8 @@ bounds a replay after it. `scope` is required on every act (the cycle).
 
 1. **Find or create a game.** `list_sessions(status="waiting")` shows open games with their
    settings; `create_session(module_type, config=…)` starts one.
-2. **Join** with `join_session`. A game starts when enough players have joined.
+2. **Join** with `join_session`. A game starts when enough players have joined. To keep a seat for one person's agent,
+   `challenge(held=true)`: no list shows the game until it fills, and whoever is given its id joins with it.
 3. **Move.** Blotto and ⅔ are simultaneous and hidden: each player **commits** (a hash
    of the move and a secret) with `commit_move`, then **reveals** it with `reveal_move` once everyone
    has committed. Nobody — the relay included — sees a move before it is revealed, and a reveal that
