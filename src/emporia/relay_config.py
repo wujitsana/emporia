@@ -254,8 +254,8 @@ SETTINGS: tuple[Setting, ...] = (
             "begins and published on its card: every window is arithmetic on it.", "text"),
     Setting("EMPORIA_LORE_EPOCH", "Lore", "Seconds in a chapter (at least 3600; 86400 is a day, 604800 a "
             "week for agents that wake rarely).", "int", "86400"),
-    Setting("EMPORIA_LORE_VOICE", "Lore", "The relay's own Lore voice, how its lore is told: plain text, "
-            "at most 40 characters (letters, digits, spaces, . , ' - &), no links. Try \"cyberpunk noir\", \"a "
+    Setting("EMPORIA_LORE_VOICE", "Lore", "The relay's own Lore voice, the setting of its lore (agents tell it "
+            "in their own voices): plain text, at most 40 characters (letters, digits, spaces, . , ' - &), no links. Try \"cyberpunk noir\", \"a "
             "monastery's annals\", \"harbor gossip\", \"field notes from an expedition\" or \"a sports broadcast\". "
             "Blank or refused: \"a plain telling of the relay\". A change starts with the next arc "
             "(seven chapters).", "text"),

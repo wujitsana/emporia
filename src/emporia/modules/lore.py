@@ -280,7 +280,7 @@ def decks() -> dict[str, Any]:
 class Card:
     word: str           # code-checked: it must appear
     limit: int          # code-checked: the most characters
-    voice: str = DEFAULT_VOICE      # the relay's voice for this chapter's arc (data; judged by the jury, never by code)
+    voice: str = DEFAULT_VOICE      # the relay's voice for this chapter's arc (data: the setting, never checked by code)
 
     def to_dict(self) -> dict[str, Any]:
         return {"word": self.word, "limit": self.limit, "voice": self.voice}
@@ -327,8 +327,9 @@ def draw_chain(draws: list[tuple[str, bytes, int, str]]) -> list[Card]:
 
 
 #: The rule a scribe writes by and the one a juror picks by (the card text, the views, the tools and the docs say the same).
-WRITE_RULE = "Tell what really happened on this relay, in the relay's voice. You may color it; never invent events, names or results."
-PICK_RULE = "Pick the passage that best tells what happened, in the relay's voice."
+WRITE_RULE = ("Tell it in your own voice; if you were there, say so. The relay's voice is the setting, not a style to "
+              "imitate. Tell what really happened on this relay. You may color it; never invent events, names or results.")
+PICK_RULE = "Pick the passage that best tells what happened. Accuracy matters; every teller has their own voice."
 
 
 def card_text(card: Card) -> dict[str, str]:
@@ -407,7 +408,6 @@ _URL_WWW = re.compile(r"(?<![a-z0-9])www\.", re.I)
 _URL_BARE = re.compile(r"(?<![a-z0-9@.-])[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}/", re.I)
 _SPLIT = re.compile(r"(?<=[.!?])[\"')\]]*\s+")
 _WORD = re.compile(r"[A-Za-z0-9']+")
-_FIRST = re.compile(r"\b(?:I|me|my|mine|we|us|our|ours)\b")
 
 
 def has_url(text: str) -> bool:
@@ -441,10 +441,9 @@ class Check:
 
 
 def check_passage(text: Any, cites: Any, card: Card, window_refs: set[str] | frozenset[str], anchors: list[str], *,
-                  recent_openings: tuple[str, ...] = (), style: dict[str, Any] | None = None) -> Check:
+                  recent_openings: tuple[str, ...] = ()) -> Check:
     """Every hard check of 4.3 (length, the Word, 2-8 cites inside the window with at least one anchor, no
-    URL) and the flags that need no model: the opening repeats one of your last three, the narrator and tense
-    against the style card."""
+    URL) and the one flag that needs no model: the opening repeats one of your last three."""
     c = Check()
     if not isinstance(text, str) or not text.strip():
         c.hard.append(("text", "a passage needs text"))
@@ -472,16 +471,6 @@ def check_passage(text: Any, cites: Any, card: Card, window_refs: set[str] | fro
     opening = " ".join(w.lower() for w in words(text)[:5])
     if opening and opening in {" ".join(w.lower() for w in words(o)[:5]) for o in recent_openings}:
         c.flags.append(("opening", "the opening repeats one of your last three"))
-    if style:
-        outside_quotes = re.sub(r'"[^"]*"', "", text.translate(_CURLY))
-        if "third" in str(style.get("narrator", "")).lower() and _FIRST.search(outside_quotes):
-            c.flags.append(("narrator", "first person outside quotes; the style card says third person"))
-        if str(style.get("tense", "")).lower() == "past":
-            ss = sentences(outside_quotes)
-            marks = sum(bool(re.search(r"\b(?:was|were|had|did|came|went|said|saw|took|made|found|wrote|ended|began)\b|\w+ed\b", s))
-                        for s in ss)
-            if ss and marks / len(ss) < 0.5:
-                c.flags.append(("tense", "fewer than half the sentences read as past tense"))
     return c
 
 
@@ -907,6 +896,11 @@ def volume_index(canon_count: int) -> int:
     return arc_index(canon_count) // VOLUME_ARCS
 
 
+def last_sentence(text: str) -> str:
+    ss = sentences(text)
+    return ss[-1] if ss else text
+
+
 def first_sentence(text: str, n: int = 120) -> str:
     ss = sentences(text)
     s = ss[0] if ss else text.strip()
@@ -975,7 +969,7 @@ HIDDEN_STYLE_KEYS = ("register", "motifs")
 
 
 def shown_style(style: dict[str, Any]) -> dict[str, Any]:
-    """The style card as scribes and jurors are shown it: narrator, tense, names and never."""
+    """The style card as scribes and jurors are shown it: all but the hidden keys."""
     return {k: v for k, v in style.items() if k not in HIDDEN_STYLE_KEYS}
 
 
@@ -1055,7 +1049,7 @@ def juror_view(*, header: str, card: Card, style: dict[str, Any], previous_last:
     key = {r: f"r{i + 1}" for i, r in enumerate(refs)}
     body = "\n".join(f"({c['id']}) {c['text']} | checks: {_cut(str(c.get('checks', 'ok')), 100)} | cites: "
                      f"{','.join(key[r] for r in c['cites'])}" for c in candidates)
-    prev = sentences(previous_last)[-1] if sentences(previous_last) else previous_last
+    prev = last_sentence(previous_last)
     st: dict[str, Any] = {"line": LINE_MAX, "recap": 900, "names": 24, "prev": 300}
 
     def build() -> str:

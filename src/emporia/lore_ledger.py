@@ -270,7 +270,10 @@ def slots(ledger: dict[str, Any], now: float) -> list[dict[str, Any]]:
         if numbering["root"] == C.PROLOGUE:
             numbering["root"] = ledger["prologue"] or C.PROLOGUE
         cid = str(numbering["n"]) if mode == "live" else f"pp-{numbering['n']}"
-        source_events = window if window is not None else ledger["events"]
+        # a practice game is in no window that was not snapshotted with it, and never carries into a live chapter
+        source_events = window if window is not None else [e for e in ledger["events"] if not e.get("practice_game")]
+        if mode == "live":
+            carry = [e for e in carry if not e.get("practice_game")]
         evs = [_respect_removal(e, removed) for e in source_events
                if prev_call <= e["at"] < call_ts and (mode == "practice" or not e.get("loose"))]
         rules = _rules_of(window)
