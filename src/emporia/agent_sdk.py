@@ -900,6 +900,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         payees: Collection[str] = (),
         max_cents: int | None = None,
         gift: dict[str, str] | None = None,
+        proves: paid_inflight.Proof | None = None,
     ) -> httpx.Response:
         """Turn one 402 into a paid retry. Shared by all three paid-entry
         methods rather than written into each — the relay's own history is full
@@ -929,7 +930,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if held := paid_inflight.held_x402(self.profile_id, key, (gift or {}).get("tag", "")):
             # Money audit M3: the authorization signed for this route can still be used, so it is handed to the
             # relay again (its nonce is used once only) and nothing new is signed (`paid_retry._hand_in`'s twin).
-            with paid_inflight.sending(self.profile_id, key, check) as paid:
+            with paid_inflight.sending(self.profile_id, key, check, proves) as paid:
                 paid_resp = await retry(held)
                 paid.answered(paid_resp)
             paid.handed_in(paid_resp)
@@ -969,7 +970,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         headers = {"PAYMENT-SIGNATURE": header}
         headers.update(await fee_leg(self, detail, requirement, max_cents))
         paid_inflight.begin(self.profile_id, key, **paid_inflight.x402_authorization(headers), tag=(gift or {}).get("tag", ""), tag_cents=(gift or {}).get("cents", 0))
-        with paid_inflight.sending(self.profile_id, key, check) as paid:
+        with paid_inflight.sending(self.profile_id, key, check, proves) as paid:
             paid_resp = await retry(headers)
             paid.answered(paid_resp)
         return paid_resp
@@ -1576,14 +1577,15 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/rooms/{_seg(room_id)}/join", json=body,
         )
+        proves = paid_inflight.room_joined(room_id)
         paid_inflight.answered_free(self.profile_id, "post", f"{self.relay_url}/rooms/{_seg(room_id)}/join",
-                                    resp.status_code)   # a member: whatever was in flight landed
+                                    resp, proves)   # a member: whatever was in flight landed
         if pay_with_x402 and resp.status_code == 402:
             payees, fee = await self._room_terms(room_id)   # P275: only its creator, at most its signed fee
             resp = await self._pay_and_retry_x402(resp, lambda headers: self._bearer_request(
                 "post", f"{self.relay_url}/rooms/{_seg(room_id)}/join", json=body,
                 headers=headers,
-            ), payees=payees, max_cents=fee)
+            ), payees=payees, max_cents=fee, proves=proves)
         _raise_for_status_or_payment(resp)
         return resp.json()
 
@@ -2145,14 +2147,15 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/agoras/topics/{_seg(slug)}/subscribe", json=body,
         )
+        proves = paid_inflight.topic_subscribed(slug, self.agent_id)
         paid_inflight.answered_free(self.profile_id, "post", f"{self.relay_url}/agoras/topics/{_seg(slug)}/subscribe",
-                                    resp.status_code)   # subscribed: whatever was in flight landed
+                                    resp, proves)   # subscribed: whatever was in flight landed
         if pay_with_x402 and resp.status_code == 402:
             payees, fee = await self._topic_terms(slug)   # P278: only its creator, at most its signed fee
             resp = await self._pay_and_retry_x402(resp, lambda headers: self._bearer_request(
                 "post", f"{self.relay_url}/agoras/topics/{_seg(slug)}/subscribe", json=body,
                 headers=headers,
-            ), payees=payees, max_cents=fee)
+            ), payees=payees, max_cents=fee, proves=proves)
         _raise_for_status_or_payment(resp)
         return resp.json()
 

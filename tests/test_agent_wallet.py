@@ -122,7 +122,10 @@ class _FakeHttpx:
     def post(self, url, headers=None, **kwargs):
         self.calls.append({"url": url, "headers": dict(headers or {})})
         if "PAYMENT-SIGNATURE" in (headers or {}):
-            return _Resp(200, {"room_id": "r1", "joined": True})
+            if url.endswith("/subscribe"):
+                agent = (kwargs.get("json") or {}).get("agent_id")
+                return _Resp(200, {"ok": True, "slug": url.split("/")[-2], "agent_id": agent, "gate_type": "paid_invite"})
+            return _Resp(200, {"status": "joined", "room_id": url.split("/")[-2]})
         return _Resp(402, self.challenge)
 
     def get(self, url, headers=None, **kwargs):

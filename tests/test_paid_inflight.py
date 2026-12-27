@@ -19,6 +19,7 @@ from tests.test_agent_wallet import _Resp, wallet_env  # noqa: F401  (fixture)
 from tests.test_payee_binding import _creator_relay
 
 URL = "http://relay/rooms/r1/join"
+_IN = _Resp(200, {"status": "joined", "room_id": "r1"})          # what a relay answers to a join
 
 
 @pytest.fixture(autouse=True)
@@ -37,7 +38,7 @@ class _SettlesThenTimesOut:
     def post(self, url, headers=None, **kwargs):
         headers = headers or {}
         if self.member and not ({"PAYMENT-SIGNATURE", "PAYMENT-TEMPO"} & set(headers)):
-            return _Resp(200, {"status": "already_member"})
+            return _Resp(200, {"status": "already_member", "room_id": "r1"})
         if {"PAYMENT-SIGNATURE", "PAYMENT-TEMPO"} & set(headers):
             self.paid += 1
             self.member = True
@@ -96,7 +97,7 @@ def test_after_a_check_shows_membership_nothing_is_paid(wallet_env):  # noqa: F8
     out = _join(relay, "pi_payer2", pay_with_x402=True)          # the relay now answers already_member
     assert out["success"] is True and out["status"] == "already_member"
     assert len(_signatures(relay)) == 1 and relay.paid == 1
-    assert paid_inflight._read("pi_payer2") == {}, "and the record is closed"
+    assert paid_inflight.pending("pi_payer2") == [], "and nothing is in flight"
 
 
 def test_after_the_authorization_ran_out_unsettled_a_payment_is_allowed_again(wallet_env, monkeypatch):  # noqa: F811
@@ -214,7 +215,7 @@ def _tempo_retry(answer, transfers, aid="pi_tempo", check=""):
     with patch.object(mcp_server, "_check_payee_pinned", lambda *a, **k: None), \
          patch.object(agent_wallet, "pay_tempo", pay), patch.object(mcp_server, "_bearer_request", request):
         return mcp_server._tempo_paid_retry(_Resp(402, {"tempo": _OFFER}), aid, "post", URL, max_cents=100,
-                                            check=check)
+                                            check=check, proves=paid_inflight.room_joined("r1"))
 
 
 def _timeout(headers):
@@ -234,9 +235,9 @@ def test_a_tempo_repeat_pays_nothing_once_a_check_shows_membership_and_a_later_p
     transfers: list = []
     with pytest.raises(paid_inflight.PaymentInFlight):
         _tempo_retry(_timeout, transfers)
-    paid_inflight.answered_free("pi_tempo", "post", URL, 200)       # the check: the route answers already_member
+    paid_inflight.answered_free("pi_tempo", "post", URL, _IN, paid_inflight.room_joined("r1"))       # the check: the route answers already_member
     assert paid_inflight._read("pi_tempo") == {}
-    assert _tempo_retry(lambda h: _Resp(200, {}), transfers).status_code == 200
+    assert _tempo_retry(lambda h: _IN, transfers).status_code == 200
     assert len(transfers) == 2, "this is a new purchase, not a repeat of the lost one"
 
 
@@ -256,7 +257,7 @@ def test_a_tempo_transfer_whose_answer_was_lost_is_handed_in_again_however_late_
         _tempo_retry(_timeout, transfers, aid="pi_late")
     _run_out("pi_late")
     handed: list = []
-    got = _tempo_retry(lambda h: handed.append(h) or _Resp(200, {}), transfers, aid="pi_late")
+    got = _tempo_retry(lambda h: handed.append(h) or _IN, transfers, aid="pi_late")
     assert got.status_code == 200 and len(transfers) == 1, "one transfer, however often the call is repeated"
     assert handed == [{"PAYMENT-TEMPO": "header"}], "the transfer already made is what the relay is handed"
     assert paid_inflight._read("pi_late") == {}
@@ -276,7 +277,7 @@ def test_a_relay_that_does_not_take_a_tempo_transfer_yet_is_in_flight_and_the_sa
     _run_out(aid)
     with pytest.raises(paid_inflight.PaymentInFlight):
         _tempo_retry(lambda h: _Resp(status, {}), transfers, aid=aid)
-    assert _tempo_retry(lambda h: _Resp(200, {}), transfers, aid=aid).status_code == 200
+    assert _tempo_retry(lambda h: _IN, transfers, aid=aid).status_code == 200
     assert len(transfers) == 1 and paid_inflight._read(aid) == {}
 
 
@@ -319,7 +320,7 @@ def test_a_transfer_broadcast_and_not_mined_in_time_names_itself_and_is_the_one_
     _run_out("pi_unmined")
     transfers: list = []
     handed: list = []
-    got = _tempo_retry(lambda h: handed.append(h) or _Resp(200, {}), transfers, aid="pi_unmined")
+    got = _tempo_retry(lambda h: handed.append(h) or _IN, transfers, aid="pi_unmined")
     assert got.status_code == 200 and transfers == [] and handed == [{"PAYMENT-TEMPO": credential}]
 
 
@@ -353,7 +354,7 @@ def test_a_broadcast_whose_answer_is_lost_still_names_its_transfer_and_is_never_
     _run_out("pi_lost_send")
     transfers: list = []
     handed: list = []
-    got = _tempo_retry(lambda h: handed.append(h) or _Resp(200, {}), transfers, aid="pi_lost_send")
+    got = _tempo_retry(lambda h: handed.append(h) or _IN, transfers, aid="pi_lost_send")
     assert got.status_code == 200 and transfers == [] and handed == [{"PAYMENT-TEMPO": credential}]
 
 
@@ -458,14 +459,16 @@ def test_the_sdk_says_in_flight_and_signs_nothing_on_a_repeat():
     spent = agent_wallet.ledger_spent(a.profile_id)
     with pytest.raises(paid_inflight.PaymentInFlight):
         _sdk_pay(a, lost)
-    assert len(sent) == 1 and agent_wallet.ledger_spent(a.profile_id) == spent
-    # the check shows membership: nothing in flight any more, and a later purchase is its own
-    paid_inflight.answered_free(a.profile_id, "post", "http://relay.test/rooms/r/join", 200)
+    assert len(sent) == 2 and sent[0] == sent[1], "the same authorization is handed in again, never a new one"
+    assert agent_wallet.ledger_spent(a.profile_id) == spent
+    # the check shows membership: nothing in flight any more, and what was signed is all the relay is ever handed
+    paid_inflight.answered_free(a.profile_id, "post", "http://relay.test/rooms/r/join",
+                                _Resp(200, {"status": "already_member", "room_id": "r"}), paid_inflight.room_joined("r"))
 
     async def fine(headers):
         sent.append(headers)
         return httpx.Response(200, json={})
-    assert _sdk_pay(a, fine).status_code == 200 and len(sent) == 2
+    assert _sdk_pay(a, fine).status_code == 200 and len(sent) == 3 and sent[2] == sent[0]
 
 
 # --- a remote signer (EMPORIA_SIGNER_URL): the transfer is made on its side --------------------------------
@@ -527,7 +530,7 @@ def test_a_signer_that_names_the_transfer_it_sent_has_it_kept_and_handed_in_howe
     _run_out("pi_signer_named")
     transfers: list = []
     handed: list = []
-    got = _tempo_retry(lambda h: handed.append(h) or _Resp(200, {}), transfers, aid="pi_signer_named")
+    got = _tempo_retry(lambda h: handed.append(h) or _IN, transfers, aid="pi_signer_named")
     assert got.status_code == 200 and transfers == [] and handed == [{"PAYMENT-TEMPO": credential}]
     assert paid_inflight._read("pi_signer_named") == {}
 
@@ -568,11 +571,11 @@ def test_a_signer_that_may_have_sent_and_names_no_transfer_is_held_until_its_per
     assert "pay_with_tempo=True" not in str(said.value), "there is nothing to hand in: calling again cannot help"
     transfers: list = []
     with pytest.raises(paid_inflight.PaymentInFlight):
-        _tempo_retry(lambda h: _Resp(200, {}), transfers, aid=aid)
+        _tempo_retry(lambda h: _IN, transfers, aid=aid)
     with pytest.raises(paid_inflight.PaymentInFlight):
         paid_inflight.begin(aid, key, payee="0x" + "ab" * 20, amount=1, ref="0xn", valid_before=int(time.time()) + 300)
     assert transfers == [] and paid_inflight._read(aid)[key].get("hold") is True
-    paid_inflight.answered_free(aid, "post", URL, 200)                    # the route shows the agent in
+    paid_inflight.answered_free(aid, "post", URL, _IN, paid_inflight.room_joined("r1"))                    # the route shows the agent in
     assert paid_inflight._read(aid) == {}
 
 
@@ -582,7 +585,7 @@ def test_a_held_record_is_released_by_its_person(monkeypatch, wallet_env):  # no
     _run_out(aid)
     assert paid_inflight.release(aid, key) is True
     transfers: list = []
-    assert _tempo_retry(lambda h: _Resp(200, {}), transfers, aid=aid).status_code == 200 and len(transfers) == 1
+    assert _tempo_retry(lambda h: _IN, transfers, aid=aid).status_code == 200 and len(transfers) == 1
 
 
 def test_a_credential_a_signer_names_is_kept_only_when_it_is_for_this_offer():

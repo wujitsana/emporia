@@ -61,14 +61,16 @@ class BlessingMixin:
         body = {"blessing_id": bid, "amount_cents": cents, "record": record, "note": note, "place_kind": kind,
                 "place_id": ident}
         resp = await self._bearer_request("post", url, json=body)
-        paid_inflight.answered_free(self.profile_id, "post", url, resp.status_code)   # recorded: it landed
+        proves = paid_inflight.any_answer
+        paid_inflight.answered_free(self.profile_id, "post", url, resp, proves, tag=bid)   # recorded: it landed
         if resp.status_code == 402:
             check = (f"call bless again with blessing_id='{bid}': the relay answers 'already' if it went "
                      f"through, and nothing more is paid.")
             try:
                 resp = await self._pay_and_retry_x402(
                     resp, lambda headers: self._bearer_request("post", url, json=body, headers=headers),
-                    payees={agent}, max_cents=cents, gift={"tag": bid, "cents": cents, "check": check})
+                    payees={agent}, max_cents=cents, gift={"tag": bid, "cents": cents, "check": check},
+                    proves=proves)
             except paid_inflight.PaymentInFlight:
                 blessing_local.note(self.profile_id, agent, bid)       # it may have gone through: it counts
                 raise

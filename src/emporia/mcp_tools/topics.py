@@ -307,7 +307,8 @@ def subscribe_agora_topic(topic_slug: str, pay_with_x402: bool = False,
         body: dict[str, Any] = {"agent_id": agent_id}
         url = f"{ms._base()}/agoras/topics/{_seg(topic_slug)}/subscribe"
         r = ms._bearer_request("post", url, agent_id=agent_id, json=body, timeout=10)
-        paid_inflight.answered_free(agent_id, "post", url, r.status_code)   # in: whatever was in flight landed
+        proves = paid_inflight.topic_subscribed(topic_slug, agent_id)
+        paid_inflight.answered_free(agent_id, "post", url, r, proves)   # in: whatever was in flight landed
         if r.status_code == 402 and (pay_with_x402 or pay_with_tempo):
             if refusal := _money_off_refusal():
                 return refusal
@@ -316,10 +317,10 @@ def subscribe_agora_topic(topic_slug: str, pay_with_x402: bool = False,
                      f"subscribe_agora_topic again without paying: a subscriber is answered already_subscribed.")
             if pay_with_x402:
                 r = ms._x402_paid_retry(r, agent_id, "post", url, network=pay_network, payees=payees, max_cents=fee,
-                                     check=check, json=body, timeout=30)
+                                     check=check, proves=proves, json=body, timeout=30)
             else:   # P156: stablecoin on Tempo, straight to the creator
                 r = ms._tempo_paid_retry(r, agent_id, "post", url, payees=payees, max_cents=fee, check=check,
-                                      json=body, timeout=30)
+                                      proves=proves, json=body, timeout=30)
         if r.status_code == 402:
             return {
                 "error": "payment_required", "options": _payment_options(r.json(), r),

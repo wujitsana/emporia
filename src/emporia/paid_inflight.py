@@ -10,7 +10,9 @@ before anything leaves: route, payee, amount, the authorization's id and its tim
 (an error, a timeout, a 5xx), the record stays and the call fails with `PaymentInFlight`, in plain words and
 with how to check. A repeat call to the same route finds the record in `guard()` and refuses to sign, until:
 
-  - the route answers 200 (already a member, already subscribed): `answered_free()` drops the record, nobody pays;
+  - the route answers 200 with a body that shows this very purchase (`proven`: each route's own check; a status alone
+    is never enough), on the paid request or on an unpaid one (`answered_free`): nothing is in flight any more, and an
+    EVM authorization is kept out of sight until the chain says it is over (`_proved`);
   - or the chain shows it did not settle: an EVM x402 authorization past its `validBefore` whose nonce the chain
     shows unused (`_guard_evm`), a Solana payment the chain shows absent (`_guard_svm`);
   - or (a record with nothing on chain to look up: a Tempo transfer that was mined and failed on chain, so it moved
@@ -50,6 +52,7 @@ import json
 import os
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from emporia.agent_wallet import AgentWalletError, inflight_path
@@ -60,6 +63,9 @@ WINDOW_S = 1800
 _GRACE_S = 120
 
 _LOCK = threading.Lock()
+
+#: A route's check of its own 200 body: True only when it shows the very purchase that was paid for.
+Proof = Callable[[Any], bool]
 
 
 @contextlib.contextmanager
@@ -136,12 +142,34 @@ def _forget(aid: str, key: str) -> None:
             _write(aid, entries)
 
 
+def _proved(aid: str, key: str, tag: str | None = None) -> None:
+    """A proven answer (of `tag`'s record only, when given). "Proven" is the relay's word: it may not have collected,
+    and a signed EVM entry can be collected until its own end. So that record is marked `shown` and kept, out of sight
+    (`pending`): a relay that asks again for the same purchase is handed the same authorization, never a second one,
+    until the chain shows it used or over (`_guard_evm`). Every other record goes."""
+    with _held(aid):
+        entries = _read(aid)
+        entry = entries.get(key)
+        if not entry or (tag is not None and str(entry.get("tag") or "") != tag):
+            return
+        if entry.get("evm") and not any(entry.get(k) for k in ("tempo", "hold", "landed")):
+            entry["shown"] = True
+        else:
+            del entries[key]
+        _write(aid, entries)
+
+
 def _release_words(entry: dict[str, Any]) -> str:
     return ("Your person can see and release it with `emporia wallet pending NAME` and "
             f"`emporia wallet release NAME --route '{entry['route']}'`.")
 
 
 def _words(entry: dict[str, Any], check: str) -> str:
+    if entry.get("shown"):
+        until = time.strftime("%H:%M:%S UTC", time.gmtime(float(entry.get("expires") or 0)))
+        return (f"not paid again: you already signed a payment for {entry['route']} (authorization "
+                f"{entry['ref'] or 'unknown'}) and the relay showed it done. It can be collected until {until}, so until "
+                "then only that same payment is handed to the relay, never a new one: try again after that.")
     if entry.get("svm"):
         return _svm_words(entry, "open", None, check)
     if entry.get("tempo"):
@@ -201,7 +229,7 @@ def guard(aid: str, key: str, check: str, now: float | None = None) -> None:
     One that has run out is dropped here, and the caller may pay: the route still asked, so it did not settle.
     A record with a `tag` (a blessing's id) is the exception: that route asks for every new id, so its asking says
     nothing about the held one. It is never dropped here; only the same tag may be paid again (`begin`), and only
-    the relay's answer (`answered_free`), a refusal, or its person (`release`) ends it.
+    an answer that shows it recorded (`proven`), a refusal, or its person (`release`) ends it.
     Nor is a record that holds a Tempo transfer (`keep_credential`): the money was sent, so nothing else is signed
     for the route on any rail, and only the Tempo retry hands the same transfer in again. Nor one marked `hold` (a
     signer may have sent a transfer and did not say which): only the route's 200 or its person ends that.
@@ -292,7 +320,7 @@ def _svm_verdict(entry: dict[str, Any]) -> tuple[str, str | None, dict[str, Any]
 def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     """A Solana payment is held until the chain says it did not settle (absent: the record goes and the route may
     be paid again). Landed, partial, open and unknown all refuse, and a landed one is kept, fail closed, until the
-    route answers 200 and `answered_free` drops it or its person releases it. The lookup is made outside the file
+    route shows the purchase (`proven`) or its person releases it. The lookup is made outside the file
     lock; the record is changed or removed only if it is still the one that was looked up (same memo, same start)."""
     state, detail, updates = _svm_verdict(entry)
     with _held(aid):
@@ -402,7 +430,8 @@ def _evm_words(entry: dict[str, Any], state: str, check: str) -> str:
 def _guard_evm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     """An EVM x402 record past its deadline: dropped only when the chain shows no leg's nonce used and the deadline
     passed on the chain's own clock (the route may then be paid again). Used, open and unknown all refuse; a used one is
-    marked `landed` and kept until the route answers 200 or its person releases it. The chain is read outside the file
+    marked `landed` and kept until the route shows the purchase or its person releases it, unless the relay had shown
+    it done (`shown`): then it is over, and the route asks for a new one. The chain is read outside the file
     lock; the record is changed only if it is still the one read (same time, same nonce)."""
     state = _evm_verdict(entry)
     with _held(aid):
@@ -411,7 +440,7 @@ def _guard_evm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
         if not current:
             return
         same = current.get("at") == entry.get("at") and current.get("ref") == entry.get("ref")
-        if same and state == "unused":
+        if same and (state == "unused" or (state == "used" and current.get("shown"))):
             del entries[key]
             _write(aid, entries)
             return
@@ -440,7 +469,8 @@ def held_x402(aid: str, key: str, tag: str = "", now: float | None = None) -> di
 
 def pending(aid: str) -> list[dict[str, Any]]:
     """The records an agent has in flight (route, payee, amount, memo or authorization, when), oldest first."""
-    return sorted(_read(aid, strict=False).values(), key=lambda e: float(e.get("at") or 0))
+    held = [e for e in _read(aid, strict=False).values() if not e.get("shown")]      # shown: nothing is in flight
+    return sorted(held, key=lambda e: float(e.get("at") or 0))
 
 
 def release(aid: str, route: str) -> bool:
@@ -459,11 +489,39 @@ def release(aid: str, route: str) -> bool:
         return True
 
 
-def answered_free(aid: str, method: str, url: Any, status: int) -> None:
-    """The route answered without asking for money (200: already a member, already funded): whatever was in
-    flight for it has landed, or was never needed. Called wherever an unpaid request is answered."""
-    if status == 200:
-        _forget(aid, route_key(method, url))
+def proven(resp: Any, proves: Proof | None) -> bool:
+    """The one rule for what an answer shows: it is a 200 and the route's own check says its body shows this very
+    purchase. A caller with no check, a body that cannot be read, a check that fails: not proven, the record stays.
+    A status alone proves nothing: a relay or a proxy that answers 200 with anything else would be paid again."""
+    if resp.status_code != 200 or proves is None:
+        return False
+    try:
+        return proves(resp.json()) is True
+    except Exception:  # noqa: BLE001 — whatever cannot be read is no proof
+        return False
+
+
+def room_joined(room_id: str) -> Proof:
+    """What a relay's answer to a join holds: this room, and that the caller is in (the request was signed as it)."""
+    return lambda d: d.get("room_id") == room_id and d.get("status") in ("joined", "already_member")
+
+
+def topic_subscribed(slug: str, agent_id: str) -> Proof:
+    """What a relay's answer to a subscription holds: this topic, this agent, and that it is in."""
+    return lambda d: d.get("slug") == slug and d.get("agent_id") == agent_id and (
+        d.get("ok") is True or d.get("status") == "already_subscribed")
+
+
+def any_answer(_body: Any) -> bool:
+    """A blessing's rule: any 200 that can be read."""
+    return True
+
+
+def answered_free(aid: str, method: str, url: Any, resp: Any, proves: Proof | None = None, tag: str = "") -> None:
+    """The route answered without asking for money. When its body shows the purchase (`proven`), whatever was in
+    flight for it has landed (`_proved`; only for its own `tag`). Called wherever an unpaid request is answered."""
+    if proven(resp, proves):
+        _proved(aid, route_key(method, url), tag)
 
 
 def keep_credential(aid: str, key: str, credential: str) -> None:
@@ -496,6 +554,8 @@ def held_credential(aid: str, key: str) -> str:
 def held_terms(aid: str, key: str) -> tuple[str, int]:
     """(the tag, its cents) of the record held for `key`: what the held payment was for, so a retry can only be that."""
     entry = _read(aid).get(key) or {}
+    if entry.get("shown"):
+        return "", 0
     try:
         return str(entry.get("tag") or ""), int(entry.get("tag_cents") or 0)
     except (TypeError, ValueError):
@@ -651,11 +711,11 @@ def _svm_identity(headers: dict[str, str], payload: dict[str, Any], accepted: di
 class sending:
     """`with sending(aid, key, check) as paid:` around the paid request (the record is already `begin`-ed).
     An error from the request leaves the record and raises PaymentInFlight; `paid.answered(resp)` takes the
-    answer: a 200 closes the record, a server error (500 and up) keeps it, and a relay's own refusal keeps an x402
+    answer: a 200 that `proves` this purchase closes the record (any other keeps it and is in flight), a server error (500 and up) keeps it, and a relay's own refusal keeps an x402
     record the chain can be asked about (the chain says whether it settled) and closes any other."""
 
-    def __init__(self, aid: str, key: str, check: str):
-        self.aid, self.key, self.check = aid, key, check
+    def __init__(self, aid: str, key: str, check: str, proves: Proof | None = None):
+        self.aid, self.key, self.check, self.proves = aid, key, check, proves
 
     def __enter__(self) -> sending:
         return self
@@ -663,14 +723,18 @@ class sending:
     def answered(self, resp: Any) -> None:
         """A 402 or a 5xx may be a payment whose outcome the relay could not tell (a settle that timed out, a
         receipt not yet seen): the record stays and only a repeat is held; the answer still goes back to the
-        caller. Raises for a 5xx. A 200 closes the record. A record that holds a Tempo transfer, or an x402 payment
+        caller. Raises for a 5xx, and for a 200 the route's check says does not show the purchase. A 200 closes the
+        record only when `proven`. A record that holds a Tempo transfer, or an x402 payment
         the chain can be asked about (EVM, Solana), is closed by a 200 only: a refusal does not bring the money back,
         and a relay that settled and then refused would otherwise be paid again (money audit M3); `guard` asks the
         chain. Any other refusal closes the record."""
         if resp.status_code >= 500:
             raise PaymentInFlight(self._words())
         if resp.status_code == 200:
-            _forget(self.aid, self.key)
+            if proven(resp, self.proves):
+                _proved(self.aid, self.key)
+            elif self.proves is not None:
+                raise PaymentInFlight(f"{self._words()} (The relay answered 200 with a body that does not show it.)")
             return
         entry = _read(self.aid).get(self.key) or {}
         if entry.get("tempo") or entry.get("evm") or entry.get("svm"):
@@ -681,8 +745,15 @@ class sending:
     def handed_in(self, resp: Any) -> None:
         """After a payment held for the route was handed to the relay again (a Tempo transfer, an EVM authorization):
         anything but a 200 leaves it in flight, and says so (PaymentInFlight). Nothing new was paid."""
-        if resp.status_code != 200:
-            raise PaymentInFlight(f"{self._words()} (The relay answered {resp.status_code} to it just now.)")
+        if resp.status_code == 200:
+            return
+        entry = _read(self.aid, strict=False).get(self.key) or {}
+        if entry.get("shown") and _evm_verdict(entry) == "used":        # collected: it can never be collected again
+            _forget(self.aid, self.key)
+            raise PaymentInFlight(f"not paid: the relay answered {resp.status_code} to the payment already made for "
+                                  f"{self.key}, which the chain shows collected. Nothing is held now: call again to pay "
+                                  "for a new entry.")
+        raise PaymentInFlight(f"{self._words()} (The relay answered {resp.status_code} to it just now.)")
 
     def _words(self) -> str:
         entry = _read(self.aid, strict=False).get(self.key) or {"route": self.key, "payee": "", "amount": "?", "ref": "",

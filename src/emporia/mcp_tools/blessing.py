@@ -87,10 +87,12 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
              f"'already' if it went through, and nothing more is paid.")
     try:
         r = ms._bearer_request("post", url, agent_id=aid, json=body, timeout=15)
-        paid_inflight.answered_free(aid, "post", url, r.status_code)     # recorded: whatever was in flight landed
+        proves = paid_inflight.any_answer
+        paid_inflight.answered_free(aid, "post", url, r, proves, tag=bid)     # recorded: whatever was in flight landed
         if r.status_code == 402:
             r = ms._x402_paid_retry(r, aid, "post", url, network=pay_network, payees={agent}, max_cents=cents,
-                                    check=check, tag=bid, tag_cents=cents, fee=False, json=body, timeout=30)
+                                    check=check, tag=bid, tag_cents=cents, fee=False, proves=proves, json=body,
+                                    timeout=30)
         d = r.json()
         if r.status_code == 200:
             done = {**_landed(d, bid, agent, cents), **_settlement(r, d)}

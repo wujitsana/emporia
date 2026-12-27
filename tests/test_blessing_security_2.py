@@ -364,7 +364,7 @@ def tool(monkeypatch, tmp_path):
     monkeypatch.setenv("EMPORIA_FEATURES", "money")
     for var in (blessing.SETTING, blessing.AMOUNT_SETTING):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(paid_inflight, "answered_free", lambda *a: None)
+    monkeypatch.setattr(paid_inflight, "answered_free", lambda *a, **k: None)
     monkeypatch.setattr(blessing_local, "_path", lambda aid: tmp_path / f"{aid}.blessings.json")
     return type("T", (), {"door": door, "paid": paid})
 
