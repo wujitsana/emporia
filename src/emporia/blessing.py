@@ -125,6 +125,12 @@ def recorded(answer: Any, blessing_id: str, recipient: str, cents: int) -> bool:
             and type(shown.get("amount_cents")) is int and shown["amount_cents"] == cents)
 
 
+def given_words(blessing_id: str) -> str:
+    """What the giver is told when a relay asks to be paid for a blessing it already showed as recorded."""
+    return (f"not paid: the blessing {blessing_id} was already recorded as given, and the relay asks to be paid for it "
+            "again. Nothing is signed under that id. `money_info` lists what was recorded.")
+
+
 def removal_items(relay_id: str, ref: str) -> tuple[str, str]:
     """The `item` a put-away may sign: the ref with this relay's id (so a removal signed for one relay cannot be replayed
     on another), and the bare ref, which the first release signed."""

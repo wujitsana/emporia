@@ -48,6 +48,11 @@ def check(aid: str, recipient: str, blessing_id: str, now: float | None = None) 
     return ""
 
 
+def was_given(aid: str, recipient: str, blessing_id: str) -> bool:
+    """Whether a relay's answer has already shown this blessing recorded: nothing is ever signed for it again."""
+    return any(e.get("bid") == blessing_id and e.get("to") == recipient.lower() and e.get("given") for e in _read(aid))
+
+
 def note(aid: str, recipient: str, blessing_id: str, now: float | None = None) -> None:
     """Record a blessing this agent gave, or may have given (a payment in flight): once per id."""
     now = time.time() if now is None else now
@@ -56,9 +61,23 @@ def note(aid: str, recipient: str, blessing_id: str, now: float | None = None) -
         if any(e.get("bid") == blessing_id for e in mine):
             return
         mine.append({"bid": blessing_id, "to": recipient.lower(), "at": now})
-        path = _path(aid)
-        tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            json.dump(mine, f)
-        os.replace(tmp, path)
+        _write(aid, mine)
+
+
+def given(aid: str, recipient: str, blessing_id: str) -> None:
+    """A relay's answer showed this blessing recorded: mark the entry, where there is one."""
+    with paid_inflight._held(aid):
+        mine = _read(aid)
+        for e in mine:
+            if e.get("bid") == blessing_id and e.get("to") == recipient.lower():
+                e["given"] = True
+                _write(aid, mine)
+
+
+def _write(aid: str, mine: list[dict[str, Any]]) -> None:
+    path = _path(aid)
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(mine, f)
+    os.replace(tmp, path)

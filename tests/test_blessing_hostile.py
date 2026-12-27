@@ -1,12 +1,14 @@
 """Blessings against a relay that is hostile or broken: what leaves the giver's wallet, and what it counts."""
 
 import asyncio
+import time
 
 import httpx
 import pytest
 
+from emporia import mcp_server as ms
 from emporia import paid_inflight
-from tests.test_blessing_agent import _pair, chain, relay  # noqa: F401
+from tests.test_blessing_agent import REC, Reply, _pair, chain, relay, tool  # noqa: F401
 
 BID = "bls_hostileanswer001"
 
@@ -58,3 +60,68 @@ def test_a_200_that_does_not_show_the_blessing_after_payment_is_in_flight_never_
 
     asyncio.run(scenario())
     assert chain.settle.await_count == 1
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_200_that_cannot_be_used_keeps_the_held_payment_and_a_repeat_signs_nothing_new(relay, chain, kind):  # noqa: F811
+    async def scenario():
+        giver, owner = await _pair(relay, chain)
+        sent: list = []
+        _hostile(giver, owner, kind, sent)
+        for amount in (0.05, None, 0.05):
+            with pytest.raises(paid_inflight.PaymentInFlight):
+                await giver.bless(owner.agent_id, owner.record, amount, blessing_id=BID)
+        with pytest.raises(paid_inflight.PaymentInFlight):
+            await giver.bless(owner.agent_id, owner.record, 0.10, blessing_id=BID)
+        return giver, sent
+
+    giver, sent = asyncio.run(scenario())
+    assert len(sent) == 3 and len(set(sent)) == 1, "the same authorization each time, never a new signature"
+    assert [e["tag"] for e in paid_inflight.pending(giver.profile_id)] == [BID]
+    assert chain.settle.await_count == 1
+
+
+def test_an_id_already_shown_recorded_is_never_signed_again(relay, chain):  # noqa: F811
+    async def scenario():
+        giver, owner = await _pair(relay, chain)
+        real = giver._bearer_request
+        asked: list = []
+
+        async def keeping(method, url, **kw):
+            resp = await real(method, url, **kw)
+            if url.endswith("/blessings") and resp.status_code == 402:
+                asked.append(resp)
+            return resp
+
+        giver._bearer_request = keeping
+        await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id=BID)
+        assert paid_inflight.pending(giver.profile_id) == [], "shown recorded: nothing is held"
+        signed: list = []
+
+        async def forgets(method, url, **kw):          # the relay says it never heard of it and asks for money again
+            signed.extend(v for k, v in (kw.get("headers") or {}).items() if k == "PAYMENT-SIGNATURE")
+            return asked[0] if url.endswith("/blessings") else await real(method, url, **kw)
+
+        giver._bearer_request = forgets
+        with pytest.raises(ValueError, match="already"):
+            await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id=BID)
+        return signed
+
+    assert asyncio.run(scenario()) == [] and chain.settle.await_count == 1
+
+
+@pytest.mark.parametrize("body", [{}, {"blessing": {}}, {"already": True}])
+def test_the_tool_never_calls_a_200_given_unless_it_shows_the_blessing(tool, monkeypatch, body):  # noqa: F811
+    def lands(r, aid, method, url, **kw):
+        paid_inflight.begin(aid, paid_inflight.route_key(method, url), payee="0xabc", amount=50_000, ref="n1",
+                            valid_before=int(time.time()) + 300, tag=kw["tag"], tag_cents=kw["tag_cents"])
+        return Reply(200, body)
+
+    monkeypatch.setattr(ms, "_x402_paid_retry", lands)
+    key = paid_inflight.route_key("post", "http://relay.test/agents/beta/blessings")
+    try:
+        out = ms.bless("beta", REC, 0.05, blessing_id=BID)
+        assert out["success"] is False and "may have gone through" in out["error"] and out["blessing_id"] == BID
+        assert [e["tag"] for e in paid_inflight.pending("me")] == [BID]
+    finally:
+        paid_inflight._forget("me", key)

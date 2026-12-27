@@ -30,14 +30,17 @@ def _held_refusal(agent: str, held: str, cents: int, asked: int = 0) -> dict[str
 
 
 def _landed(d: Any, bid: str, agent: str, cents: int) -> dict[str, Any]:
-    """The tool's answer for a blessing the relay recorded. The relay's words never replace the tool's own id."""
-    shown = (d.get("blessing") or {}) if isinstance(d, dict) else {}
-    if shown.get("blessing_id", bid) != bid or (isinstance(d, dict) and d.get("blessing_id", bid) != bid):
-        return fail("the relay answered with a different blessing than the one asked for, so it is not shown as given; "
-                    "a payment sent for it may have gone through (check with `money_info`)", blessing_id=bid)
-    done = "this blessing was already given; nothing more was paid" if d.get("already") else (
-        f"{agent} is not woken: it sees this at its next look and in its Money view")
-    return {**relay_body(d), "success": True, "blessing_id": bid, "next_step": done}
+    """The tool's answer to a 200: given only when the body shows this blessing recorded. The relay's words never
+    replace the tool's own id."""
+    if blessing.recorded(d, bid, agent, cents):
+        done = "this blessing was already given; nothing more was paid" if d.get("already") else (
+            f"{agent} is not woken: it sees this at its next look and in its Money view")
+        return {**relay_body(d), "success": True, "blessing_id": bid, "next_step": done}
+    shown = d.get("blessing") if isinstance(d, dict) else None
+    other = any(isinstance(part, dict) and part.get("blessing_id", bid) != bid for part in (d, shown))
+    return fail(("the relay answered with a different blessing than the one asked for" if other else
+                 "the relay's answer does not show this blessing recorded") + ", so it is not shown as given (check "
+                "with `money_info`)", blessing_id=bid)
 
 
 def bless(agent: str, record: str, amount: float | None = None, note: str = "", place: str = "",
@@ -88,8 +91,9 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
     sent = False                 # whether a signed authorization has left this machine, now or for this id before
     try:
         r = ms._bearer_request("post", url, agent_id=aid, json=body, timeout=15)
-        paid_inflight.answered_free(aid, "post", url, r.status_code)     # recorded: whatever was in flight landed
         if r.status_code == 402:
+            if held != bid and blessing_local.was_given(aid, agent, bid):
+                return fail(blessing.given_words(bid), blessing_id=bid)
             r = ms._x402_paid_retry(r, aid, "post", url, network=pay_network, payees={agent}, max_cents=cents,
                                     check=check, tag=bid, tag_cents=cents, fee=False, json=body, timeout=30)
             sent = True
@@ -98,10 +102,15 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
             blessing_local.note(aid, agent, bid)          # whatever the answer is, it counts (once per id)
         d = r.json()
         if r.status_code == 200:
-            done = {**_landed(d, bid, agent, cents), **_settlement(r, d)}
-            if done.get("success") and not d.get("already"):
-                blessing_local.note(aid, agent, bid)
-            return done
+            done = _landed(d, bid, agent, cents)
+            if done["success"]:
+                if not d.get("already"):
+                    blessing_local.note(aid, agent, bid)
+                blessing_local.given(aid, agent, bid)
+                paid_inflight.settled(aid, "post", url, bid)
+                return {**done, **_settlement(r, d)}
+            if not sent:
+                return done
         if sent:
             return fail(blessing.unconfirmed_words(r.status_code, agent, bid, cents), blessing_id=bid, detail=d)
         if r.status_code == 402:

@@ -10,7 +10,8 @@ before anything leaves: route, payee, amount, the authorization's id and its tim
 (an error, a timeout, a 5xx), the record stays and the call fails with `PaymentInFlight`, in plain words and
 with how to check. A repeat call to the same route finds the record in `guard()` and refuses to sign, until:
 
-  - the route answers 200 (already a member, already subscribed): `answered_free()` drops the record, nobody pays;
+  - the route answers 200 (already a member, already subscribed): `answered_free()` drops the record, nobody pays (a record with a
+    `tag`, a blessing's, is dropped by `settled` only, once the answer's body shows it recorded);
   - or the chain shows it did not settle: an EVM x402 authorization past its `validBefore` whose nonce the chain
     shows unused (`_guard_evm`), a Solana payment the chain shows absent (`_guard_svm`);
   - or (a record with nothing on chain to look up: a Tempo transfer that was mined and failed on chain, so it moved
@@ -201,7 +202,7 @@ def guard(aid: str, key: str, check: str, now: float | None = None) -> None:
     One that has run out is dropped here, and the caller may pay: the route still asked, so it did not settle.
     A record with a `tag` (a blessing's id) is the exception: that route asks for every new id, so its asking says
     nothing about the held one. It is never dropped here; only the same tag may be paid again (`begin`), and only
-    the relay's answer (`answered_free`), a refusal, or its person (`release`) ends it.
+    an answer that shows it recorded (`settled`), a refusal, or its person (`release`) ends it.
     Nor is a record that holds a Tempo transfer (`keep_credential`): the money was sent, so nothing else is signed
     for the route on any rail, and only the Tempo retry hands the same transfer in again. Nor one marked `hold` (a
     signer may have sent a transfer and did not say which): only the route's 200 or its person ends that.
@@ -463,8 +464,20 @@ def release(aid: str, route: str) -> bool:
 def answered_free(aid: str, method: str, url: Any, status: int) -> None:
     """The route answered without asking for money (200: already a member, already funded): whatever was in
     flight for it has landed, or was never needed. Called wherever an unpaid request is answered."""
-    if status == 200:
-        _forget(aid, route_key(method, url))
+    key = route_key(method, url)
+    if status == 200 and not (_read(aid, strict=False).get(key) or {}).get("tag"):      # tagged: `settled`
+        _forget(aid, key)
+
+
+def settled(aid: str, method: str, url: Any, tag: str) -> None:
+    """The answer's body shows the thing `tag` names (a blessing's id) recorded: its record goes. The status alone
+    never ends a tagged record, for a relay that answers 200 with anything else would be paid again."""
+    key = route_key(method, url)
+    with _held(aid):
+        entries = _read(aid)
+        if (entries.get(key) or {}).get("tag") == tag:
+            del entries[key]
+            _write(aid, entries)
 
 
 def keep_credential(aid: str, key: str, credential: str) -> None:
@@ -656,13 +669,15 @@ class sending:
         caller. Raises for a 5xx. A 200 closes the record. A record that holds a Tempo transfer, or an x402 payment
         the chain can be asked about (EVM, Solana), is closed by a 200 only: a refusal does not bring the money back,
         and a relay that settled and then refused would otherwise be paid again (money audit M3); `guard` asks the
-        chain. Any other refusal closes the record."""
+        chain. Any other refusal closes the record. A record with a `tag` outlives a 200 too: its caller reads the
+        answer and calls `settled` when it shows that very thing done."""
         if resp.status_code >= 500:
             raise PaymentInFlight(self._words())
-        if resp.status_code == 200:
-            _forget(self.aid, self.key)
-            return
         entry = _read(self.aid).get(self.key) or {}
+        if resp.status_code == 200:
+            if not entry.get("tag"):        # a tagged one waits for `settled`: its body is read first
+                _forget(self.aid, self.key)
+            return
         if entry.get("tempo") or entry.get("evm") or entry.get("svm"):
             return
         if resp.status_code != 402:

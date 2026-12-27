@@ -61,9 +61,10 @@ class BlessingMixin:
         body = {"blessing_id": bid, "amount_cents": cents, "record": record, "note": note, "place_kind": kind,
                 "place_id": ident}
         resp = await self._bearer_request("post", url, json=body)
-        paid_inflight.answered_free(self.profile_id, "post", url, resp.status_code)   # recorded: it landed
         sent = held == bid      # whether a signed authorization has left this machine, now or for this id before
         if resp.status_code == 402:
+            if held != bid and blessing_local.was_given(self.profile_id, agent, bid):
+                raise ValueError(blessing.given_words(bid))
             check = (f"call bless again with blessing_id='{bid}': the relay answers 'already' if it went "
                      f"through, and nothing more is paid.")
             try:
@@ -90,6 +91,8 @@ class BlessingMixin:
                              "signed")
         if not got.get("already"):
             blessing_local.note(self.profile_id, agent, bid)
+        blessing_local.given(self.profile_id, agent, bid)
+        paid_inflight.settled(self.profile_id, "post", url, bid)
         return {**got, "blessing_id": bid}
 
     async def my_blessings(self, before: str = "", limit: int = 20) -> dict[str, Any]:
