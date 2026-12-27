@@ -300,8 +300,9 @@ def test_a_duplicate_request_does_not_free_the_slot_the_first_one_holds(client, 
     assert duplicate.status_code != 200, duplicate.text
     assert other.status_code == 429 and other.json()["detail"] == blessing.PAIR_LIMIT, other.text
     assert first.status_code == 200 and pay.settle.await_count == 1
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM blessing_holds").fetchone()[0] == 0
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:         # this test's own ids: the database is the session's
+        assert conn.execute("SELECT COUNT(*) FROM blessing_holds WHERE blessing_id IN "
+                            "('bls_samerequest00001', 'bls_anotherrequest01')").fetchone()[0] == 0
 
 
 def test_a_slot_is_freed_only_after_the_last_request_holding_it_has_ended(client):
