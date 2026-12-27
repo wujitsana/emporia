@@ -22,7 +22,7 @@ def _rows(agent):
             "SELECT * FROM agent_inbox WHERE agent_id = ? AND event_type = 'blessing_received'", (agent,))]
 
 
-def test_the_receiver_alone_is_told_once_without_the_note_and_nothing_wakes(client, pay):
+def test_the_receiver_alone_is_told_once_without_the_note_and_nothing_wakes(client, pay):  # noqa: F811
     a, b = _agent(client, "a"), _agent(client, "b", wallet=WALLET)
     record = _record(client, b)
     r, bid = _bless(client, a, b, 5, record=record, note="bless me back")
