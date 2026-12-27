@@ -1193,6 +1193,6 @@ def test_wallet_pending_lists_held_payments_and_release_drops_one(profiles, caps
     assert "name the route" in capsys.readouterr().out
     assert cli.main(["wallet", "release", "kappa", "--route", "POST http://relay/other"]) == 1
     assert cli.main(["wallet", "release", "kappa", "--route", route]) == 0
-    assert f"Released: {route} may be paid once more." in capsys.readouterr().out
+    assert f"Released: {route} may be paid once more, within 24 hours." in capsys.readouterr().out
     assert cli.main(["wallet", "pending", "kappa"]) == 0
     assert "kappa has no payment in flight." in capsys.readouterr().out

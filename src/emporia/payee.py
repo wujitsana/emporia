@@ -261,6 +261,8 @@ def entry_terms(kind: str, ident: str, relay_url: str, shown: Any, creator_key: 
     price binding. MCP and SDK both call this."""
     key = f"{_relay_host(relay_url)}|{kind}:{ident}"
     if isinstance(shown, dict):
+        if (named := shown.get("room_id" if kind == "room" else "slug")) != ident:       # every relay of ours sends it as asked
+            raise PayeeError(f"the relay was asked for {kind} {ident} and shows {str(named)[:80]!r}: nothing was paid")
         payees, fee = (room_terms if kind == "room" else topic_terms)(shown, creator_key, key_changed)
 
         def decide(held: Any) -> dict[str, Any]:

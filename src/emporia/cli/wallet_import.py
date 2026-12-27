@@ -388,9 +388,9 @@ def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> i
             print(f"wallet release: {e}")
             return 1
         if not released:
-            print(f"wallet release: {args.name} has no payment in flight for {args.route}, and none that still covers it")
+            print(f"wallet release: {args.name} has nothing that stops a payment for {args.route}")
             return 1
-        print(f"Released: {args.route} may be paid once more.")
+        print(f"Released: {args.route} may be paid once more, within 24 hours.")
         return 0
 
 

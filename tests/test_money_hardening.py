@@ -247,6 +247,16 @@ def test_mcp_does_not_pay_a_topic_whose_terms_the_relay_hides(wallet_env):  # no
     assert not any("PAYMENT-SIGNATURE" in c["headers"] for c in relay.calls)
 
 
+@pytest.mark.parametrize("kind,key", [("room", "room_id"), ("topic", "slug")])
+@pytest.mark.parametrize("named", ["X1", "x2", "x1 ", None])
+def test_terms_of_another_room_or_topic_than_the_one_asked_for_are_refused(wallet_env, monkeypatch, kind, key, named):  # noqa: F811
+    monkeypatch.setattr(payee, f"{kind}_terms", lambda entry, *a: ({"mh_o"}, 100))
+    with pytest.raises(payee.PayeeError, match=f"was asked for {kind} x1 and shows"):
+        payee.entry_terms(kind, "x1", "http://relay", {key: named})
+    assert payee.pinned_terms(kind, "x1", "http://relay") == {}
+    assert payee.entry_terms(kind, "x1", "http://relay", {key: "x1"}) == ({"mh_o"}, 100)
+
+
 def test_terms_checked_once_hold_a_renewal_the_relay_does_not_show(wallet_env):  # noqa: F811
     """A member renewing an expired window may be refused the card by an honest relay: the terms this client read and
     checked before hold it (same creator, at most the same fee). Only for that relay and that room."""
@@ -656,15 +666,16 @@ def test_a_room_or_topic_does_not_change_creator_on_the_relay_that_showed_it(wal
     fee is the creator's to set; another relay keeps its own."""
     def shown_terms(entry, key, changed=False):
         return {entry["creator_id"]}, entry["fee"]
+    named = {"room_id": "x1", "slug": "x1"}
     monkeypatch.setattr(payee, "room_terms" if kind == "room" else "topic_terms", shown_terms)
-    assert payee.entry_terms(kind, "x1", "http://relay", {"creator_id": "mh_c", "fee": 100}) == ({"mh_c"}, 100)
-    assert payee.entry_terms(kind, "x1", "http://relay", {"creator_id": "mh_c", "fee": 250}) == ({"mh_c"}, 250)
+    assert payee.entry_terms(kind, "x1", "http://relay", {**named, "creator_id": "mh_c", "fee": 100}) == ({"mh_c"}, 100)
+    assert payee.entry_terms(kind, "x1", "http://relay", {**named, "creator_id": "mh_c", "fee": 250}) == ({"mh_c"}, 250)
     with pytest.raises(payee.PayeeError, match=f"a {kind} does not change creator"):
-        payee.entry_terms(kind, "x1", "http://relay", {"creator_id": "mh_s", "fee": 1000})
+        payee.entry_terms(kind, "x1", "http://relay", {**named, "creator_id": "mh_s", "fee": 1000})
     assert payee.entry_terms(kind, "x1", "http://relay", None) == ({"mh_c"}, 250), "the first creator is kept"
-    assert payee.entry_terms(kind, "x1", "http://other.relay", {"creator_id": "mh_s", "fee": 1000}) == ({"mh_s"}, 1000)
+    assert payee.entry_terms(kind, "x1", "http://other.relay", {**named, "creator_id": "mh_s", "fee": 1000}) == ({"mh_s"}, 1000)
     with pytest.raises(payee.PayeeError) as refused:
-        payee.entry_terms(kind, "x1", "http://relay", {"creator_id": "mh_s", "fee": 1000})
+        payee.entry_terms(kind, "x1", "http://relay", {**named, "creator_id": "mh_s", "fee": 1000})
     key = f"{payee._relay_host('http://relay')}|{kind}:x1"
     if kind == "room":                    # a room id is never made again: nothing for the person to clear
         assert "payee_pins.json" not in str(refused.value)
@@ -678,7 +689,7 @@ def test_a_room_or_topic_does_not_change_creator_on_the_relay_that_showed_it(wal
     data = json.loads(pins.read_text())
     del data["terms"][key]
     pins.write_text(json.dumps(data))
-    assert payee.entry_terms(kind, "x1", "http://relay", {"creator_id": "mh_s", "fee": 1000}) == ({"mh_s"}, 1000)
+    assert payee.entry_terms(kind, "x1", "http://relay", {**named, "creator_id": "mh_s", "fee": 1000}) == ({"mh_s"}, 1000)
 
 
 def test_the_pins_file_is_held_against_other_processes_by_a_lock_beside_it(wallet_env):  # noqa: F811
