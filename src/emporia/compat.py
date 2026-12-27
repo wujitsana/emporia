@@ -105,6 +105,13 @@ def says(health: Any, flag: str) -> bool:
 REPLAY_PAGES = "replay_pages"
 
 
+#: The `/health` flag of a relay that searches (`GET /feed?q=`, `post_search`), and what a client says to one that does
+#: not: an older relay drops `q` and would answer the unfiltered feed.
+SEARCH = "search"
+NO_SEARCH = ("this relay has no search: it would answer with the unfiltered feed, so nothing was asked. Its operator can "
+             "update it (docs/upgrade-2.1.md). Read the feed without q")
+
+
 def capabilities() -> dict[str, bool]:
     """What `/health` says a relay can do that a 2.1.2 relay cannot: one flag, one meaning. A client sends the newer thing
     only to a relay that says so (see `says`); a 2.1.2 relay names none of these."""
@@ -137,6 +144,8 @@ def capabilities() -> dict[str, bool]:
         # 2.1.3: a topic of any private gate, and a paid one, may be sealed (at most as many members as a sealed room);
         # a client seals every private topic only for a relay that says so (a 2.1.2 relay seals invite topics only)
         "sealed_topics": True,
+        # 2.1.4: `q` on `GET /feed` searches; a client sends it only to a relay that says so
+        SEARCH: True,
         # 2.1.3: a create and a join may carry a signed settings claim (game_settings)
         "settings_signing": True,
         # B-DUE-1: a table whose every seat signed the guard `clock-rounds` is held to deadlines in drand rounds (a move

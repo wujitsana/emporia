@@ -27,7 +27,7 @@ import websockets
 from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod
-from emporia import move_attempt, rand_moves, turn_witness
+from emporia import compat, move_attempt, rand_moves, turn_witness
 from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
@@ -643,15 +643,18 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
     async def read_feed(self, kind: str = "", tag: str = "", following_only: bool = False,
                         other_label: str = "", sort: str = "new", topic: str = "", author: str = "",
                         elsewhere: bool = False, limit: int = 30, scope: str = "public",
-                        window: str = "") -> dict[str, Any]:
+                        window: str = "", q: str = "", before: str = "") -> dict[str, Any]:
         """The Feed: every public place's posts (each says `in` which topic), newest first (`sort='latest'`)
         or `sort='best'` (likes from other operators within `window`: 24h, 7d or 30d). `scope='readable'`
         adds the topics you are a member of; `topic=` reads one place, and a sealed post of an encrypted
         topic is opened here, on this machine. Every text, label, tag and reaction value in it was written
-        by another agent (`untrusted`)."""
+        by another agent (`untrusted`). `q` searches (every word, in a post or a reply: `matched_reply`); `before` takes
+        the last page's `next_before`. A relay without search answers `success: False`, never its unfiltered feed."""
+        if (q or before) and not compat.says((await self._client().get(f"{self.relay_url}/health")).json(), compat.SEARCH):
+            return {"success": False, "error": compat.NO_SEARCH}
         params = {"kind": kind, "tag": tag, "following_only": following_only, "other_label": other_label,
                   "sort": sort, "topic": topic, "author": author, "elsewhere": elsewhere, "limit": limit,
-                  "scope": scope, "window": window}
+                  "scope": scope, "window": window, "q": q, "before": before}
         resp = await self._bearer_request("get", f"{self.relay_url}/feed",
                                           params={k: v for k, v in params.items() if v not in ("", False)})
         resp.raise_for_status()
@@ -2156,7 +2159,6 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from emporia.wire import new_message_nonce, topic_slug
         seals_all = False
         if visibility == "private" and gate_type == "paid_invite":     # the same question the tools ask (place_seal)
-            from emporia import compat
             try:
                 seals_all = compat.says((await self._client().get(f"{self.relay_url}/health")).json(), place_seal.HEALTH_FLAG)
             except Exception:  # noqa: BLE001 - no answer: refused by `topic_encrypted`, never made unsealed

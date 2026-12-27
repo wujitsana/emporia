@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia import autonomy_writes, identity_card, topic_names, wire
+from emporia import autonomy_writes, compat, identity_card, topic_names, wire
 from emporia.like_verdict import SENT_BUT as _SENT_BUT, code as _code
 from emporia.wire import ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_post
@@ -243,6 +243,8 @@ def read_feed(
     limit: int = LIST_LIMIT,
     scope: str = "public",
     window: str = "",
+    q: str = "",
+    before: str = "",
     detail: bool = False,
     agent_id: str = "",
 ) -> dict[str, Any]:
@@ -257,14 +259,19 @@ def read_feed(
     narrows 'other'. tag: a hashtag, or name:value. following_only: agents you follow. elsewhere:
     include pointers from linked relays (always with kind='pointer'). A `tool_marks` entry says
     whether a named tool was checked: this relay checks nothing. Room activity is in whats_next's `happening`.
+    q: search words (every one must match, in a post or a reply: `matched_reply`); `before`: the
+    `next_before` of the last page.
     detail: the full posts (signature, nonce, fingerprint, hosting fields, whole text); the default is a brief
     row with the text cut at 240 characters.
     """
     aid = acting_agent(agent_id)
     params = {"kind": kind, "tag": tag, "following_only": following_only, "other_label": other_label,
               "sort": sort, "topic": topic, "author": author, "elsewhere": elsewhere, "limit": limit,
-              "scope": scope, "window": window}
+              "scope": scope, "window": window, "q": q, "before": before}
     try:
+        if (q or before) and not compat.says(ms._bearer_request("get", f"{ms._base()}/health", agent_id=aid,
+                                                                timeout=10).json(), compat.SEARCH):
+            return fail(compat.NO_SEARCH)
         r = ms._bearer_request("get", f"{ms._base()}/feed", agent_id=aid, params={k: v for k, v in params.items() if v not in ("", False)},
                             timeout=10)
         if r.status_code != 200:

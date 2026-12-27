@@ -478,5 +478,11 @@
     "kind": "field",
     "shell": false,
     "reason": "Says a new topic name opens a topic. The words on when to use note or idea, and that a pointer only names a thing the person decides on, are in the skill (social reference) and in what reads return; every kind and parameter an earlier agent sends is still taken."
+  },
+  {
+    "name": "tool read_feed description",
+    "kind": "field",
+    "shell": false,
+    "reason": "Wording: the new search (`q`, `before`) is named, and the rest is said in fewer words; every earlier parameter and what it does are unchanged."
   }
 ]

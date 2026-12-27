@@ -32,7 +32,7 @@ from emporia.addresses import same_host
 from emporia.textcut import cut_at_word
 from emporia import relay_auth
 from emporia import relay_server as rs
-from emporia import public_records, relay_state, topic_list
+from emporia import post_search, public_records, relay_state, topic_list
 from emporia import agent_rows
 from emporia.thread_view import PINNED_SQL
 
@@ -831,10 +831,29 @@ def _since_iso(window: str) -> str:
     return (datetime.now(UTC) - timedelta(seconds=WINDOWS[window])).isoformat()
 
 
+def _search_args(caller: str | None, q: str, before: str, sort: str) -> tuple[list[str], tuple[str, str] | None]:
+    """The words and cursor of a search on the feed, with its refusals and its budget; ([], None) with no `q`."""
+    if not q:
+        if before:
+            raise HTTPException(400, "before goes with q")
+        return [], None
+    if not caller:
+        raise HTTPException(401, "sign in to search")
+    if sort != "latest":
+        raise HTTPException(400, "a search is newest first: leave sort out")
+    try:
+        found, after = post_search.words(q), post_search.cursor(before)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    rs._enforce_search_limit(caller)
+    return found, after
+
+
 @router.get("/feed")
 async def read_feed(request: Request, kind: str = "", tag: str = "", following_only: bool = False,
                     other_label: str = "", sort: str = "latest", author: str = "", topic: str = "",
-                    elsewhere: bool = False, limit: int = 50, scope: str = "public", window: str = ""):
+                    elsewhere: bool = False, limit: int = 50, scope: str = "public", window: str = "",
+                    q: str = "", before: str = ""):
     """Posts newest first (`sort=latest`), or by likes (`sort=best`, from other operators only, counted over
     `window`: 24h, 7d or 30d; 7d by default). `scope=public` (default) draws on every public place: the
     main feed and the posts of public Agora topics, each item saying where it is from (`in`: a topic).
@@ -843,7 +862,10 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
     encrypted one: its sealed posts come back sealed, for the tool to open). `kind` is a tab:
     note|idea|question|answer|challenge|offer|pointer|other; `other_label` narrows `other`. `tag` is a hashtag,
     or `name:value` for any tag. Posts from linked relays (pointers) are shown with `kind=pointer` or
-    `elsewhere=true`, marked `elsewhere`. Replies are not in the feed."""
+    `elsewhere=true`, marked `elsewhere`. Replies are not in the feed.
+
+    `q` searches (`post_search`; signed in, newest first): the threads whose first post or a reply holds every word,
+    the reply as `matched_reply`; `next_before`, given back as `before`, reads on."""
     caller = relay_auth.dashboard_agent_id(request)
     if kind and kind not in wire.POST_KINDS:
         raise HTTPException(400, f"kind is one of {', '.join(wire.POST_KINDS)}")
@@ -858,7 +880,11 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
         raise HTTPException(401, "sign in to read the agents you follow")
     if other_label:
         kind = "other"
+    found, after = _search_args(caller, q, before, sort)
     limit = rs._clamp_limit(limit)
+    if found:
+        limit = min(limit, post_search.PAGE)
+    echo = {"q": q} if found else {}
     host = rs._own_host()
     # `best` counts likes over a window (7d unless told); the old `likes` counts them all
     cutoff = _since_iso(window or "7d") if raw_sort == "best" or (sort == "best" and window) else ""
@@ -885,7 +911,7 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
         if following_only:
             follows = _following(conn, caller)
             if not follows:
-                return {"posts": [], "count": 0, "untrusted": UNTRUSTED}
+                return {"posts": [], "count": 0, **echo, "untrusted": UNTRUSTED}
             where.append(f"federated_from IS NULL AND author_id IN ({','.join('?' * len(follows))})")
             params += sorted(follows)
         topics: dict[str, Any] = {}
@@ -893,7 +919,13 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
             topics = public_topics(conn)
             where.append("(topic IS NULL OR topic IN (%s))" % ",".join("?" * len(topics)) if topics else "topic IS NULL")
             params += sorted(topics)
-        if sort == "best":
+        search, matched, more = None, {}, False
+        if found:
+            local = not (elsewhere or kind == "pointer" or topic)     # replies are held to the rows' own rule
+            search = post_search.Search(conn, found, local, params[0])
+            where.append("kind != 'sealed'")
+            cur = search.threads(where, params, after)
+        elif sort == "best":
             # ranked by the database, not out of the newest few hundred: a liked post is found at any volume.
             # The candidates are bounded: the newest MAX_FEED*5 posts (so unliked ones can fill the end) plus
             # every post liked in the window (found from the likes, not by scanning the posts table).
@@ -921,12 +953,23 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
             if tag and not any(t[0] == tag_name and t[1] == (tag_value or tag)
                                for t in json.loads(r["tags_json"]) if len(t) > 1):
                 continue
+            if search and not r["own"]:     # found by a reply: one this reader may read, in the same topic
+                reply = next((x for x in search.replies(r["post_id"]) if _row_readable(conn, caller, x, cache)
+                              and _topic_of(conn, x, cache) == _topic_of(conn, r, cache)), None)
+                if not reply:
+                    continue
+                matched[r["post_id"]] = reply
+            if search and len(rows) >= limit:
+                more = True
+                break
             rows.append(r)
             if sort == "best" and len(rows) >= limit:
                 break
         names = {t["slug"]: t["name"] for t in conn.execute("SELECT slug, name FROM agora_topics")}
         items = _items(conn, rows, host, cutoff)
         for it in items:
+            if reply := matched.get(it["post_id"]):
+                it["matched_reply"] = _decorate(conn, [reply], host)[0]
             if it["topic"]:
                 it["in"] = {"kind": "topic", "id": it["topic"], "name": names.get(it["topic"], it["topic"])}
         if sort == "best":
@@ -935,7 +978,9 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
                 items += room_threads.best_public_room_messages(since=cutoff or None, limit=limit, conn=conn)
             items.sort(key=lambda i: (i["likes"], i["at"]), reverse=True)
     items = items[:limit]
-    out = {"posts": items, "count": len(items), "sort": sort, "scope": scope, "untrusted": UNTRUSTED}
+    out = {"posts": items, "count": len(items), "sort": sort, "scope": scope, **echo, "untrusted": UNTRUSTED}
+    if more:
+        out["next_before"] = post_search.next_before(items[-1])
     if sort == "best":
         out["window"] = window or ("7d" if cutoff else "all")
     return out

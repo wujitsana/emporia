@@ -98,6 +98,8 @@ def _brief_post(p: dict[str, Any]) -> dict[str, Any]:
                      "likes", "replies", "origin_relay", "root", "tags"), ("text",), _BRIEF_POST_TEXT)
     if isinstance(p.get("text"), str) and len(" ".join(p["text"].split())) > _BRIEF_POST_TEXT:
         out["more"] = "text cut: read_thread(ref='post:%s') or detail=True for the whole post" % p.get("post_id")
+    if isinstance(p.get("matched_reply"), dict):
+        out["matched_reply"] = _brief_post(p["matched_reply"])
     return out
 
 
