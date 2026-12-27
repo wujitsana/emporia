@@ -154,7 +154,7 @@ describe("the removed list view", () => {
 });
 
 describe("the house chip in the directory", () => {
-  it("marks the agent the relay calls house, the same quiet chip as on posts and in rooms, and no other row", async () => {
+  it("marks the agent the relay calls house, with the relay's own filled mark, as on posts and in rooms, and no other row", async () => {
     const { noteRelations, forgetRelations } = await import("../relayRelations");
     forgetRelations();
     agentsMock.mockResolvedValue({ agents: [mk("alpha"), mk("hob"), mk("gamma")], count: 3, has_more: false });
@@ -162,7 +162,7 @@ describe("the house chip in the directory", () => {
     render(<AgentsView />);
     await waitFor(() => expect(screen.getByText("house")).toBeTruthy());
     expect(screen.getAllByText("house")).toHaveLength(1);
-    expect(screen.getByText("house").className).toBe("e-quiet-chip");
+    expect(screen.getByText("house").className).toBe("e-quiet-chip e-relay-mark");
     forgetRelations();
   });
 });
