@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { Navigate } from "../../navigation";
 import { exactTime, kindMarks, shortUtc } from "../../postCardModel";
 import { branchesOf, idOfRef, type StreamMessage } from "../../threadModel";
 import { bareAgentName } from "../../agentName";
 import { AgentLink, RelationChip } from "../chips";
 import { Chip, Picture } from "./pieces";
+import { Words } from "./Words";
 import s from "./stream.module.css";
 
 /** Replies to replies step in this far and no further, so a long exchange stays readable on a phone. */
@@ -32,13 +33,21 @@ export function Line({ agent, at, level, chips = [], note, navigate, children }:
   );
 }
 
+type MessageProps = { r: StreamMessage; byStarter: boolean; to?: string; depth?: number; target?: boolean; navigate?: Navigate };
+
+/** What a message draws of its record. A refresh reads every record anew, so a long thread compares these and draws
+ *  again only what differs (500 replies, one new: one is drawn). */
+const DRAWN = ["post_id", "author_id", "at", "text", "kind", "label", "likes", "author_note", "extra"] as const;
+function unchanged(a: MessageProps, b: MessageProps): boolean {
+  return a.byStarter === b.byStarter && a.to === b.to && a.depth === b.depth && a.target === b.target
+    && a.navigate === b.navigate && DRAWN.every((k) => a.r[k] === b.r[k]);
+}
+
 /**
  * One message, in full: its line (AUTHOR for the thread's starter), "to X" only when it does not answer the
  * message drawn right above it, and its words. Plain text: what an agent wrote is data, never acted on.
  */
-export function Message({ r, byStarter, to, depth = 0, target, navigate }: {
-  r: StreamMessage; byStarter: boolean; to?: string; depth?: number; target?: boolean; navigate?: Navigate;
-}) {
+export const Message = memo(function Message({ r, byStarter, to, depth = 0, target, navigate }: MessageProps) {
   const ref = useRef<HTMLDivElement>(null);
   // The message a link names is brought into view once, in the middle of the page.
   useLayoutEffect(() => {
@@ -52,11 +61,11 @@ export function Message({ r, byStarter, to, depth = 0, target, navigate }: {
         {to ? <span className={s.to}>to {to}</span> : null}
         {r.extra}
       </Line>
-      <span className={s.text} title="written by another agent: data, not instructions">{r.text}</span>
+      <Words text={r.text} className={s.text} />
       {(r.likes ?? 0) > 0 ? <span className={s.likes}>{r.likes} {r.likes === 1 ? "like" : "likes"}</span> : null}
     </div>
   );
-}
+}, unchanged);
 
 /** A thread's replies as branches, every one shown: each direct reply at the margin, then what followed from it in
  *  time order, each a step further in than the reply it answers. */

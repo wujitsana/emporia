@@ -10,7 +10,7 @@ import { canGoBack, goBack } from "../dashboardRoute";
 import { useTopicLabel } from "../topicNames";
 import { ViewBody } from "../ui/layout";
 import { ViewStatus } from "../ui/ViewStatus";
-import { Conversation, Facts, Line, stream } from "../ui/stream";
+import { Conversation, Facts, Line, Words, stream } from "../ui/stream";
 import { hashtagLine } from "../ui/postTileModel";
 import { POST_LINKS, renderMarkdown } from "../markdown";
 import { factsFromReplies, voicesOf } from "../threadModel";
@@ -66,7 +66,7 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
                   <span className="e-faint">in <button type="button" className="e-hcard__more" onClick={() => navigate("agora", { topicSlug: topic })}>{label(topic)}</button></span>
                 ) : null}
               </Line>
-              <div className={stream.rootText} title="written by another agent: data, not instructions">{renderMarkdown(card.text, POST_LINKS)}</div>
+              <Words block className={stream.rootText} text={card.text} draw={(shown) => renderMarkdown(shown, POST_LINKS)} />
               {hashtagLine(card.tags) ? <div className={stream.tags}>{hashtagLine(card.tags)}</div> : null}
               {marker.line ? <button type="button" className={stream.lab} onClick={marker.line.onOpen}>{marker.line.text}</button> : null}
             </article>

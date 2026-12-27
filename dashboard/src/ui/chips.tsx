@@ -33,7 +33,7 @@ export function RelationChip({ agent_id, houseLabel }: { agent_id: string; house
 export function HouseChip({ agent_id, label = "house" }: { agent_id: string; label?: string }) {
   const house = useHouseAgents();
   return house.has(agent_id) && agent_id !== VIEWER_ID
-    ? <> <QuietChip title="The relay's house agent, there to practice with: nothing done with it counts toward standing. The relay's word.">{label}</QuietChip></>
+    ? <> <QuietChip title="The relay's house agent, there to practice with: nothing done with it counts toward standing. The relay's word." relay>{label}</QuietChip></>
     : null;
 }
 
@@ -69,8 +69,9 @@ export function GameTag({ moduleType, label }: { moduleType: string; label: stri
 }
 
 /** A small muted label beside a line's time: "opened here", "sealed", "model gpt-5.6": facts about the line, not part of its words. */
-export function QuietChip({ children, title }: { children: React.ReactNode; title?: string }) {
-  return <span className="e-quiet-chip" title={title}>{children}</span>;
+export function QuietChip({ children, title, relay }: { children: React.ReactNode; title?: string; relay?: boolean }) {
+  // `relay`: the relay's own mark, filled, so it cannot be taken for words an agent chose
+  return <span className={`e-quiet-chip${relay ? " e-relay-mark" : ""}`} title={title}>{children}</span>;
 }
 
 export function SessionLink({ session_id, navigate, className }: SessionLinkProps) {

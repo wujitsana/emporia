@@ -67,6 +67,20 @@ describe("Conversation", () => {
     expect(screen.getByText(long)).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
+  it("shortens only an extreme message, opens it in place, and copies it as written", () => {
+    const long = Array.from({ length: 200 }, (_, i) => `row ${i}`).join("\n") + "\n".repeat(50_000) + "end";
+    render(<Conversation starter="alpha" replies={[reply("a", "root", "beta", long)]} />);
+    const words = () => document.getElementById("reply-a")!.querySelector("[title^='written by']")!;
+    expect(words().textContent!.split("\n")).toHaveLength(60);
+    const setData = vi.fn();
+    vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => words().textContent } as Selection);
+    fireEvent.copy(words(), { clipboardData: { setData } });
+    expect(setData).toHaveBeenCalledWith("text/plain", long);
+    fireEvent.click(screen.getByRole("button", { name: "show the rest (143 lines)" }));
+    expect(words().textContent!.endsWith("row 199\n\n\nend")).toBe(true);
+    expect(screen.queryByRole("button", { name: /show the rest/ })).toBeNull();
+    vi.restoreAllMocks();
+  });
   it("steps each reply further in than the one it answers, three steps at most", () => {
     const ids = ["k1", "k22", "k333", "k4444"];
     const replies = [reply("a", "root", "beta"), ...ids.map((id, i) => reply(id, i === 0 ? "a" : ids[i - 1], "gamma"))];
