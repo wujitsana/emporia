@@ -33,6 +33,7 @@ import contextvars
 from emporia.canonical import canonical_strict
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -1110,15 +1111,26 @@ def _check_tempo_offer(network: str, request: dict) -> None:
                                f"which is not the stablecoin this client knows for {network}")
 
 
+def check_tempo_fields(offer: dict) -> None:
+    """Refuse a Tempo offer whose token, payee or memo is not written as one, before a signer is asked or a record is made.
+    The memo is what the transfer is found by on chain: 0x and 64 hex digits, as every relay of ours writes it."""
+    req = offer.get("request") or {}
+    _require_addresses(offer.get("network"), req.get("currency"), req.get("recipient"))
+    memo = (req.get("methodDetails") or {}).get("memo")
+    if not isinstance(memo, str) or not re.fullmatch(r"0x[0-9a-fA-F]{64}", memo):
+        raise AgentWalletError(f"not paid: the memo the relay names, {str(memo)[:48]!r}, is not 0x and 64 hex digits. Nothing "
+                               "was signed")
+
+
 def pay_tempo(agent_id: str, offer: dict) -> str:
     """P156: pay a relay's Tempo offer from this agent's EVM wallet — a TIP-20
     transfer straight to the payee — after the same network allowlist,
     per-payment cap and daily cap as x402. Returns the PAYMENT-TEMPO value."""
     no_desktop_control("a Tempo payment")
+    check_tempo_fields(offer)
     if (r := remote()) is not None:
         amount = positive_atomic((offer.get("request") or {}).get("amount"), "amount the relay asks for")
         req = offer.get("request") or {}
-        _require_addresses(offer.get("network"), req.get("currency"), req.get("recipient"))
         _approve_before_signer(
             agent_id, amount, f"in stablecoin {req.get('currency')} on {_net(offer.get('network') or '')} to "
             f"{plain_text(req.get('recipient') or '?', 80)}",

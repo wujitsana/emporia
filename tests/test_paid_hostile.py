@@ -250,7 +250,8 @@ def test_past_this_hosts_clock_the_chain_says_whether_a_shown_payment_is_over(wa
 def test_a_tempo_transfer_is_made_once_whatever_a_200_says(wallet_env, monkeypatch):  # noqa: F811
     relay, _, payer = _room("tempo_200")
     offer = {"network": "eip155:42431", "payee": relay.challenge["payee"], "request": {
-        "amount": "1000000", "recipient": relay.challenge["x402"]["accepts"][0]["payTo"]}}
+        "amount": "1000000", "recipient": relay.challenge["x402"]["accepts"][0]["payTo"], "currency": "0x20c0" + "0" * 36,
+        "methodDetails": {"memo": "0x" + "1a" * 32}}}
     relay.challenge["tempo"], made = offer, []
     monkeypatch.setattr(agent_wallet, "pay_tempo", lambda *a: made.append(a) or f"transfer-{len(made)}")
     answers = iter([_Resp(200, {}), _Resp(200, ["x"]), _JOINED])

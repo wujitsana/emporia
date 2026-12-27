@@ -434,10 +434,6 @@ def _evm_read(network: str, asset: str, authorizer: str, nonce: str, until: floa
     return any(used for used, _ in seen), min(at for _, at in seen)
 
 
-def _evm_verdict(entry: dict[str, Any]) -> str:
-    return _evm_look(entry)[0]
-
-
 def _evm_look(entry: dict[str, Any], until: float | None = None) -> tuple[str, dict[str, Any]]:
     """(what the chain says, the facts for its receipt). An EVM x402 record, from the chain: "used" (a leg's nonce is spent: the money moved), "unused" (no leg's nonce
     is spent, and the chain's own time is past every leg's `validBefore` and a margin, so none can be:
@@ -467,6 +463,16 @@ def _evm_look(entry: dict[str, Any], until: float | None = None) -> tuple[str, d
                     "moved": str(sum(int(v) for v in values)) if all(str(v or "").isdigit() for v in values) else None}
 
 
+def _evm_settle(aid: str, key: str, entry: dict[str, Any], until: float | None = None, landed: bool = False,
+                **said: Any) -> tuple[str, dict[str, Any] | None, bool, bool]:
+    """One look at an EVM payment, kept (`_over`): (what the chain says, the record held now, whether it is this one, whether
+    it went). It is over only when nothing of it can be collected any more: a leg spent while another still can be is
+    not (`_evm_look` then has no facts). `landed`: a record spent whole and not shown is marked so."""
+    state, facts = _evm_look(entry, until)
+    spent = state == "used" and bool(facts)
+    return state, *_over(aid, key, entry, state == "unused", spent, {**facts, **said}, {"landed": True} if spent and landed else {})
+
+
 def _evm_words(entry: dict[str, Any], state: str, check: str) -> str:
     """What a held EVM payment past its authorization's deadline says, by what the chain showed."""
     what = (f"a payment of {entry['amount']} (atomic) to {entry['payee'] or 'the payee'} for {entry['route']} "
@@ -490,9 +496,7 @@ def _guard_evm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     marked `landed` and kept until the route shows the purchase or its person releases it, unless the relay had shown
     it done (`shown`): then it is over, and the route asks for a new one. The chain is read outside the file
     lock; the record is changed only if it is still the one read (same time, same nonce)."""
-    state, facts = _evm_look(entry)
-    current, same, gone = _over(aid, key, entry, state == "unused", state == "used", facts,
-                                {"landed": True} if state == "used" else {})
+    state, current, same, gone = _evm_settle(aid, key, entry, landed=True)
     if gone or not current:
         return
     raise PaymentInFlight(_evm_words(current, state, check) if same else _words(current, check))
@@ -523,7 +527,7 @@ def pending(aid: str) -> list[dict[str, Any]]:
 
 def release(aid: str, route: str) -> bool:
     """Drop the record for `route`, so that it may be paid again: only for its person, who has checked that the
-    payment did not go through (`emporia wallet release`), or who allows a third payment for one purchase. Refused (AgentWalletError) while a turn nobody at the
+    payment did not go through (`emporia wallet release`), or who allows one more payment for something already paid. Refused (AgentWalletError) while a turn nobody at the
     keyboard started is live, so the agent cannot release its own hold. True when there was one."""
     from emporia import autonomy
     if origin := autonomy.unattended_live():
@@ -604,9 +608,10 @@ def answered_free(aid: str, method: str, url: Any, resp: Any, proves: Proof | No
     _proved(aid, route_key(method, url), tag)
 
 
-def keep_credential(aid: str, key: str, credential: str) -> None:
+def keep_credential(aid: str, key: str, credential: str, mined: bool = False) -> None:
     """A Tempo transfer was sent for `key` (the record is already `begin`-ed): keep what the relay is handed for it
-    (the offer and the transaction hash; no secret), so a repeat hands in this transfer and never makes another."""
+    (the offer and the transaction hash; no secret), so a repeat hands in this transfer and never makes another.
+    `mined`: paying it ended well, so this agent (or its signer) saw it mined: its receipt is settled."""
     if not credential:
         return
     with _held(aid):
@@ -615,7 +620,7 @@ def keep_credential(aid: str, key: str, credential: str) -> None:
             entries[key]["tempo"] = str(credential)
             entries[key].pop("hold", None)
             _write(aid, entries)
-            receipts.put(aid, entries[key], tx=receipts.tempo_tx(credential))
+            receipts.put(aid, entries[key], tx=receipts.tempo_tx(credential), state=receipts.SETTLED if mined else None)
 
 
 def _nothing_moved(aid: str, key: str) -> None:
@@ -854,11 +859,10 @@ class sending:
         if resp.status_code == 200:
             return
         entry = _read(self.aid, strict=False).get(self.key) or {}
-        if entry.get("shown") and _evm_verdict(entry) == "used":        # collected: it can never be collected again
-            _forget(self.aid, self.key)
+        if entry.get("shown") and entry.get("evm") and _evm_settle(self.aid, self.key, entry)[3]:     # nothing of it can be collected
             raise PaymentInFlight(f"not paid: the relay answered {resp.status_code} to the payment already made for "
-                                  f"{self.key}, which the chain shows collected. Nothing is held now: call again to pay "
-                                  "for a new entry.")
+                                  f"{self.key}, and the chain shows that nothing more of it can be collected. Nothing is held now: call "
+                                  "again if you want a new entry.")
         raise PaymentInFlight(f"{self._words()} (The relay answered {resp.status_code} to it just now.)")
 
     def _words(self) -> str:

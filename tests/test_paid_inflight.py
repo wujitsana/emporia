@@ -237,7 +237,7 @@ def test_a_tempo_repeat_pays_nothing_once_a_check_shows_membership_and_a_later_p
         _tempo_retry(_timeout, transfers)
     paid_inflight.answered_free("pi_tempo", "post", URL, _IN, paid_inflight.room_joined("r1"))       # the check: the route answers already_member
     assert paid_inflight._read("pi_tempo") == {}
-    with pytest.raises(payment_review.PaymentStopped, match="you already signed a payment of 1.00 in stablecoin"):
+    with pytest.raises(payment_review.PaymentStopped, match="you already paid 1.00 in stablecoin"):
         _tempo_retry(lambda h: _IN, transfers)       # told once (payment_review); the same call again is a purchase
     assert _tempo_retry(lambda h: _IN, transfers).status_code == 200
     assert len(transfers) == 2, "this is a new purchase, not a repeat of the lost one"
