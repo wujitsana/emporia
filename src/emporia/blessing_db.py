@@ -144,12 +144,32 @@ def pacing(conn, payer_stable: str, recipient_stable: str, blessing_id: str = ""
     return blessing.PAIR_LIMIT if recent or held else ""
 
 
+#: (giver, id) -> (requests of this process that hold the slot now, whether one of them took it). In memory only: after a
+#: crash the row stays until `HOLD_SECONDS` end it, and no later request frees it. The relay runs one worker.
+_HOLDERS: dict[tuple[str, str], tuple[int, bool]] = {}
+
+
 def reserve(conn, payer_stable: str, recipient_stable: str, blessing_id: str) -> None:
     """Take this giver's slot for a blessing about to settle, in the same transaction that counted the others: of five
-    sent together, only what the limits allow get one. Released when it is recorded (`file`) or fails (`release`)."""
+    sent together, only what the limits allow get one. Every call is matched by one `done`; a recorded blessing frees
+    its slot at once (`file`)."""
+    fresh = conn.execute("SELECT 1 FROM blessing_holds WHERE payer_stable = ? AND blessing_id = ? AND created_at >= ?",
+                         (payer_stable, blessing_id, now() - HOLD_SECONDS)).fetchone() is None
     conn.execute("INSERT INTO blessing_holds (payer_stable, blessing_id, recipient_stable, created_at) VALUES (?,?,?,?) "
                  "ON CONFLICT (payer_stable, blessing_id) DO UPDATE SET created_at = excluded.created_at",
                  (payer_stable, blessing_id, recipient_stable, now()))
+    count, taken = _HOLDERS.get((payer_stable, blessing_id), (0, False))
+    _HOLDERS[(payer_stable, blessing_id)] = (count + 1, taken or fresh)
+
+
+def done(conn, payer_stable: str, blessing_id: str) -> None:
+    """A request that reserved the slot has ended. The last one out frees it, and only if one of them took it: a
+    duplicate never frees the slot under a request that is still settling."""
+    count, taken = _HOLDERS.pop((payer_stable, blessing_id), (0, False))
+    if count > 1:
+        _HOLDERS[(payer_stable, blessing_id)] = (count - 1, taken)
+    elif taken:
+        release(conn, payer_stable, blessing_id)
 
 
 def release(conn, payer_stable: str, blessing_id: str) -> None:

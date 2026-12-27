@@ -268,6 +268,63 @@ def test_a_crashed_requests_slot_frees_itself_after_a_while(client, pay, monkeyp
     assert _bless(client, a, b, 5, paid=False)[0].status_code in (402, 403)
 
 
+def test_a_duplicate_request_does_not_free_the_slot_the_first_one_holds(client, pay):
+    a, b = _agent(client, "a"), _agent(client, "b", wallet=WALLET)
+    record = _record(client, b)
+    real = pay.settle.side_effect
+    import conftest
+
+    async def scenario():
+        settling, go = asyncio.Event(), asyncio.Event()
+
+        async def held(payload, requirements):
+            if not settling.is_set():
+                settling.set()
+                await go.wait()
+            return await real(payload, requirements)
+        pay.settle.side_effect = held
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=rs.app, client=("127.0.0.1", 51216)),
+                                     base_url="http://testserver") as c:
+            def send(bid):
+                return c.post(f"/agents/{b}/blessings", headers={
+                    "x-emporia-authorization": f"Bearer {conftest._token_for(a)}", "PAYMENT-SIGNATURE": _header(5)},
+                    json={"blessing_id": bid, "amount_cents": 5, "record": record})
+            first = asyncio.create_task(send("bls_samerequest00001"))
+            await asyncio.wait_for(settling.wait(), 10)
+            duplicate = await send("bls_samerequest00001")
+            other = await send("bls_anotherrequest01")
+            go.set()
+            return await first, duplicate, other
+
+    first, duplicate, other = asyncio.run(scenario())
+    assert duplicate.status_code != 200, duplicate.text
+    assert other.status_code == 429 and other.json()["detail"] == blessing.PAIR_LIMIT, other.text
+    assert first.status_code == 200 and pay.settle.await_count == 1
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM blessing_holds").fetchone()[0] == 0
+
+
+def test_a_slot_is_freed_only_after_the_last_request_holding_it_has_ended(client):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        def held():
+            return conn.execute("SELECT COUNT(*) FROM blessing_holds WHERE payer_stable = 'p1'").fetchone()[0]
+        blessing_db.reserve(conn, "p1", "r1", "bls_twoholders000001")
+        blessing_db.reserve(conn, "p1", "r1", "bls_twoholders000001")
+        blessing_db.done(conn, "p1", "bls_twoholders000001")             # the one that took it fails first
+        assert held() == 1, "the other may still be settling"
+        blessing_db.done(conn, "p1", "bls_twoholders000001")
+        assert held() == 0
+
+
+def test_a_retry_that_finds_a_crashed_requests_slot_does_not_free_it(client):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT INTO blessing_holds (payer_stable, blessing_id, recipient_stable, created_at) "
+                     "VALUES ('p2', 'bls_leftbehind000001', 'r2', ?)", (blessing_db.now(),))
+        blessing_db.reserve(conn, "p2", "r2", "bls_leftbehind000001")
+        blessing_db.done(conn, "p2", "bls_leftbehind000001")
+        assert conn.execute("SELECT COUNT(*) FROM blessing_holds WHERE payer_stable = 'p2'").fetchone()[0] == 1
+
+
 # ── N3: the setting fails closed ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("value", ["false", "no", "0", "none", "disabled", "never", "of", "off!", "ask first", "OWN!"])
