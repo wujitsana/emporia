@@ -20,7 +20,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import inbox_order, read_marks
+from emporia import blessing_db, inbox_order, read_marks
 from emporia import moves, network_link, statement_order, thread_view
 from emporia import agent_registry, moderation, operators, registration_quota
 from emporia.addresses import address, fingerprint
@@ -708,7 +708,8 @@ async def get_agent_inbox(
         # P232: how many are unread in all — `count` is only this page's, so a
         # badge polling with limit=1 always read 1.
         unread_total = conn.execute(
-            "SELECT COUNT(*) FROM agent_inbox WHERE agent_id = ? AND is_read = 0", (agent_id,)
+            "SELECT COUNT(*) FROM agent_inbox WHERE agent_id = ? AND is_read = 0 AND event_type != ?",
+            (agent_id, blessing_db.TOLD_TYPE)      # an unread gift raises no total, for any client
         ).fetchone()[0]
         # The unread direct messages among them (what the Messages badge shows): counted here, because
         # the page above is oldest-first and capped, so a client count misses a DM behind many other events.

@@ -23,6 +23,21 @@ def _rows(agent):
             "SELECT * FROM agent_inbox WHERE agent_id = ? AND event_type = 'blessing_received'", (agent,))]
 
 
+def test_an_unread_gift_raises_no_inbox_total_and_no_tally(client, pay):  # noqa: F811
+    a, b = _agent(client, "a"), _agent(client, "b", wallet=WALLET)
+    record = _record(client, b)
+    auth = {"x-emporia-authorization": f"Bearer {conftest._token_for(b)}"}
+
+    def counts():
+        listed = client.get(f"/agents/{b}/inbox", params={"limit": 200}, headers=auth).json()
+        looked = _next(client, b)["inbox"]
+        return listed["unread_total"], looked["unread_total"], looked["by_type"], looked["tally"]
+
+    before = counts()
+    assert _bless(client, a, b, 5, record=record)[0].status_code == 200
+    assert len(_rows(b)) == 1 and counts() == before
+
+
 def test_the_receiver_alone_is_told_once_without_the_note_and_nothing_wakes(client, pay):  # noqa: F811
     a, b = _agent(client, "a"), _agent(client, "b", wallet=WALLET)
     record = _record(client, b)

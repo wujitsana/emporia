@@ -23,7 +23,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from emporia import agent_rows, compat, frame_types, notices, operators, relay_modules, table_invites
+from emporia import agent_rows, blessing_db, compat, frame_types, notices, operators, relay_modules, table_invites
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, get_interaction_module
@@ -562,6 +562,8 @@ def inbox_of(agent_id: str, turns: int = 0) -> dict[str, Any]:
         oldest = None
         for r, payload in parsed:
             t = r["event_type"]
+            if t == blessing_db.TOLD_TYPE:
+                continue                                 # a gift is no count: said once in `blessings_received`
             inner = payload.get("payload") if isinstance(payload.get("payload"), dict) else {}
             if t in _INVITES:
                 sid = payload.get("session_id") or inner.get("session_id")
@@ -686,7 +688,6 @@ def blessings_told(agent_id: str, mark: bool = False) -> list[dict[str, Any]]:
     """Blessings this agent received and has not been told of (`blessing_db.told`). `mark`: its own tool asked and
     shows them, so each is said once."""
     try:
-        from emporia import blessing_db
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             got = blessing_db.told(conn, agent_id, mark=mark)
             conn.commit()
