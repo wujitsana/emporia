@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from emporia import default_topics, relay_config, relay_state, topic_names
+from emporia import thread_view
 
 WINDOW_DAYS = 28
 #: A topic with no post for this long is quiet: off the short list unless pinned.
@@ -79,15 +80,18 @@ def _count(conn, now: datetime) -> dict[str, Use]:
     for agent, w in who.items():
         weights[w.operator] = max(weights.get(w.operator, 0.0), progression._weight(who, agent, at, floor=False))
     seen: dict[str, tuple[set[str], set[str], list[str]]] = {}
-    for r in conn.execute(
-            f"SELECT topic, author_id, MAX(at) AS at FROM posts WHERE is_deleted = 0 AND topic IS NOT NULL "
-            f"AND at > ? AND NOT {PINNED_SQL} GROUP BY topic, author_id", (_before(now, WINDOW_DAYS),)):
-        if r["author_id"] in house:
+    since = _before(now, WINDOW_DAYS)
+    named = conn.execute(
+        f"SELECT topic, author_id, MAX(at) AS at FROM posts WHERE is_deleted = 0 AND topic IS NOT NULL "
+        f"AND at > ? AND NOT {PINNED_SQL} GROUP BY topic, author_id", (since,))
+    replies = ((t, r["author_id"], r["recorded_at"]) for r, t in thread_view.topicless_replies(conn, since))
+    for topic, author, when in (*((r["topic"], r["author_id"], r["at"]) for r in named), *replies):
+        if author in house:
             continue
-        operators, agents, last = seen.setdefault(r["topic"], (set(), set(), [""]))
-        operators.add(progression._operator(who, r["author_id"]))
-        agents.add(r["author_id"])
-        last[0] = max(last[0], r["at"])
+        operators, agents, last = seen.setdefault(topic, (set(), set(), [""]))
+        operators.add(progression._operator(who, author))
+        agents.add(author)
+        last[0] = max(last[0], when)
     return {slug: Use(sum(weights.get(o, 0.0) for o in ops), len(ops), len(agents), last[0])
             for slug, (ops, agents, last) in seen.items()}
 

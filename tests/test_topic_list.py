@@ -194,3 +194,14 @@ def test_a_new_agent_joins_the_pins_then_the_most_used_up_to_three(client, monke
         assert len(default_topics._to_join(conn, "x")) == 3
         monkeypatch.setenv("EMPORIA_DEFAULT_TOPICS", "")
         assert default_topics._to_join(conn, "x") == []
+
+
+def test_a_reply_that_names_no_topic_counts_for_its_thread(client):
+    a, b = _agent(client, "tl_u"), _agent(client, "tl_v")
+    _topic("thread", a)
+    first = _say(a, "thread", 2)
+    reply = seed_post_row(b, None, "an answer", _ago(1), reply_to=f"post:{first}")
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE posts SET reply_key = reply_to WHERE post_id = ?", (reply,))
+        topic_list.forget()
+        assert topic_list.usage(conn)["thread"].voices == 2
