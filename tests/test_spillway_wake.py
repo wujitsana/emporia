@@ -104,7 +104,7 @@ def _drawn(monkeypatch, sid, stored_after, moved_after=None):
     def moved(session_id):
         now = load(session_id)
         return {**now, "step_number": now["step_number"] + 1} if len(reads) > moved_after else now
-    handed_on = []            # what the wake schedules: its late half, run here to its end
+    handed_on = []            # what the wake schedules: the reminder that follows its notice, never run here
 
     def schedule(coro):
         handed_on.append(coro)
@@ -116,10 +116,10 @@ def _drawn(monkeypatch, sid, stored_after, moved_after=None):
     if moved_after is not None:
         monkeypatch.setattr(sessions.rs, "load_session", moved)
     asyncio.run(sessions._tell_when_drawn(sid, [s["current_agent"]], s["step_number"], {"last_action": {}}))
-    assert [c.cr_code.co_name for c in handed_on] in ([], ["_tell_drawn_late"])
-    assert reads and len(told) <= 1, "the wake itself returns with its one notice: a caller that awaits it is not held"
+    assert [c.cr_code.co_name for c in handed_on] == ["_remind"] * len(told), "a reminder counts from its notice"
+    assert reads and len(told) <= 1, "one turn, one notice"
     for coro in handed_on:
-        asyncio.run(coro)
+        coro.close()
     return told, len(reads)
 
 
@@ -138,69 +138,54 @@ def test_the_wake_is_sent_after_the_beacon_is_stored(client, monkeypatch):
     assert [t[0] for t in told] == [rs.load_session(sid)["current_agent"]] and told[0][1] == 3 and told[0][2]["type"] == "your_turn"
 
 
-def test_a_beacon_that_never_comes_still_tells_after_the_tries(client, monkeypatch):
-    sid, agents = _game(client)
-    mover = _served(client, sid, agents[0])["state"]["data"]["to_move"]
-    assert _drop(client, sid, mover, _served(client, sid, mover)["state"]["data"]["open"][0]).status_code == 200
+def test_a_beacon_that_never_comes_tells_nobody_and_is_asked_for_until_the_round_counts_as_lost(client, monkeypatch):
+    sid, _ = _after_a_drop(client)
     told, reads = _drawn(monkeypatch, sid, stored_after=None)
-    assert len(told) == 1 and told[0][1] == sessions.FIRST_MOVER_TRIES, "told once, when the short tries ran out"
-    assert reads > sessions.FIRST_MOVER_TRIES, "and the round was still asked for, at the slower pace"
+    assert told == [], "nothing can be done without the draw: no model turn (the sweep ends a game whose round is lost)"
+    assert reads > sessions.FIRST_MOVER_TRIES + 1, "the round was still asked for, at the slower pace"
     lost_after = sessions.FIRST_MOVER_TRIES + sessions.BEACON_GIVE_UP_S / sessions.LATE_DRAW_WAIT_S
     assert reads < lost_after, "the late asks slow down and stop when the round counts as lost"
 
 
-def test_a_round_that_comes_after_the_tries_tells_the_waiting_player_again(client, monkeypatch):
-    """The short tries gave up, the player was told with the gate still out and read nothing to act on; the round
-    came later and nothing told it (only the half-clock reminder could). It is told once more, when the round is in."""
+def test_a_round_that_comes_after_the_tries_tells_the_waiting_player_once(client, monkeypatch):
     sid, nxt = _after_a_drop(client)
     late = sessions.FIRST_MOVER_TRIES + 3
     told, reads = _drawn(monkeypatch, sid, stored_after=late)
-    assert [(a, n) for a, n, _ in told] == [(nxt, sessions.FIRST_MOVER_TRIES), (nxt, late + 1)], told
+    assert [(a, n) for a, n, _ in told] == [(nxt, late + 1)], told
     assert reads == late + 1, "the asking stops with the notice"
-    assert all(f["type"] == "your_turn" and f["step_number"] == told[0][2]["step_number"] for _, _, f in told)
 
 
 def test_a_round_in_time_is_one_notice_and_no_late_asking(client, monkeypatch):
     sid, nxt = _after_a_drop(client)
     told, reads = _drawn(monkeypatch, sid, stored_after=4)
     assert [(a, n) for a, n, _ in told] == [(nxt, 5)] and reads == 5, (told, reads)
-    handed = []
-    monkeypatch.setattr(sessions, "_tell_drawn_late", lambda *a, **k: handed.append(a))
-    _drawn(monkeypatch, sid, stored_after=4)
-    assert handed == [], "nothing is handed on when the round came in time"
 
 
 def test_a_late_round_tells_nobody_once_the_game_has_moved_on(client, monkeypatch):
     """The turn the late asking waits for is over (a move landed: that hand-over has its own notice): the round
     coming in then tells nobody, least of all the player who is no longer waited on."""
-    sid, nxt = _after_a_drop(client)
+    sid, _ = _after_a_drop(client)
     tries = sessions.FIRST_MOVER_TRIES
     told, reads = _drawn(monkeypatch, sid, stored_after=tries + 5, moved_after=tries + 1)
-    assert [(a, n) for a, n, _ in told] == [(nxt, tries)], told
+    assert told == []
     assert reads == tries + 2, "the late asking ended when the step changed, before the round was read"
 
 
 def test_a_late_round_does_not_tell_a_player_the_game_no_longer_waits_on(client, monkeypatch):
-    sid, nxt = _after_a_drop(client)
-    tries = sessions.FIRST_MOVER_TRIES
-    calls = []
-
-    def waiting_now(s, data):
-        calls.append(1)
-        return [nxt] if len(calls) == 1 else []
-    monkeypatch.setattr(sessions, "_waiting_now", waiting_now)
-    told, _ = _drawn(monkeypatch, sid, stored_after=tries + 2)
-    assert [(a, n) for a, n, _ in told] == [(nxt, tries)] and len(calls) == 2, (told, calls)
+    sid, _ = _after_a_drop(client)
+    monkeypatch.setattr(sessions, "_waiting_now", lambda s, data: [])
+    told, _ = _drawn(monkeypatch, sid, stored_after=sessions.FIRST_MOVER_TRIES + 2)
+    assert told == []
 
 
-def test_the_reminder_is_still_scheduled_for_a_deferred_hand_over(client, monkeypatch):
+def test_the_reminder_of_a_deferred_hand_over_is_set_when_the_player_is_told_not_before(client, monkeypatch):
     names = []
     monkeypatch.setattr(sessions, "_remind_later", lambda sid, agents, step, data, reveal=False: names.append(list(agents)))
-    sid, agents = _game(client)
-    mover = _served(client, sid, agents[0])["state"]["data"]["to_move"]
     monkeypatch.setattr(sessions, "_schedule", lambda c: (c.close(), MagicMock())[1])
-    assert _drop(client, sid, mover, _served(client, sid, mover)["state"]["data"]["open"][0]).status_code == 200
-    assert [a for a in agents if a != mover] in names
+    sid, nxt = _after_a_drop(client)
+    assert [nxt] not in names, "the clock of the next turn starts at its draw"
+    asyncio.run(sessions._tell_turn(sid, rs.load_session(sid), [nxt], step=1, reason="drawn"))
+    assert names[-1] == [nxt]
 
 
 # ── 2. the served state names the draw ──────────────────────────────────────────────────────────────────────

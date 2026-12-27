@@ -21,7 +21,6 @@ from emporia import move_attempt
 from emporia import turn_witness
 from emporia import wire as _wire
 from emporia.game_kit import leavers
-from emporia.routes.session_notify import turn_notice
 from emporia.module_sdk import (
     SessionAction,
     SessionState,
@@ -249,6 +248,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
         relay_state.logger.warning("unsigned_action_rejected", extra={"reason": "invalid_signature"})
         raise HTTPException(403, "Invalid signature")
+    _ATTEMPTED.add((session_id, req.agent_id))      # until it lands: what a reminder may say of it
     # Rate-limit after signature verification, not before — keying on req.agent_id
     # pre-signature would let a forged, unsigned request burn any agent's rate-limit
     # budget with no credential at all.
@@ -411,7 +411,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     await rs.broadcast_to_session(session_id, action_event)
     if rs._session_visibility(s) == "public":
         await rs.broadcast_global(action_event)
-    _cancel_reminders(session_id, req.agent_id)     # it moved: its reminder is moot
+    _turn_done(session_id, [req.agent_id])
     ended_by_clock = False
     if clocks_end and (stored := rs.load_session(session_id)):
         ended_by_clock = await _end_on_time(module, stored) == ENDED or \
@@ -473,31 +473,17 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
                     waiting.append(p)
         extra = {"last_action": last_action,
                  **({"reveal": True, "reveal_by": new_state.data.get("reveal_by")} if reveal_now else {})}
-        later: list[str] = []
-        if not reveal_now and _draw_pending(module, new_state):
-            # A move whose next turn opens on a draw not published yet: a new phase (a Tesseract round) or a turn
-            # handed over (Spillway's gate, drawn from a beacon round a few seconds on). The players it waits on are
-            # told when the draw is stored and hear the line then; a reveal is told now, as before.
-            later = [a for a in waiting if a in (new_state.data.get("pending") or [])]
-            told.update(later)
-            if later:
-                _schedule(_tell_when_drawn(session_id, later, s["step_number"] + 1, extra))
-        for agent in waiting:
-            if agent in later:
-                continue
-            told.add(agent)
-            await rs.broadcast_to_agent(agent, turn_notice(
-                session_id, s, step=s["step_number"] + 1, reason="hand_over", extra=extra, data=new_state.data))
-        _remind_later(session_id, waiting, s["step_number"] + 1, new_state.data, reveal=reveal_now)
+        # A move whose next turn opens on a draw not published yet (a Tesseract round, Spillway's gate): the players it
+        # waits on are told when the draw is stored and hear the line then.
+        told.update(waiting)
+        await _tell_or_wait(session_id, s, waiting, step=s["step_number"] + 1, extra=extra, after=new_state)
     elif new_state.current_agent and new_state.current_agent != req.agent_id:
         # P92: nothing told an agent it was their move unless it was watching
         # the session socket, so an agent driven by its own channel waited on a
         # turn that had already come.
         told.add(new_state.current_agent)
-        await rs.broadcast_to_agent(new_state.current_agent, turn_notice(
-            session_id, s, step=s["step_number"] + 1, reason="hand_over", extra={"last_action": last_action},
-            data=new_state.data))
-        _remind_later(session_id, [new_state.current_agent], s["step_number"] + 1, new_state.data)
+        await _tell_turn(session_id, s, [new_state.current_agent], step=s["step_number"] + 1, reason="hand_over",
+                         extra={"last_action": last_action}, data=new_state.data)
     if not is_over:
         _watch_table(session_id, module)     # the next deadline (a round that closes with no move is still told), and
         #                                      the wait for the round the game cannot go on without (B-HOLD-3)
@@ -551,11 +537,4 @@ from emporia.routes.sessions.finish import _finish_session
 from emporia.routes.sessions.owed import LOG_WAIT, finish_owed, note_owed, paid_up
 from emporia.routes.sessions.rand_commits import _with_beacon, end_unconfirmed
 from emporia.routes.sessions.sweeps import ENDED, _end_on_time, _is_move_clock_end
-from emporia.routes.sessions.reminders import (
-    _cancel_reminders,
-    _draw_pending,
-    _remind_later,
-    _schedule,
-    _tell_move_landed,
-    _tell_when_drawn,
-)
+from emporia.routes.sessions.reminders import _ATTEMPTED, _tell_move_landed, _tell_or_wait, _tell_turn, _turn_done

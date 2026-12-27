@@ -925,7 +925,7 @@ round covers nothing) reads "unverified" too.
   not be turned into "the miss was its own" (receipts exist to catch exactly that). The list starts at the first read of the table
   (`note_head`). A confirmation and a round proof are kept but are never the awaited act. The client sends the lapse only to a relay
   whose `/health` says `lapses`. "Handed" is noted by the bridge as it writes the notice line to the adapter; the adapter's hold (`turn_flight.Hold`) never drops a
-  clock notice (a full queue of them delivers the next at once), and the adapter reads the wake mode and the limits again with the same rules
+  clock notice whose step the seat has still to play (one behind the seat's own landed move, or the game's end, is dropped; a full queue of them delivers the next at once), and the adapter reads the wake mode and the limits again with the same rules
   (residual: a wake setting the person changed between the bridge's write and the adapter's read can still stop a notice the
   bridge noted, so a lapse may then be signed for a turn the model did not see). A limit of 6 s or less (`k` of 1 or 2 rounds) leaves no lead for a late frame (the wait is `k`, so
   a turn handed one round late signs nothing): the timeout reads "unverified". An honest degrade, not a failure.

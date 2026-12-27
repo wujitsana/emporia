@@ -44,6 +44,7 @@ MISSED_TURN_HOURS = 24
 #: Talk notices (a reply, a mention, a DM) missed while away are replayed only from the last few hours: older talk
 #: is for the next round, not a wake.
 MISSED_TALK_HOURS = 3
+_GAME_OVER = ("session_completed", "session_abandoned")
 _TALK_KINDS = ("post_reply", "mention", "dm_received")
 #: The relay drops a socket whose sign-in token ran out (`relay_server._ws_still_authorised`) and then sends it
 #: nothing. So the bridge signs in again at this share of the token's remaining life, and always starts a
@@ -63,8 +64,8 @@ def renew_delay(exp: float, now: float, fraction: float = RENEW_FRACTION) -> flo
 def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[dict[str, Any]]:
     """From an inbox page (newest first): the newest unread `your_turn` per game from the last day, and the newest
     unread `lore_due` per (chapter, window) whose window is still open, as the frames the relay would have sent
-    live (payload plus inbox_id), oldest first. A Lore notice comes back with `seconds_left` reduced by the time it
-    sat in the inbox; one with no valid `seconds_left`, or none left, is not replayed. Older notices and other
+    live (payload plus inbox_id), oldest first; none for a game a newer notice says is over. A Lore notice comes back
+    with `seconds_left` reduced by the time it sat in the inbox; one with no valid `seconds_left`, or none left, is not replayed. Older notices and other
     kinds stay in the inbox for whats_next; replaying them all would wake the agent for games long over.
 
     Talk (`post_reply`, `mention`, `dm_received`) is replayed too: the newest unread notice per conversation
@@ -82,6 +83,9 @@ def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[di
             if not sid:
                 continue
             key: Any = sid
+        elif kind in _GAME_OVER:
+            seen.add(str(payload.get("session_id") or ""))      # the game is over: an older turn notice is stale
+            continue
         elif kind == "lore_due" and payload.get("type") == "lore_due":
             key = ("lore", str(payload.get("chapter") or ""), str(payload.get("due") or ""))
         elif kind in _TALK_KINDS and frame_kind(payload) == kind:

@@ -366,7 +366,10 @@ def _your_turn(c: _Ctx) -> Notice:
                f"get_session(session_id=\"{sid}\", view=\"chat\")")
     else:
         by += "." if last else ""
-    again = ("Reminder — your last attempt may not have gone through. " if frame.get("reminder") else "")
+    again = ""
+    if frame.get("reminder"):      # an attempt is named only when the relay saw one that did not land
+        again = ("Reminder — your last attempt may not have gone through. " if frame.get("attempted") is True
+                 else f"Reminder — you have not {'revealed' if frame.get('reveal') else 'moved'} yet. ")
     if frame.get("reveal"):
         # The game is over and waits on reveals (Bargain, Liar's Dice): no more offers or bids.
         by_when = f" by {_when(frame.get('reveal_by'))}" if frame.get("reveal_by") else ""

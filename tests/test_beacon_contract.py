@@ -183,7 +183,7 @@ class Wakes:
     """The notices the relay sends and the wakes it schedules, kept in place of sent and run: `run(session)` runs
     that game's wakes to their end, each sleep moving the chain's clock."""
 
-    NAMES = ("_tell_when_open", "_tell_when_drawn", "_tell_drawn_late", "_end_when_read")
+    NAMES = ("_tell_when_open", "_tell_when_drawn", "_end_when_read")
 
     def __init__(self, chain: BC.BeaconChain, monkeypatch) -> None:
         self.chain = chain

@@ -94,7 +94,10 @@ def test_a_player_who_has_not_moved_is_reminded_once():
     bcast.assert_awaited_once()
     agent, frame = bcast.await_args.args
     assert agent == "beta" and frame["reminder"] is True and frame["type"] == "your_turn"
-    assert "Reminder — your last attempt may not have gone through." in format_frame(frame, "beta").text
+    assert "Reminder — you have not moved yet. " in format_frame(frame, "beta").text, "no attempt was seen: none is named"
+    with patch.object(sessions, "_ATTEMPTED", {("sess_x", "beta")}):
+        frame = _run_remind(waiting, ["beta"], 1).await_args.args[1]
+    assert "Reminder — your last attempt may not have gone through. " in format_frame(frame, "beta").text
     moved = {**waiting, "step_number": 2, "current_agent": "alpha"}
     _run_remind(moved, ["beta"], 1).assert_not_awaited()
     _run_remind({**waiting, "status": "completed"}, ["beta"], 1).assert_not_awaited()
@@ -244,7 +247,7 @@ def test_nobody_is_told_while_the_dice_draw_is_not_published_and_it_is_asked_aga
     sid, agents, order = _dice_table(client, first_seat=1)
     told, remind = _open_table(sid, signature=lambda rnd: None)
     assert told == [], "no draw after every try: nobody, never the creator"
-    assert remind.call_args.args[1] == agents, "the half-clock reminder is set for every seat: it reads the draw then"
+    assert not remind.called, "nobody was told, so nobody is reminded"
     asked = []
 
     def late(rnd):
@@ -410,8 +413,7 @@ def test_a_dice_draw_that_comes_after_every_try_still_tells_the_drawn_first_bidd
     _, late = _late_by(1 + sessions.FIRST_MOVER_TRIES + 3)         # the first read, every try, three late asks
     told, remind = _open_table(sid, signature=late)
     assert told == [(agents[1], "your_turn", 0)], told
-    assert [c.args[1] for c in remind.call_args_list] == [agents, [agents[1]]], \
-        "every seat's reminder while nobody could be named, then the drawn bidder's own from its notice"
+    assert [c.args[1] for c in remind.call_args_list] == [[agents[1]]], "the drawn bidder's own, from its notice"
 
 
 def test_a_spillway_opening_drawn_late_tells_its_first_mover_and_sets_its_reminder(client):
@@ -421,7 +423,7 @@ def test_a_spillway_opening_drawn_late_tells_its_first_mover_and_sets_its_remind
     _, late = _late_by(1 + sessions.FIRST_MOVER_TRIES + 3)
     told, remind = _open_table(sid, signature=late)
     assert told == [(first, "your_turn", 0)], told
-    assert [c.args[1] for c in remind.call_args_list] == [[], [first]], "no reminder until the draw names the mover"
+    assert [c.args[1] for c in remind.call_args_list] == [[first]], "no reminder until the draw names the mover"
 
 
 def test_a_late_draw_tells_nobody_once_someone_has_moved(client):

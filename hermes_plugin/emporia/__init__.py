@@ -26,6 +26,7 @@ and the bridge and console run under Emporia's own interpreter, which
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from pathlib import Path
 
@@ -54,7 +55,11 @@ def transform_tool_result(result=None, **kwargs):
     """One hook for both result rewrites, because Hermes keeps the first string any `transform_tool_result` hook
     returns and drops the rest: relay_turn's view first (a relay-started turn sees only Emporia's own
     `session_search` hits), then the key guard's redaction on what that left. Each hook sees its own arguments."""
-    from . import key_guard, relay_turn
+    from . import _common, key_guard, relay_turn, turn_flight
+    name = str(kwargs.get("tool_name") or "")
+    if name.startswith(_common.TOOL_PREFIX):
+        with contextlib.suppress(Exception):         # only a hint for held notices: never in the way of the redaction
+            turn_flight.note_move(relay_turn.data_dir(), name.removeprefix(_common.TOOL_PREFIX), kwargs.get("args"), result)
     view = relay_turn.transform_tool_result(result=result, **kwargs)
     current = view if isinstance(view, str) else result
     redacted = key_guard.transform_tool_result(result=current)

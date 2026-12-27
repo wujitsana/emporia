@@ -1,0 +1,354 @@
+"""Every `your_turn` notice is a paid model turn. A seat is told once, when there is something it can do; it is reminded once,
+half its clock after that, only if it has not acted; a notice whose step has passed is never handed over.
+
+Found live 12-25/27 (sess_2e8a377c21c7 and others): 66 of 131 game turns did nothing. A Tesseract v2 round runs its whole clock and
+its seats were told after five minutes that it was their turn; a Spillway v2 seat at 120 s a move got its reminder with its notice.
+
+The first part plays whole tables on the test beacon: the relay's own timers run on an event loop whose clock is the beacon's.
+The second part is the agent's side: what the adapter's hold drops, the words of a reminder, and of a move that comes early."""
+# ruff: noqa: F811
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import json
+from collections import Counter
+from types import SimpleNamespace
+
+import pytest
+from tests.helpers.plugin import load_plugin_module
+
+from emporia import rand, rand_game, relay_state
+from emporia import relay_server as rs
+from emporia import tesseract_client as TC
+from emporia.modules import tesseract as T
+from emporia.plugins.platforms.emporia.bridge import notice_line
+from emporia.plugins.platforms.emporia.tunnel import missed_turn_frames
+from emporia.routes import sessions
+from emporia.routes.sessions import rand_commits, sweeps
+from tests import beacon_chain as BC
+from tests.test_beacon_contract import Relay, relay  # noqa: F401  (the fixture)
+
+tf = load_plugin_module("turn_flight", "emporia_turn_flight_wakes")
+cap = load_plugin_module("turn_cap", "emporia_turn_cap_wakes")
+
+TESSERACT = dataclasses.replace(BC.GAMES[T.GAME_ID_V2], config={"players": 3, "move_time_limit_s": 300})
+SPILLWAY = dataclasses.replace(BC.GAMES["emporia:spillway:v2"], config={"drops": 4, "move_time_limit_s": 120})
+WATCHES = ("_TURN_WAIT", "_CLOCK_WATCH", "_ROUND_WATCH", "_REMINDERS")
+
+
+# ── the relay's timers on the beacon's clock ─────────────────────────────────────────────────────────────────
+
+class ChainLoop(asyncio.SelectorEventLoop):
+    """An event loop whose time is the test beacon's: with nothing ready, the clock moves to the next timer."""
+
+    def __init__(self, chain: BC.BeaconChain) -> None:
+        self.chain = chain
+        super().__init__()
+        self._clock_resolution = 1e-3
+        ready = self._selector.select
+
+        def select(timeout=None):
+            assert timeout is not None, "nothing is left to wait for"
+            if timeout > 0:
+                chain.advance(timeout + 0.25)       # a little past it, as every read of the chain's clock is
+            return ready(0)
+        self._selector.select = select
+
+    def time(self) -> float:
+        return self.chain.true()
+
+
+class Parked:
+    """A timer set while a request ran (on the test client's loop): it starts when the clock runs next."""
+
+    def __init__(self, coro) -> None:
+        self.coro, self.callbacks, self.gone = coro, [], False
+
+    def cancel(self) -> None:
+        self.gone = True
+        self.coro.close()
+
+    def done(self) -> bool:
+        return self.gone
+
+    def add_done_callback(self, fn) -> None:
+        self.callbacks.append(fn)
+
+
+class Timers:
+    def __init__(self, chain: BC.BeaconChain, monkeypatch) -> None:
+        self.chain, self.loop = chain, ChainLoop(chain)
+        self.parked: list[Parked] = []
+        self.heard: list[SimpleNamespace] = []
+        self.monkeypatch = monkeypatch
+        send = rs.broadcast_to_agent
+
+        async def hear(agent, frame, *args, **kwargs):
+            if frame.get("type") == "your_turn":
+                self.heard.append(SimpleNamespace(agent=agent, frame=frame, at=chain.true(),
+                                                  reminder=bool(frame.get("reminder"))))
+            return await send(agent, frame, *args, **kwargs)
+
+        async def inline(fn, *args, **kwargs):
+            return fn(*args, **kwargs)
+        monkeypatch.setattr(rs, "broadcast_to_agent", hear)
+        monkeypatch.setattr(rand_commits, "run_in_threadpool", inline)      # (a thread would race the loop's clock)
+        monkeypatch.setattr(sessions, "_schedule", self.schedule)
+
+    def schedule(self, coro):
+        try:
+            here = asyncio.get_running_loop() is self.loop
+        except RuntimeError:
+            here = False
+        if here:
+            return self.loop.create_task(coro)
+        self.parked.append(Parked(coro))
+        return self.parked[-1]
+
+    def _start(self) -> None:
+        todo, self.parked = [p for p in self.parked if not p.gone], []
+        for p in todo:
+            task = self.loop.create_task(p.coro)
+            for name in WATCHES:                      # the relay's registry holds the running timer
+                watch = getattr(sessions, name)
+                for key in [k for k, v in watch.items() if v is p]:
+                    watch[key] = task
+            for fn in p.callbacks:
+                task.add_done_callback(fn)
+
+    def until(self, when: float) -> list[SimpleNamespace]:
+        """Run the relay's timers until `when`; the turn notices sent meanwhile."""
+        before = len(self.heard)
+
+        async def go():
+            self._start()
+            await asyncio.sleep(max(0.0, when - self.chain.true()))
+        self.loop.run_until_complete(go())
+        return self.heard[before:]
+
+    def _stop(self) -> None:
+        async def go():
+            tasks = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self.loop.run_until_complete(go())
+        for p in self.parked:
+            if not p.gone:
+                p.cancel()
+        self.parked = []
+
+    def restart(self) -> None:
+        """The relay stops (every timer and every word kept in memory is gone) and starts again."""
+        from emporia import restart_grace
+        self._stop()
+        for name in (*WATCHES, "_CLOCK_TOLD", "_ATTEMPTED"):
+            getattr(sessions, name).clear()
+        self.monkeypatch.setattr(restart_grace, "STARTED_AT", self.chain.true())
+        self.monkeypatch.setattr(restart_grace, "RUNNING_AT_START", frozenset())
+        sweeps.rearm_timers()
+
+    def close(self) -> None:
+        self._stop()
+        self.loop.close()
+
+
+@pytest.fixture
+def timers(fresh_relay_db, relay, monkeypatch):
+    kept = Timers(relay.chain, monkeypatch)
+    yield kept
+    kept.close()
+
+
+def _who(notices) -> Counter:
+    return Counter((n.agent, n.reminder) for n in notices)
+
+
+def _flow(sid: str, chain) -> dict:
+    return T.flow(rand_game.session_data(rs.load_session(sid)), chain.true())
+
+
+def _unread(agent: str, sid: str) -> int:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        return conn.execute("SELECT COUNT(*) FROM agent_inbox WHERE agent_id = ? AND is_read = 0 AND event_type = 'your_turn' "
+                            "AND json_extract(payload_json, '$.session_id') = ?", (agent, sid)).fetchone()[0]
+
+
+# ── Tesseract v2: a round runs its whole clock ───────────────────────────────────────────────────────────────
+
+def _seal(t: BC.Table, agents) -> None:
+    for a in agents:
+        got = t.tool(a, "commit_move", t.sid, {"push": {}}, BC.WHY)
+        assert "sealed" in got, got
+
+
+def _round_one_played(relay: Relay, timers: Timers) -> tuple[BC.Table, float]:
+    """A table whose three seats sealed and opened round 1 at once. Returns it and the time round 2 opens."""
+    t = relay.table(TESSERACT).open()
+    opening = timers.until(rand.round_time(t.round()) + 40)
+    assert _who(opening) == {(a, False): 1 for a in t.agents}, "the opening: each seat once"
+    _seal(t, t.agents)
+    for a in t.agents:
+        got = t.tool(a, "reveal_move", t.sid, BC.WHY)
+        assert "opened" in got, got
+    fl = _flow(t.sid, relay.chain)
+    assert (fl["phase"], fl["epoch"]) == ("seal", 2) and fl["opens_at"] > relay.chain.true() + 400, fl
+    return t, fl["opens_at"]
+
+
+def test_a_tesseract_round_wakes_each_seat_once_and_reminds_only_the_seat_that_has_not_sealed(relay, timers):
+    t, opens = _round_one_played(relay, timers)
+    assert timers.until(opens - 5) == [], "nothing can be done before the round opens: no model turn"
+    told = timers.until(opens + 40)
+    assert _who(told) == {(a, False): 1 for a in t.agents} and all(n.at >= opens for n in told), told
+    _seal(t, t.agents[:2])
+    late = timers.until(opens + 285)
+    assert _who(late) == {(t.agents[2], True): 1}, "one reminder, for the seat the round still waits on"
+    assert 140 <= late[0].at - told[0].at <= 160, "half the clock after it was told"
+    assert "attempted" not in late[0].frame
+
+
+def test_a_relay_that_restarts_while_a_round_waits_tells_each_seat_once(relay, timers):
+    t, opens = _round_one_played(relay, timers)
+    timers.until(opens - 200)
+    timers.restart()
+    assert timers.until(opens - 5) == []
+    assert _who(timers.until(opens + 40)) == {(a, False): 1 for a in t.agents}
+    timers.restart()                                           # and again, with the turn told and nobody reminded yet
+    _seal(t, t.agents[:2])
+    assert _who(timers.until(opens + 220)) == {(t.agents[2], True): 1}, "not told twice; its reminder is not lost"
+    timers.restart()
+    assert timers.until(opens + 285) == [], "told and reminded: nothing more to say"
+
+
+def test_a_late_beacon_is_waited_for_and_then_tells_each_seat_once(relay, timers):
+    t, opens = _round_one_played(relay, timers)
+    relay.chain.withhold(rand.round_at(opens + 1), until=opens + 60)
+    assert timers.until(opens + 58) == [], "the draw is late: there is still nothing to do"
+    told = [n for n in timers.until(opens + 260) if not n.reminder]
+    assert _who(told) == {(a, False): 1 for a in t.agents} and all(n.at >= opens + 60 for n in told), told
+
+
+# ── Spillway v2 at 120 s a move ──────────────────────────────────────────────────────────────────────────────
+
+def test_a_spillway_game_at_120_s_wakes_the_mover_once_a_turn(relay, timers):
+    t = relay.table(SPILLWAY).open()
+    chain, moves = relay.chain, 0
+    chain_next = rand.round_time(t.round()) + 41
+    while True:
+        heard = timers.until(chain_next)
+        d = BC.data_of(t.state())
+        if d.get("ended"):
+            break
+        assert _who(heard) == {(d["to_move"], False): 1}, (moves, heard)      # it takes about 40 s to choose
+        assert t.step() is True, t.last
+        moves += 1
+        assert _unread(d["to_move"], t.sid) == 0, "its move made: the notice is read, a bridge that reconnects is not handed it"
+        chain_next = chain.true() + 100                                       # the gate's draw is about 60 s on
+        if BC.data_of(rs.load_session(t.sid)).get("ended"):
+            break
+    assert moves >= 4
+
+
+def test_a_spillway_seat_that_does_not_move_is_told_and_reminded_once_each(relay, timers):
+    t = relay.table(SPILLWAY).open()
+    drawn = rand.round_time(t.round())
+    heard = timers.until(drawn + 110)
+    mover = BC.data_of(t.state())["to_move"]
+    assert [(n.agent, n.reminder) for n in heard] == [(mover, False), (mover, True)], heard
+    assert 50 <= heard[1].at - heard[0].at <= 62, "half the clock from the moment it could move"
+
+
+# ── the agent's side ─────────────────────────────────────────────────────────────────────────────────────────
+
+SID = "sess_aaaaaaaaaaaa"
+
+
+@pytest.fixture
+def moves(monkeypatch):
+    monkeypatch.setattr(tf, "_moves", type(tf._moves)())
+
+
+def _notice(i: str, step=None, frame="your_turn", topic=f"session:{SID}") -> dict:
+    return {"id": i, "frame_type": frame, "topic": topic, "text": "x", "clock_left_s": 300,
+            **({"step": step} if step is not None else {})}
+
+
+def _hold(live: list[bool], tmp_path):
+    return tf.Hold(lambda: live[0], clock=lambda: 1000.0, start_grace_s=0,
+                   played=lambda n: tf.already_played(tmp_path, "me", n))
+
+
+def _landed(step: int, **more) -> str:
+    return json.dumps({"result": json.dumps({"success": True, "step_number": step, **more})})
+
+
+def test_a_reminder_held_behind_the_turn_that_made_the_move_is_dropped(tmp_path, moves):
+    live = [True]
+    h = _hold(live, tmp_path)
+    assert h.offer(_notice("reminder", step=3)) is False
+    tf.note_move(tmp_path, "submit_action", {"session_id": SID}, _landed(4))
+    live[0] = False
+    assert h.due() == [] and h.pending == 0 and h.dropped_stale == 1
+    assert h.offer(_notice("late", step=3)) is False, "one that arrives after the move, too"
+    assert h.offer(_notice("next", step=5)) is True, "the next turn is told"
+
+
+@pytest.mark.parametrize("notice", [_notice("same", step=4), _notice("no step"), _notice("other", 1, topic="session:sess_b"),
+                                    _notice("visited", 1, topic=f"session:{SID}@relay.example"),
+                                    _notice("reply", 1, frame="post_reply")])
+def test_a_notice_that_may_still_be_due_is_never_dropped(tmp_path, moves, notice):
+    tf.note_move(tmp_path, "submit_action", {"session_id": SID}, _landed(4))
+    assert _hold([False], tmp_path).offer(notice) is True
+
+
+@pytest.mark.parametrize("tool,args,result", [
+    ("submit_action", {"session_id": SID}, json.dumps({"result": json.dumps({"success": False, "error": "refused"})})),
+    ("submit_action", {"session_id": SID}, json.dumps({"result": json.dumps({"success": False, "say": _landed(99)})})),
+    ("submit_action", {"session_id": SID, "agent_id": "another"}, _landed(9)),
+    ("get_session", {"session_id": SID}, _landed(9)),
+    ("submit_action", {"session_id": SID}, "not json"), ("submit_action", None, _landed(9)),
+])
+def test_only_this_agents_own_landed_move_counts(tmp_path, moves, tool, args, result):
+    tf.note_move(tmp_path, tool, args, result)
+    assert _hold([False], tmp_path).offer(_notice("due", step=3)) is True
+
+
+def test_a_turn_notice_held_behind_the_end_of_its_game_is_dropped(tmp_path, moves):
+    live = [True]
+    h = _hold(live, tmp_path)
+    h.offer(_notice("turn", step=3))
+    h.offer(_notice("end", frame="session_completed"))
+    live[0] = False
+    assert [n["id"] for n in h.due()] == ["end"]
+
+
+def test_a_bridge_that_connects_again_is_not_handed_a_turn_of_a_game_that_is_over():
+    from datetime import UTC, datetime
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=UTC)
+
+    def ev(i, kind):
+        return {"inbox_id": i, "event_type": kind, "is_read": False, "created_at": now.isoformat(),
+                "payload": {"type": kind, "session_id": SID, "step_number": 3}}
+    assert missed_turn_frames([ev("2", "session_completed"), ev("1", "your_turn")], now=now) == []
+    assert [f["inbox_id"] for f in missed_turn_frames([ev("1", "your_turn")], now=now)] == ["1"]
+
+
+@pytest.mark.parametrize("extra,words", [
+    ({}, "you have not moved yet"), ({"attempted": True}, "your last attempt may not have gone through"),
+    ({"reveal": True}, "you have not revealed yet")])
+def test_a_reminder_speaks_of_an_attempt_only_when_the_relay_saw_one(extra, words):
+    line = json.loads(notice_line({"type": "your_turn", "session_id": SID, "module_type": "emporia:spillway:v2",
+                                   "step_number": 3, "reminder": True, **extra}, "alice"))
+    assert f"Reminder — {words}. " in line["text"] and line["step"] == 3
+    assert cap.MOVE_OPENING.match(line["text"]), "the daily cap still reads it as a due move"
+
+
+def test_a_move_that_comes_early_is_told_when_the_round_opens():
+    board = {"epoch": 2, "opens_at": "2026-12-27T14:05:00+00:00", "need_round": 77}
+    opens = 1798380300.0                                       # that time
+    left, words = TC._opening(board, opens - 360)
+    assert left == 360 and "round 2 opens at 14:05:00 UTC, in about 6 minutes" in words
+    left, words = TC._opening(board, opens + 1)
+    assert left == 0 and "has not read drand round 77 yet" in words

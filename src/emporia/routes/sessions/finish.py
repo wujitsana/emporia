@@ -14,7 +14,6 @@ from emporia import agent_registry
 from emporia import wire
 from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
-from emporia.routes.session_notify import turn_notice
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia.standing import is_practice_session, practice_result
@@ -41,7 +40,7 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
     session_id = s["session_id"]
     if not rs.claim_session_status(session_id, s["status"], "abandoned"):
         return None
-    _cancel_reminders(session_id)
+    _turn_done(session_id, s.get("participants") or [])
     _forget_clock(session_id)
     try:
         notices.drop_watches(session_id)
@@ -214,15 +213,12 @@ async def _after_leave(session_id: str, leaver: str) -> dict[str, Any] | None:
     else:
         s = rs.load_session(session_id) or s
         await rs.broadcast_to_session(session_id, event)
-        _cancel_reminders(session_id, leaver)
+        _turn_done(session_id, [leaver])
         data = (s.get("state") or {}).get("data") or {}
         gone = leavers.out_of((s.get("state") or {}).get("metadata"))
         # whom the table waits on now, as its game reads it without the seat (a drawn first mover included); never a seat that left
         waiting = [a for a in await _waiting_at(session_id, s, data) if a not in gone]
-        for agent in waiting:
-            await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=step, reason="hand_over",
-                                                            extra={"seat_left": leaver}, data=data))
-        _remind_later(session_id, waiting, step, data)
+        await _tell_or_wait(session_id, s, waiting, step=step, extra={"seat_left": leaver})
         _watch_table(session_id, module)
     return {"table": "ended" if over else "goes_on", "result": result, "session_id": session_id,
             "seats_in_play": len(in_play), **({"outcome": outcome} if over else {})}
@@ -299,7 +295,7 @@ def _note_no_commit(session_id: str, s: dict[str, Any], module, outcome: Any) ->
 async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -> dict[str, Any] | None:
     """Settle a session that just ended and tell everyone (P112: shared by the
     action that ended it and the sweep that ends a timed-out one)."""
-    _cancel_reminders(session_id)
+    _turn_done(session_id, s.get("participants") or [])
     _forget_clock(session_id)
     _note_no_commit(session_id, s, module, outcome)
     if module.USES_RAND:     # the round the result came from stays with the game, and the result is logged
@@ -386,4 +382,4 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.routes.sessions.clocks import _forget_clock, _watch_table
 from emporia.routes.sessions.rand_commits import _persist_beacon, _record_rand_result, _with_beacon
-from emporia.routes.sessions.reminders import _cancel_reminders, _remind_later, _waiting_at
+from emporia.routes.sessions.reminders import _tell_or_wait, _turn_done, _waiting_at
