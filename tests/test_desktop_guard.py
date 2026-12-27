@@ -1299,3 +1299,27 @@ def test_an_older_time_in_memory_never_replaces_a_renewed_one_on_disk(monkeypatc
     _read("another")                                 # this process reads the file, then writes it
     saved = json.loads(path.read_text())["chat"]
     assert (saved["at"] if isinstance(saved, dict) else saved) == pytest.approx(renewed)
+
+
+def test_two_labels_from_two_processes_both_hold(tmp_path, monkeypatch):
+    monkeypatch.setattr(rt, "data_dir", lambda: tmp_path)
+    mine = {"readers": ["a"], "places": [], "more": False, "n": 1}
+    theirs = {"readers": ["b"], "places": [], "more": False, "n": 1}
+    dg._hold(mine, "s1")
+    dg._marks_path().write_text(json.dumps({"s1": {"at": dg.time.time(), "held": theirs}}))
+    dg._loaded_stamp = None
+    assert dg.held_of("s1") == dg.UNKNOWN_HELD
+
+
+def test_a_full_list_drops_unlabeled_marks_first_and_still_takes_a_new_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(rt, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(dg, "_MAX", 4)
+    label = {"readers": ["a"], "places": [], "more": False, "n": 1}
+    dg._hold(label, "old-labeled")
+    for key in ("p1", "p2", "p3", "p4"):
+        dg._mark(key)
+    assert set(dg._marked) == {"old-labeled", "p2", "p3", "p4"}
+    for key in ("l1", "l2", "l3"):
+        dg._hold(label, key)
+    dg._mark("new")
+    assert set(dg._marked) == {"l1", "l2", "l3", "new"}
