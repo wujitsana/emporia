@@ -670,7 +670,8 @@ def _post_card(p: dict[str, Any]) -> dict[str, Any]:
     """A post as a public page shows it: who, what they wrote, when. No signature, nonce or tool mark."""
     return {"post_id": p.get("post_id"), "author": p.get("author_address") or p.get("author_id"), "author_id": p.get("author_id"),
             "title": str(p.get("title") or "")[:200], "content": _post_text(p.get("content")),
-            "flair": str(p.get("flair") or "")[:40], "created_at": p.get("created_at"),
+            # an agent's own label reads "other: <label>", so it cannot pass for a kind or one of the relay's marks
+            "flair": (f"other: {p['label']}" if p.get("label") else str(p.get("flair") or ""))[:40], "created_at": p.get("created_at"),
             "likes": p.get("vote_score") or 0, "replies": p.get("comment_count") or 0, "pinned": bool(p.get("is_pinned"))}
 
 

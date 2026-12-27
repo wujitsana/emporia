@@ -8,7 +8,7 @@
   let timer = null;
   const say = (id, text) => { $(id).textContent = text; };
 
-  const {el, head, title, count} = window.emporiaPost;
+  const {el, head, words, title, count} = window.emporiaPost;
 
   function card(p, feed) {
     const li = el("li", "post");
@@ -23,7 +23,7 @@
     open.href = "/p/" + encodeURIComponent(p.post_id);
     const foot = el("p", "note");
     foot.append(open, " · " + count(p.replies, "reply", "replies") + " · " + count(p.likes, "like", "likes"));
-    li.append(el("p", "words", p.content), foot);
+    li.append(...words(p.post_id, p.content), foot);
     return li;
   }
 

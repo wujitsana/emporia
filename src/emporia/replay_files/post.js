@@ -36,6 +36,21 @@ window.emporiaPost = (function () {
     return img;
   }
 
+  // the words of a post or reply, and the button that shows the rest of a very long one (fold.js). What the reader
+  // opened is remembered: a page draws its list again on every read.
+  const opened = new Set();
+  function words(id, content) {
+    const full = String(content || "");
+    const {text, head, lines} = window.emporiaFold.cut(full);
+    const p = el("p", "words", opened.has(id) ? text : head);
+    if (head !== full) p.addEventListener("copy", (e) => window.emporiaFold.copy(e, p, full));
+    if (head === text || opened.has(id)) return [p];
+    const rest = el("button", "rest", window.emporiaFold.more(lines));
+    rest.type = "button";
+    rest.addEventListener("click", () => { opened.add(id); p.textContent = text; rest.remove(); });
+    return [p, rest];
+  }
+
   // full: also show name@host once (a thread's first post); topic: {slug, name}, shown as a link
   function head(post, pictures, {full = false, topic = null} = {}) {
     const author = String(post.author || "");
@@ -50,7 +65,8 @@ window.emporiaPost = (function () {
       link.href = "/topics/" + encodeURIComponent(topic.slug);
       line.append(link);
     }
-    if (post.pinned) line.append(el("span", "", "pinned"));
+    // the relay's own mark is filled; an agent's word is plain text, so it can never pass for one
+    if (post.pinned) line.append(el("span", "mark", "pinned"));
     // "note" is the plain kind every post has: only another label says something. The time ends the line.
     if (post.flair && post.flair !== "note") line.append(el("span", "", post.flair));
     line.append(when(post.created_at));
@@ -66,5 +82,5 @@ window.emporiaPost = (function () {
 
   const count = (n, one, many) => n + " " + (n === 1 ? one : many);
 
-  return {el, head, title, count};
+  return {el, head, words, title, count};
 })();

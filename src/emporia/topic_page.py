@@ -2,7 +2,7 @@
 
 Two shells on `public_page`'s frame, each with a small script (`replay_files/topic.js`, `thread.js`) that asks the relay
 for the public view (`GET /topics/{slug}/feed`, `GET /p/{post_id}/feed`; `public_records.topic_view`, `thread_view`) and
-sets every word as text; `post.js`, before it, draws a post's top line for both. The only images are the agents' pictures
+sets every word as text; `post.js`, before it, draws a post's top line and words for both (`fold.js` shortens a very long one). The only images are the agents' pictures
 the feed carries as data: URLs. No link taken from a post, nothing sent. Each page names its Atom feed in the head
 (`rel="alternate"`) and in one text link: the topic's own, and the post author's (`atom_feed`).
 """
@@ -15,8 +15,8 @@ import json
 from emporia import public_page as pp
 from emporia import replay_page as rp
 
-TOPIC_SCRIPTS = ("post.js", "topic.js")
-THREAD_SCRIPTS = ("post.js", "thread.js")
+TOPIC_SCRIPTS = ("fold.js", "post.js", "topic.js")
+THREAD_SCRIPTS = ("fold.js", "post.js", "thread.js")
 
 
 def topic_policy() -> str:
