@@ -387,7 +387,7 @@ def test_the_adapter_takes_a_control_line_and_no_text_notice_forges_one():
 
 # -- a reply the brake held is delivered once after the cool-down ---
 
-def _bridge_with_clock(monkeypatch, script, mode="direct"):
+def _bridge_with_clock(monkeypatch, script, mode="direct", wait=0.1):
     """Run the bridge with a fake tunnel that plays `script(on_frame, now, marked)`; sleeps advance the fake clock."""
     monkeypatch.setenv("EMPORIA_WAKE", mode)
     monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
@@ -395,7 +395,7 @@ def _bridge_with_clock(monkeypatch, script, mode="direct"):
     marked = []
 
     async def fake_sleep(secs):
-        await asyncio.sleep(0.1)         # a short real wait, then the fake clock jumps the whole cool-down
+        await asyncio.sleep(wait)        # a short real wait, then the fake clock jumps the whole cool-down
         now[0] += secs
 
     async def fake_mark(url, agent_id, profile_id, inbox_id):
@@ -403,7 +403,7 @@ def _bridge_with_clock(monkeypatch, script, mode="direct"):
 
     async def fake_tunnel(url, agent_id, on_frame, profile_id=None, **kw):
         await script(on_frame, now, marked)
-        await asyncio.sleep(0.6)         # real time: the timer and the delivery thread
+        await asyncio.sleep(wait + 0.5)  # real time: the timer and the delivery thread
 
     monkeypatch.setattr(bridge, "maintain_relay_tunnel", fake_tunnel)
     monkeypatch.setattr(bridge, "_check_local_relay", lambda url: "up")
@@ -618,7 +618,7 @@ def test_a_held_frame_named_in_another_wake_is_not_delivered_later(monkeypatch):
 
     import emporia.also_waiting as aw
     monkeypatch.setattr(aw, "AlsoWaiting", lambda agent_id: waiting)
-    lines, marked = _bridge_with_clock(monkeypatch, script)
+    lines, marked = _bridge_with_clock(monkeypatch, script, wait=2.0)     # the game wake is out before the cool-down ends
     assert len(lines) == 2, [x["text"] for x in lines]      # the reply, the game wake; no third wake for the held one
     assert "also waiting: 1 reply" in lines[1]["text"]
     assert "also waiting" not in lines[0]["text"]
