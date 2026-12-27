@@ -109,7 +109,8 @@ def change(aid: str, edit) -> bool:
 
 
 def id_of(entry: dict[str, Any]) -> str:
-    return hashlib.sha256(json.dumps([entry.get("route"), entry.get("ref"), entry.get("at")]).encode()).hexdigest()[:16]
+    """A receipt's id, the same from its in-flight record and from itself."""
+    return entry.get("id") or hashlib.sha256(json.dumps([entry.get("route"), entry.get("ref"), entry.get("at")]).encode()).hexdigest()[:16]
 
 
 def facts(relay_url: str, buys: tuple[str, str], listed_cents: int | None, asked: int | None,
@@ -207,3 +208,36 @@ def shown(aid: str, route: str, tag: str = "", entry: dict[str, Any] | None = No
                 r.setdefault("shown_at", time.time())
     if entry or path(aid).exists():
         change(aid, edit)
+
+
+# ── words: amounts, times and the ids the agent itself asked for ──────────────────────────────────────────────────────
+
+def usd(atomic: Any) -> str:
+    text = f"{int(atomic) / 1e6:.6f}"
+    return text[:-4] + text[-4:].rstrip("0")
+
+
+def coin(r: dict[str, Any]) -> str:
+    return "in stablecoin" if r.get("rail") == "tempo" else "USDC"
+
+
+def amount(r: dict[str, Any]) -> str:
+    """What it paid, by the best that is known of it: moved on chain, else signed, else asked for."""
+    known = next((r[k] for k in ("moved", "signed", "asked") if str(r.get(k) or "").isdigit()), None)
+    return "an unknown amount" if known is None else f"{usd(known)} {coin(r)}"
+
+
+def when(at: Any) -> str:
+    t = time.gmtime(float(at or 0))
+    day = "" if t[:3] == time.gmtime()[:3] else time.strftime("on %Y-%m-%d ", t)
+    return f"{day}at {time.strftime('%H:%M UTC', t)}"
+
+
+def thing(r: dict[str, Any]) -> str:
+    """What was bought, by the id the agent asked for (never a name a relay gave)."""
+    kind, ident = r.get("kind"), plain_text(r.get("ident") or "", 80)
+    return f"the {kind} {ident}" if kind in ("room", "topic", "blessing") and ident else plain_text(r.get("route") or "?", 200)
+
+
+def words(r: dict[str, Any]) -> str:
+    return f"{amount(r)} for {thing(r)} {when(r.get('at'))}"

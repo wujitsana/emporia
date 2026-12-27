@@ -303,7 +303,7 @@ def _over(aid: str, key: str, entry: dict[str, Any], over: bool, used: bool, fac
         return current, same, False
 
 
-def _svm_verdict(entry: dict[str, Any]) -> tuple[str, str | None, dict[str, Any]]:
+def _svm_verdict(entry: dict[str, Any], until: float | None = None) -> tuple[str, str | None, dict[str, Any]]:
     """(state, detail, updates to keep on the record) for a Solana record, from the chain.
     landed: every leg's memo is in its token account, finalized (detail: the signature).
     partial: some leg is there, the others cannot land any more (detail: which leg landed).
@@ -313,7 +313,7 @@ def _svm_verdict(entry: dict[str, Any]) -> tuple[str, str | None, dict[str, Any]
     Once the window is over nothing new can land, so the slot it was first seen over at (`over_slot`) is kept and
     transfers above it are skipped, and a lookup that read its pages without finishing keeps where it got to
     (`scan`: per token account, the signature to resume below, or "done"), so spam into the payee's account
-    after the payment cannot keep the answer unknown for ever."""
+    after the payment cannot keep the answer unknown for ever. `until` (time.monotonic()): no request ends later."""
     from emporia import x402_svm
     if entry.get("landed"):
         return "landed", entry["landed"], {}
@@ -321,6 +321,7 @@ def _svm_verdict(entry: dict[str, Any]) -> tuple[str, str | None, dict[str, Any]
     updates: dict[str, Any] = {}
     scan = dict(entry.get("scan") or {})
     found: list[str | None] = []
+    ends = x402_svm.READ_UNTIL.set(until)
     try:
         legs = _svm_legs(svm)
         over, context_slot = x402_svm.window_over(svm["network"], int(svm["last_valid"]))
@@ -345,6 +346,8 @@ def _svm_verdict(entry: dict[str, Any]) -> tuple[str, str | None, dict[str, Any]
                 updates["scan"] = scan
     except (x402_svm.SvmPayError, KeyError, ValueError, TypeError):
         return "unknown", None, updates
+    finally:
+        x402_svm.READ_UNTIL.reset(ends)
     hits = [f for f in found if f]
     if len(hits) == len(legs):
         return "landed", hits[0], updates

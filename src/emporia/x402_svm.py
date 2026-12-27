@@ -21,10 +21,12 @@ agent that never pays on Solana does not need it.
 from __future__ import annotations
 
 import base64
+import contextvars
 import os
 import re
 import secrets
 import struct
+import time
 from typing import Any
 
 import httpx
@@ -85,8 +87,14 @@ def associated_token_account(owner: str, mint: str, token_program: str = TOKEN_P
     return str(ata)
 
 
+#: When a look at the chain must be over (time.monotonic()), for the requests made within it; None: each has its own time.
+READ_UNTIL: contextvars.ContextVar[float | None] = contextvars.ContextVar("emporia_svm_read_until", default=None)
+
+
 def _post(url: str, method: str, params: list[Any], timeout: float) -> Any:
     from emporia.rpc_safe import describe
+    if (until := READ_UNTIL.get()) is not None and (timeout := min(timeout, until - time.monotonic())) <= 0:
+        raise SvmPayError("the chain read took too long")
     try:
         r = httpx.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout=timeout)
         r.raise_for_status()
