@@ -7,7 +7,7 @@ import pytest
 
 from emporia import move_attempt
 from emporia import relay_server as rs
-from emporia.routes.sessions import action
+from emporia.routes.sessions import action, sweeps
 from tests.test_move_attempt import _attempt_of, _body, _game, _move, _rows
 
 
@@ -99,3 +99,16 @@ def test_a_conditional_save_writes_nothing_when_the_table_moved(client):
             s["step_number"] + 1, "completed", s["participants"], s["created_at"], s["updated_at"],
             expect=expect, then=wrote.append) is False
     assert wrote == [] and rs.load_session(sid)["status"] == "active"
+
+
+def test_a_hold_the_sweep_noted_while_the_move_waited_is_kept(client, monkeypatch):
+    sid, a, _b = _game(client)
+    body = _body(client, sid, a, "e2e4")
+    real = action._with_beacon
+
+    async def the_sweep_notes_a_hold(module, session_id, state):
+        sweeps._hold_for_beacon(module, rs.load_session(session_id), state, 1000, 2_000_000_000.0, clocks=False)
+        return await real(module, session_id, state)
+    monkeypatch.setattr(action, "_with_beacon", the_sweep_notes_a_hold)
+    assert _move(client, sid, body).status_code == 200
+    assert rs.load_session(sid)["state"]["metadata"][sweeps.HOLD_KEY]["round"] == 1000

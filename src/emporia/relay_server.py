@@ -1599,15 +1599,18 @@ def save_session(
     attempt: tuple[str, dict[str, Any]] | None = None,
     expect: tuple[str, int] | None = None,
     then: Callable[[sqlite3.Connection], Any] | None = None,
+    loaded: dict[str, Any] | None = None,
 ) -> bool:
     """Store the session. The attempt records the row holds (`attempt_store`) stay with it, whatever `state` was
     built from; `attempt` (mover, record) is the one a move made with a key adds, in the same write as the move.
 
     `expect` (status, step): a stored row is written only while it still has both; False, and nothing is written,
     when it does not. `then(conn)` runs after the write in the same transaction, so it and the session land
-    together or not at all."""
+    together or not at all. `loaded`: the metadata `state` was built from; a key the row changed since is kept."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stored_state = attempt_store.carried(conn, session_id, state.to_dict(), attempt)
+        if loaded is not None and (newer := attempt_store.changed_marks(conn, session_id, loaded)):
+            stored_state = {**stored_state, "metadata": {**(stored_state.get("metadata") or {}), **newer}}
         # an upsert, not INSERT OR REPLACE: a move saves the session again and must keep `agreed_json`
         cur = conn.execute(
             "INSERT INTO sessions "

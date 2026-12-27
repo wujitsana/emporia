@@ -306,6 +306,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
 
     # 6. Module dispatch
     module = get_interaction_module(s["module_type"])
+    loaded = json.loads(json.dumps(s["state"].get("metadata") or {}))      # as read, before the game touches it
     state = SessionState.from_dict(s["state"])
     state = await _with_beacon(module, session_id, state)    # emporia:rand:v1: the round, once published
     # B-WITNESS-1: the witness is the record's, not the game's: checked here, left out of what the game reads
@@ -376,6 +377,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
              **say_flags}))} if req.attempt_key else {}),
         expect=("active", s["step_number"]),
         then=with_the_move,
+        loaded=loaded,       # a hold the sweep noted at this step while the move awaited a round stays
     ):
         _require_step_still(session_id, s["step_number"])
         raise HTTPException(409, "This session has already ended.")

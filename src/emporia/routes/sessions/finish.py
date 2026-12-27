@@ -220,9 +220,8 @@ def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, An
                        metadata=meta).to_dict()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if loaded is not None:
-            row = conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
-            now_meta = (attempt_store.without(json.loads(row[0])).get("metadata") or {}) if row else {}
-            meta = {**meta, **{k: v for k, v in now_meta.items() if v != loaded.get(k) and k != "clock_end"}}
+            newer = attempt_store.changed_marks(conn, session_id, loaded)
+            meta = {**meta, **{k: v for k, v in newer.items() if k != "clock_end"}}
             new = {**new, "metadata": meta}
         stored = json.dumps(attempt_store.carried(conn, session_id, new))
         if claim:

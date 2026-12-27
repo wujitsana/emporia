@@ -67,6 +67,14 @@ def stored(conn: Any, session_id: str) -> dict[str, dict[str, Any]]:
     return of(row[0]) if row else {}
 
 
+def changed_marks(conn: Any, session_id: str, loaded: dict[str, Any]) -> dict[str, Any]:
+    """The metadata keys the stored row changed since `loaded` was read (a round proof, a closed-table confirmation, a
+    beacon hold: written with no new step while the writer awaited a beacon round), as the row has them now."""
+    row = conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+    now = (without(json.loads(row[0])).get("metadata") or {}) if row else {}
+    return {k: v for k, v in now.items() if v != loaded.get(k)}
+
+
 def carried(conn: Any, session_id: str, state: dict[str, Any],
             put: tuple[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """`state` as it is to be stored: with the attempts the row holds now, and `put` (mover, record) replacing that
