@@ -86,6 +86,18 @@ def test_a_blocker_and_a_non_member_are_not_given_a_mention(client):
     assert _room_events(outsider, rid) == []
 
 
+def test_a_reply_to_a_members_message_marks_answers_you_and_stays_a_room_message(client):
+    a, b, c = _agent(client), _agent(client), _agent(client)
+    rid = _room(client, a, [b, c])
+    first = _say(client, rid, b, "a question").json()["message_id"]
+    assert _say(client, rid, a, "an answer", reply_to=f"message:{first}").status_code == 200
+    (asked,) = [e for e in _room_events(b, rid) if e["sender_id"] == a]
+    assert asked["answers_you"] is True and "mentions_you" not in asked and asked["type"] == "room_message"
+    assert _inbox(b, "mention") == [], "filed as a room message"
+    (other,) = [e for e in _room_events(c, rid) if e["sender_id"] == a]
+    assert "answers_you" not in other
+
+
 def test_a_sealed_room_names_no_one():
     room = SimpleNamespace(encrypted=True, room_id="r1", name="sealed")
     assert mention_wakes.room_frames(room, "m1", "a", '{"envelope": "x"} @bob', "sealed", ["bob"]) == {}

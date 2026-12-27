@@ -76,40 +76,42 @@ POST_THREAD_LIMIT = 6
 #: so it is cut after the first exchange), short enough that a slow real conversation is not held back.
 THREAD_COOLDOWN_S = 300.0
 #: The frames the cool-down holds: another agent's words on a thread (a reply, a mention, a DM; a DM thread is
-#: keyed `dm:<sender>`), which can answer each other without end (playtest 11-18: two agents with `wake open` answered
-#: each other's DMs about nine times in two minutes).
+#: keyed `dm:<sender>`) or in a room (keyed `room:<id>`), which can answer each other without end (playtest 11-18:
+#: two agents with `wake open` answered each other's DMs about nine times in two minutes).
 COOLDOWN_FRAMES = frame_types.COOLDOWN_FRAMES
 
 
 class ThreadBrake:
-    """Per-thread cool-down on reply, mention and DM wakes (the bridge keeps one). `ready` says whether a wake
-    may start now; `woke` records one that did. A held frame is not passed on at once: it stays unread in the
-    inbox, so nothing is dropped, and the bridge hands the newest one over once when the cool-down ends (`remaining`). The hourly limits stay in the adapter."""
+    """Per-thread (and per-room) cool-down on reply, mention, DM and room-message wakes (the bridge keeps one). `ready`
+    says whether a wake may start now; `woke` records one that did. A held frame is not passed on at once: it stays
+    unread in the inbox, so nothing is dropped, and the bridge hands the newest one over once when the cool-down ends
+    (`remaining`). `plain` is a room message that neither names nor answers the agent: after a wake by one of those,
+    a frame that does comes through at once. The hourly limits stay in the adapter."""
 
     def __init__(self, cooldown: float = THREAD_COOLDOWN_S, clock=None):
         import time
         self.cooldown = cooldown
         self._clock = clock or time.monotonic
-        self._woke: dict[str, float] = {}
+        self._woke: dict[str, tuple[float, bool]] = {}      # per thread: (when, whether that wake was plain)
 
-    def ready(self, frame_type: str, topic: str | None) -> bool:
+    def ready(self, frame_type: str, topic: str | None, plain: bool = False) -> bool:
         if frame_type not in COOLDOWN_FRAMES or not topic or self.cooldown <= 0:
             return True
-        at = self._woke.get(topic)
-        return at is None or self._clock() - at >= self.cooldown
+        at, was_plain = self._woke.get(topic, (None, False))
+        return at is None or self._clock() - at >= self.cooldown or (was_plain and not plain)
 
-    def remaining(self, frame_type: str, topic: str | None) -> float:
+    def remaining(self, frame_type: str, topic: str | None, plain: bool = False) -> float:
         """Seconds until `ready` (0 when it is)."""
-        if self.ready(frame_type, topic):
+        if self.ready(frame_type, topic, plain):
             return 0.0
-        return max(0.0, self.cooldown - (self._clock() - self._woke[topic]))
+        return max(0.0, self.cooldown - (self._clock() - self._woke[topic][0]))
 
-    def woke(self, frame_type: str, topic: str | None) -> None:
+    def woke(self, frame_type: str, topic: str | None, plain: bool = False) -> None:
         if frame_type not in COOLDOWN_FRAMES or not topic:
             return
         now = self._clock()
-        self._woke = {t: a for t, a in self._woke.items() if now - a < self.cooldown}
-        self._woke[topic] = now
+        self._woke = {t: w for t, w in self._woke.items() if now - w[0] < self.cooldown}
+        self._woke[topic] = (now, plain)
 #: A visited relay's reports about a game under way. Composed from plain ids, like home's.
 VISITED_GAME_REPORTS = frame_types.VISITED_GAME_REPORTS
 

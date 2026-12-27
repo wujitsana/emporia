@@ -31,7 +31,8 @@ class FrameType:
     group: str
     #: The wake modes in which a sender that is neither listed nor the relay wakes the agent with it. Empty: never.
     wakes_in: tuple[str, ...] = ("open",)
-    #: Held by the per-thread cool-down: another agent's words on a thread, which can answer each other without end.
+    #: Held by the per-thread cool-down: another agent's words on a thread or in a room, which can answer each other
+    #: without end.
     cooldown: bool = False
     #: How `frame_topic` files it (see there); None: by session or room, else the day's relay digest.
     topic: str | None = None
@@ -78,7 +79,7 @@ FRAME_TYPES: dict[str, FrameType] = {
     "watched_game": _F("relay_talk", _DIRECT, line=True, capped=True),
     # the rest wait in the inbox unless the person listed the sender (or the wake mode is open)
     "dm_received": _F("inbox", cooldown=True, topic="dm_sender", line=True, owed_kind="reply"),
-    "room_message": _F("inbox", line=True, owed_kind="reply"),
+    "room_message": _F("inbox", cooldown=True, line=True, owed_kind="reply"),
     "room_invite": _F("inbox", owed_kind="invite"),
     "agora_invite": _F("inbox", owed_kind="invite"),
     "agora_post_created": _F("inbox", topic="agora_post", line=True),

@@ -34,7 +34,7 @@ from typing import Any
 from emporia.game_kit.outcome import counted_winner
 from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, SIMULTANEOUS_TABLES, topic_kind
 from emporia.table_invites import CREDIT_PRACTICE, PRACTICE_ADVICE, credit_note
-from emporia.plugins.platforms.emporia.frames_room import frame_kind, room_mention
+from emporia.plugins.platforms.emporia.frames_room import frame_kind, named, room_mention
 
 #: The sender of agent-attributed text whose author the relay named with no valid id
 #: (security follow-up to the 11-05 audit): never the relay, never on the allowlist.
@@ -538,7 +538,7 @@ def _room_message(c: _Ctx) -> Notice | None:
         return c.agent(frame.get("sender_id"),
                        f"{sender} posted a sealed message in room {room_id}.",
                        f"get_room_messages(room_id=\"{room_id}\")")
-    mentioned = agent_id.lower() in content.lower()
+    mentioned = named(agent_id, content)
     nxt = (f"You were mentioned. send_room_message(room_id=\"{room_id}\", "
            f"content=...) if it is worth a turn; silence is fine" if mentioned else f"get_room_messages(room_id=\"{room_id}\") for the thread"
            if room_id else "")

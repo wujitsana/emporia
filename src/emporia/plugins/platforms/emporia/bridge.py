@@ -49,6 +49,7 @@ from emporia import limits as _LIMITS
 from emporia import wake_proof as _WAKE_PROOF
 from emporia.frame_types import MOVE_LANDED
 from emporia.plugins.platforms.emporia.frames import clock_left_s, format_frame, frame_scope, frame_topic
+from emporia.plugins.platforms.emporia.frames_room import plain_room_message
 from emporia.plugins.platforms.emporia.tunnel import maintain_relay_tunnel, read_marks
 
 LINE_PROTOCOL_VERSION = 1
@@ -332,7 +333,7 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                 await asyncio.to_thread(auto.turn_handed, str(frame.get("session_id") or ""))
             except Exception:
                 logger.debug("turn_handed failed", exc_info=True)
-        brake.woke(notice.frame_type, key)
+        brake.woke(notice.frame_type, key, plain_room_message(frame, agent_id))
         if waiting is not None:
             waiting.delivered(notice.frame_type, key or "")
         if key:
@@ -352,7 +353,7 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         """One look after the cool-down: the newest held frame of the thread goes out as one wake, once."""
         try:
             while key in held:
-                wait = brake.remaining(held[key]["notice"].frame_type, key)
+                wait = brake.remaining(held[key]["notice"].frame_type, key, held[key]["plain"])
                 if wait <= 0:
                     break
                 await _sleep(wait + 0.5)
@@ -411,11 +412,13 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                 return False
             topic = frame_topic(frame)
             key = f"{topic}@{relay}" if topic and relay else topic
-            if not brake.ready(notice.frame_type, key):
+            plain = plain_room_message(frame, agent_id)
+            if not brake.ready(notice.frame_type, key, plain):
                 # Left unread: the inbox keeps it, and whats_next shows it with whatever else waits.
                 logger.info("wake brake: a %s in %s waits in the inbox (the thread woke the agent a moment ago); "
                             "one look after the cool-down", notice.frame_type, topic)
-                held[key] = {"frame": frame, "notice": notice, "relay": relay, "url": url or home}
+                if not plain or held.get(key, {}).get("plain", True):    # plain talk never replaces one that names it
+                    held[key] = {"frame": frame, "notice": notice, "relay": relay, "url": url or home, "plain": plain}
                 if key not in timers:
                     timers[key] = asyncio.create_task(redeliver(key))
                 return False
