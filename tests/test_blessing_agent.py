@@ -200,7 +200,7 @@ def test_a_refusal_before_anything_was_signed_stays_plain_and_counts_nothing(too
 
 
 def test_the_usual_amount_is_the_setting_and_three_cents_when_unset(tool, monkeypatch):
-    monkeypatch.setattr(blessing_local, "check", lambda *a, **k: "")          # four in a row: the pacing is tested on its own
+    monkeypatch.setattr(blessing_local, "_why", lambda *a, **k: "")          # four in a row: the pacing is tested on its own
     assert ms.bless("beta", REC)["blessing"]["amount_cents"] == 3 == blessing.DEFAULT_CENTS
     monkeypatch.setenv(blessing.AMOUNT_SETTING, "0.07")
     assert ms.bless("beta", REC)["blessing"]["amount_cents"] == 7
@@ -331,7 +331,7 @@ def test_off_is_a_hard_refusal_at_the_tool_and_in_the_plugins_guard(tool, monkey
 
 
 def test_ask_gives_in_a_person_turn_and_only_notes_in_rounds(tool, monkeypatch, tmp_path):
-    monkeypatch.setattr(blessing_local, "check", lambda *a, **k: "")
+    monkeypatch.setattr(blessing_local, "_why", lambda *a, **k: "")
     monkeypatch.setenv(blessing.SETTING, "ask")
     assert ms.bless("beta", REC, 0.05)["success"] is True                         # a person's turn: after their yes
     monkeypatch.setattr(autonomy, "current", lambda now=None: autonomy.Turn(True, "rounds"))
