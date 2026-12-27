@@ -8,7 +8,7 @@ import pytest
 from emporia import move_attempt
 from emporia import relay_server as rs
 from emporia.routes.sessions import action
-from tests.test_move_attempt import _attempt_of, _body, _game, _move, _rows, client  # noqa: F401  (client: a fixture)
+from tests.test_move_attempt import _attempt_of, _body, _game, _move, _rows
 
 
 def _stored(sid):
