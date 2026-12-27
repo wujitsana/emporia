@@ -463,14 +463,16 @@ def _evm_look(entry: dict[str, Any], until: float | None = None) -> tuple[str, d
                     "moved": str(sum(int(v) for v in values)) if all(str(v or "").isdigit() for v in values) else None}
 
 
-def _evm_settle(aid: str, key: str, entry: dict[str, Any], until: float | None = None, landed: bool = False,
-                **said: Any) -> tuple[str, dict[str, Any] | None, bool, bool]:
+def _evm_settle(aid: str, key: str, entry: dict[str, Any], until: float | None = None, landed: bool = False
+                ) -> tuple[str, dict[str, Any] | None, bool, bool]:
     """One look at an EVM payment, kept (`_over`): (what the chain says, the record held now, whether it is this one, whether
     it went). It is over only when nothing of it can be collected any more: a leg spent while another still can be is
-    not (`_evm_look` then has no facts). `landed`: a record spent whole and not shown is marked so."""
+    not (`_evm_look` then has no facts). `landed`: a record spent whole and not shown is marked so.
+    `entry` may be a receipt already called unused, looked at once more (`payment_review._open`)."""
     state, facts = _evm_look(entry, until)
     spent = state == "used" and bool(facts)
-    return state, *_over(aid, key, entry, state == "unused", spent, {**facts, **said}, {"landed": True} if spent and landed else {})
+    facts = {**facts, "checked_at": time.time(), "again": True if state == entry.get("state") == receipts.UNUSED else None}
+    return state, *_over(aid, key, entry, state == "unused", spent, facts, {"landed": True} if spent and landed else {})
 
 
 def _evm_words(entry: dict[str, Any], state: str, check: str) -> str:
@@ -538,7 +540,7 @@ def release(aid: str, route: str) -> bool:
         entry = entries.pop(route, None)
         if entry is not None:
             receipts.put(aid, entry)
-        freed = receipts.release(aid, route, entry is not None)
+        freed = receipts.release(aid, route, entry)
         if entry is None:
             return freed
         _write(aid, entries)

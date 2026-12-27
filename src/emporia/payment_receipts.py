@@ -17,7 +17,7 @@ credential (its transaction's hash only), and no name a relay gave. The room or 
   notices: {what was found: who was told}
 
 Beside them: stops (what a call was stopped for, `payment_review`) and allowed (the routes its person let be paid once
-more, `release`: used up by the next payment signed for the route).
+more, `release`: {at, tags}, over after `ALLOWED_S` or with the next payment signed for the route).
 """
 
 from __future__ import annotations
@@ -37,6 +37,10 @@ logger = logging.getLogger("emporia.money")
 
 #: How long a payment with no expiry of its own may still be on its way to being shown (`paid_inflight.WINDOW_S`).
 WINDOW_S = 1800
+#: How long a release by its person lasts when no payment uses it.
+ALLOWED_S = 24 * 3600
+#: What is said when nothing of the file can be read, so nothing in it can be released either.
+MOVE_AWAY = "Your person can move the file away."
 #: Receipts kept; the ones with nothing left to say go first.
 KEEP = 200
 SIGNED, SETTLED, UNUSED = "signed", "settled", "unused"
@@ -100,7 +104,11 @@ def covers(r: dict[str, Any], at: float) -> bool:
     """The one rule for "already paid for": paid or maybe paid, and `at` is before the end of the period its creator
     signed. No margin: a relay counts the period from when it lets the agent in, never earlier than it was signed here.
     A period that is not known has no end until signed terms name one."""
-    return verdict(r) != NOT_PAID and (r.get("until") is None or at < float(r["until"]))
+    return verdict(r) != NOT_PAID and running(r, at)
+
+
+def running(r: dict[str, Any], at: float) -> bool:
+    return r.get("until") is None or at < float(r["until"])
 
 
 def covering(aid: str, route: str, tag: str | None = None) -> list[dict[str, Any]]:
@@ -123,10 +131,10 @@ def trouble(aid: str, route: str = "") -> str:
         odd = [r for r in _load(aid)["unread"].values() if not route or not isinstance(r, dict)
                or r.get("route") == route or not isinstance(r.get("route"), str)]
         return (f"{len(odd)} of the records of past payments in {path(aid)} cannot be read, so what was paid there is not known "
-                "here. Your person can move the file away.") if odd else ""
+                "here.") if odd else ""
     except (OSError, ValueError) as e:
         return (f"the record of past payments ({path(aid)}) cannot be read ({type(e).__name__}), so nothing here can say "
-                "what was paid before. Payments in flight are kept apart and still hold. Your person can move the file away.")
+                f"what was paid before. Payments in flight are kept apart and still hold. {MOVE_AWAY}")
 
 
 def change(aid: str, edit) -> bool:
@@ -243,7 +251,8 @@ def put(aid: str, entry: dict[str, Any], **said: Any) -> None:
     def edit(data: dict[str, Any]) -> None:
         if (rid := id_of(entry)) not in data["receipts"]:
             data["receipts"][rid] = _made(entry)
-            data["allowed"].pop(entry.get("route"), None)          # one release, one payment
+            if _lets(data, str(entry.get("route")), str(entry.get("tag") or "")):          # one release, one payment
+                del data["allowed"][entry["route"]]
         r = data["receipts"][rid]
         if r.get("state") == SETTLED and "state" in said:
             said.pop("state")
@@ -264,15 +273,25 @@ def shown(aid: str, route: str, tag: str = "", entry: dict[str, Any] | None = No
         change(aid, edit)
 
 
-def release(aid: str, route: str, in_flight: bool) -> bool:
-    """Its person lets `route` be paid once more. What was paid before stays, and still counts. Without a payment in
-    flight, only when something covers the route. Under the in-flight lock."""
-    return bool(in_flight or covering(aid, route)) and change(aid, lambda data: data["allowed"].update({route: time.time()}))
+def release(aid: str, route: str, held: dict[str, Any] | None) -> bool:
+    """Its person lets `route` be paid once more, within `ALLOWED_S`. What was paid before stays, and still counts.
+    Without a payment in flight (`held`), only when something stops the route: a payment that covers it, or a receipt
+    nobody can read. For blessings it is for the one held, else for the ones paid (`tags`; none: whatever is asked).
+    Under the in-flight lock."""
+    unread = trouble(aid, route)
+    tags = [] if unread else sorted({str(r.get("tag") or "") for r in ([held] if held else covering(aid, route))})
+    return bool(tags or unread) and change(
+        aid, lambda data: data["allowed"].update({route: {"at": time.time(), "tags": tags}}))
 
 
-def allowed(aid: str, route: str) -> bool:
+def _lets(data: dict[str, Any], route: str, tag: str) -> bool:
+    let = data["allowed"].get(route)
+    return isinstance(let, dict) and time.time() - let["at"] < ALLOWED_S and (not let["tags"] or tag in let["tags"])
+
+
+def allowed(aid: str, route: str, tag: str) -> bool:
     try:
-        return route in _load(aid)["allowed"]
+        return _lets(_load(aid), route, tag)
     except (OSError, ValueError):
         return False
 

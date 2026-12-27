@@ -36,7 +36,11 @@ class PaymentStopped(AgentWalletError):
 
 def _open(r: dict[str, Any]) -> bool:
     """Whether the chain may still say something new: not settled or unused yet, or settled in a window still running
-    without the relay having shown it."""
+    without the relay having shown it. One the chain called unused is looked at once more, `_GRACE_S` or longer after
+    that, before the same thing is paid again: a lagging or reorganized chain may have changed its word. When it cannot
+    be read then, unused stands, and the next look tries again."""
+    if r.get("state") == receipts.UNUSED:
+        return bool(r.get("evm")) and not r.get("again") and time.time() - float(r.get("checked_at") or 0) > paid_inflight._GRACE_S
     return r.get("state") == receipts.SIGNED or bool(
         r.get("state") == receipts.SETTLED and r.get("evm") and not r.get("closed") and not r.get("shown_at"))
 
@@ -67,7 +71,7 @@ def _look(aid: str, r: dict[str, Any], until: float) -> str:
     over = used = False
     kept: dict[str, Any] = {}
     if r.get("evm"):
-        return paid_inflight._evm_settle(aid, r["route"], r, until, checked_at=time.time())[0]
+        return paid_inflight._evm_settle(aid, r["route"], r, until)[0]
     if r.get("svm"):
         state, detail, updates = paid_inflight._svm_verdict(r, until)
         facts = {**updates, **paid_inflight._svm_facts(r, state, detail, updates)}
@@ -96,7 +100,7 @@ def review(aid: str, wanted: Callable[[dict[str, Any]], bool] = lambda r: True) 
         if state == "by hand":
             unsaid.append(f"{receipts.words(r)}: it cannot be checked from here: look for a transfer with memo "
                           f"{r.get('ref') or 'unknown'} to {r.get('payee') or 'the payee'}.")
-        elif state == "unknown":
+        elif state == "unknown" and r["state"] != receipts.UNUSED:
             unsaid.append(f"{receipts.words(r)}: not checked: the chain could not be read just now. Nothing is assumed "
                           "either way.")
     return unsaid
@@ -168,8 +172,7 @@ def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str,
     if (days := receipts.period_of(relay_url, buys)) != "unknown" \
             and (open_ended := [r for r in receipts.covering(aid, route, tag) if "until" not in r]):
         _change(aid, lambda data: [data["receipts"][r["id"]].setdefault("until", days and r["at"] + days * 86400) for r in open_ended])
-    ids = {r["id"] for r in receipts.covering(aid, route, tag)}
-    review(aid, lambda r: r["id"] in ids)
+    review(aid, lambda r: r["route"] == route and str(r.get("tag") or "") == tag and receipts.running(r, now))
     earlier, unread = receipts.covering(aid, route, tag), receipts.trouble(aid, route)
     facts, ends, what = [], "", sorted(r["id"] for r in earlier)
     price = payee.pinned_terms(*buys, relay_url)
@@ -177,12 +180,13 @@ def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str,
         old, new = (receipts.usd(price[k] * 10_000) for k in ("seen_cents", "fee_cents"))
         facts.append(f"the price went from {old} to {new} {coin} since you last looked")
         ends, what = f"Call again to pay {new}.", [*what, f"{old}-{new}"]
-    if (earlier or unread) and not receipts.allowed(aid, route):
-        facts.append(_paid_before(earlier) if earlier else unread)
+    if (earlier or unread) and not receipts.allowed(aid, route, tag):
+        facts.append(_paid_before(earlier) if earlier else unread.rstrip("."))
         if alone or len(earlier) >= 2:
-            way = f" Paying again is theirs to allow, in their own terminal: emporia wallet release NAME --route '{route}'"
+            way = "" if unread.endswith(receipts.MOVE_AWAY) else (
+                f" Paying {'again ' if earlier else ''}is theirs to allow, in their own terminal: emporia wallet release NAME --route '{route}'")
             raise PaymentStopped(f"Not paid: {'; and '.join(facts)}. Nothing needs to be paid now: leave it, and tell your "
-                                 f"person.{way if earlier else ''}")
+                                 f"person.{way}")
         ends = ends or f"Call again if you want to pay {'a second time' if earlier else 'all the same'}."
     if facts and not _told_before(aid, f"{route} {tag}", " ".join(what), now):
         raise PaymentStopped(f"Not paid: {'; and '.join(facts)}. {ends}")

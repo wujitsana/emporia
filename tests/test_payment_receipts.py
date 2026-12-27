@@ -1051,3 +1051,84 @@ def test_a_long_route_is_compared_whole():
     route = "POST http://relay/rooms/" + "r" * 500 + "/join"
     paid_inflight.begin("rc_long", route, payee="0xa", amount=1, ref="n")
     assert len(receipts.covering("rc_long", route)) == 1 and receipts.covering("rc_long", route[:400]) == []
+
+
+# ── a release: for what is stopped, for a day; and one more look at what the chain called unused ─────────────────────
+
+def _unplaced(aid):
+    p = receipts.path(aid)
+    data = json.loads(p.read_text()) if p.exists() else {"receipts": {}}
+    data["receipts"]["odd"] = {"id": "odd", "at": "yesterday"}
+    p.write_text(json.dumps(data))
+
+
+def test_an_entry_nobody_can_place_is_released_route_by_route_and_the_good_receipts_stay(chain, clock, monkeypatch):
+    from emporia import autonomy
+    paid_inflight.begin("rc_payer", "POST http://relay/other", payee="0xa", amount=1, ref="m")
+    _unplaced("rc_payer")
+    monkeypatch.setattr(autonomy, "current", lambda *a: autonomy.Turn(True, "rounds"))
+    relay = Relay(chain, days=30)
+    out = join(relay)
+    assert _stops(out) and "move the file" not in out["error"] and ".." not in out["error"]
+    assert out["error"].endswith(f"Paying is theirs to allow, in their own terminal: emporia wallet release NAME --route '{ROUTE}'")
+    assert paid_inflight.release("rc_payer", ROUTE) is True
+    assert join(relay)["success"] is True and relay.signed() == 1
+    clock.ahead = LATER
+    assert _stops(join(relay)) and relay.signed() == 1, "one release, one payment"
+    assert len(receipts.of("rc_payer")) == 2 and "odd" in receipts.path("rc_payer").read_text()
+
+
+def test_a_release_not_used_within_a_day_is_over(chain, clock):
+    relay = Relay(chain)
+    join(relay)
+    clock.ahead = LATER
+    assert paid_inflight.release("rc_payer", ROUTE) and receipts.allowed("rc_payer", ROUTE, "")
+    clock.ahead = LATER + DAY - 60
+    assert receipts.allowed("rc_payer", ROUTE, "")
+    clock.ahead = LATER + DAY + 1
+    assert not receipts.allowed("rc_payer", ROUTE, "") and _stops(join(relay))
+
+
+@pytest.mark.parametrize("unread", [False, True])
+def test_a_release_on_a_blessings_route_is_for_the_blessing_that_was_stopped(chain, unread):
+    route = "POST http://relay/agents/ann/blessings"
+
+    def give(bid):
+        paid_inflight.begin("rc_bless", route, payee="0xa", amount=1, ref=bid, tag=bid)
+    give("bls_1")
+    if unread:
+        _unplaced("rc_bless")
+    assert paid_inflight.release("rc_bless", route)
+    assert receipts.allowed("rc_bless", route, "bls_1") and receipts.allowed("rc_bless", route, "bls_2") is unread
+    give("bls_2")
+    assert receipts.allowed("rc_bless", route, "bls_1") is not unread, "another blessing uses up only a release that was for any"
+
+
+def test_what_the_chain_called_unused_is_looked_at_once_more_before_the_next_payment(chain, clock):
+    relay = Relay(chain, days=30, settles=False)
+    join(relay)
+    nonce = decode(relay.got[0])["payload"]["authorization"]["nonce"]
+    clock.ahead = LATER
+    _review()
+    assert only()["state"] == "unused"
+    reads = chain.reads
+    _review()
+    assert chain.reads == reads, "not at once: it would say the same"
+    chain.used.add(nonce)                       # a chain that lagged, or was put in another order
+    clock.ahead = 2 * LATER
+    out = join(relay)
+    assert _stops(out) and "you already paid 0.50" in out["error"] and relay.signed() == 1
+
+
+def test_unused_stands_when_the_chain_cannot_be_read_and_is_final_after_the_second_look(chain, clock):
+    relay = Relay(chain, days=30, settles=False)
+    join(relay)
+    clock.ahead = LATER
+    _review()
+    chain.down, clock.ahead = True, 2 * LATER
+    assert _review() == [] and only()["state"] == "unused" and "again" not in only()
+    chain.down, clock.ahead = False, 3 * LATER
+    _review()
+    reads, clock.ahead = chain.reads, 4 * LATER
+    _review()
+    assert only()["again"] is True and chain.reads == reads
