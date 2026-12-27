@@ -81,13 +81,13 @@ class BlessingMixin:
         _raise_for_status_or_payment(resp)
         try:
             got = resp.json()
-        except ValueError as e:
-            if not sent:
-                raise
-            raise paid_inflight.PaymentInFlight(blessing.unconfirmed_words(resp.status_code, agent, bid, cents)) from e
-        if (got.get("blessing") or {}).get("blessing_id", bid) != bid:
-            raise ValueError("the relay answered with a different blessing than the one asked for"
-                             + ("; a payment sent for it may have gone through (check with my_blessings)" if sent else ""))
+        except ValueError:
+            got = None
+        if not blessing.recorded(got, bid, agent, cents):
+            if sent:
+                raise paid_inflight.PaymentInFlight(blessing.unconfirmed_words(resp.status_code, agent, bid, cents))
+            raise ValueError("the relay's answer does not show the blessing asked for, so it is not given; nothing was "
+                             "signed")
         if not got.get("already"):
             blessing_local.note(self.profile_id, agent, bid)
         return {**got, "blessing_id": bid}

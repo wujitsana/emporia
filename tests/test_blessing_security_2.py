@@ -22,7 +22,7 @@ from emporia import mcp_server as ms
 from emporia import relay_server as rs
 from emporia import relay_state
 from tests.test_blessing import WALLET, _agent, _as, _bless, _header, _join, _record, _room, _rows, _topic
-from tests.test_blessing_agent import REC, Door, Reply, _pair, _PAYER_KEY  # noqa: F401
+from tests.test_blessing_agent import REC, Door, Reply, _pair, _PAYER_KEY, _shown  # noqa: F401
 from tests.emporia_helpers import _X402_ENV, _X402_EXTRA, _x402_payment_signature_header
 from tests.helpers.plugin import load_plugin_module
 
@@ -410,8 +410,7 @@ def tool(monkeypatch, tmp_path):
 
     def paid_retry(r, aid, method, url, **kw):
         paid.append(kw)
-        return Reply(200, {"blessing": {"blessing_id": kw["json"]["blessing_id"], "amount_cents": kw["json"]["amount_cents"]},
-                           "already": False})
+        return Reply(200, {"blessing": _shown(url, kw["json"]), "already": False})
 
     monkeypatch.setattr(ms, "AGENT_ID", f"me_{uuid.uuid4().hex[:6]}")
     monkeypatch.setattr(ms, "RELAY_URL", "http://relay.test")

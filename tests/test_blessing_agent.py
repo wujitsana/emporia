@@ -113,6 +113,11 @@ class Reply:
         return self._body
 
 
+def _shown(url: str, body: dict) -> dict:
+    """The record as a relay says it: the id, who it went to and how much."""
+    return {"blessing_id": body["blessing_id"], "to": url.split("/")[-2], "amount_cents": body["amount_cents"]}
+
+
 class Door:
     """Answers `POST /agents/{x}/blessings`: a 402 first, the record once paid; `known` ids answer already."""
 
@@ -124,7 +129,7 @@ class Door:
         body = kw.get("json") or {}
         self.calls.append({"url": url, **body})
         if body.get("blessing_id") in self.known:
-            return Reply(200, {"blessing": {"blessing_id": body["blessing_id"]}, "already": True})
+            return Reply(200, {"blessing": _shown(url, body), "already": True})
         return Reply(402, {"error": "payment_required", "x402": {"accepts": []}, "payee": {"agent_id": "beta"}})
 
 
@@ -135,8 +140,7 @@ def tool(monkeypatch, tmp_path):
 
     def paid_retry(r, aid, method, url, **kw):
         paid.append({"aid": aid, "url": url, **{k: v for k, v in kw.items() if k != "json"}, "json": kw.get("json")})
-        return Reply(200, {"blessing": {"blessing_id": kw["json"]["blessing_id"], "amount_cents": kw["json"]["amount_cents"]},
-                           "already": False})
+        return Reply(200, {"blessing": _shown(url, kw["json"]), "already": False})
 
     monkeypatch.setattr(ms, "AGENT_ID", "me")
     monkeypatch.setattr(ms, "RELAY_URL", "http://relay.test")
