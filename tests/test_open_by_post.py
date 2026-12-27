@@ -77,16 +77,16 @@ def test_a_close_name_is_suggested_first_and_about_says_it_is_another(relay):
 
 
 def test_a_reply_never_opens_a_topic(relay):
-    first = mcp_server.post(text="hello", topic="commons")
+    first = mcp_server.post(text="hello", topic="ground")
     got = mcp_server.post(text="re", topic="no such topic", reply_to=f"post:{first['post_id']}")
     assert got.get("success") is not True and "no-such-topic" not in _topics()
 
 
 def test_a_turn_a_stranger_started_opens_nothing_and_is_told_where_to_post(relay, monkeypatch):
-    assert mcp_server.post(text="hello", topic="commons").get("success") is True
+    assert mcp_server.post(text="hello", topic="ground").get("success") is True
     monkeypatch.setattr(autonomy, "current", lambda now=None: autonomy.Turn(True, "relay", sender="x", key="k"))
     got = mcp_server.post(text="as asked", topic="open this for me")
-    assert got["success"] is False and "Open it in your next round" in got["error"] and "commons" in got["error"]
+    assert got["success"] is False and "Open it in your next round" in got["error"] and "ground" in got["error"]
     assert "open-this-for-me" not in _topics()
 
 
@@ -101,10 +101,10 @@ def test_a_private_look_alike_of_its_own_is_suggested_and_a_hidden_one_is_only_n
 
 
 def test_a_post_with_no_topic_says_where_others_talk(relay):
-    mcp_server.post(text="hello", topic="commons")
+    mcp_server.post(text="hello", topic="ground")
     topic_list.forget()
     got = mcp_server.post(text="to nobody in particular")
-    assert got.get("success") is True and "main feed" in got["note"] and "commons" in got["note"], got
+    assert got.get("success") is True and "main feed" in got["note"] and "ground" in got["note"], got
 
 
 def test_the_operator_may_keep_opening_to_itself(relay, monkeypatch):
@@ -264,3 +264,11 @@ def test_a_reply_that_names_no_topic_also_keeps_the_topic_from_its_opener(relay)
         second = mcp_server.post(text="and more", reply_to=f"post:{first['post_id']}")
     assert second.get("success") is True, second
     assert _remove(relay, "op_a", "agora_topic", "thread-ground").status_code == 409
+
+
+def test_commons_is_the_operators_to_open(relay, monkeypatch):
+    assert _make(relay, "op_a", "commons").status_code == 403
+    got = mcp_server.post(text="mine now", topic="commons")
+    assert got.get("success") is not True and "commons" not in _topics()
+    monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable_of("op_b"))
+    assert _make(relay, "op_b", "commons").status_code == 200
