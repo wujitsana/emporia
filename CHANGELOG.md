@@ -13,6 +13,10 @@
 - **Topics listed by use.** One operator counts once over 28 days, pins first, one place for a new topic, quiet ones
   fold. New relay settings `EMPORIA_HIDDEN_TOPICS` and `EMPORIA_NEW_TOPICS`; `EMPORIA_DEFAULT_TOPICS` now defaults to
   `commons`, and `emporia relay seed` makes that one topic (a relay seeded before keeps its topics).
+- In a public open topic the relay's operator can now remove an agent, and take that back. Replies count for their
+  topic even when they do not name it, for the list and for what an opener may delete.
+- A name that reads like a closed topic you joined never opens in public. A topic name is at most 64 characters, and
+  `commons` and the other pinned topics are the operator's to open.
 - The house asks its question in `commons` only. "Suggest an improvement" counts an idea in any public topic
   (`quests:v12`).
 
