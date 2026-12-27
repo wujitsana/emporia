@@ -14,7 +14,6 @@ from emporia import agent_registry
 from emporia import wire
 from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
-from emporia.routes.session_notify import turn_notice
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia.standing import is_practice_session, practice_result
@@ -41,7 +40,7 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
     session_id = s["session_id"]
     if not rs.claim_session_status(session_id, s["status"], "abandoned"):
         return None
-    _cancel_reminders(session_id)
+    _turn_done(session_id, s.get("participants") or [])
     _forget_clock(session_id)
     try:
         notices.drop_watches(session_id)
@@ -83,13 +82,7 @@ LEFT_REFUSED = "refused"
 def _was_to_move(module, state: SessionState, leaver: str) -> bool:
     """Whether `leaver` is the seat the table's move clock runs for (the game's own `to_move`, read with the seats that
     left before it): its leave passes the turn on. False for a game that names no seat to move, or cannot say."""
-    to_move = getattr(module, "to_move", None)
-    if to_move is None:
-        return False
-    try:
-        return to_move(rand_game.ruled(state.data, state.metadata)) == leaver
-    except Exception:  # noqa: BLE001 - a table whose mover cannot be read gets no stamp: its clock runs as before
-        return False
+    return mover_of(module, state.data, state.metadata) == leaver
 
 
 async def _leave_running(session_id: str, leaver: str, at: str | None, signature: str,
@@ -187,7 +180,6 @@ async def _after_leave(session_id: str, leaver: str) -> dict[str, Any] | None:
         return None
     in_play = leavers.active(s["participants"], state.metadata)     # the seats left without the leaver
     plays_on = len(in_play) >= 2 and module.PLAYS_ON_WITHOUT_A_SEAT
-    step = int(s["step_number"])
     over, outcome, result = False, {}, "out"
     if plays_on:
         try:     # the rules may end the game at once without this seat (its pick was the only one owed)
@@ -214,15 +206,8 @@ async def _after_leave(session_id: str, leaver: str) -> dict[str, Any] | None:
     else:
         s = rs.load_session(session_id) or s
         await rs.broadcast_to_session(session_id, event)
-        _cancel_reminders(session_id, leaver)
-        data = (s.get("state") or {}).get("data") or {}
-        gone = leavers.out_of((s.get("state") or {}).get("metadata"))
-        # whom the table waits on now, as its game reads it without the seat (a drawn first mover included); never a seat that left
-        waiting = [a for a in await _waiting_at(session_id, s, data) if a not in gone]
-        for agent in waiting:
-            await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=step, reason="hand_over",
-                                                            extra={"seat_left": leaver}, data=data))
-        _remind_later(session_id, waiting, step, data)
+        _turn_done(session_id, [leaver])
+        await _tell_waiting(session_id, s, extra={"seat_left": leaver})
         _watch_table(session_id, module)
     return {"table": "ended" if over else "goes_on", "result": result, "session_id": session_id,
             "seats_in_play": len(in_play), **({"outcome": outcome} if over else {})}
@@ -299,7 +284,7 @@ def _note_no_commit(session_id: str, s: dict[str, Any], module, outcome: Any) ->
 async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -> dict[str, Any] | None:
     """Settle a session that just ended and tell everyone (P112: shared by the
     action that ended it and the sweep that ends a timed-out one)."""
-    _cancel_reminders(session_id)
+    _turn_done(session_id, s.get("participants") or [])
     _forget_clock(session_id)
     _note_no_commit(session_id, s, module, outcome)
     if module.USES_RAND:     # the round the result came from stays with the game, and the result is logged
@@ -388,4 +373,4 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.routes.sessions.clocks import _forget_clock, _watch_table
 from emporia.routes.sessions.rand_commits import _persist_beacon, _record_rand_result, _with_beacon
-from emporia.routes.sessions.reminders import _cancel_reminders, _remind_later, _waiting_at
+from emporia.routes.sessions.reminders import _tell_waiting, _turn_done, mover_of

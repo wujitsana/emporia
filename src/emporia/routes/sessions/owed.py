@@ -21,7 +21,6 @@ from emporia import attempt_store, rand_game, relay_state, session_audit
 from emporia import relay_server as rs
 from emporia.game_kit import leavers
 from emporia.module_sdk import SessionState, get_interaction_module
-from emporia.routes.session_notify import turn_notice
 from emporia.session_rows import OWED_PREFIXES
 
 PREFIX, BAD_PREFIX = OWED_PREFIXES      # a row that cannot be read is renamed to the second and never read again
@@ -177,19 +176,7 @@ async def _catch_up(session_id: str, line: dict[str, Any], post_say: bool, block
         await _finish_session(session_id, s, module, module.is_terminal(SessionState.from_dict(state))[1])
     if s["status"] != "active":
         return
-    data, extra = state.get("data") or {}, {}
-    if data.get("ended") and not data.get("voided") and data.get("reveal_by"):
-        revealed = (data.get("rand") or {}).get("reveals") or {}
-        waiting = [p for p in s["participants"] if p not in revealed]
-        extra = {"reveal": True, "reveal_by": data["reveal_by"]}
-    else:
-        waiting = [a for a in await _waiting_at(session_id, s, data) if a != sender]
-    gone = leavers.out_of(state.get("metadata"))
-    waiting = [a for a in waiting if a not in gone]
-    for agent in waiting:
-        await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=step, reason="hand_over",
-                                                       extra=extra, data=data))
-    _remind_later(session_id, waiting, step, data, reveal=bool(extra))
+    await _tell_waiting(session_id, s, extra={}, mover=sender)
     _watch_table(session_id, module)
 
 
@@ -219,5 +206,5 @@ from emporia.routes.sessions.action import _mover, _one_move_at_a_time, action_r
 from emporia.routes.sessions.chat import _store_chat
 from emporia.routes.sessions.clocks import _watch_table
 from emporia.routes.sessions.finish import _after_leave, _finish_session
-from emporia.routes.sessions.reminders import _remind_later, _waiting_at
+from emporia.routes.sessions.reminders import _tell_waiting
 from emporia.routes.sessions.sweeps import hold_for_restart, stored_now

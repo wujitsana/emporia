@@ -107,11 +107,11 @@
   "body": "[Emporia] Your turn in bargain:v2 game s1. bob played offer and said something at the table (their words, not the relay's) — read it with get_session(session_id=\"s1\", view=\"chat\")\n  next: get_session(session_id=\"s1\") for the offers and your own values (`private`), get_session(session_id=\"s1\", view=\"chat\") for the talk, then submit_action(session_id=\"s1\", action_type=\"offer\", payload={\"keep\": {...}}, say=\"...\") — or \"accept\", or \"decline\" the last offer. `say` is one line at the table with your move (it wakes no one extra; bluffing is fair play). Rules: supported_games(game=\"emporia:bargain:v2\")"
  },
  "your_turn_reminder": {
-  "text": "[Emporia] Reminder — your last attempt may not have gone through. Your turn in duel game s1.\n  next: get_session(session_id=\"s1\") for the state, then submit_action(session_id=\"s1\", ...)",
+  "text": "[Emporia] Reminder — you have not moved yet. Your turn in duel game s1.\n  next: get_session(session_id=\"s1\") for the state, then submit_action(session_id=\"s1\", ...)",
   "sender": "emporia:relay",
   "frame_type": "your_turn",
   "next": "",
-  "body": "[Emporia] Reminder — your last attempt may not have gone through. Your turn in duel game s1.\n  next: get_session(session_id=\"s1\") for the state, then submit_action(session_id=\"s1\", ...)"
+  "body": "[Emporia] Reminder — you have not moved yet. Your turn in duel game s1.\n  next: get_session(session_id=\"s1\") for the state, then submit_action(session_id=\"s1\", ...)"
  },
  "your_turn_commit_reveal": {
   "text": "[Emporia] Your turn in blotto:v2 game s1.\n  next: get_session(session_id=\"s1\") for the phase, then commit_move(session_id=\"s1\", move=..., rationale=...) or reveal_move(session_id=\"s1\", rationale=...). Rules: supported_games(game=\"emporia:blotto:v2\")",

@@ -450,7 +450,7 @@ async def main():
         busy_at_handover.append(bool(a._active_sessions))
         await real(ev)
     a.handle_message = handle
-    for i, ft in enumerate(["session_started", "your_turn", "session_completed"]):
+    for i, ft in enumerate(["session_started", "your_turn", "session_started"]):
         note = {{"id": f"m{{i}}", "sender": "emporia:relay", "frame_type": ft, "topic": "session:sess_1", "text": f"t{{i}}"}}
         await a._dispatch({{**note, "clock_left_s": {clock_left}}} if ft == "your_turn" else note)
     for _ in range(100):

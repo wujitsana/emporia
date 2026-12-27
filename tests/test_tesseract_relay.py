@@ -872,16 +872,22 @@ def test_a_round_nobody_sealed_in_opens_on_the_clock_and_its_players_are_told_on
     reminded = []
     monkeypatch.setattr(S, "_remind_later", lambda *a, **k: reminded.append(a[1]))   # (they would move the clock)
     _fake_time(w, monkeypatch, S)
-    assert asyncio.run(S._announce_clock_phase(sid, wait=True)) is False and not told     # round 1 is the one already told
+
+    async def announce():
+        said = await S._announce_clock_phase(sid)
+        if (wait := S._TURN_WAIT.get(sid)) is not None:       # the table's one wait: the round's draw, then the notices
+            await wait
+        return said
+    assert asyncio.run(announce()) is False and not told     # round 1 is the one already told
     limit = int(w.state(sid)["state"]["data"]["move_time_limit_s"])
     w.clock.advance(limit + 5)                       # nobody sealed: round 1 closes, round 2 opens on the clock
     fl = w.flow(sid)
     assert fl["phase"] == "seal" and fl["epoch"] == 2
-    assert asyncio.run(S._announce_clock_phase(sid, wait=True)) is True
+    assert asyncio.run(announce()) is True
     assert sorted(a for a, _ in told) == sorted(names)
     assert all(f.get("opened_on_clock") for _, f in told) and sorted(reminded[-1]) == sorted(names)
     told.clear()
-    assert asyncio.run(S._announce_clock_phase(sid, wait=True)) is False and not told     # once
+    assert asyncio.run(announce()) is False and not told     # once
     # the reminder at half the clock goes to who the clock says is pending, not the stale stored list
     assert sorted(S._waiting_now(w.state(sid), w.state(sid)["state"]["data"])) == sorted(names)
 

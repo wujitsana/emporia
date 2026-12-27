@@ -19,11 +19,12 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import datetime
 from typing import Any
 
 from emporia import beacon_clock, commit_reveal, game_settings, rand_client, rand_moves, signed_end
 from emporia.game_kit import leavers
-from emporia.rand_game import session_data
+from emporia.rand_game import GATE_WAIT_MAX_S, session_data
 from emporia.modules import tesseract as T
 from emporia.modules import tesseract_core as core
 
@@ -80,6 +81,23 @@ def _round_closed(named: int | None, board: dict[str, Any]) -> str:
         return (f"you chose this push for round {named}, and the table is in round {now} now: round {named} has "
                 f"closed. Read the board again (get_session) and seal for round {now}. Nothing was sent")
     return f"round {named} has not begun: the table is in round {now}. Nothing was sent"
+
+
+def _opening(board: dict[str, Any], now: float) -> tuple[float, str]:
+    """For a round that cannot be played yet: how many seconds until it opens (0 once that time has come), and the words
+    for it: the time it opens, or that its draw is due and the turn notice follows."""
+    try:
+        at = datetime.fromisoformat(str(board.get("opens_at")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        at = 0.0
+    which = f"round {board.get('epoch') or 1}"
+    if at > now:
+        left = at - now
+        about = f"{round(left / 60)} minutes" if left >= 90 else f"{max(1, round(left))} seconds"
+        return left, (f"{which} opens at {time.strftime('%H:%M:%S UTC', time.gmtime(at))}, in about {about}; you get a "
+                      "'your turn' notice then")
+    draw = f"drand round {board['need_round']}" if board.get("need_round") else "its draw"
+    return 0.0, f"{which} is due, but the relay has not read {draw} yet; you get a 'your turn' notice when it has"
 
 
 def _axes(values: Any) -> dict[str, int]:
@@ -279,9 +297,7 @@ class Table:
         out["owners"] = {"epoch": last["epoch"], "pushes": last["pushes"], "silent": last.get("silent") or []} if last else {}
         out["ready"] = bool(board.get("ready"))
         if not out["ready"] and board.get("phase") == "seal":
-            out["waiting"] = (f"the draw of round {max(e - 1, 0)} is not stored yet (drand round "
-                              f"{board.get('need_round')}): the pull table follows in a few seconds"
-                              if board.get("need_round") else f"round {e} opens at {board.get('opens_at')}")
+            out["waiting"] = _opening(board, self._now())[1]
         out["you"] = you
         out["rules"] = board["rules"] if e <= 1 else "read the rules once with the first round (see HOW_TO_PLAY)"
         return out
@@ -381,11 +397,9 @@ class Table:
             step = rand_moves.gate_step(sess, self._now() - started, self._now(), ready=ready)
             if step == rand_moves.GO:
                 return sess, ""
-            if step == rand_moves.GIVE_UP:
-                return sess, ("nothing is dealt or drawn yet: " + (f"drand round {board.get('need_round')} is not stored "
-                                                                  "yet" if board.get("need_round") else
-                                                                  f"the round opens at {board.get('opens_at')}")
-                              + "; try again in a few seconds")
+            left, words = _opening(board, self._now())
+            if step == rand_moves.GIVE_UP or left > GATE_WAIT_MAX_S:      # further off than the wait: said at once
+                return sess, f"nothing to do yet: {words}. Nothing was sent; end this turn"
             self._sleep(step.seconds)
 
     def push(self, session_id: str, push: dict[str, Any], say: str = "", rationale: str = "",
@@ -483,6 +497,7 @@ class Table:
                 return {"success": False, "error": res.get("error") or "the relay refused the open",
                         "detail": res.get("detail")}
             return {"success": True, **mark, "opened": f"round {e}", "push": rec["move"]["push"],
+                    "step_number": res.get("step_number"),
                     "next": "the round resolves when the drand round is published; then read get_session(session_id)"}
         with self._secret(session_id) as saved:    # the secrets phase: the secret never leaves this machine until now
             rec = dict(saved) if saved else None
@@ -498,7 +513,7 @@ class Table:
         if not res.get("success"):
             return {"success": False, "error": res.get("error") or "the relay refused the reveal",
                     "detail": res.get("detail")}
-        return {"success": True, **mark, "revealed": "your secret", "is_terminal": bool(res.get("is_terminal")),
+        return {"success": True, **mark, "revealed": "your secret", "step_number": res.get("step_number"), "is_terminal": bool(res.get("is_terminal")),
                 **({"outcome": {k: v for k, v in (res.get("outcome") or {}).items()
                                 if k in ("winner", "outcome_type", "points", "table_index", "order")}}
                    if res.get("is_terminal") else {"next": "the table ends when everyone has revealed or the window "

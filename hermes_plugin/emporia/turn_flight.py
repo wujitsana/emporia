@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections import OrderedDict
 from pathlib import Path
 from collections.abc import Callable
 
@@ -41,6 +42,11 @@ GATE_STEP_S = 5
 CLOCK_FRAMES = ("your_turn", "lore_due")
 SHORTEST_CLOCK_S = 30
 CLOCK_HOLD_S = SHORTEST_CLOCK_S / 3
+#: The end of a game: a turn notice held for the same table is answered by it.
+END_FRAMES = ("session_completed", "session_abandoned")
+#: The tools that make a move; each answers with the game's step after it.
+MOVE_TOOLS = ("submit_action", "commit_move", "reveal_move")
+MOVES_KEPT = 256
 
 
 def _read(data_dir: Path) -> dict | None:
@@ -151,15 +157,58 @@ def ended(_session_id: str = "") -> None:
             pass
 
 
+#: The step each game stood at after this agent's own latest move in it: (profile's data folder, agent id or "" for the
+#: profile's own, the visited relay's host or "" for home, session id) -> step. Of this process only: with none, no notice is dropped.
+_moves: OrderedDict[tuple[str, str, str, str], int] = OrderedDict()
+
+
+def note_move(data_dir: Path, tool: str, args: object, result: object) -> None:
+    """Keep the step a landed move led to, from the tool's own answer (`tool`: its bare name; Hermes hands an MCP tool's
+    answer over as `{"result": "<json>"}`). Only the answer's own fields are read, never text inside them."""
+    if tool not in MOVE_TOOLS or not isinstance(args, dict) or not args.get("session_id"):
+        return
+    try:
+        for _ in range(3):
+            if isinstance(result, str):
+                result = json.loads(result)
+            if isinstance(result, dict) and "success" not in result:
+                result = result.get("result")
+    except (ValueError, RecursionError):
+        return
+    if not isinstance(result, dict) or result.get("success") is not True:
+        return
+    step = result.get("step_number")
+    if not isinstance(step, int) or isinstance(step, bool):
+        return
+    host = str(args.get("relay") or "").strip().lower().rpartition("://")[2].partition("/")[0]      # as a notice's topic names it
+    key = (str(data_dir), str(args.get("agent_id") or ""), host, str(args["session_id"]))
+    _moves[key] = max(step, _moves.pop(key, 0))
+    while len(_moves) > MOVES_KEPT:
+        _moves.popitem(last=False)
+
+
+def already_played(data_dir: Path, agent_id: str, notice: dict) -> bool:
+    """A `your_turn` told at a step before this agent's own latest move in that game: there is nothing left to do for it.
+    A notice that names no step (an older bridge) is never judged."""
+    step = notice.get("step")
+    if notice.get("frame_type") != "your_turn" or not isinstance(step, int) or isinstance(step, bool):
+        return False
+    session, _, host = str(notice.get("topic") or "").removeprefix("session:").partition("@")
+    return any(step < _moves.get((str(data_dir), who, host, session), 0) for who in ("", agent_id))
+
+
 class Hold:
-    """The notices waiting for the live turn. Pure: `live()` and `clock()` are passed in, so a test drives it.
+    """The notices waiting for the live turn. Pure: `live()`, `clock()` and `played(notice)` (its step has passed: dropped,
+    never handed over) are passed in, so a test drives it.
 
     `offer(notice)` is True when the notice may go to Hermes now (and then counts as the turn in flight), False when it
     is held. `due()` returns the notices to deliver now: one when nothing is live and no released turn is still to start;
     all that have waited `hold_max_s` (the old overlap rule then covers them); never one twice."""
 
     def __init__(self, live: Callable[[], bool], hold_max_s: float = HOLD_MAX_S, cap: int = QUEUE_MAX,
-                 clock: Callable[[], float] = time.monotonic, start_grace_s: float = START_GRACE_S) -> None:
+                 clock: Callable[[], float] = time.monotonic, start_grace_s: float = START_GRACE_S,
+                 played: Callable[[dict], bool] = lambda _notice: False) -> None:
+        self._played = played
         self._live, self._max, self._cap, self._clock, self._grace = live, hold_max_s, cap, clock, start_grace_s
         self._queue: list[tuple[float, dict]] = []      # (arrival, notice)
         self._inflight: float | None = None             # when the last released notice was handed over
@@ -189,6 +238,9 @@ class Hold:
     def offer(self, notice: dict) -> bool:
         now = self._clock()
         self._settle(now)
+        if self._played(notice):
+            self.dropped_stale += 1
+            return False
         if not self._queue and self._inflight is None and not self._live():
             self._release(now)
             return True
@@ -223,13 +275,14 @@ class Hold:
         return sorted(self._queue, key=lambda item: (item[1].get("frame_type") not in CLOCK_FRAMES, item[0]))
 
     def _drop_superseded(self) -> None:
-        """A `your_turn` held behind a newer one for the same table is answered by it: dropped without a turn."""
+        """A `your_turn` held behind a newer one for the same table, or behind the table's end, is answered by it, and one whose
+        step this agent has played meanwhile has nothing left to do: dropped without a turn."""
         last: dict[str, int] = {}
         for i, (_, n) in enumerate(self._queue):
-            if n.get("frame_type") == "your_turn":
+            if n.get("frame_type") == "your_turn" or n.get("frame_type") in END_FRAMES:
                 last[str(n.get("topic"))] = i
-        keep = [item for i, item in enumerate(self._queue)
-                if item[1].get("frame_type") != "your_turn" or last[str(item[1].get("topic"))] == i]
+        keep = [item for i, item in enumerate(self._queue) if item[1].get("frame_type") != "your_turn"
+                or (last[str(item[1].get("topic"))] == i and not self._played(item[1]))]
         self.dropped_stale += len(self._queue) - len(keep)
         self._queue = keep
 

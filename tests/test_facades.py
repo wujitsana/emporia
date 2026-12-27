@@ -788,7 +788,6 @@ SESSIONS_PUBLIC = [
     "CHAT_MAX_CHARS",
     "CHAT_SEALED_MAX_CHARS",
     "CLOCK_GRACE_S",
-    "DRAW_WAIT_MAX_S",
     "DeclineRequest",
     "FIRST_MOVER_TRIES",
     "FIRST_MOVER_WAIT_S",

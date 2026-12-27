@@ -321,7 +321,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         self._run_task: asyncio.Task | None = None
         # One unattended turn at a time (ROUNDS-RACE): a notice that arrives while a relay or rounds turn of this
         # profile is live waits here, and is released when that turn ends or after `turn_flight.HOLD_MAX_S`.
-        self._hold = turn_flight.Hold(self._unattended_live)
+        self._hold = turn_flight.Hold(self._unattended_live, played=self._already_played)
         self._hold_task: asyncio.Task | None = None
         self._hold_wake: asyncio.Event | None = None
         self._hold_loop: asyncio.AbstractEventLoop | None = None
@@ -560,8 +560,12 @@ class EmporiaAdapter(BasePlatformAdapter):
         left = notice.get("clock_left_s")
         if isinstance(left, (int, float)) and not isinstance(left, bool) and left >= 0:
             item["clock_left_s"] = left       # the bridge's own read of the deadline: the hold's bound (turn_flight)
+        if "step" in notice:
+            item["step"] = notice["step"]
         if self._hold.offer(item):
             await self.handle_message(event)
+        elif self._already_played(item):
+            logger.info("Emporia: a turn notice for %s is dropped: its move is made", item["topic"])
         else:
             logger.info("Emporia: a %s notice waits for the turn that is running", item["frame_type"])
             self._start_release()
@@ -640,6 +644,9 @@ class EmporiaAdapter(BasePlatformAdapter):
         if not self.profile_home:
             return False
         return turn_flight.unattended_live(_common.data_of(self.profile_home))
+
+    def _already_played(self, item: dict[str, Any]) -> bool:
+        return bool(self.profile_home) and turn_flight.already_played(_common.data_of(self.profile_home), self.agent_id, item)
 
     async def on_processing_start(self, event: MessageEvent) -> None:
         """Hermes begins to work on a notice (its own signal to every adapter)."""

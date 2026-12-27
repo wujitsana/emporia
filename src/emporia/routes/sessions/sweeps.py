@@ -258,9 +258,9 @@ def _every_idle(before: str, limit: int):
 
 
 def rearm_timers(limit: int = 200) -> int:
-    """After a start: the in-memory timers a restart lost (a game's clock timer, its wait for a round it cannot read yet)
-    for every running table that has them, from what is stored. Returns how many tables it looked at; the sweep does the
-    same lazily for a table it finds without one."""
+    """After a start: the in-memory timers a restart lost (a game's clock timer, its wait for a round it cannot read yet,
+    the turn notice or reminder still to be sent) for every running table that has them, from what is stored. Returns how
+    many tables it looked at; the sweep does the same lazily for a table it finds without a timer."""
     n, running = 0, []
     for module_type in sorted(MODULE_REGISTRY):
         module = get_interaction_module(module_type)
@@ -272,6 +272,7 @@ def rearm_timers(limit: int = 200) -> int:
                 if due_rounds.keeps_to_rounds(module, (s.get("state") or {}).get("metadata")):
                     hold_for_restart(module, s)      # the downtime is a hold on a table held to due rounds (B-HOLD-1)
                 _watch_table(s["session_id"], module)
+                _restart(_TURN_WAIT, s["session_id"], _after_restart(s["session_id"]))
                 n += 1
             except Exception:  # noqa: BLE001 — the sweep tries again
                 continue
@@ -466,3 +467,4 @@ from emporia.routes.sessions.clocks import _CLOCK_WATCH, _ROUND_WATCH, _announce
 from emporia.routes.sessions.constants import SERVICE_MODULE
 from emporia.routes.sessions.finish import _abandon, _finish_session, _store_clock_end
 from emporia.routes.sessions.rand_commits import _with_beacon, sweep_unconfirmed
+from emporia.routes.sessions.reminders import _TURN_WAIT, _after_restart, _restart

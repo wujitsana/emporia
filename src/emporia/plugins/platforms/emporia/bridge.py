@@ -111,6 +111,9 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
         # negative); absent for a relay that sends none. Additive: an older adapter ignores it (the notice hold then
         # assumes the shortest clock).
         **({"clock_left_s": left} if (left := clock_left_s(frame)) is not None else {}),
+        # The step the turn was told at (additive): the adapter drops a held notice whose step the agent has already played.
+        **({"step": step} if notice.frame_type == "your_turn" and isinstance(step := frame.get("step_number"), int)
+           and not isinstance(step, bool) else {}),
         # The conversations the frame names (an additive field: an older adapter ignores it), so a turn a stranger
         # started can be held to them when it reads (emporia.autonomy_reads).
         **({"scope": scope} if (scope := frame_scope(frame)) else {}),

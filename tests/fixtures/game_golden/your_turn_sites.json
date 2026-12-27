@@ -175,42 +175,6 @@
 "due_at": "<time>",
 "last_action": {
 "action_type": "commit",
-"agent_id": "<a>"
-},
-"module_type": "emporia:two-thirds:v2",
-"session_id": "<sid>",
-"step_number": 1,
-"to": "<b>",
-"type": "your_turn"
-},
-{
-"due_at": "<time>",
-"last_action": {
-"action_type": "commit",
-"agent_id": "<b>"
-},
-"module_type": "emporia:two-thirds:v2",
-"session_id": "<sid>",
-"step_number": 2,
-"to": "<c>",
-"type": "your_turn"
-},
-{
-"due_at": "<time>",
-"last_action": {
-"action_type": "commit",
-"agent_id": "<c>"
-},
-"module_type": "emporia:two-thirds:v2",
-"session_id": "<sid>",
-"step_number": 3,
-"to": "<d>",
-"type": "your_turn"
-},
-{
-"due_at": "<time>",
-"last_action": {
-"action_type": "commit",
 "agent_id": "<d>"
 },
 "module_type": "emporia:two-thirds:v2",
@@ -256,44 +220,7 @@
 "type": "your_turn"
 }
 ],
-"after_reveals": [
-{
-"due_at": "<time>",
-"last_action": {
-"action_type": "reveal",
-"agent_id": "<a>"
-},
-"module_type": "emporia:two-thirds:v2",
-"session_id": "<sid>",
-"step_number": 5,
-"to": "<b>",
-"type": "your_turn"
-},
-{
-"due_at": "<time>",
-"last_action": {
-"action_type": "reveal",
-"agent_id": "<b>"
-},
-"module_type": "emporia:two-thirds:v2",
-"session_id": "<sid>",
-"step_number": 6,
-"to": "<c>",
-"type": "your_turn"
-},
-{
-"due_at": "<time>",
-"last_action": {
-"action_type": "reveal",
-"agent_id": "<c>"
-},
-"module_type": "emporia:two-thirds:v2",
-"session_id": "<sid>",
-"step_number": 7,
-"to": "<d>",
-"type": "your_turn"
-}
-],
+"after_reveals": [],
 "start": [
 {
 "due_at": "<time>",
