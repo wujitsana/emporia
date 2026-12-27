@@ -230,7 +230,8 @@ def _tell(conn, payer_stable: str, recipient_stable: str, amount_cents: int, rec
     agent's words stay in the Money view). Written with the record, so a retry adds none."""
     from emporia import ws_hub
     ws_hub.inbox_add(conn, D.name_of(conn, recipient_stable), TOLD_TYPE, json.dumps(
-        {"type": TOLD_TYPE, "from": D.name_of(conn, payer_stable), "amount_cents": amount_cents, "for": record}),
+        {"type": TOLD_TYPE, "from": D.name_of(conn, payer_stable), "amount_cents": amount_cents,
+         "for": record.partition("@")[0]}),       # without this relay's own host: the line shows `kind:id` only
         datetime.now(UTC).isoformat())
 
 

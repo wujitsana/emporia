@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import conftest
 import pytest
-from emporia import next_steps, playbook, relay_state
+from emporia import blessing_db, next_steps, playbook, relay_state
 from emporia.plugins.platforms.emporia.tunnel import missed_turn_frames
 from tests.test_blessing import WALLET, _agent, _bless, _record, pay  # noqa: F401
 
@@ -80,3 +80,13 @@ def test_a_relays_row_that_is_not_a_checked_blessing_says_nothing_and_breaks_not
 @pytest.mark.parametrize("told", [{"a": 1}, "beta", 5, None])
 def test_a_list_of_the_wrong_shape_says_nothing(told):
     assert next_steps.received_lines({"blessings_received": told}) == []
+
+
+def test_a_gift_for_a_record_named_with_the_relays_own_host_is_told(client, pay):  # noqa: F811
+    b = _agent(client, "b")
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (b,)).fetchone()[0]
+        blessing_db._tell(conn, stable, stable, 3, "post:pst_1@relay.example")
+        conn.commit()
+    [line] = next_steps.received_lines({"blessings_received": _next(client, b, SHOWN)["blessings_received"]})
+    assert "for post:pst_1:" in line
