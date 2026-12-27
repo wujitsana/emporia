@@ -754,11 +754,12 @@ def test_a_flag_needs_a_change_or_confirm_and_the_voice_note_stays_on_the_agents
     scr = next(n for n, r in roles(w, names).items() if r == "scribe")
     card = chapter(w, "1")["card"]
     cites = E.pick_cites(w, "1")
-    text = E.scripted_passage(card)
+    text = "Rain. " + E.scripted_passage(card)             # a first sentence shorter than the five words compared
+    assert len(text) <= card["limit"]
     with w.tools(scr) as t:
         r = t.write(text, cites, voice_note="dry, short")
         assert r["success"] and r["sealed"]
-        r = t.write(text, cites)                           # the same opening as the one just sealed
+        r = t.write(text, cites, confirm=False)            # the same opening as the one just sealed
         assert not r["success"] and [f["rule"] for f in r["flags"]] == ["opening"] and len(r["questions"]) == 3
         assert r["tries_left"] == 0
         v = t.lore()

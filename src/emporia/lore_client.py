@@ -267,7 +267,7 @@ class Lore:
         p = d["parts"]
         refs = set(d.get("window_refs") or []) | {a[0] for a in p["anchors"]}
         chk = C.check_passage(text, cites, C.Card(**p["card"]), refs, [a[0] for a in p["anchors"]],
-                              recent_openings=tuple(r["first"] for r in self.voice().get("recent", [])[-3:]))
+                              recent_openings=tuple(r.get("opening") or r["first"] for r in self.voice().get("recent", [])[-3:]))
         if not chk.ok:
             return {"success": False, "sealed": False, "hard": [{"rule": r, "why": m} for r, m in chk.hard],
                     "tries_left": left, "note": "nothing was sealed"}
@@ -282,7 +282,8 @@ class Lore:
             sents = C.sentences(text)
             v = self.voice()
             v["recent"] = [*v.get("recent", []), {"first": sents[0] if sents else text[:80],
-                                                  "last": sents[-1] if sents else text[-80:]}][-3:]
+                                                  "last": sents[-1] if sents else text[-80:],
+                                                  "opening": " ".join(C.words(text)[:5])}][-3:]
             self._save("voice", v)
         return out
 
