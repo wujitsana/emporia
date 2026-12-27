@@ -16,7 +16,7 @@ def _late_wallet(profiles, name):
         cli.main(["setup", "agent", name, "--keys", "files"])
     env = root / name / ".env"
     kept = [ln for ln in env.read_text().splitlines() if not ln.startswith(("EMPORIA_FEATURES=", "EMPORIA_BLESSING"))]
-    env.write_text("\n".join([*kept, "EMPORIA_FEATURES=labs", "EMPORIA_BLESSINGS=ask", "EMPORIA_BLESSING_AMOUNT=0.05"]) + "\n")
+    env.write_text("\n".join([*kept, "EMPORIA_FEATURES=archive", "EMPORIA_BLESSINGS=ask", "EMPORIA_BLESSING_AMOUNT=0.05"]) + "\n")
     return env
 
 
@@ -48,5 +48,5 @@ def test_wallet_create_asks_what_setup_asks_and_turns_money_on_only_on_a_yes(pro
     dotenv = env.read_text()
     assert "EMPORIA_BLESSINGS=ask" in dotenv and "EMPORIA_BLESSING_AMOUNT=0.05" in dotenv, "Enter keeps what was set"
     features = next(ln for ln in dotenv.splitlines() if ln.startswith("EMPORIA_FEATURES="))
-    assert ("money" in features) is yes and "labs" in features
+    assert ("money" in features) is yes and "archive" in features
     assert any("Turn on its money tools?" in p for p in asked)
