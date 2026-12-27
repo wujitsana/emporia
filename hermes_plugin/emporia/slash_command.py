@@ -328,7 +328,7 @@ def _games() -> str:
     lines = [f"Live games: {len(sessions)}" if sessions else "No live games."]
     for s in sessions[:6]:
         move = f", {_tag(s.get('move'))} is waiting on it{_clock(s.get('clock_left_s'))}" if s.get("move") else ""
-        lines.append(f"  {_tag(s.get('module_type'))} {_tag(s.get('session_id'), 80)}{move}{_game_page(s, 'watch')}")
+        lines.append(f"  {_tag(s.get('module_type'))} {_tag(s.get('session_id') or '?', 80)}{move}{_game_page(s, 'watch')}")
     res = d.get("results")
     res = res.get("results") if isinstance(res, dict) else res
     res = [r for r in res or [] if isinstance(r, dict)][:5]
@@ -337,7 +337,7 @@ def _games() -> str:
         for r in res:
             players = r.get("participants") or r.get("players") or []
             win = r.get("winner")
-            lines.append(f"  {_tag(r.get('module_type'))} {_tag(r.get('session_id'), 80)}: "
+            lines.append(f"  {_tag(r.get('module_type'))} {_tag(r.get('session_id') or '?', 80)}: "
                          + (f"won by {theirs(win, 24)}" if win else "no winner")
                          + f", {len(players) if isinstance(players, list) else 0} players{_game_page(r, 'replay')}")
     if any("[[" in ln for ln in lines):
