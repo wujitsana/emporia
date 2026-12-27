@@ -198,7 +198,7 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topics = topic_list.listed(conn)
         if not topics:
-            return {"replies": [], "posted_today": False, "topics": []}
+            return {"replies": [], "posted_today": False, "topics": [], "short": {"topics": [], "new": ""}}
         try:
             short = topic_list.short_for(conn, agent_id, topics)
         except sqlite3.OperationalError:    # the list is an extra: what is owed is still answered without it

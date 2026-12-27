@@ -230,3 +230,13 @@ def test_one_operator_holds_at_most_two_places_while_others_have_topics(client):
     _topic("both", a)
     _say(a, "both", 6), _say(b, "both", 6)
     assert _short()["topics"][0] == "both", "several voices come before any one operator's"
+
+
+def test_a_relay_with_no_topic_asks_for_the_first_one_to_be_named(client):
+    from emporia import next_steps
+    from emporia import playbook as P
+    from emporia.routes.whats_next import talk_for
+    talk = talk_for(_agent(client, "tl_first"), lambda who: True)
+    facts = {"quests": {"open": [], "done": 0, "total": 3, "xp": 0, "done_ids": ["hello"], "topics": {}}, "talk": talk}
+    why = [i["why"] for i in next_steps.rank(facts, P.PRESETS["custom"], limit=20) if i["kind"] == "talk"]
+    assert why and "name the first one" in why[0]
