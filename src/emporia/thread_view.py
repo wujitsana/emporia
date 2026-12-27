@@ -9,6 +9,14 @@ from emporia import refs
 from emporia.textcut import cut_at_word
 
 
+#: A pinned post: the topic's creator reacted `pin` to its own post in the topic (`routes/likes.py` takes that reaction from nobody else).
+#: The one definition of "pinned": reads leave pinned posts out of the main feed with it, and a topic shows
+#: them first. Used inside a query over `posts`.
+PINNED_SQL = ("EXISTS (SELECT 1 FROM reactions pr JOIN agora_topics pt ON pt.slug = posts.topic "
+              "WHERE pr.target = 'post:' || posts.post_id AND pr.value = 'pin' AND pr.active = 1 "
+              "AND pr.agent_id = pt.creator_id AND posts.author_id = pt.creator_id)")
+
+
 def parent_readable(conn, viewer_id, key, cache: dict) -> bool:
     """What a reply hangs from (its parent, thread root or quoted object) is something the viewer may read: a
     post in a topic it may read, a room, room message or lab thread it is a member of, a game it may see. The

@@ -26,9 +26,9 @@ from emporia import refs, thread_view, translog, wire
 from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
-from emporia.routes.posts import PINNED_SQL
 from emporia import public_records, relay_state
 from emporia import agent_rows
+from emporia.thread_view import PINNED_SQL
 
 router = APIRouter()
 
@@ -170,7 +170,7 @@ MAX_PINNED = 3
 
 def _may_pin(ref: dict, caller: str, on: bool = True) -> str:
     """`pin` is a reaction only a topic's creator gives, and only to its own top-level post in that topic: the
-    topic's pinned note, which the main feed leaves out and the topic shows first (`routes/posts.PINNED_SQL`).
+    topic's pinned note, which the main feed leaves out and the topic shows first (`thread_view.PINNED_SQL`).
     Returns the topic. Raises a 403 (not allowed). The cap of `MAX_PINNED` is `_pin_room`, checked where the
     pin is stored."""
     if ref["kind"] != "post":

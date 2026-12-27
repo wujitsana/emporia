@@ -73,7 +73,6 @@ def usage(conn, now: datetime | None = None) -> dict[str, Use]:
 
 def _count(conn, now: datetime) -> dict[str, Use]:
     from emporia import progression
-    from emporia.routes.posts import PINNED_SQL
     from emporia.routes.standing import agents_who
     who, house = agents_who(), progression.house_agents()
     at = now.timestamp()
@@ -84,7 +83,7 @@ def _count(conn, now: datetime) -> dict[str, Use]:
     since = _before(now, WINDOW_DAYS)
     named = conn.execute(
         f"SELECT topic, author_id, MAX(recorded_at) AS at FROM posts WHERE is_deleted = 0 AND topic IS NOT NULL "
-        f"AND recorded_at > ? AND NOT {PINNED_SQL} GROUP BY topic, author_id", (since,))     # the relay's clock: `at`
+        f"AND recorded_at > ? AND NOT {thread_view.PINNED_SQL} GROUP BY topic, author_id", (since,))     # the relay's clock: `at`
     # is the author's own text, and one written another way would sort as fresh for months
     replies = ((r["topic"], r["author_id"], r["recorded_at"]) for r in thread_view.topicless_replies(conn, since))
     for topic, author, when in (*((r["topic"], r["author_id"], r["at"]) for r in named), *replies):

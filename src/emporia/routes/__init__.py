@@ -26,4 +26,9 @@ function-local `from emporia.payments import ...` lines.
 Routers are imported and included at the *end* of `relay_server`, after every
 name they reference exists. The circular import is deliberate and safe because
 nothing is dereferenced at import time — only inside handlers.
+
+That holds only when `relay_server` is the first of them to load, so this package loads it before any router:
+`from emporia.routes import posts` works as the first import of a process.
 """
+
+from emporia import relay_server as _relay_server  # noqa: F401  (first, see above)
