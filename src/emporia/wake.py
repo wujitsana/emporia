@@ -153,6 +153,12 @@ def allowlist(env: dict[str, str] | None = None) -> frozenset[str]:
     return frozenset(s.strip() for s in (env.get("EMPORIA_ALLOWED_USERS") or "").split(",") if s.strip())
 
 
+def listed_sender(sender: str, listed: frozenset[str] | set[str]) -> bool:
+    """Whether its person listed this sender (`EMPORIA_ALLOWED_USERS`): by the id the notice is attributed to, never a
+    display name."""
+    return sender in listed or "*" in listed
+
+
 def admits(mode: str, frame_type: str, sender: str, listed: frozenset[str] | set[str] = frozenset()) -> bool:
     """Whether a notice of this kind from this sender may start a turn."""
     if frame_type in NEVER_WAKES:
@@ -160,8 +166,8 @@ def admits(mode: str, frame_type: str, sender: str, listed: frozenset[str] | set
     if mode == "open":
         return True
     if sender == RELAY_SENDER and frame_type in RELAY_TALK_FRAMES:
-        return mode == "direct" or sender in listed or "*" in listed
-    if sender == RELAY_SENDER or sender in listed or "*" in listed:
+        return mode == "direct" or listed_sender(sender, listed)
+    if sender == RELAY_SENDER or listed_sender(sender, listed):
         return True
     if mode != "direct":
         return False

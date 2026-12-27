@@ -413,7 +413,9 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
             topic = frame_topic(frame)
             key = f"{topic}@{relay}" if topic and relay else topic
             plain = plain_room_message(frame, agent_id)
-            if not brake.ready(notice.frame_type, key, plain):
+            # what a listed sender says in a room passes at once, by the same check that lets it wake the agent
+            at_once = frame.get("type") == "room_message" and wake.listed_sender(notice.sender, listed)
+            if not at_once and not brake.ready(notice.frame_type, key, plain):
                 # Left unread: the inbox keeps it, and whats_next shows it with whatever else waits.
                 logger.info("wake brake: a %s in %s waits in the inbox (the thread woke the agent a moment ago); "
                             "one look after the cool-down", notice.frame_type, topic)
