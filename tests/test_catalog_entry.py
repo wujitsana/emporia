@@ -28,8 +28,8 @@ def test_declared_capabilities_match_what_register_registers():
         assert f'ctx.register_hook("{hook}"' in init
     assert caps["provides_tools"] == [] and "register_tool" not in init
     assert caps["provides_middleware"] == [] and "register_middleware" not in init
-    adapter = (PLUGIN / "adapter.py").read_text()
-    assert f"required_env={caps['requires_env']!r}".replace("'", '"') in adapter
+    platform = (PLUGIN / "platform_entry.py").read_text()
+    assert f"required_env={caps['requires_env']!r}".replace("'", '"') in platform
 
 
 def test_vault_linked_keys_are_a_known_issue_in_the_entry_and_the_readme():

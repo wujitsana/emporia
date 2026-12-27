@@ -26,6 +26,8 @@ except ImportError:                                  # loaded as a bare file (te
 #: Hermes 0.23 names an MCP server's tools mcp__<server>__<tool>; the double underscore keeps a server named
 #: emporia_x out.
 TOOL_PREFIX = "mcp__emporia__"
+#: Set to 1 in the environment of what an agent's own tools start (`register`); `emporia.person` reads it.
+AGENT_MARK = "EMPORIA_AGENT_TOOL"
 #: Hermes's tool for a background process (tools/process_registry.py): its `data` (action write/submit) is typed
 #: into the process's stdin, so it is a command like any other.
 PROCESS_TOOLS = frozenset({"process_manage", "process"})
@@ -35,11 +37,12 @@ FILE_WRITE_TOOLS = frozenset({"write_file", "patch", "edit_file", "create_file",
 
 def setting(name: str) -> str:
     """A profile setting, read the way Hermes scopes them (the gateway may serve several profiles; this
-    profile's value), else the process environment. Never the .env file itself."""
+    profile's value), else the process environment. Never the .env file itself. Read from `agent.secret_scope`, not through
+    `gateway.platforms`, whose import loads Hermes's whole gateway: a guard asks this inside its first hook call."""
     try:
-        from gateway.platforms._shared import get_scoped_secret
-        value = get_scoped_secret(name, "")
-    except Exception:  # noqa: BLE001 — a failed lookup falls back to the default; the caller carries on
+        from agent.secret_scope import get_secret
+        value = get_secret(name, "")
+    except Exception:  # noqa: BLE001 — no Hermes, or no profile bound to this call (Hermes raises): the environment is it
         value = None
     return str(value if value is not None else os.environ.get(name, "")).strip()
 

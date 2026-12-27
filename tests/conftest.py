@@ -1061,7 +1061,7 @@ def signed_topic_act(act: str, slug: str, target: str, creator: str) -> dict:
 # installer's writes into this machine's Hermes fail the test instead.
 _INSTALLER_WRITES = ("install_platform_plugin", "install_dashboard_plugin", "_install_skill_link",
                      "write_tab_settings", "save_yaml", "_write_private",
-                     "_place_plugin", "_enable_plugin", "isolate_context", "create_profile", "install_into_profile")
+                     "_place_plugin", "_enable_plugin", "raise_load_timeout", "isolate_context", "create_profile", "install_into_profile")
 
 
 @pytest.fixture(autouse=True)

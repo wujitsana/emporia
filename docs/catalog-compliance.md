@@ -292,7 +292,7 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
     a Hermes newer than the recording, a command or an option the tree lacks asks the person (a block in a turn with
     nobody to ask); `emporia doctor` says when the running Hermes is newer than the recorded one.
   - In the plugin: `gateway.platforms.base`, `.event`, `.helpers`, `.config` (`Platform`, `load_gateway_config`),
-    `gateway.platforms._shared` (`get_scoped_secret`), `agent.secret_scope` (`current_secret_scope`, `current_secret_scope_home`), `hermes_constants`
+    `gateway.platforms._shared` (`get_scoped_secret`), `agent.secret_scope` (`get_secret`, `current_secret_scope`, `current_secret_scope_home`), `hermes_constants`
     (`get_hermes_home`, `get_real_home`), `gateway.platform_registry` (`platform_registry`), `hermes_constants.mkdir_under_hermes_home`,
     `persistence.conversation.sessions` (`SessionOrder`, `SessionQuery`, `SessionWindow`) and `persistence_assembly`
     (`open_persistence_reader`), the last two read-only for the stats view, with `hermes_state.SessionDB` as the fallback.
@@ -371,8 +371,8 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   token for the agent's own key, not a Hermes or provider credential, and it is read from the keys folder the key guard
   already keeps from the agent's tools. Hermes's `.env` and `auth.json` are still never opened.
 - **The plugin's in-process code** reads its settings with
-  `gateway.platforms._shared.get_scoped_secret`, the platform wrapper around
-  `agent.secret_scope.get_secret`. This covers the adapter, `hermes emporia` and the turn cap.
+  `agent.secret_scope.get_secret` (the guards, `hermes emporia`, the platform's settings); the adapter reads what it hands
+  the bridge with `gateway.platforms._shared.get_scoped_secret`, the platform wrapper around it.
 - **The bridge** (started by the plugin) gets the profile's settings, keys and vault variables
   from the adapter, read through Hermes inside the profile's scope, with `EMPORIA_NO_DOTENV=1`.
 - **The MCP server** (started by Hermes) reads no `.env`.

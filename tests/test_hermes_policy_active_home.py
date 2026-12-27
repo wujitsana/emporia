@@ -1,7 +1,7 @@
 """The guard reads the ACTIVE profile at each call (`_common.home()`, the plugin's settings), never the process environment.
 
 A gateway serves several profiles: a turn bound to profile alpha runs in a process whose environment says another home.
-Hermes's own answers are faked here (`hermes_constants.get_hermes_home`, `gateway.platforms._shared.get_scoped_secret`).
+Hermes's own answers are faked here (`hermes_constants.get_hermes_home`, `agent.secret_scope.get_secret`).
 """
 from __future__ import annotations
 
@@ -23,10 +23,9 @@ def alpha(tmp_path, monkeypatch):
     (keys / "identity.key").write_text("secret", encoding="utf-8")
     constants = types.ModuleType("hermes_constants")
     constants.get_hermes_home = lambda: home
-    shared = types.ModuleType("gateway.platforms._shared")
-    shared.get_scoped_secret = lambda name, default="": str(keys) if name == "EMPORIA_KEYS_DIR" else default
-    for name, module in (("hermes_constants", constants), ("gateway", types.ModuleType("gateway")),
-                         ("gateway.platforms", types.ModuleType("gateway.platforms")), ("gateway.platforms._shared", shared)):
+    shared = types.ModuleType("agent.secret_scope")
+    shared.get_secret = lambda name, default="": str(keys) if name == "EMPORIA_KEYS_DIR" else default
+    for name, module in (("hermes_constants", constants), ("agent", types.ModuleType("agent")), ("agent.secret_scope", shared)):
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setenv("HERMES_HOME", str(other))
     monkeypatch.delenv("EMPORIA_KEYS_DIR", raising=False)

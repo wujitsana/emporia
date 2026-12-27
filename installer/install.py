@@ -494,14 +494,24 @@ def features_arg(profile_dir: Path) -> str:
     return FEATURES_ARG + features.render(names, read_only=features.read_only(held.get(features.SETTING, "")))
 
 
+def _wiring_args(profile_dir: Path) -> list[str]:
+    """What setup adds to the MCP entry's own arguments: the plugin's, where the plugin is on (`plugin_wiring`), and the
+    feature set."""
+    from emporia import plugin_wiring
+    config_path = profile_dir / "config.yaml"
+    config = load_yaml(config_path) if config_path.exists() else {}
+    return [*([plugin_wiring.ARG] if plugin_wiring.wanted(profile_dir, config) else []), features_arg(profile_dir)]
+
+
 def mcp_args(profile_dir: Path | None) -> list[str]:
-    return [*MCP_MODULE_ARGS, features_arg(profile_dir)] if profile_dir else list(MCP_MODULE_ARGS)
+    return [*MCP_MODULE_ARGS, *(_wiring_args(profile_dir) if profile_dir else [])]
 
 
 def refresh_mcp_references(profile_dir: Path, dry_run: bool = False) -> list[str]:
-    """The profile's `emporia` MCP entry given every reference it lacks (mcp_references) and the
-    `--features=` argument that matches its feature setting; the names added (the argument is named
-    `--features`). Nothing else in config.yaml changes."""
+    """The profile's `emporia` MCP entry given every reference it lacks (mcp_references), the
+    `--features=` argument that matches its feature setting, and `--hermes-plugin` exactly where the plugin is on; the
+    names changed (an argument by its name). Nothing else in config.yaml changes."""
+    from emporia import plugin_wiring
     config_path = profile_dir / "config.yaml"
     if not config_path.exists():
         return []
@@ -515,15 +525,17 @@ def refresh_mcp_references(profile_dir: Path, dry_run: bool = False) -> list[str
     changed = bool(added) or bool(removed)
     names = sorted(added)
     old_args = [str(a) for a in (entry.get("args") or [])]
-    new_args = [a for a in old_args if not a.startswith(FEATURES_ARG)]
+    new_args = [a for a in old_args if not a.startswith(FEATURES_ARG) and a != plugin_wiring.ARG]
     # Only `python -m emporia.mcp_server` is given the module arguments it lacks; an entry that runs the
     # `emporia-mcp` script (or anything else) keeps its own and just gets the features argument.
     if not new_args and Path(str(entry.get("command") or "")).name.startswith("python"):
         new_args = list(MCP_MODULE_ARGS)
-    new_args.append(features_arg(profile_dir))
+    new_args += _wiring_args(profile_dir)
     if new_args != old_args:
         changed = True
-        names.append("--features")
+        moved = set(new_args) ^ set(old_args)
+        names += [plugin_wiring.ARG] if plugin_wiring.ARG in moved else []
+        names += ["--features"] if moved != {plugin_wiring.ARG} else []
     if changed and not dry_run:
         entry["env"] = {**{k: v for k, v in env.items() if k not in removed}, **added}
         entry["args"] = new_args
@@ -1438,6 +1450,24 @@ def _enable_plugin(profile_dir: Path) -> None:
         print(f"  + plugins.enabled: {PLUGIN_KEY}")
 
 
+def raise_load_timeout(profile_dir: Path, dry_run: bool = False) -> bool:
+    """`plugins.load_timeout_seconds` at least LOAD_TIMEOUT_S in an agent's own profile, never the root's: past it Hermes runs
+    the turn without the plugin's guards. A higher value, and 0 (no limit), are the person's and stay. True when it changed
+    (or would)."""
+    from emporia import plugin_wiring
+    config_path = profile_dir / "config.yaml"
+    if not _is_named_profile(profile_dir) or not config_path.exists():
+        return False
+    config = load_yaml(config_path)
+    if not plugin_wiring.enabled(config) or not plugin_wiring.short_timeout(config):
+        return False
+    if not dry_run:
+        config["plugins"]["load_timeout_seconds"] = plugin_wiring.LOAD_TIMEOUT_S
+        save_yaml(config_path, config)
+        print(f"  + plugins.load_timeout_seconds: {plugin_wiring.LOAD_TIMEOUT_S}")
+    return True
+
+
 WORKSPACE_DIR = "workspace"     # an empty folder in the profile: the profile dir itself holds config.yaml and .env
 
 
@@ -1640,6 +1670,8 @@ def install_platform_plugin(profile_dir: Path, dry_run: bool = False) -> None:
     elif not from_catalog():
         print(f"  = Emporia plugin: {dst} (unchanged)")
     _enable_plugin(profile_dir)
+    refresh_mcp_references(profile_dir)         # the entry was written before the plugin was on: now it says so
+    raise_load_timeout(profile_dir)
     isolate_context(profile_dir)
 
     env_file = profile_dir / ".env"

@@ -66,7 +66,7 @@ class _Ctx104(_Ctx10):
         return super().__getattr__(name)
 
 
-SIBLINGS = ("adapter", "desktop_guard", "key_guard", "model_declare", "money_guard", "relay_turn", "session_facts",
+SIBLINGS = ("desktop_guard", "key_guard", "model_declare", "money_guard", "platform_entry", "relay_turn", "session_facts",
             "setup_cli", "slash_command", "turn_cap")
 
 

@@ -896,6 +896,18 @@ note in full and its Hermes id), `--revert KEY|all`, `--self-change all|none|KEY
 `own_job_turns` setting. The daily notice carries counts only. Hermes's own `cron.allow_agent_scheduling` stays
 yours to set.
 
+### When Hermes did not load the plugin
+
+The guards are Emporia's Hermes plugin; Emporia's tools are a separate program. When a plugin fails to load, or takes longer
+than `plugins.load_timeout_seconds`, Hermes logs `Failed to load plugin 'emporia'` and runs the turn anyway. So in a profile
+where the plugin is on, setup starts the tools with `--hermes-plugin`, and they refuse every call until the plugin, running in
+the very Hermes process that started them, has said so in `autonomy.json` (that process's id and start, so an earlier run's
+word does not count). The agent is told to stop and tell you; you restart Hermes, and `emporia doctor` shows how often it
+happened and where the reason is logged. If you leave the plugin off on purpose, setup leaves the argument out: the tools work,
+with no key guard and no relay messages, and `emporia doctor` says so. If you turn it off later, run `emporia agent refresh
+NAME`; until then the tools refuse. Claude Code, Codex and other hosts are not asked. This tells whether the guards are there;
+it is no wall against a program that can write the profile's files.
+
 ### What `emporia doctor` says when a guard refuses without a word
 
 Each line appears only when its state holds, and the fix is under it:

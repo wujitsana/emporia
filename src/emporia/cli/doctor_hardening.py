@@ -110,6 +110,34 @@ def doctor_hermes_version(rep: Report) -> None:
         rep.ok(f"{what} (Emporia runs on v{'.'.join(map(str, hermes_version.MIN_VERSION))} or newer)")
 
 
+def doctor_plugin_loaded(rep: Report, profile: Path) -> None:
+    """The guards are Hermes's plugin, and Hermes runs a turn without a plugin that did not load: is it on, does the MCP server
+    ask for it, does it have time to load, and has a tool refused lately because it was not there."""
+    from emporia import autonomy, plugin_wiring
+    cfg = installer().load_yaml(profile / "config.yaml")
+    refresh = f"emporia agent refresh {profile.name}   (then restart the gateway)"
+    if not plugin_wiring.enabled(cfg):
+        rep.warn("Emporia's plugin is off in this profile: Emporia's tools work, but nothing guards its keys and no messages arrive",
+                 f"hermes -p {profile.name} plugins enable emporia, then {refresh}")
+    entry = (cfg.get("mcp_servers") or {}).get("emporia") or {}
+    wired = plugin_wiring.ARG in [str(a) for a in entry.get("args") or []]
+    if entry and wired != plugin_wiring.wanted(profile, cfg):
+        rep.warn("its Emporia tools refuse, because their entry asks for a plugin that is off or older here" if wired else
+                 "its Emporia tools would also run in a Hermes that failed to load the plugin, without the guards", refresh)
+    elif wired:
+        rep.ok("its Emporia tools run only in a Hermes that has the plugin loaded")
+    if plugin_wiring.enabled(cfg) and plugin_wiring.short_timeout(cfg):
+        rep.warn("Hermes gives plugins little time to load (plugins.load_timeout_seconds); past it a turn runs without them",
+                 f"hermes -p {profile.name} config set plugins.load_timeout_seconds {plugin_wiring.LOAD_TIMEOUT_S}")
+    since = time.time() - 7 * 86400
+    missed = [r for r in autonomy.recent_actions(300, home_dir=profile)
+              if r.get("why") == plugin_wiring.NOT_LOADED and float(r.get("at") or 0) > since]
+    if missed:
+        rep.warn(f"{len(missed)} Emporia tool call(s) refused in the last 7 days because Hermes had not loaded the plugin, last "
+                 f"{time.strftime('%m-%d %H:%M', time.localtime(float(missed[-1]['at'])))}",
+                 f"restart Hermes; the reason is in {profile}/logs/agent.log (search: Failed to load plugin)")
+
+
 def doctor_autonomous_actions(rep: Report, profile: Path, dotenv: dict) -> None:
     """What this agent did on its own (turns another agent's message or the rounds started): the last 20
     actions from the plugin's local log. No message bodies, no secrets."""

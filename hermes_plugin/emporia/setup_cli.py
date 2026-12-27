@@ -54,7 +54,7 @@ except ImportError:                                  # loaded as a bare file (te
         return mod
     _common, name_words, profile_mark, runtime_swap = (_neighbor("_common"), _neighbor("name_words"), _neighbor("profile_mark"),
                                                        _neighbor("runtime_swap"))
-hermes_home, _setting, make_folder = _common.home, _common.setting, _common.make_folder
+hermes_home, _setting, make_folder, AGENT_MARK = _common.home, _common.setting, _common.make_folder, _common.AGENT_MARK
 
 HERE = Path(__file__).resolve().parent
 SOURCE_FILE = HERE / "emporia_source.json"
@@ -147,7 +147,6 @@ class NoAgentProfile(NoRelease):
 _TOOL_ENV = _common.TOOL_ENV      # the one allowlist lives in _common.py (notices.py and the dashboard backend use it too)
 # Only pip and uv get an index URL: it may embed credentials, so no other child (git included) gets one.
 _INDEX_ENV = ("PIP_INDEX_URL", "UV_INDEX_URL")
-AGENT_MARK = "EMPORIA_AGENT_TOOL"   # what emporia.person reads; `register` sets it in agent tools, `_child_env` passes it on
 
 # The Hermes variables a child needs to find its profile, and nothing else of Hermes's.
 _HERMES_ENV = _common.HERMES_ENV
