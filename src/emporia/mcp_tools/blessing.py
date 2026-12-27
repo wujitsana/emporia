@@ -88,16 +88,22 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
              f"'already' if it went through, and nothing more is paid.")
     sent = False                 # whether a signed authorization has left this machine, now or for this id before
     key = paid_inflight.route_key("post", url)
+
+    def proves(d: Any) -> bool:
+        return blessing.recorded(d, bid, agent, cents)
+
     with blessing_local.counting(aid, agent, bid, cents, key) as gift:
         if gift.why:
             return fail(gift.why, blessing_id=bid)
         try:
             r = ms._bearer_request("post", url, agent_id=aid, json=body, timeout=15)
+            paid_inflight.answered_free(aid, "post", url, r, proves, tag=bid)
             if r.status_code == 402:
                 if held != bid and blessing_local.was_given(aid, agent, bid):
                     return fail(blessing.given_words(bid), blessing_id=bid)
                 r = ms._x402_paid_retry(r, aid, "post", url, network=pay_network, payees={agent}, max_cents=cents,
-                                        check=check, tag=bid, tag_cents=cents, fee=False, json=body, timeout=30)
+                                        check=check, tag=bid, tag_cents=cents, fee=False, proves=proves,
+                                        json=body, timeout=30)
                 sent = gift.keep = True
             sent = sent or held == bid
             d = r.json()
@@ -106,7 +112,6 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
                 if done["success"]:
                     gift.keep = gift.keep or not d.get("already") or held == bid
                     blessing_local.given(aid, agent, bid)
-                    paid_inflight.settled(aid, "post", url, bid)
                     return {**done, **_settlement(r, d)}
                 if not sent:
                     return done

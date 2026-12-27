@@ -1,0 +1,122 @@
+"""Paid rooms and topics against a relay that is hostile or broken: a held payment ends only on an answer that shows
+this very entry (a 2.1.3 relay's own shapes), and until then a repeat hands in the same authorization."""
+
+import asyncio
+import base64
+import json
+import time
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from emporia import agent_wallet, mcp_server, paid_inflight, payee, x402_payer
+from emporia.agent_sdk import EmporiaAgent
+from tests.test_agent_wallet import _Resp, wallet_env  # noqa: F401  (fixture)
+from tests.test_payee_binding import _creator_relay
+
+
+@pytest.fixture(autouse=True)
+def _money_feature_on(monkeypatch):
+    monkeypatch.setenv("EMPORIA_FEATURES", "all")
+
+
+class _Page:
+    status_code = 200
+
+    def json(self):
+        raise ValueError("a proxy's page")
+
+
+#: 200 answers that do not show the caller in room r1.
+NOT_THE_ROOM = {"page": _Page(), "empty": _Resp(200, {}), "list": _Resp(200, ["joined"]),
+                "other room": _Resp(200, {"status": "joined", "room_id": "r2"}),
+                "no status": _Resp(200, {"room_id": "r1"}), "another word": _Resp(200, {"status": "ok", "room_id": "r1"})}
+
+
+def _lying(relay, answer):
+    """The relay takes a payment and answers 200 with `answer`; asked again without one, it asks for money again,
+    until `relay.says` is set: what it then answers to the unpaid request."""
+    class Lying(type(relay)):
+        says = None
+
+        def post(self, url, headers=None, **kw):
+            if "PAYMENT-SIGNATURE" in (headers or {}):
+                self.calls.append({"url": url, "headers": dict(headers)})
+                return answer
+            return self.says or super().post(url, headers=headers, **kw)
+    relay.__class__ = Lying
+    return relay
+
+
+def _call(relay, tool, **how):
+    with patch.object(mcp_server, "httpx", relay), \
+         patch.object(mcp_server, "_dashboard_bearer_headers", return_value={"Authorization": "Bearer t"}):
+        return getattr(mcp_server, tool)(**how)
+
+
+def _signatures(relay):
+    return [c["headers"]["PAYMENT-SIGNATURE"] for c in relay.calls if "PAYMENT-SIGNATURE" in c["headers"]]
+
+
+@pytest.mark.parametrize("kind", NOT_THE_ROOM)
+def test_a_room_entry_is_held_until_an_answer_shows_the_caller_in_that_room(wallet_env, kind):  # noqa: F811
+    payer = f"ph_room_{kind.replace(' ', '_')}"
+    relay = _lying(_creator_relay(f"ph_owner_{kind.replace(' ', '_')}", 100, 1_000_000), NOT_THE_ROOM[kind])
+    agent_wallet.generate(payer)
+
+    def join():
+        return _call(relay, "join_room", room_id="r1", agent_id=payer, pay_with_x402=True)
+
+    first = join()
+    assert first["success"] is False and "may have gone through" in first["error"]
+    spent = agent_wallet.ledger_spent(payer)
+    assert join()["success"] is False
+    assert len(_signatures(relay)) == 2 and len(set(_signatures(relay))) == 1, "the same authorization, never a new one"
+    assert agent_wallet.ledger_spent(payer) == spent and paid_inflight.pending(payer)
+    relay.says = NOT_THE_ROOM[kind]          # the same useless 200 to the unpaid request ends nothing either
+    join()
+    assert paid_inflight.pending(payer)
+    relay.says = _Resp(200, {"status": "already_member", "room_id": "r1"})      # what a 2.1.3 relay answers
+    assert join()["success"] is True and paid_inflight.pending(payer) == []
+
+
+def _sdk_call(agent, coroutine_of):
+    req = {"network": "eip155:84532", "amount": "1000000", "payTo": "0x" + "ab" * 20}
+    payload = {"accepted": req, "payload": {"authorization": {"nonce": "0xn1", "validBefore": int(time.time()) + 300}}}
+    header = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+    with patch.object(x402_payer, "payment_required_from", lambda d: {"accepts": [req]}), \
+         patch.object(x402_payer, "select_requirement", lambda c, networks=None: req), \
+         patch.object(payee, "check_pinned", lambda *a, **k: "the payee"), \
+         patch.object(x402_payer, "build_payment_payload", lambda *a, **k: {}), \
+         patch.object(x402_payer, "payment_signature_header", lambda p: header):
+        return asyncio.run(coroutine_of(agent))
+
+
+def _sdk(body_of_paid, sent):
+    import uuid
+    a = EmporiaAgent("http://relay.test", f"sdk_hostile_{uuid.uuid4().hex[:8]}", "00",
+                     x402_private_key="0x" + "11" * 32, max_daily_cents=800)
+
+    async def request(method, url, **kw):
+        asked = httpx.Request(method.upper(), url)
+        if signature := (kw.get("headers") or {}).get("PAYMENT-SIGNATURE"):
+            sent.append(signature)
+            return httpx.Response(200, request=asked, **body_of_paid)
+        return httpx.Response(402, json={"x402": {"accepts": []}}, request=asked)
+
+    async def terms(_ident):
+        return {"owner"}, 100
+
+    a._bearer_request, a._room_terms, a._topic_terms = request, terms, terms
+    a._sign = lambda *args: "sig"
+    return a
+
+
+def test_the_sdk_holds_a_room_entry_on_a_200_for_another_room():
+    sent: list = []
+    agent = _sdk({"json": {"status": "joined", "room_id": "r2"}}, sent)
+    for _ in range(2):
+        with pytest.raises(paid_inflight.PaymentInFlight):
+            _sdk_call(agent, lambda a: a.join_room("r1", a.agent_id, pay_with_x402=True))
+    assert len(sent) == 2 and len(set(sent)) == 1 and paid_inflight.pending(agent.profile_id)

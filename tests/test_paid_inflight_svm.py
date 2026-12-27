@@ -4,6 +4,7 @@ parsing of the RPC's answers is tested in test_svm_chain_reads.py."""
 import json
 import os
 
+import httpx
 import pytest
 from solders.keypair import Keypair
 
@@ -95,7 +96,9 @@ def test_a_payment_found_by_its_memo_is_paid_and_stays_so(wallet_env, signed, ch
     chain["found"].clear()
     with pytest.raises(PaymentInFlight, match="5igSignature"):
         paid_inflight.guard(AID, KEY, "check", now=1000.0 + 10 * paid_inflight.WINDOW_S)    # fail closed
-    paid_inflight.answered_free(AID, "post", "http://relay/rooms/r1/join", 200)
+    paid_inflight.answered_free(AID, "post", "http://relay/rooms/r1/join",
+                                httpx.Response(200, json={"status": "already_member", "room_id": "r1"}),
+                                paid_inflight.room_joined("r1"))
     paid_inflight.guard(AID, KEY, "check")      # the route answered: nothing in flight
 
 

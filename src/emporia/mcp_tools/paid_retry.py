@@ -88,7 +88,8 @@ def _check_fee_leg(fee_offer: dict, requirement: dict, max_cents: int | None) ->
 
 
 def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees: Collection[str] = (),
-                      max_cents: int | None = None, check: str = "", **kwargs: Any) -> httpx.Response:
+                      max_cents: int | None = None, check: str = "", proves: paid_inflight.Proof | None = None,
+                      **kwargs: Any) -> httpx.Response:
     """P156: answer a 402 by paying its Tempo offer from this agent's wallet,
     once — the transfer goes straight to the payee on Tempo, and the relay
     checks the receipt. A 402 without a Tempo offer is returned as it is.
@@ -102,7 +103,7 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
         return r
     key = paid_inflight.route_key(method, url)
     if held := paid_inflight.held_credential(aid, key):
-        return _tempo_present(aid, key, method, url, held, check or _PAID_CHECK, **kwargs)
+        return _tempo_present(aid, key, method, url, held, check or _PAID_CHECK, proves, **kwargs)
     paid_inflight.guard(aid, key, check or _PAID_CHECK)
     offer = r.json()["tempo"]
     ms._check_payee_pinned(offer.get("payee"), "evm", (offer.get("request") or {}).get("recipient"), payees)
@@ -118,23 +119,24 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
     with paid_inflight.unsent(aid, key, tempo.TempoNotSent, agent_wallet.AgentWalletError):
         header = agent_wallet.pay_tempo(aid, offer)
     paid_inflight.keep_credential(aid, key, header)
-    return _tempo_present(aid, key, method, url, header, check or _PAID_CHECK, **kwargs)
+    return _tempo_present(aid, key, method, url, header, check or _PAID_CHECK, proves, **kwargs)
 
 
 def _tempo_present(aid: str, key: str, method: str, url: str, header: str, check: str,
-                   **kwargs: Any) -> httpx.Response:
-    """Hand the relay a Tempo transfer this agent already made. A 200 closes its record. Any other answer (the relay
+                   proves: paid_inflight.Proof | None = None, **kwargs: Any) -> httpx.Response:
+    """Hand the relay a Tempo transfer this agent already made. A 200 that `proves` the purchase closes its record. Any other answer (the relay
     has not seen the receipt yet, the offer ran out, a refusal) keeps it and is "in flight": the money was sent, so
     nothing more is paid for the route, and the answer says how to check."""
-    return _hand_in(aid, key, method, url, {"PAYMENT-TEMPO": header}, check, **kwargs)
+    return _hand_in(aid, key, method, url, {"PAYMENT-TEMPO": header}, check, proves, **kwargs)
 
 
 def _hand_in(aid: str, key: str, method: str, url: str, headers: dict[str, str], check: str,
+             proves: paid_inflight.Proof | None = None,
              **kwargs: Any) -> httpx.Response:
     """Hand the relay a payment held for the route again (a Tempo transfer made, an EVM authorization signed: money
-    audit M3, `paid_inflight.held_x402`): nothing new is paid. A 200 closes its record; any other answer keeps it
+    audit M3, `paid_inflight.held_x402`): nothing new is paid. A 200 that `proves` it closes its record; any other answer keeps it
     and is "in flight", with how to check."""
-    with paid_inflight.sending(aid, key, check) as paid:
+    with paid_inflight.sending(aid, key, check, proves) as paid:
         resp = ms._bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)
         paid.answered(resp)
     paid.handed_in(resp)
@@ -160,7 +162,8 @@ def _settlement(r: httpx.Response, body: dict[str, Any] | None = None) -> dict[s
 
 def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network: str = "",
                      payees: Collection[str] = (), max_cents: int | None = None, check: str = "",
-                     tag: str = "", tag_cents: int = 0, fee: bool = True, **kwargs: Any) -> httpx.Response:
+                     tag: str = "", tag_cents: int = 0, fee: bool = True,
+                     proves: paid_inflight.Proof | None = None, **kwargs: Any) -> httpx.Response:
     """P104: answer a 402 by paying with this agent's x402 wallet, once.
 
     Signs only after agent_wallet's policy (network allowlist, per-payment cap);
@@ -174,14 +177,15 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
     blessing's id), kept in the record. `fee=False`: the route has no relay fee, so a 402 that carries one (`x402_fee`,
     `terms`) is refused: nothing more than what was asked for is ever signed. Money audit M3: while an EVM
     authorization signed for the route can still be used, a repeat hands the relay that same authorization again
-    (its nonce is used once only) instead of signing another."""
+    (its nonce is used once only) instead of signing another. `proves`: the route's check of its 200 body
+    (`paid_inflight.proven`); without it the record is kept whatever the answer."""
     from emporia import agent_wallet
 
     if r.status_code != 402:
         return r
     key = paid_inflight.route_key(method, url)
     if held := paid_inflight.held_x402(aid, key, tag):
-        return _hand_in(aid, key, method, url, held, check or _PAID_CHECK, **kwargs)
+        return _hand_in(aid, key, method, url, held, check or _PAID_CHECK, proves, **kwargs)
     paid_inflight.guard(aid, key, check or _PAID_CHECK)
     from emporia import payee
     from emporia.payments import x402_network_family
@@ -221,7 +225,7 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
     headers = agent_wallet.sign_entry(aid, checked, network=req.get("network") or network,   # + the fee leg
                                       card=card, max_cents=max_cents)
     paid_inflight.begin(aid, key, **paid_inflight.x402_authorization(headers), tag=tag, tag_cents=tag_cents)
-    with paid_inflight.sending(aid, key, check or _PAID_CHECK) as paid:
+    with paid_inflight.sending(aid, key, check or _PAID_CHECK, proves) as paid:
         resp = ms._bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)
         paid.answered(resp)
     return resp

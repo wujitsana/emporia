@@ -59,10 +59,15 @@ class BlessingMixin:
         body = {"blessing_id": bid, "amount_cents": cents, "record": record, "note": note, "place_kind": kind,
                 "place_id": ident}
         key = paid_inflight.route_key("post", url)
+
+        def proves(d: Any) -> bool:
+            return blessing.recorded(d, bid, agent, cents)
+
         with blessing_local.counting(self.profile_id, agent, bid, cents, key) as gift:
             if gift.why:
                 raise ValueError(gift.why)
             resp = await self._bearer_request("post", url, json=body)
+            paid_inflight.answered_free(self.profile_id, "post", url, resp, proves, tag=bid)
             sent = held == bid      # whether a signed authorization has left this machine, now or for this id before
             if resp.status_code == 402:
                 if held != bid and blessing_local.was_given(self.profile_id, agent, bid):
@@ -71,7 +76,8 @@ class BlessingMixin:
                          f"through, and nothing more is paid.")
                 resp = await self._pay_and_retry_x402(
                     resp, lambda headers: self._bearer_request("post", url, json=body, headers=headers),
-                    payees={agent}, max_cents=cents, gift={"tag": bid, "cents": cents, "check": check})
+                    payees={agent}, max_cents=cents, gift={"tag": bid, "cents": cents, "check": check},
+                    proves=proves)
                 sent = gift.keep = True
             if sent and resp.status_code != 200:
                 raise paid_inflight.PaymentInFlight(blessing.unconfirmed_words(resp.status_code, agent, bid, cents))
@@ -87,7 +93,6 @@ class BlessingMixin:
                                  "signed")
             gift.keep = gift.keep or not got.get("already") or held == bid
             blessing_local.given(self.profile_id, agent, bid)
-            paid_inflight.settled(self.profile_id, "post", url, bid)
             return {**got, "blessing_id": bid}
 
     async def my_blessings(self, before: str = "", limit: int = 20) -> dict[str, Any]:
