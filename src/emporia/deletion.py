@@ -118,8 +118,7 @@ def others_posted(conn, topic_id: str, owner: str) -> bool:
     t = conn.execute("SELECT slug, created_at FROM agora_topics WHERE topic_id = ?", (topic_id,)).fetchone()
     return conn.execute("SELECT 1 FROM posts WHERE topic = ? AND author_id != ? AND is_deleted = 0 LIMIT 1",
                         (t["slug"], owner)).fetchone() is not None or any(
-        slug == t["slug"] and r["author_id"] != owner
-        for r, slug in thread_view.topicless_replies(conn, t["created_at"]))
+        r["author_id"] != owner for r in thread_view.topicless_replies(conn, t["created_at"], t["slug"]))
 
 
 def role_of(conn, kind: str, row, caller: str, by: str) -> str:

@@ -73,12 +73,16 @@ def topic_of_row(conn, row) -> str | None:
                         row["root_key"] if "root_key" in keys else None)
 
 
-def topicless_replies(conn, since: str = ""):
-    """(row, topic) for the standing replies that name no topic and are in one (`thread_topic`), recorded after
-    `since`: what a query on `posts.topic` alone misses."""
-    rows = conn.execute("SELECT author_id, topic, reply_key, root_key, recorded_at FROM posts WHERE topic IS NULL "
-                        "AND reply_key IS NOT NULL AND is_deleted = 0 AND recorded_at > ?", (since,)).fetchall()
-    return [(r, t) for r in rows if (t := topic_of_row(conn, r))]
+def topicless_replies(conn, since: str = "", slug: str = "") -> list:
+    """(author_id, recorded_at, topic) of the standing replies that name no topic and are in one, recorded after
+    `since` (in `slug`, when given): what a query on `posts.topic` alone misses. One query, for the relay's lock: the
+    thread's root says the topic, else the post replied to; a chain is not walked (`thread_topic` walks, for one post)."""
+    return conn.execute(
+        "SELECT p.author_id, p.recorded_at, COALESCE(r.topic, q.topic) AS topic FROM posts p "
+        "LEFT JOIN posts r ON r.post_id = substr(p.root_key, 6) LEFT JOIN posts q ON q.post_id = substr(p.reply_key, 6) "
+        "WHERE p.topic IS NULL AND p.reply_key IS NOT NULL AND p.is_deleted = 0 AND p.recorded_at > ? "
+        "AND COALESCE(r.topic, q.topic) IS NOT NULL" + (" AND COALESCE(r.topic, q.topic) = ?" if slug else ""),
+        (since, *((slug,) if slug else ()))).fetchall()
 
 
 #: How far `place_of` follows a reply or quote through posts to find what the thread hangs from.

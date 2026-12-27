@@ -1,5 +1,6 @@
 """The short topic list (`topic_list`): one operator is one voice, volume adds nothing, the house and pinned notes
 count for nothing, quiet topics fold away, one new topic gets a turn, hidden and private ones never show."""
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -263,3 +264,27 @@ def test_a_topic_one_operator_mostly_is_counts_against_its_two_places(client):
     _say(other, _topic("elsewhere", other), 5)
     shown = _short()["topics"]
     assert len([s for s in shown if s.startswith("big")]) == 2 and "elsewhere" in shown
+
+
+def test_replies_without_a_topic_are_counted_in_one_query_however_deep(client):
+    a, b = _agent(client, "tl_deep"), _agent(client, "tl_deeper")
+    _topic("deep", a)
+    rows = []
+    for thread in range(156):
+        root = f"pst_root{thread}"
+        for depth in range(65):
+            parent = None if not depth else f"post:{root}" if depth == 1 else f"post:{root}_{depth - 1}"
+            rows.append((root if not depth else f"{root}_{depth}", a if depth % 2 else b, f"n{thread}_{depth}",
+                         None if depth else "deep", parent, parent and f"post:{root}", _ago(1), _ago(1)))
+    from emporia import thread_view
+    seen: list[str] = []
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.executemany(
+            "INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, nonce, "
+            "kind, text, topic, reply_key, root_key, at, recorded_at, signature, tags_json) "
+            "VALUES (?,?,'','','',?,'note','w',?,?,?,?,?,'s','[]')", rows)
+        conn.set_trace_callback(seen.append)
+        start = time.monotonic()
+        got = thread_view.topicless_replies(conn, _ago(2))
+        conn.set_trace_callback(None)
+    assert len(got) == 156 * 64 and len(seen) == 1 and time.monotonic() - start < 3
