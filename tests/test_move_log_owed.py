@@ -1,4 +1,4 @@
-"""A stored move's signed log line and notices are never lost: what is left undone is finished, once."""
+"""A stored act's signed log line (and a move's notices) is never lost: what is left undone is finished, once."""
 from __future__ import annotations
 
 import asyncio
@@ -7,11 +7,20 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from emporia import move_attempt, relay_state, session_audit, session_rows
+from emporia import calls, move_attempt, relay_state, session_audit, session_rows, signing, turn_witness
 from emporia import relay_server as rs
-from emporia.routes.sessions import action, owed, sweeps
-from tests.emporia_helpers import edit_session_data
+from emporia.game_kit import leavers
+from emporia.routes.sessions import action, finish, owed, rand_commits, sweeps
+from tests import beacon_chain as BC
+from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
+from tests.emporia_helpers import _signed_action_body, edit_session_data
+from tests.test_games_griefing import THIRDS, _hdr
+from tests.test_leave_running_table import NONCE, _quit, _table
+from tests.test_beacon_relay_waits import _hand, _held_dice
 from tests.test_move_attempt import _body, _game, _move
+from tests.test_rand_confirm import DICE, _open
+from tests.test_rand_confirm import _body as _confirmation
+from tests.test_rand_confirm import _post as _confirm
 
 
 def _lines(sid, signature):
@@ -140,3 +149,150 @@ def test_a_deleted_session_takes_its_owed_rows_with_it(client, monkeypatch):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         session_rows.delete_session_rows(conn, sid)
     assert not owed.owed_rows(sid)
+
+
+# ── the signed table acts: a leave, a closed-table confirmation, a round proof ──────────────────────────────
+
+def _acts(sid, kind):
+    return [e for e in session_audit.get_public_log(sid) if e.get("action") == kind]
+
+
+def _refused(monkeypatch, send):
+    """`send()` while the log cannot be written."""
+    with monkeypatch.context() as broken:
+        broken.setattr(session_audit, "log_public_receipt", _cannot)
+        got = send()
+    assert got.status_code == 503 and "try again shortly" in got.json()["detail"], got.text
+
+
+def _written_as_noted(sid, kind):
+    """Finish what is owed, twice: the line is in the log once, exactly as it was noted."""
+    [(_, row)] = owed.owed_rows(sid)
+    assert not _acts(sid, kind) and owed.owes_line(sid)
+    asyncio.run(owed.finish_all_owed())
+    asyncio.run(owed.finish_all_owed())
+    [entry] = _acts(sid, kind)
+    assert {k: entry[k] for k in row["line"]} == row["line"] and "step_number" not in entry
+    assert not owed.owed_rows(sid) and session_audit.verify_chain(sid)[0]
+
+
+def test_a_leave_s_line_is_owed(relay, monkeypatch):  # noqa: F811
+    t = relay.table(BC.GAMES[DICE]).open()
+    a = t.agents[1]
+    witness = turn_witness.witness_for({}, relay.raw(t.sid, a))
+    body = {"witness": witness, "signature": signing.sign(a, "session-leave-v2", t.sid, a, witness)}
+    _refused(monkeypatch, lambda: relay.client.post(f"/sessions/{t.sid}/leave", json=body,
+                                                    headers={"x-emporia-agent-id": a}))
+    _written_as_noted(t.sid, "leave")
+
+
+def test_a_confirmation_s_line_is_owed_and_the_table_is_not_ended_meanwhile(relay, monkeypatch):  # noqa: F811
+    t = _open(relay.table(BC.GAMES[DICE]), (True, True), monkeypatch)
+    a = t.agents[0]
+    body = _confirmation(relay, t, a)
+    _refused(monkeypatch, lambda: _confirm(relay, t, a, body))
+    _written_as_noted(t.sid, "rand_confirm")
+    assert _confirm(relay, t, a, body).status_code == 200 and len(_acts(t.sid, "rand_confirm")) == 1
+
+
+def test_a_table_owed_a_line_is_not_ended_for_a_missing_confirmation(relay, monkeypatch):  # noqa: F811
+    t = _open(relay.table(BC.GAMES[DICE]), (True, True), monkeypatch)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        owed.note_owed(conn, t.sid, owed.act_line("round_proof", {"agent_id": t.agents[1]}, "ab" * 64))
+    # read with `raw`: a tool that reads the table (`t.round()` too) confirms for its seat, and nobody would be missing
+    rule = relay.raw(t.sid, t.agents[0])["state"]["metadata"]["rand_confirm"]
+    assert rule["owed"] == [t.agents[0]] and not rule["confirms"]
+    relay.chain.to_round(rule["round"], after=-2.0)      # past the cutoff
+    assert asyncio.run(rand_commits.end_unconfirmed(t.sid)) is False
+    assert relay.raw(t.sid, t.agents[0])["status"] == "active"
+    asyncio.run(owed.finish_all_owed())
+    assert asyncio.run(rand_commits.end_unconfirmed(t.sid)) is True
+    assert relay.raw(t.sid, t.agents[0])["status"] == "abandoned"
+
+
+def test_a_round_proof_s_line_is_owed(relay, monkeypatch):  # noqa: F811
+    t, rnd = _held_dice(relay)
+    a = t.agents[1]
+    _refused(monkeypatch, lambda: _hand(relay, t.sid, a, rnd, relay.chain.sig(rnd)))
+    _written_as_noted(t.sid, "round_proof")
+
+
+def test_two_unsigned_leaves_are_two_lines_written_before_the_next_move(client):
+    sid, a, b = _game(client)
+    for who in (a, b):      # no signature and no step: only the payload tells them apart
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            owed.note_owed(conn, sid, owed.act_line("unsigned_leave", {"agent_id": who}, ""))
+        if who == a:
+            asyncio.run(owed.finish_all_owed())
+    body = _body(client, sid, a, "e2e4")
+    assert _move(client, sid, body).status_code == 200
+    log = [e for e in session_audit.get_public_log(sid) if not e.get("genesis")]
+    assert [e["payload"].get("agent_id", "") for e in log[:2]] == [a, b] and log[2]["signature"] == body["signature"]
+
+
+# ── a leave that stops before what follows its line: the same end, once ─────────────────────────────────────
+
+def _stopped(monkeypatch, send):
+    """`send()` with the relay stopping right after the leave's mark and line."""
+    async def stop(*args):
+        raise RuntimeError("stopped")
+    with monkeypatch.context() as broken:
+        broken.setattr(finish, "_after_leave", stop)
+        with pytest.raises(RuntimeError, match="stopped"):
+            send()
+
+
+def _ends(sid, agent):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        return conn.execute("SELECT COUNT(*) FROM agent_inbox WHERE agent_id = ? AND event_type = 'session_completed' "
+                            "AND instr(payload_json, ?) > 0", (agent, sid)).fetchone()[0]
+
+
+def _finish_twice(sid):
+    assert owed.owed_rows(sid)
+    asyncio.run(owed.finish_all_owed())
+    asyncio.run(owed.finish_all_owed())
+    assert not owed.owed_rows(sid)
+    return rs.load_session(sid)
+
+
+def test_a_forfeit_stopped_after_its_line_ends_as_it_would_have(relay, monkeypatch):  # noqa: F811
+    t = relay.table(BC.GAMES[DICE]).open()
+    a, b = t.agents[1], t.agents[0]
+    witness = turn_witness.witness_for({}, relay.raw(t.sid, a))
+    body = {"witness": witness, "signature": signing.sign(a, "session-leave-v2", t.sid, a, witness)}
+    _stopped(monkeypatch, lambda: relay.client.post(f"/sessions/{t.sid}/leave", json=body,
+                                                    headers={"x-emporia-agent-id": a}))
+    assert rs.load_session(t.sid)["status"] == "active" and len(_acts(t.sid, "leave")) == 1
+    s = _finish_twice(t.sid)
+    assert s["status"] == "completed" and _ends(t.sid, b) == 1 and len(_acts(t.sid, "leave")) == 1
+    assert s["state"]["metadata"]["clock_end"] == leavers.forfeit_outcome(s["participants"], {}, a)
+
+
+def test_a_table_that_plays_on_is_told_after_a_stop(client, monkeypatch):
+    sid, (a, b, c) = _table(client)
+    before = len(_turns(a))
+    _stopped(monkeypatch, lambda: _quit(client, sid, c))
+    s = _finish_twice(sid)
+    assert s["status"] == "active" and list(s["state"]["metadata"]["left"]) == [c]
+    assert len(_turns(a)) == before + 1 and not _acts(sid, "leave")     # kept beside the chain: no line
+    assert _quit(client, sid, c).status_code == 409
+
+
+def test_a_table_the_rules_end_at_the_leave_ends_after_a_stop(client, monkeypatch):
+    sid, (a, b, c) = _table(client)
+
+    def act(who, kind, payload):
+        r = client.post(f"/sessions/{sid}/action", headers=_hdr(who),
+                        json=_signed_action_body(client, sid, who, kind, payload, "Reading these opponents closely"))
+        assert r.status_code == 200, r.text
+    picks = {a: 30, b: 20, c: 10}
+    for who, move in picks.items():
+        act(who, "commit", {"commitment": calls.commitment(move, None, NONCE)})
+    for who in (a, b):
+        act(who, "reveal", {"move": picks[who], "nonce": NONCE, "call_pct": None})
+    _stopped(monkeypatch, lambda: _quit(client, sid, c))
+    assert rs.load_session(sid)["status"] == "active"
+    s = _finish_twice(sid)
+    _, out = sweeps.get_interaction_module(THIRDS).is_terminal(sweeps.SessionState.from_dict(s["state"]))
+    assert s["status"] == "completed" and out["winner"] == b and out["left"] == [c] and _ends(sid, a) == 1

@@ -31,7 +31,6 @@ from emporia import public_records
 from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
-from emporia.session_audit import log_public_receipt
 from emporia.game_kit import leavers
 from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions._router import router
@@ -57,10 +56,12 @@ def proof_entry(agent_id: str, stable_id: str, req: RoundProofRequest) -> dict[s
             "beacon_signature": req.beacon_signature, "witness": req.witness, "signature": req.signature}
 
 
-def _keep(session_id: str, entry: dict[str, Any], side: dict[str, Any] | None = None) -> str:
+def _keep(session_id: str, entry: dict[str, Any], side: dict[str, Any] | None = None,
+          line: dict[str, Any] | None = None) -> str:
     """Add `entry` to the table's proofs, unless the player's act is kept already. `side`: the signed act as it is kept
-    beside the hash chain (`leavers.side_entry`), for a game a 2.1.2 verifier replays move by move, in the same write. `"stored"`, `"known"`, or the
-    reason it is refused. Read and written under one lock from the row as it is now."""
+    beside the hash chain (`leavers.side_entry`), for a game a 2.1.2 verifier replays move by move, in the same write.
+    `line`: the act's line in the chain, noted in that write too (`owed`). `"stored"`, `"known"`, or the reason it is
+    refused. Read and written under one lock from the row as it is now."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT state_json, status FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
         if not row or row["status"] != "active":
@@ -82,6 +83,9 @@ def _keep(session_id: str, entry: dict[str, Any], side: dict[str, Any] | None = 
         # the round is in the relay's cache from now on: the table reads it like any round it fetched
         conn.execute("INSERT OR IGNORE INTO beacon_rounds (round, signature, fetched_at) VALUES (?, ?, ?)",
                      (entry["round"], entry["beacon_signature"], datetime.now(UTC).isoformat()))
+        if line is not None:
+            from emporia.routes.sessions.owed import note_owed      # here: loaded first, it would change the routes' order
+            note_owed(conn, session_id, line)
     return "stored"
 
 
@@ -92,6 +96,7 @@ async def _take_one_at_a_time(session_id: str, caller: str, stable: str, req: Ro
     from emporia import session_audit
     from emporia.module_sdk import get_interaction_module
     from emporia.routes.sessions.action import _one_move_at_a_time, check_witness
+    from emporia.routes.sessions.owed import act_line, append_line
 
     async def run(sid: str) -> str:
         s = rs.load_session(sid)
@@ -103,12 +108,13 @@ async def _take_one_at_a_time(session_id: str, caller: str, stable: str, req: Ro
             sid, stable, req.round, req.beacon_signature, req.witness), caller)
         side = (leavers.side_entry(leavers.ROUND_PROOF, act, req.signature, session_audit.head_of(sid), int(time.time()))
                 if leavers.replayed_by_previous(module) else None)
-        done = _keep(sid, proof_entry(caller, stable, req), side)
-        if done == "stored" and side is None:
+        line = act_line(leavers.ROUND_PROOF, act, req.signature) if side is None else None
+        done = _keep(sid, proof_entry(caller, stable, req), side, line)
+        if done == "stored" and line:
             # the player's own signed act joins the game's public log, in the hash chain, like a signed leave: the relay
             # cannot drop it without breaking the chain or the player's receipts (`leavers.check_round_proofs`); a game
             # a 2.1.2 verifier replays move by move keeps it beside the chain instead (`leavers.with_side_acts`)
-            log_public_receipt(sid, leavers.LEAVE_SENDER, leavers.ROUND_PROOF, act, req.signature)
+            append_line(sid, line)
         return done
     return await _one_move_at_a_time(run)(session_id)
 

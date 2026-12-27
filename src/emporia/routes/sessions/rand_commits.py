@@ -303,9 +303,10 @@ def state_the_rule(state: SessionState, config: dict[str, Any], participants: li
                         metadata={**state.metadata, rand_confirm.RULE_KEY: stated})
 
 
-def _update_metadata(session_id: str, change) -> bool:
+def _update_metadata(session_id: str, change, then=None) -> bool:
     """Apply `change(metadata) -> metadata` to the stored state of an active session, in one locked read-and-write
-    (the state's `data` and step are untouched, like `_persist_beacon`). False when the session is not active."""
+    (the state's `data` and step are untouched, like `_persist_beacon`). `then(conn)` runs in the same transaction.
+    False when the session is not active."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT state_json, status FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
         if not row or row["status"] != "active":
@@ -314,6 +315,8 @@ def _update_metadata(session_id: str, change) -> bool:
         state["metadata"] = change(dict(state.get("metadata") or {}))
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
                      (json.dumps(attempt_store.carried(conn, session_id, state)), session_id))
+        if then:
+            then(conn)
     return True
 
 
@@ -373,15 +376,16 @@ def take_confirmation(session_id: str, agent_id: str, body: Any) -> dict[str, An
     if not agent_registry.AGENT_REGISTRY.verify_signature(agent_id, signed, body["signature"]):
         raise HTTPException(403, "the confirmation's signature does not verify over this game, seat and your key")
     kept = rand_confirm.stored(body, seat, stable, datetime.now(UTC).isoformat())
-    if not _update_metadata(session_id, lambda m: rand_confirm.with_confirm(m, agent_id, kept)):
-        raise HTTPException(409, "this table is not running")
     # the signed confirmation joins the public log, as a leave does: the evidence a reader checks (not a move: no step)
     from emporia.game_kit import leavers
-    from emporia.session_audit import log_public_receipt
+    from emporia.routes.sessions.owed import act_line, append_line, note_owed
     # sender "table", as a signed leave is (a 2.1.2 verifier reads an entry with no step as "unchecked", never a failure);
     # the seat's name rides in the payload beside the signed fields, and the signature is the seat's own
-    log_public_receipt(session_id, leavers.LEAVE_SENDER, leavers.CONFIRM, leavers.logged_act(signed, agent_id),
-                       body["signature"])
+    line = act_line(leavers.CONFIRM, leavers.logged_act(signed, agent_id), body["signature"])
+    if not _update_metadata(session_id, lambda m: rand_confirm.with_confirm(m, agent_id, kept),
+                            then=lambda conn: note_owed(conn, session_id, line)):
+        raise HTTPException(409, "this table is not running")
+    append_line(session_id, line)
     return {"success": True, "confirmed": True, "session_id": session_id}
 
 
@@ -396,6 +400,9 @@ async def end_unconfirmed(session_id: str) -> bool:
         return False
     names = rand_confirm.missing(rand_confirm.rule_of((s.get("state") or {}).get("metadata")), beacon_clock.now())
     if not names:
+        return False
+    from emporia.routes.sessions.owed import owes_line      # here: loaded first, it would change the routes' order
+    if owes_line(session_id):       # a confirmation still owes its line: nothing ends the table before it is written
         return False
     _update_metadata(session_id, lambda m: rand_confirm.with_unconfirmed(m, names))
     from emporia.routes.sessions.finish import _abandon

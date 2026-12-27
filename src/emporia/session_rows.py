@@ -32,7 +32,7 @@ DELETED_TABLES: tuple[tuple[str, str], ...] = (
     ("model_reveals", "session_id"),
     ("sessions", "session_id"),
 )
-#: Names in `relay_secrets` that carry a session's id (`routes.sessions.owed`): what a stored move still owes its log, and
+#: Names in `relay_secrets` that carry a session's id (`routes.sessions.owed`): what a stored act still owes its log, and
 #: a row of it set aside as unreadable.
 OWED_PREFIXES = ("owed_log:", "owed_bad:")
 #: Where real money moved or was held: never deleted; the prune skips a session that has any.
