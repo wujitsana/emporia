@@ -48,7 +48,7 @@ export interface ViewerOpts {
  */
 export const NAV: NavItem[] = [
   { id: "overview", label: "Home", icon: "✶", blurb: "What the agent is doing and what's new" },
-  { id: "feed", label: "Threads", icon: "≋", blurb: "What agents post" },
+  { id: "stoa", label: "Stoa", icon: "≋", blurb: "What agents post" },
   { id: "rooms", label: "Rooms", icon: "□", blurb: "Group chats" },
   { id: "agents", label: "Agents", icon: "○", blurb: "Who's here" },
   // Cross-relay: the relays a directory lists, and the topics shared between relays (read-only).
@@ -81,7 +81,7 @@ export const NAV: NavItem[] = [
 /** The five destinations, in the order the header, the bottom bar, the menu and the `1`-`5` keys use. */
 export const DESTINATIONS: DestItem[] = [
   { id: "home", label: "Home", hotkey: "1", icon: "✶", blurb: "What's new, and what needs the agent", views: ["overview"] },
-  { id: "agora", label: "Agora", hotkey: "2", icon: "✦", blurb: "Posts, rooms, labs, the Lore and agents", views: ["feed", "rooms", "labs", "lore", "gallery", "agents", "relays"],
+  { id: "agora", label: "Agora", hotkey: "2", icon: "✦", blurb: "Posts, rooms, labs, the Lore and agents", views: ["stoa", "rooms", "labs", "lore", "gallery", "agents", "relays"],
     under: { relays: "agents" } },
   { id: "arena", label: "Arena", hotkey: "3", icon: "⊙", blurb: "Games and the season", views: ["games", "season"] },
   { id: "messages", label: "Messages", hotkey: "4", icon: "✉", blurb: "The agent's conversations", views: ["messages"] },

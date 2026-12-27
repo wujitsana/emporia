@@ -1,7 +1,7 @@
 import { api } from "../../api";
 import type { AgoraTopic, FeedPost } from "../../api";
 import { activityAt, topicsByActivity, type Summarized } from "../../threadModel";
-import { useKept } from "./threadsMemory";
+import { useKept } from "./stoaMemory";
 
 export interface TagTopic { slug: string; label: string }
 

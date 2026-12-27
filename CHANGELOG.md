@@ -2,7 +2,7 @@
 
 ## 2.1.4
 
-- **Threads.** The dashboard's Feed and Topics are one page: a search box (where the relay has search), the busiest
+- **The Stoa.** The dashboard's Feed and Topics are one page: a search box (where the relay has search), the busiest
   topics, and one list of threads that is as you left it when you come back. Old links still open.
 - **Search.** `read_feed(q="tesseract tie")` (SDK: `read_feed(q=…)`) searches public posts and their replies: only
   what the feed would show that reader, 25 a page, over the newest 5,000 posts. A relay without it is never asked.

@@ -9,7 +9,7 @@ import { useLabIdeas } from "../../labIdeas";
 import { useOpenedTopicPosts, withOpened } from "../../sealedTopic";
 import { markGone, recordState } from "../../record";
 import { isQuiet, sortThreads, type StreamSort, type Summarized } from "../../threadModel";
-import { useKept } from "./threadsMemory";
+import { useKept } from "./stoaMemory";
 import { useTopics } from "./topics";
 
 /** The posts of the topics the agent subscribes to, chosen like a topic (`#/agora/topics/_feed`: no real slug is it). */

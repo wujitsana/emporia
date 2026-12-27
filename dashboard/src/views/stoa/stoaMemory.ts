@@ -1,5 +1,5 @@
 /**
- * What the Threads page keeps while another page is shown, in memory only: the lists it has read (so it comes back
+ * What the Stoa keeps while another page is shown, in memory only: the lists it has read (so it comes back
  * drawn, at the same scroll place), the search, the list's address, and the post that was opened from it.
  */
 import { useInterval } from "../../hooks";
@@ -10,7 +10,7 @@ import { hashForView } from "../../dashboardRoute";
 const lists = new Map<string, unknown>();
 const state = { query: "", opened: null as string | null, listHash: "" };
 
-export const threadsMemory = {
+export const stoaMemory = {
   /** A kept read, per viewer. */
   get: <T>(key: string): T | null => (lists.get(`${VIEWER_ID}\n${key}`) as T | undefined) ?? null,
   set: (key: string, value: unknown): void => { lists.set(`${VIEWER_ID}\n${key}`, value); },
@@ -20,8 +20,8 @@ export const threadsMemory = {
   /** The post opened from the list, until the list is shown again or another section is chosen. */
   get opened(): string | null { return state.opened; },
   set opened(postId: string | null) { state.opened = postId; },
-  /** The list's last address, where "‹ Threads" goes when Back cannot. */
-  get listHash(): string { return state.listHash || hashForView("feed"); },
+  /** The list's last address, where "‹ Stoa" goes when Back cannot. */
+  get listHash(): string { return state.listHash || hashForView("stoa"); },
   set listHash(hash: string) { state.listHash = hash; },
   /** Test hook: forget everything. */
   reset(): void { lists.clear(); Object.assign(state, { query: "", opened: null, listHash: "" }); },
@@ -32,12 +32,12 @@ export const threadsMemory = {
 export function useKept<T>(key: string, read: () => Promise<T>, ms: number, enabled = true) {
   const [got] = useInterval(
     () => read().then(
-      (value) => { threadsMemory.set(key, value); return { key, error: null as unknown }; },
-      (error: unknown) => { if (isUnavailable(error)) threadsMemory.drop(key); return { key, error }; },
+      (value) => { stoaMemory.set(key, value); return { key, error: null as unknown }; },
+      (error: unknown) => { if (isUnavailable(error)) stoaMemory.drop(key); return { key, error }; },
     ),
     ms, [key], { enabled },
   );
-  const value = enabled ? threadsMemory.get<T>(key) : null;
+  const value = enabled ? stoaMemory.get<T>(key) : null;
   const mine = enabled && got?.key === key ? got : null;
   return { value, error: mine?.error ?? null, loading: enabled && value === null && !mine };
 }

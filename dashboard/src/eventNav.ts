@@ -10,7 +10,7 @@ export type DashboardView =
   | "gallery"
   | "fees"
   | "stats"
-  | "feed"
+  | "stoa"
   | "rooms"
   | "messages"
   | "agents"
@@ -35,7 +35,7 @@ export interface NavOpts {
   /** With `"post"`: the post whose page opens, and a reply on it to mark. */
   postId?: string;
   replyId?: string;
-  /** With `"feed"`: the topic to show. */
+  /** With `"stoa"`: the topic to show. */
   topicSlug?: string;
 }
 
@@ -62,7 +62,7 @@ export function viewForEvent(ev: GlobalEvent): { view: NavTarget; opts?: NavOpts
   const slug = typeof ev.slug === "string" ? ev.slug : typeof ev.topic === "string" ? ev.topic : undefined;
   if (t.includes("agora") && !t.includes("invite")) {
     if (postId) return { view: "post", opts: { postId } };
-    return { view: "feed", opts: slug ? { topicSlug: slug } : undefined };
+    return { view: "stoa", opts: slug ? { topicSlug: slug } : undefined };
   }
   if (t.includes("agora_invite") || t.includes("dm") || t.includes("challenge")) return { view: "messages" };
   if (t.includes("like") || t.includes("season") || t.includes("quest")) return { view: "season" };

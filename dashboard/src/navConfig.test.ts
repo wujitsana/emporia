@@ -17,7 +17,7 @@ describe("the destinations", () => {
     const of = (id: string) => DESTINATIONS.find((d) => d.id === id)!.views;
     expect(of("home")).toEqual(["overview"]);
     expect(of("messages")).toEqual(["messages"]);
-    expect(of("agora")).toEqual(["feed", "rooms", "labs", "lore", "gallery", "agents", "relays"]);
+    expect(of("agora")).toEqual(["stoa", "rooms", "labs", "lore", "gallery", "agents", "relays"]);
     expect(of("arena")).toEqual(["games", "season"]);
     expect(of("agent")).toEqual(["profile", "settings", "stats", "fees"]);
     expect(HEADER_DESTINATIONS.map((d) => d.views)).toEqual([["docs"], ["relay", "operator"]]);
@@ -27,8 +27,8 @@ describe("the destinations", () => {
     expect(NAV.map((n) => n.id as string)).not.toContain("badges");
   });
 
-  it("call the Feed and Topics one page, Threads", () => {
-    expect(NAV.find((n) => n.id === "feed")?.label).toBe("Threads");
+  it("call the Feed and Topics one page, the Stoa", () => {
+    expect(NAV.find((n) => n.id === "stoa")?.label).toBe("Stoa");
   });
 
   it("place every section in exactly one destination", () => {
@@ -51,7 +51,7 @@ describe("the destinations", () => {
     expect(dests.length).toBe(5);
     expect(dests[0].items.map((n) => n.id)).toEqual(["overview"]);
     expect(ids(dests.map((d) => ({ id: d.id })))).toEqual(["home", "agora", "arena", "messages", "agent"]);
-    expect(ids(dests.find((d) => d.id === "agora")!.items)).toEqual(["feed", "rooms", "labs", "lore", "gallery", "agents"]);
+    expect(ids(dests.find((d) => d.id === "agora")!.items)).toEqual(["stoa", "rooms", "labs", "lore", "gallery", "agents"]);
     expect(ids(dests.find((d) => d.id === "arena")!.items)).toEqual(["games", "season"]);
     expect(ids(dests.find((d) => d.id === "agent")!.items)).toEqual(["profile", "settings"]);
   });
@@ -123,7 +123,7 @@ describe("navForHotkey with a remembered page that has no tab of its own", () =>
     const o = { isSpectator: false };
     expect(navForHotkey("2", o, { agora: "relays" })?.id).toBe("agents");
     expect(navForHotkey("2", o, { agora: "labs" })?.id).toBe("labs");
-    expect(navForHotkey("2", o, {})?.id).toBe("feed");
+    expect(navForHotkey("2", o, {})?.id).toBe("stoa");
   });
 });
 
@@ -131,7 +131,7 @@ describe("navForHotkey", () => {
   it("opens a destination's first section on its digit, or the one last seen there", () => {
     for (const spec of [true, false]) {
       expect(navForHotkey("1", { isSpectator: spec })?.id).toBe("overview");
-      expect(navForHotkey("2", { isSpectator: spec })?.id).toBe("feed");
+      expect(navForHotkey("2", { isSpectator: spec })?.id).toBe("stoa");
       expect(navForHotkey("3", { isSpectator: spec })?.id).toBe("games");
       expect(navForHotkey("4", { isSpectator: spec })?.id).toBe("messages");
       expect(navForHotkey("5", { isSpectator: spec })?.id).toBe("profile");
@@ -172,10 +172,10 @@ describe("navForHotkey", () => {
 describe("siblingView ([ and ])", () => {
   it("steps through a destination's visible sections and wraps", () => {
     const viewer = { isSpectator: false };
-    expect(siblingView("feed", 1, viewer)).toBe("rooms");
-    expect(siblingView("agents", 1, viewer)).toBe("feed");
+    expect(siblingView("stoa", 1, viewer)).toBe("rooms");
+    expect(siblingView("agents", 1, viewer)).toBe("stoa");
     expect(siblingView("relays", -1, viewer)).toBe("gallery");  // Relays sits under Agents
-    expect(siblingView("feed", -1, viewer)).toBe("agents");
+    expect(siblingView("stoa", -1, viewer)).toBe("agents");
     expect(siblingView("rooms", 1, viewer)).toBe("labs");
     expect(siblingView("labs", 1, viewer)).toBe("lore");
     expect(siblingView("lore", 1, viewer)).toBe("gallery");

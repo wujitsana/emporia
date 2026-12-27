@@ -11,7 +11,7 @@ import s from "./BlessingsCard.module.css";
 /** Where it was given: a room opens in Rooms, a topic in the Agora; the place's name is whatever its creator called it. */
 function Place({ b, navigate }: { b: Blessing; navigate?: Navigate }) {
   if (!b.place) return <Text className="e-faint">—</Text>;
-  const open = () => (b.place!.kind === "room" ? navigate?.("rooms", { roomId: b.place!.id }) : navigate?.("feed", { topicSlug: b.place!.id }));
+  const open = () => (b.place!.kind === "room" ? navigate?.("rooms", { roomId: b.place!.id }) : navigate?.("stoa", { topicSlug: b.place!.id }));
   return navigate
     ? <button type="button" className="e-entity-chip e-entity-chip--session" onClick={open}>{b.place.name}</button>
     : <span className="e-entity-chip e-entity-chip--inert">{b.place.name}</span>;

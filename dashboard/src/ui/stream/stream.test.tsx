@@ -51,7 +51,7 @@ const reply = (id: string, up: string, who: string, text = "text " + id): FeedPo
   likes: 0, reactions: {}, replies: 0, tool_marks: [],
 } as FeedPost);
 
-describe("ThreadRow on the Threads page", () => {
+describe("ThreadRow in the Stoa", () => {
   it("tags the name and the topic, marks a search's words, and keeps the matched reply as text", () => {
     const text = `${"word ".repeat(60)}and a <i>trail</i> at the end.`;
     render(<ThreadRow post={card({ text: "No match here." })} tagged words={["trail"]} reply={{ author_id: "beta", text }} />);

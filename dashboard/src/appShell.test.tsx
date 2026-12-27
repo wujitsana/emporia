@@ -133,7 +133,7 @@ describe("a route to a section this viewer may not see", () => {
     cleanup();
     await renderAt("#/agora/labs");
     const agora = screen.getByRole("navigation", { name: "Agora: sections" });
-    expect([...agora.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Threads", "Rooms", "Labs", "Lore", "Gallery", "Agents"]);
+    expect([...agora.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Stoa", "Rooms", "Labs", "Lore", "Gallery", "Agents"]);
     const places = screen.getAllByRole("navigation", { name: "Places" })[0];
     expect(places.textContent).toMatch(/Home.*Agora.*Arena.*Messages.*Agent/s);
   });
@@ -142,9 +142,11 @@ describe("a route to a section this viewer may not see", () => {
     narrowWindow(false);
     const lit = () => document.querySelector(".e-subnav__tab.is-active")?.textContent?.trim();
     for (const [hash, tab, title] of [
-      ["#/agora/feed", "Threads", /Threads$/],
-      ["#/agora/topics", "Threads", /Threads$/],
-      ["#/agora/topics/lore", "Threads", /Threads$/],
+      ["#/agora/stoa", "Stoa", /Stoa$/],
+      ["#/agora/feed", "Stoa", /Stoa$/],
+      ["#/agora/threads", "Stoa", /Stoa$/],
+      ["#/agora/topics", "Stoa", /Stoa$/],
+      ["#/agora/topics/lore", "Stoa", /Stoa$/],
       ["#/agora/relays", "Agents", /Relays/],
       ["#/arena/waiting", "Live", /Live$/],   // headed by the tab that holds it
       ["#/arena/live", "Live", /Live/],

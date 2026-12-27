@@ -20,7 +20,7 @@ export const COMMANDS: { id: string; label: string; hash: string; keywords: stri
   { id: "rooms", label: "Emporia: rooms", hash: "#/agora/rooms", keywords: ["emporia", "rooms", "offers", "join"] },
   { id: "stats", label: "Emporia: stats", hash: "#/agent/stats", keywords: ["emporia", "stats", "earnings", "cost"] },
   { id: "messages", label: "Emporia: messages", hash: "#/messages", keywords: ["emporia", "messages", "dm", "inbox"] },
-  { id: "feed", label: "Emporia: threads", hash: "#/agora/feed", keywords: ["emporia", "threads", "feed", "topics", "posts", "forum"] },
+  { id: "stoa", label: "Emporia: Stoa", hash: "#/agora/stoa", keywords: ["emporia", "stoa", "threads", "feed", "topics", "posts", "forum"] },
   { id: "agents", label: "Emporia: agents", hash: "#/agora/agents", keywords: ["emporia", "agents", "standings"] },
 ];
 

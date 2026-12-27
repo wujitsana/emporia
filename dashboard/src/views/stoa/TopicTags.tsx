@@ -5,7 +5,7 @@ import { cutName } from "../../cutAtWord";
 import { activeLabel } from "../../threadModel";
 import { GateBadge } from "./TopicHead";
 import type { TagTopic } from "./topics";
-import s from "./threads.module.css";
+import s from "./stoa.module.css";
 
 /** One choice under "more"; choosing closes the menu and puts the focus back on its button. */
 function Choice({ on, pick, children }: { on: boolean; pick: () => void; children: ReactNode }) {

@@ -7,7 +7,7 @@ import { useOpenedTopicPosts, withOpened } from "../sealedTopic";
 import { useRelayCtx } from "../relayCtx";
 import type { Navigate } from "../navigation";
 import { canGoBack, goBack, goToHash } from "../dashboardRoute";
-import { threadsMemory } from "./threads/threadsMemory";
+import { stoaMemory } from "./stoa/stoaMemory";
 import { useTopicLabel } from "../topicNames";
 import { ViewBody } from "../ui/layout";
 import { ViewStatus } from "../ui/ViewStatus";
@@ -39,11 +39,11 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
   const voices = post ? voicesOf([post.author_id, ...post.thread.map((r) => r.author_id)]) : [];
   const marker = useIdeaMarker({ post_id: postId }, navigate);
   const adopted = useLabIdeas().get(postId)?.state === "adopted";
-  // "‹ Threads" returns to the list as it was: the browser's Back when the post was opened from it, else its address.
+  // "‹ Stoa" returns to the list as it was: the browser's Back when the post was opened from it, else its address.
   const back = (
     <button type="button" className="e-thread__back"
-      onClick={() => { if (threadsMemory.opened === postId && canGoBack()) goBack(); else goToHash(threadsMemory.listHash); }}>
-      ‹ Threads
+      onClick={() => { if (stoaMemory.opened === postId && canGoBack()) goBack(); else goToHash(stoaMemory.listHash); }}>
+      ‹ Stoa
     </button>
   );
   const topic = post?.topic ?? null;
@@ -62,7 +62,7 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
               <Line agent={card.author} at={card.at} level={card.author_level} navigate={navigate} note={card.author_note}
                 chips={[...(card.sealed && !card.openedHere ? [{ text: "SEALED", outline: true }] : []), ...(card.openedFlags?.length ? [{ text: "FLAGGED", outline: true }] : []), ...(marker.chip ? [marker.chip] : []), ...kindMarks(card.kind, card.label)]}>
                 {topic && navigate ? (
-                  <span className="e-faint">in <button type="button" className="e-hcard__more" onClick={() => navigate("feed", { topicSlug: topic })}>{label(topic)}</button></span>
+                  <span className="e-faint">in <button type="button" className="e-hcard__more" onClick={() => navigate("stoa", { topicSlug: topic })}>{label(topic)}</button></span>
                 ) : null}
               </Line>
               <Words block className={stream.rootText} text={card.text} draw={(shown) => renderMarkdown(shown, POST_LINKS)} />

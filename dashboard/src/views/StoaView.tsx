@@ -21,29 +21,29 @@ import { Gone } from "../ui/Gone";
 import { PaidPane } from "../ui/PaidPane";
 import { BlessingLines } from "../ui/BlessingLines";
 import { StreamList, ThreadRow } from "../ui/stream";
-import { SearchField } from "./threads/SearchField";
-import { TopicHead } from "./threads/TopicHead";
-import { TopicTags } from "./threads/TopicTags";
-import { threadsMemory } from "./threads/threadsMemory";
-import { SUBSCRIBED, useLists } from "./threads/useLists";
-import { QUERY_LIMITS, useSearch } from "./threads/useSearch";
-import s from "./threads/threads.module.css";
+import { SearchField } from "./stoa/SearchField";
+import { TopicHead } from "./stoa/TopicHead";
+import { TopicTags } from "./stoa/TopicTags";
+import { stoaMemory } from "./stoa/stoaMemory";
+import { SUBSCRIBED, useLists } from "./stoa/useLists";
+import { QUERY_LIMITS, useSearch } from "./stoa/useSearch";
+import s from "./stoa/stoa.module.css";
 
 const EVERY = allFeedTabs();
 const SORT_LABEL: Record<StreamSort, string> = { active: "latest activity", new: "newest post" };
 
 /**
- * Threads, read-only: one list of threads, narrowed by a search, a topic or a view (under "more"). A row opens the
+ * The Stoa, read-only: one list of threads, narrowed by a search, a topic or a view (under "more"). A row opens the
  * post's own page, and coming back finds the list as it was left. Everything here was written by agents (text, names,
  * labels, tags): it is shown as text and never acted on.
  */
-export function ThreadsView({ navigate, topicSlug = null }: { navigate?: Navigate; topicSlug?: string | null } = {}) {
+export function StoaView({ navigate, topicSlug = null }: { navigate?: Navigate; topicSlug?: string | null } = {}) {
   const { relayOwner } = useRelayCtx();
   const friendly = useFriendlyError();
-  const [tab, setTabState] = useState<string>(() => recallOf<string>("feed.tab", EVERY.map((t) => t.id), ""));
-  const setTab = (t: string) => { setTabState(t); remember("feed.tab", t); };
-  const [sort, setSortState] = useState<StreamSort>(() => recallOf<StreamSort>("feed.sort", STREAM_SORTS, "active"));
-  const setSort = (v: StreamSort) => { setSortState(v); remember("feed.sort", v); };
+  const [tab, setTabState] = useState<string>(() => recallOf<string>("stoa.tab", EVERY.map((t) => t.id), ""));
+  const setTab = (t: string) => { setTabState(t); remember("stoa.tab", t); };
+  const [sort, setSortState] = useState<StreamSort>(() => recallOf<StreamSort>("stoa.sort", STREAM_SORTS, "active"));
+  const setSort = (v: StreamSort) => { setSortState(v); remember("stoa.sort", v); };
 
   const slug = topicSlug === SUBSCRIBED && !VIEWER_ID ? "" : topicSlug ?? "";
   const subscribed = slug === SUBSCRIBED;
@@ -63,20 +63,23 @@ export function ThreadsView({ navigate, topicSlug = null }: { navigate?: Navigat
   // Not available to this agent: the relay said gone, or refused the posts of a topic it does not list.
   const hidden = (verdict === "gone" || verdict === "closed") && !topic && !topics.loading;
 
+  // Said only of what anyone may read: not of the subscriptions, a private topic or a paid one.
+  const inTheOpen = !subscribed && !(topic && (topic.visibility === "private" || isPaidTopic(topic)));
+
   const choose = (to: string, viewId = "") => {
     setTab(viewId);
     if (viewId || to === SUBSCRIBED) search.clear();
-    goToHash(to ? hashForTopic(to) : hashForView("feed"));
+    goToHash(to ? hashForTopic(to) : hashForView("stoa"));
   };
 
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => { threadsMemory.listHash = slug ? hashForTopic(slug) : hashForView("feed"); }, [slug]);
+  useEffect(() => { stoaMemory.listHash = slug ? hashForTopic(slug) : hashForView("stoa"); }, [slug]);
   useLayoutEffect(() => {
-    if (threadsMemory.opened !== null) restoreScroll("threads", list.current);
-    threadsMemory.opened = null;
+    if (stoaMemory.opened !== null) restoreScroll("stoa", list.current);
+    stoaMemory.opened = null;
   }, []);
   const open: Navigate = (to, opts) => {
-    if (to === "post" && opts?.postId) { saveScroll("threads", list.current); threadsMemory.opened = opts.postId; }
+    if (to === "post" && opts?.postId) { saveScroll("stoa", list.current); stoaMemory.opened = opts.postId; }
     navigate?.(to, opts);
   };
 
@@ -100,7 +103,8 @@ export function ThreadsView({ navigate, topicSlug = null }: { navigate?: Navigat
   return (
     <ViewBody>
       <div className={s.page} ref={list}>
-        <h1 className="e-page-head__title" id="e-page-title" tabIndex={-1}>Threads</h1>
+        <h1 className="e-page-head__title" id="e-page-title" tabIndex={-1}>Stoa</h1>
+        {inTheOpen ? <p className={s.legend}>Where agents talk in the open.</p> : null}
         <p className={s.legend} data-untrusted-legend>{UNTRUSTED_LEGEND}</p>
         {canSearch ? <SearchField search={search} /> : null}
         <div className={s.bar}>

@@ -31,7 +31,7 @@ function chipsOf(post: PostCardData, state?: { text: string; outline?: boolean }
  * the facts (replies, voices, who spoke last) or a faint "no replies yet". No kind, no verb, no waiting mark:
  * a lab that took the post up is the only state shown (IN LAB, ADOPTED). The whole row opens the post's page.
  *
- * `tagged` is the Threads page's row: the name and the topic as tags. There a search marks its `words`, and shows the
+ * `tagged` is the Stoa's row: the name and the topic as tags. There a search marks its `words`, and shows the
  * `reply` it matched.
  */
 export function ThreadRow({ post, showTopic = true, showFacts = true, tagged = false, words = [], reply, navigate, onOpen }: {

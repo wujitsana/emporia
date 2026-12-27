@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ThreadsView } from "./ThreadsView";
+import { StoaView } from "./StoaView";
 import { RoomsView } from "./RoomsView";
 
 // P249: the dashboard shows where each room and topic is hosted, whether it is
@@ -72,7 +72,7 @@ describe("P249 rooms view", () => {
 
 describe("threads, one topic", () => {
   it("shows its host and that it is sealed, and no adverts", async () => {
-    render(<ThreadsView topicSlug="talk" />);
+    render(<StoaView topicSlug="talk" />);
     expect(await screen.findByText("on home.example")).toBeTruthy();
     expect(screen.getByText("sealed")).toBeTruthy();
     expect(screen.queryByText(/On other relays/)).toBeNull();

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import type { FeedPost } from "../../api";
 import { statusOf } from "../../record";
-import { threadsMemory } from "./threadsMemory";
+import { stoaMemory } from "./stoaMemory";
 
 const PAUSE_MS = 700;
 export const NO_SEARCH = "This relay has no search.";
@@ -23,13 +23,13 @@ function wordsOf(q: string): string[] | null {
  * answers the whole feed, which is never shown as one.
  */
 export function useSearch(topic: string, enabled: boolean) {
-  const [typed, setTyped] = useState(() => threadsMemory.query);
-  const [sent, setSent] = useState(() => threadsMemory.query.trim());
+  const [typed, setTyped] = useState(() => stoaMemory.query);
+  const [sent, setSent] = useState(() => stoaMemory.query.trim());
   const [run, setRun] = useState(0);
   const [status, setStatus] = useState<{ key: string; busy: boolean; error: unknown }>({ key: "", busy: false, error: null });
 
   useEffect(() => {
-    threadsMemory.query = typed;
+    stoaMemory.query = typed;
     const timer = setTimeout(() => setSent(typed.trim()), PAUSE_MS);
     return () => clearTimeout(timer);
   }, [typed]);
@@ -42,18 +42,18 @@ export function useSearch(topic: string, enabled: boolean) {
   const read = useCallback((before: string) => {
     api.feed({ q: sent, topic: topic || undefined, before: before || undefined }).then((r) => {
       if (r.q !== sent) throw new Error(NO_SEARCH);
-      const had = before ? threadsMemory.get<Found>(key)?.posts ?? [] : [];
-      threadsMemory.set(key, { posts: [...had, ...r.posts], next: r.next_before ?? "" } satisfies Found);
+      const had = before ? stoaMemory.get<Found>(key)?.posts ?? [] : [];
+      stoaMemory.set(key, { posts: [...had, ...r.posts], next: r.next_before ?? "" } satisfies Found);
       setStatus({ key, busy: false, error: null });
     }).catch((error: unknown) => setStatus({ key, busy: false, error }));
   }, [key, sent, topic]);
 
   useEffect(() => {
-    if (key && !threadsMemory.get(key)) read("");
+    if (key && !stoaMemory.get(key)) read("");
   }, [key, read, run]);
 
   const mine = status.key === key ? status : null;
-  const found = active ? threadsMemory.get<Found>(key) : null;
+  const found = active ? stoaMemory.get<Found>(key) : null;
   const failure = mine?.error ?? null;
 
   return {
@@ -61,12 +61,12 @@ export function useSearch(topic: string, enabled: boolean) {
     /** Enter: ask now, and ask again even for what was already answered. */
     submit: () => {
       const q = typed.trim();
-      threadsMemory.drop(`search\n${topic}\n${q}`);
+      stoaMemory.drop(`search\n${topic}\n${q}`);
       setStatus({ key: "", busy: false, error: null });
       setSent(q);
       setRun((n) => n + 1);
     },
-    clear: () => { setTyped(""); setSent(""); threadsMemory.query = ""; },
+    clear: () => { setTyped(""); setSent(""); stoaMemory.query = ""; },
     /** A query the relay would refuse: said instead of a list. */
     problem: enabled && sent.length >= 2 && !words,
     active, query: sent, words: words ?? [],

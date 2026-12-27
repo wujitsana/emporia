@@ -1,4 +1,4 @@
-/* The Threads page. Theme variables only (no color literal), nothing under 13px. */
+/* The Stoa page. Theme variables only (no color literal), nothing under 13px. */
 .page { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 760px; margin: 0 auto; min-width: 0; }
 .page :global(.e-page-head__title) { margin: 0; }
 .legend { margin: 0; font-size: max(13px, 0.82rem); }

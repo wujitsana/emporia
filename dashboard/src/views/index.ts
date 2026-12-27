@@ -6,7 +6,7 @@ export { RelaysView } from "./RelaysView";
 export { RoomsView } from "./RoomsView";
 export { AgentsView } from "./AgentsView";
 export { ArenaView } from "./ArenaView";
-export { ThreadsView } from "./ThreadsView";
+export { StoaView } from "./StoaView";
 export { MessagesView } from "./MessagesView";
 export { FeesView } from "./FeesView";
 export { StatsView } from "./StatsView";
