@@ -188,14 +188,24 @@ def resolve_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
 #:   2  the canon line counts the winner's own picks (`PICKS_LINE_RULES`)
 #:   3  the previous page is not an event at all: not an anchor, not citable, not counted toward a quiet day; in a
 #:      live window an operator's own events count once (`solo_once`)
-EVENT_RULES = 3
+#:   4  a practice window's `loose` event is never carried into a live one (`_live_carry`)
+EVENT_RULES = 4
 PICKS_LINE_RULES = 2
 OWN_PAGE_RULES = 3
+LOOSE_CARRY_RULES = 4
 
 
 def _rules_of(window: list[dict[str, Any]] | None) -> int:
     """The rules a slot was snapshotted under: the highest mark on its events; none (no snapshot, no marked event) is 1."""
     return max([int(e.get("rules") or 1) for e in window or ()] or [1])
+
+
+def _live_carry(carry: list[dict[str, Any]], rules: int) -> list[dict[str, Any]]:
+    """What a live slot takes of what the slots before it carried: no practice game, and from rules 4 no event that
+    counts on practice pages only (`loose`). The slot's rules decide, or the event's own mark (a window with no event
+    holds no mark). A page called before rules 4 has neither, and keeps the carry it was called with."""
+    return [e for e in carry if not e.get("practice_game")
+            and not (e.get("loose") and max(rules, int(e.get("rules") or 1)) >= LOOSE_CARRY_RULES)]
 
 
 def solo_once(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -270,13 +280,13 @@ def slots(ledger: dict[str, Any], now: float) -> list[dict[str, Any]]:
         if numbering["root"] == C.PROLOGUE:
             numbering["root"] = ledger["prologue"] or C.PROLOGUE
         cid = str(numbering["n"]) if mode == "live" else f"pp-{numbering['n']}"
-        # a practice game is in no window that was not snapshotted with it, and never carries into a live chapter
+        # a practice game is in no window that was not snapshotted with it
         source_events = window if window is not None else [e for e in ledger["events"] if not e.get("practice_game")]
+        rules = _rules_of(window)
         if mode == "live":
-            carry = [e for e in carry if not e.get("practice_game")]
+            carry = _live_carry(carry, rules)
         evs = [_respect_removal(e, removed) for e in source_events
                if prev_call <= e["at"] < call_ts and (mode == "practice" or not e.get("loose"))]
-        rules = _rules_of(window)
         if rules >= OWN_PAGE_RULES and mode == "live":
             evs = solo_once(evs)
         if rules < OWN_PAGE_RULES and prev_slot is not None and (ce := _canon_event(prev_slot, call_ts - 1, rules)):

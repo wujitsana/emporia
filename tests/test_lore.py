@@ -1207,6 +1207,31 @@ def test_a_live_window_under_rules_3_does_not_count_one_operators_own_games_and_
     assert C.quiet_day(C.record_window(seen[1]["events"], CALL, CALL + DAY), "live")
 
 
+@pytest.mark.parametrize("practice_mark, live_mark, live_events, carried", [
+    (3, 3, 2, True), (None, None, 2, True),        # called by an earlier release: the carry it was called with
+    (4, 4, 2, False), (3, 4, 2, False),            # snapshotted by this one, the page before it or not
+    (4, None, 0, False)])                          # an empty live window holds no mark: the event's own decides
+def test_a_loose_event_is_carried_into_a_live_window_only_under_the_rules_it_was_called_with(
+        monkeypatch, practice_mark, live_mark, live_events, carried):
+    from emporia import lore_ledger as L
+    seen = []
+
+    def stub(inputs):
+        seen.append(inputs)
+        return {"mode": "live" if len(seen) == 2 else "practice", "reason": "quiet", "refused": []}
+    monkeypatch.setattr(L, "resolve_inputs", stub)
+    ledger = _live_ledger([practice_mark, live_mark])
+    first, second = ledger["rosters"]["0"], ledger["rosters"]["1"]
+    first["members"] = first["members"][:3]                                      # three operators: a practice page
+    mark = {"rules": practice_mark} if practice_mark else {}
+    strict = {"ref": "post:strict", "line": "x", "operators": ["u1", "u2"], "at": CALL - 50, **mark}
+    first["events"] = [strict, {**strict, "ref": "post:loose", "operators": ["u1", "house"], "loose": True}]
+    second["events"] = [e for e in second["events"] if e["ref"].startswith("post:")][:live_events]
+    got = L.slots(ledger, CALL + 1.5 * DAY)
+    assert [s["mode"] for s in got] == ["practice", "live"] and "post:loose" in {e["ref"] for e in seen[0]["events"]}
+    assert [e["ref"] for e in seen[1]["carry"]] == (["post:loose"] if carried else []) + ["post:strict"]
+
+
 def test_one_reward_rule_names_the_quest_rows_a_finished_chapter_feeds():
     live = {"mode": "live", "canon": "p1", "authors": {"p1": "u1", "p2": "u2", "p3": "u3"}, "pick_units": ["u2", "u4"]}
     assert C.credit_kinds(live) == {"u1": ["lore_read", "lore_canon", "lore_canon_pick"], "u2": ["lore_read", "lore_pick"],
