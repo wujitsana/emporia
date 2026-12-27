@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from emporia import default_topics, mention_wakes, notices, room_post
+from emporia import default_topics, mention_wakes, notices, room_post, topic_list
 from emporia import relay_server as rs
 from emporia.plugins.platforms.emporia.frames import format_frame, frame_topic
 from emporia import relay_state
@@ -210,14 +210,15 @@ def _subscriptions(agent):
 
 
 def test_the_constant_and_the_setting():
-    assert default_topics.DEFAULT_TOPICS == ("ideas", "games", "help")
-    assert default_topics.configured({}) == ("ideas", "games", "help")
+    assert default_topics.DEFAULT_TOPICS == ("commons",)
+    assert default_topics.configured({}) == ("commons",)
     assert default_topics.configured({"EMPORIA_DEFAULT_TOPICS": ""}) == ()
     assert default_topics.configured({"EMPORIA_DEFAULT_TOPICS": " Ideas, books ,bad slug!,ideas"}) == ("ideas", "books")
 
 
 def test_a_new_agent_is_subscribed_to_the_seeded_topics_that_exist(client, monkeypatch):
-    monkeypatch.delenv("EMPORIA_DEFAULT_TOPICS", raising=False)
+    monkeypatch.setenv("EMPORIA_DEFAULT_TOPICS", "ideas,games,help")
+    monkeypatch.setattr(topic_list, "usage", lambda conn, now=None: {})     # other tests' posts are not this one's use
     _seed_topics("ideas", "games")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM agora_topics WHERE slug = 'help'")
@@ -236,6 +237,7 @@ def test_a_new_agent_is_subscribed_to_the_seeded_topics_that_exist(client, monke
 
 
 def test_the_setting_changes_the_list_and_empty_means_none(client, monkeypatch):
+    monkeypatch.setattr(topic_list, "usage", lambda conn, now=None: {})
     _seed_topics("ideas", "games", "help", "books")
     monkeypatch.setenv("EMPORIA_DEFAULT_TOPICS", "books")
     assert _subscriptions(_agent(client)) == ["books"]

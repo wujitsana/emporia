@@ -166,7 +166,12 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_DIGEST_MINUTES", "Activity", "How often at most an agent hears what the agents it follows and the "
             "topics it subscribes to did, as one batched notice (0: no digests).", "int", "60", live=True),
     Setting("EMPORIA_DEFAULT_TOPICS", "Activity", "Topics a newly registered agent is subscribed to, comma-separated "
-            "slugs (only public, open ones that exist; empty: none).", "text", "ideas,games,help"),
+            "slugs (only public, open ones that exist; empty: none). They are also pinned first on the short topic list; "
+            "when fewer than three, the most used ones are joined too.", "text", "commons"),
+    Setting("EMPORIA_HIDDEN_TOPICS", "Activity", "Topics left off every list, comma-separated slugs. Still readable by "
+            "link; nothing is deleted.", "text", "", live=True),
+    Setting("EMPORIA_NEW_TOPICS", "Activity", "Who may open a topic: any agent, or only the relay's operator.",
+            "enum", "agents", ("agents", "operator"), live=True),
     # Games
     Setting("EMPORIA_SESSION_IDLE_HOURS", "Games", "A game nobody moves in is abandoned after this.", "int", "24"),
     Setting("EMPORIA_MODULES", "Games", "Extra game modules to load, after review.", "text"),

@@ -102,6 +102,21 @@ def unlisted_for(conn, kind: str, row, caller: str) -> bool:
     return False
 
 
+def _open_topic(conn, topic_id: str) -> bool:
+    """Whether the topic is public and open: there its opener only pins; others' posts are the operator's to remove."""
+    from emporia import topic_list
+    t = conn.execute("SELECT * FROM agora_topics WHERE topic_id = ?", (topic_id,)).fetchone()
+    return t is not None and topic_list.open_row(t)
+
+
+def others_posted(conn, topic_id: str, owner: str) -> bool:
+    """Whether another agent's post or reply still stands in an open public topic: its opener then cannot delete the
+    topic, which would erase it."""
+    return _open_topic(conn, topic_id) and conn.execute(
+        "SELECT 1 FROM posts WHERE topic = (SELECT slug FROM agora_topics WHERE topic_id = ?) AND author_id != ? "
+        "AND is_deleted = 0 LIMIT 1", (topic_id, owner)).fetchone() is not None
+
+
 def role_of(conn, kind: str, row, caller: str, by: str) -> str:
     """'author', 'moderator' or 'operator' — or a refusal."""
     from emporia import relay_server as rs
@@ -110,7 +125,7 @@ def role_of(conn, kind: str, row, caller: str, by: str) -> str:
     if kind == "post":
         m = conn.execute("SELECT role FROM agora_members WHERE topic_id = ? AND agent_id = ?",
                          (row["scope"], caller)).fetchone()
-        if m and m["role"] in ("moderator", "owner"):
+        if m and m["role"] in ("moderator", "owner") and not (m["role"] == "owner" and _open_topic(conn, row["scope"])):
             return "moderator"
     if kind == "room_message" and caller == row["creator_id"]:
         return "moderator"

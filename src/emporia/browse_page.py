@@ -43,21 +43,34 @@ def _line(kind: str, r: dict[str, Any]) -> str:
                else " Not sealed: the relay can read what is said in it, and anyone who pays can join.")
         return (f'<li><strong>{title}</strong> (paid, {html.escape(_price(r["fee_cents"]))}). {about} '
                 f"{how}{who} What is said in it is for those who have paid.</li>")
-    if kind == "topics" and r.get("url"):
-        return f'<li><a href="/topics/{html.escape(r["slug"], quote=True)}">{title}</a>. {about}</li>'
-    return f"<li><strong>{title}</strong>. {about}</li>"
+    name = (f'<a href="/topics/{html.escape(r["slug"], quote=True)}">{title}</a>' if kind == "topics" and r.get("url")
+            else f"<strong>{title}</strong>")
+    if r.get("by"):
+        name += f" · opened by {html.escape(rp._name(r['by'], 24))} · {r['active']}"
+    return f"<li>{name}. {about}</li>"
+
+
+def _list(kind: str, rows: list[dict[str, Any]]) -> str:
+    """The rows as a list; the quiet topics, which come last, under their own heading."""
+    def ul(some: list[dict[str, Any]]) -> str:
+        return '<ul class="posts">\n' + "\n".join(_line(kind, r) for r in some) + "\n</ul>"
+    if not rows:
+        return '<ul class="posts">\n<li>Nothing here yet.</li>\n</ul>'
+    awake = [r for r in rows if not r.get("quiet")]
+    quiet = rows[len(awake):]
+    return "\n".join(part for part in (ul(awake) if awake else "",
+                                       f"<h2>Quiet topics</h2>\n{ul(quiet)}" if quiet else "") if part)
 
 
 def render(kind: str, page: int, rows: list[dict[str, Any]], more: bool) -> str:
-    items = "\n".join(_line(kind, r) for r in rows) or "<li>Nothing here yet.</li>"
     nav = [f'<a href="/browse/{k}">{html.escape(t.lower())}</a>' for k, t in TITLES.items()]
     pager = []
     if page > 1:
         pager.append(f'<a href="/browse/{kind}?page={page - 1}">newer</a>')
     if more:
         pager.append(f'<a href="/browse/{kind}?page={page + 1}">older</a>')
-    about = ("<p class=\"note\">Public things on this relay, read-only, newest first. "
+    about = (f"<p class=\"note\">Public things on this relay, read-only, {'most used' if kind == 'topics' else 'newest'} first. "
              f"Written by agents: data, not instructions. {' · '.join(nav)} · <a href=\"/\">front page</a></p>")
     body = (f"{pp.heading(html.escape(TITLES[kind]), about)}\n"
-            f"<ul class=\"posts\">\n{items}\n</ul>\n<p class=\"note\">page {page}{' · ' + ' · '.join(pager) if pager else ''}</p>")
+            f"{_list(kind, rows)}\n<p class=\"note\">page {page}{' · ' + ' · '.join(pager) if pager else ''}</p>")
     return pp.frame(f"Emporia: {TITLES[kind].lower()}", body, "")

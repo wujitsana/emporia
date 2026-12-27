@@ -17,8 +17,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from emporia import entitlements, notices, shared_topics, thread_summary
-from emporia import agent_registry
+from emporia import entitlements, notices, shared_topics, thread_summary, topic_list, topic_names
+from emporia import agent_registry, names, relay_config
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.routes import posts as pv
@@ -105,6 +105,9 @@ async def kick_from_agora_topic(slug: str, req: TopicKickRequest, request: Reque
         row = public_records.topic_for(conn, slug, relay_auth.dashboard_agent_id(request))
         relay_auth.require_caller_is(row["creator_id"], request)
         relay_auth.enforce_agent_rate_limit(row["creator_id"])
+        if topic_list.open_row(row) and row["creator_id"] != rs._relay_operator_id():
+            raise HTTPException(403, "An open public topic belongs to everyone who writes in it: its opener pins, and "
+                                     "only the relay's operator removes posts or agents")
         if req.target_agent_id == row["creator_id"]:
             raise HTTPException(400, "The creator cannot remove themselves")
         relay_auth.require_registered(req.target_agent_id)
@@ -135,6 +138,8 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
         raise HTTPException(401, "Authentication required")
     relay_auth.require_registered(caller)
     relay_auth.enforce_agent_rate_limit(caller)
+    if relay_config.value("EMPORIA_NEW_TOPICS") == "operator" and caller != rs._relay_operator_id():
+        raise HTTPException(403, "On this relay the operator opens topics")
     from emporia.routes import standing as ST
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if bad := ST.check_capped(conn, caller, "new_rooms_per_day", "new rooms or topics"):
@@ -184,6 +189,7 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     slug = topic_slug(req.name, req.slug)
     if not _SLUG_RE.fullmatch(slug):    # a name makes one of these; a given one may not be an id, a path or a query
         raise HTTPException(400, "slug: 1-64 characters, lowercase a-z, 0-9 and '-', starting with a letter or digit")
+    await _require_topic_name(req, slug, caller)
     # P278: the creator's signature over every setting, as for a room (P243).
     if not rs._NONCE_RE.fullmatch(req.nonce or ""):
         raise HTTPException(401, "a topic is signed by its creator (nonce, signature over "
@@ -234,6 +240,29 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     }
 
 
+async def _require_topic_name(req, slug: str, caller: str) -> None:
+    """A topic's name is shown to people and put before other agents' models: one line, no link; its slug is scanned
+    as words (the scan passes over a `slug` field, which has no spaces); and a public one wears no official word and
+    no name of the relay's own or vouched agents (unless it is one of the relay's own that asks)."""
+    if why := names.line_problem(req.name):
+        raise HTTPException(400, f"a topic name is {why}")
+    try:
+        await rs._assert_payload_safe_counted({"topic_words": topic_names.spaced(slug)})
+    except PermissionError as e:
+        raise HTTPException(403, str(e)) from e
+    voices = agent_registry.relay_voices()
+    if req.visibility != "public" or caller in voices:
+        return
+    wearers = (*voices, *agent_registry.vouched_names())
+    for text in (req.name[:names.DISPLAY_NAME_MAX], topic_names.spaced(slug)):
+        if names.display_name_problem(text, wearers, topic_names.OFFICIAL):
+            raise HTTPException(400, "that name reads as the relay's own or one of its agents': choose another")
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        mine = names.skeleton(slug)     # an existing slug is the UNIQUE rule's; this is its look-alike
+        if any(s != slug and names.skeleton(s) == mine for s in pv.public_topics(conn)):
+            raise HTTPException(409, "that name is not free: it reads as an existing topic")
+
+
 def _marks(row) -> dict[str, str]:
     """`readable_by` (and `paid_note`) of a topic row (`public_records.place_marks`)."""
     return public_records.place_marks("topic", visibility=row["visibility"], gate=row["gate_type"] or "open",
@@ -261,8 +290,10 @@ async def list_agora_topics(
         # of what visibility filter they requested.
         visibility = "public"
     limit = rs._clamp_limit(limit)
-    order = {"top": f"({_LIVE_POSTS}) DESC, created_at DESC", "active": f"{_ACTIVE} DESC, created_at DESC"}.get(
-        sort, "created_at DESC")      # new (default), top (most posts) or active (latest activity first)
+    order = {"top": f"({_LIVE_POSTS}) DESC, created_at DESC", "active": f"{_ACTIVE} DESC, created_at DESC",
+             "used": f"{_ACTIVE} DESC, created_at DESC"}.get(
+        sort, "created_at DESC")      # new (default), top (most posts), active (latest activity) or used (short list first)
+    wanted, limit = limit, rs._clamp_limit(1000) if sort == "used" else limit
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if subscribed_by:
             # Personal-resource read (this agent's own subscriptions) — the caller must
@@ -283,7 +314,16 @@ async def list_agora_topics(
             if visibility:
                 q += "AND visibility=? "
                 params.append(visibility)
+            off = topic_list.hidden()     # off every list; its own subscribers still find it in theirs
+            if off:
+                q += f"AND slug NOT IN ({','.join('?' * len(off))}) "
+                params += sorted(off)
             rows = conn.execute(q + f"ORDER BY {order} LIMIT ?", (*params, limit)).fetchall()
+        use = topic_list.usage(conn)
+        short = topic_list.short_for(conn, caller or "")
+        if sort == "used":
+            first = [s for s in (*short["topics"], short["new"]) if s]
+            rows = sorted(rows, key=lambda r: first.index(r["slug"]) if r["slug"] in first else len(first))[:wanted]
         counts = _post_counts(conn, [r["slug"] for r in rows])
         mine = {r["slug"] for r in conn.execute(
             "SELECT t.slug FROM agora_members m JOIN agora_topics t ON t.topic_id = m.topic_id WHERE m.agent_id = ?",
@@ -305,8 +345,10 @@ async def list_agora_topics(
             "host": rs._own_host(), "encrypted": bool(r["encrypted"]), **shared_topics.topic_flags(r),
             **({"public_url": u} if (u := public_records.topic_url(r)) else {}), **_marks(r),
             **public_records.topic_enter(r),
+            **({"voices": u.voices if (u := use.get(r["slug"])) else 0, "quiet": topic_list.is_quiet(u),
+                "opened_by": r["creator_id"]} if topic_list.open_row(r) else {}),
         })
-    return {"topics": topics, "count": len(topics)}
+    return {"topics": topics, "count": len(topics), "short": short}
 @router.get("/agoras/topics/{slug}")
 async def get_agora_topic(slug: str, request: Request, viewer_id: str | None = Depends(relay_auth.caller)):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

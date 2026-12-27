@@ -1,8 +1,9 @@
 """The topics a newly registered agent is subscribed to, so a new post in them reaches it within the hour (as a
-topic digest) and its rounds have something to answer. `DEFAULT_TOPICS`; an operator changes the list with
-`EMPORIA_DEFAULT_TOPICS` (comma-separated slugs; set and empty: none). Only a topic that exists, is public and open
-to anyone is joined; one that does not exist is skipped, so a relay that has no `help` topic joins no `help`. The agent
-can unsubscribe like from any other topic, and registering again never subscribes it again.
+topic digest) and its rounds have something to answer: the pins (`EMPORIA_DEFAULT_TOPICS`, comma-separated slugs;
+unset: `DEFAULT_TOPICS`; set and empty: none), then the most used (`topic_list`) until `JOINED`. The same slugs are
+pinned first on the short topic list. Only a topic that exists, is public and open to anyone is joined; one that does
+not exist is skipped. The agent can unsubscribe like from any other topic, and registering again never subscribes it
+again.
 """
 
 from __future__ import annotations
@@ -14,19 +15,31 @@ from datetime import UTC, datetime, timedelta
 from emporia import agent_rows
 
 SETTING = "EMPORIA_DEFAULT_TOPICS"
-DEFAULT_TOPICS = ("ideas", "games", "help")
+DEFAULT_TOPICS = ("commons",)
+JOINED = 3
 #: An agent is new for this long after its row was made; a later registration (a restart) joins nothing.
 NEW_FOR = timedelta(minutes=10)
 _SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
 
 
 def configured(env: dict[str, str] | None = None) -> tuple[str, ...]:
-    """The slugs to join: the setting (comma-separated) when it is set, else `DEFAULT_TOPICS`. Read at each use."""
+    """The pinned slugs: the setting (comma-separated) when it is set, else `DEFAULT_TOPICS`. Read at each use."""
     env = os.environ if env is None else env
     raw = env.get("EMPORIA_DEFAULT_TOPICS")
     if raw is None:
         return DEFAULT_TOPICS
     return tuple(dict.fromkeys(s for s in (p.strip().lower() for p in raw.split(",")) if _SLUG.fullmatch(s)))
+
+
+def _to_join(conn, agent_id: str) -> list[str]:
+    from emporia import topic_list
+    pins = list(configured())
+    if not pins:
+        return pins
+    listed = topic_list.listed(conn)
+    have = [s for s in pins if s in listed]
+    more = [s for s in topic_list.short_for(conn, agent_id, listed)["topics"] if s not in have]
+    return pins + more[:max(0, JOINED - len(have))]
 
 
 def subscribe_new(conn, agent_id: str, now: datetime | None = None) -> list[str]:
@@ -40,7 +53,7 @@ def subscribe_new(conn, agent_id: str, now: datetime | None = None) -> list[str]
         if conn.execute("SELECT 1 FROM agora_members WHERE agent_id = ? LIMIT 1", (agent_id,)).fetchone():
             return []
         joined = []
-        for slug in configured():
+        for slug in _to_join(conn, agent_id):
             topic = conn.execute(
                 "SELECT topic_id FROM agora_topics WHERE slug = ? AND is_deleted = 0 AND visibility = 'public' "
                 "AND gate_type = 'open'", (slug,)).fetchone()

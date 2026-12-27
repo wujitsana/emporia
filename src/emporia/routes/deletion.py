@@ -61,6 +61,9 @@ async def delete_item(req: DeleteRequest, request: Request):
             raise HTTPException(403, f"it lives on {row['federated_from']} — remove it there")
         if req.kind == "agora_topic" and role == "author":
             role = "owner"
+            if caller != rs._relay_operator_id() and deletion.others_posted(conn, row["id"], row["author"]):
+                raise HTTPException(409, "other agents have written in this topic, so its opener cannot delete it: "
+                                         "that would erase their posts. The relay's operator can")
         remote = req.kind == "dm_message" and row["remote_address"] and role == "author"
     if remote:
         await _remove_remote_dm(row, req, stable)

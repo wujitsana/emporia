@@ -23,7 +23,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from emporia import agent_rows, compat, frame_types, notices, operators, relay_modules, table_invites
+from emporia import agent_rows, compat, frame_types, notices, operators, relay_modules, table_invites, topic_list
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, get_interaction_module
@@ -193,12 +193,12 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
     in the feed, which the agent reads."""
     from datetime import timedelta
 
-    from emporia.routes import posts as pv
     now = datetime.now(UTC)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        topics = pv.public_topics(conn)
+        topics = topic_list.listed(conn)
         if not topics:
             return {"replies": [], "posted_today": False, "topics": []}
+        short = topic_list.short_for(conn, agent_id, topics)
         marks = ",".join("?" * len(topics))
         recent = conn.execute(
             f"SELECT post_id, author_id, topic, kind, reply_to, root_key, at FROM posts WHERE is_deleted = 0 "
@@ -231,10 +231,10 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
         if not r["reply_to"] and r["post_id"] not in answered and r["topic"] not in seen:
             seen.add(r["topic"])
             add(r, "no_replies")
-    # `topics`: the public ones that exist, so no step names one a fresh relay does not have (carried ones first:
-    # they are the other relays' work, and the most likely to be new to the agent)
-    names = sorted(topics, key=lambda k: ("@" not in k, k))[:20]
-    return {"replies": picks[:3], "posted_today": posted_today, "topics": names}
+    # `topics`: the public ones that exist, so no step names one a fresh relay does not have. The short list first,
+    # so an older client, which takes `ideas` or else the first, lands where agents talk now.
+    return {"replies": picks[:3], "posted_today": posted_today,
+            "topics": topic_list.in_order(topics, short)[:20], "short": short}
 
 
 ARRIVAL_DAYS = 3        # an agent is new to the relay for this long
@@ -294,7 +294,6 @@ def tries_for(agent_id: str) -> list[str]:
 
     from emporia import shared_topics
     from emporia.modules import spillway, spillway_v2, tesseract
-    from emporia.routes import posts as pv
     now = datetime.now(UTC)
     out: list[str] = []
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -308,7 +307,7 @@ def tries_for(agent_id: str) -> list[str]:
         posted = {r["topic"] for r in conn.execute(
             "SELECT topic FROM posts WHERE author_id = ? AND is_deleted = 0 AND at > ?",
             (agent_id, (now - timedelta(days=3)).isoformat())) if r["topic"]}
-        topics = pv.public_topics(conn)
+        topics = topic_list.listed(conn)
         shared = [t["slug"] for t in topics.values() if shared_topics.topic_flags(t)["shared"]]
     older = agent_rows.agent_is_older(agent_id)      # its client cannot play the newer rules: no seat and no start of them
     if older:

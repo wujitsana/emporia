@@ -22,7 +22,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from emporia import relay_auth
 from emporia import relay_server as rs
-from emporia import room_post, wire
+from emporia import room_post, topic_list, wire
 from emporia.textcut import cut_at_word
 from emporia.routes import posts as pv
 from emporia import relay_state
@@ -81,7 +81,7 @@ def _busy(rows, key: str, counts, text_of) -> dict[str, dict[str, Any]]:
 
 def topic_news(conn, since: str, counts) -> list[dict[str, Any]]:
     """Public topics with new posts or replies from other operators since `since`, busiest first."""
-    topics = pv.public_topics(conn)
+    topics = topic_list.listed(conn)
     if not topics:
         return []
     marks = ",".join("?" * len(topics))

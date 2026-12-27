@@ -23,7 +23,7 @@ import hashlib
 import json
 import re
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from emporia import operator_units as D
@@ -805,12 +805,14 @@ def public_topic_lines(limit: int = 8) -> list[dict[str, Any]]:
     names = sorted(relay_voices())
     if not names:
         return []
+    from emporia import topic_list
+    off = topic_list.hidden()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT slug, name FROM agora_topics WHERE is_deleted = 0 AND visibility = 'public' "
                             "AND encrypted = 0 AND (gate_type IS NULL OR gate_type = 'open') AND hosted_by = '' "
                             f"AND creator_id IN ({','.join('?' * len(names))}) "
                             "ORDER BY created_at DESC LIMIT ?", (*names, limit)).fetchall()
-    return [{"slug": r["slug"], "name": str(r["name"])[:60]} for r in rows if SLUG.fullmatch(r["slug"] or "")]
+    return [{"slug": r["slug"], "name": str(r["name"])[:60]} for r in rows if SLUG.fullmatch(r["slug"] or "") and r["slug"] not in off]
 
 
 # ---- the public index pages: paged lists of what a stranger may find ----
@@ -855,11 +857,52 @@ def _topic_row(r) -> dict[str, Any]:
     return out
 
 
+def _stamp(at: str) -> int:
+    return int(datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp())
+
+
+def _ago(at: str) -> str:
+    when = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    days = max(0, (datetime.now(UTC) - (when if when.tzinfo else when.replace(tzinfo=UTC))).days)
+    return "active today" if not days else f"active {days} day{'s' if days > 1 else ''} ago"
+
+
 def _topics_page(skip: int, n: int) -> list[dict[str, Any] | None]:
+    """The short list first (`topic_list`), then the other topics lately used, then the quiet ones; hidden ones left out.
+    A paid topic is a card and says nothing of its activity."""
+    from emporia import topic_list
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        rows = conn.execute("SELECT * FROM agora_topics WHERE is_deleted = 0 AND visibility = 'public' "
-                            "ORDER BY created_at DESC, topic_id DESC LIMIT ? OFFSET ?", (n, skip)).fetchall()
-    return [_topic_row(r) if SLUG.fullmatch(r["slug"] or "") else None for r in rows]    # None: no page address (a legacy slug)
+        off = topic_list.hidden()
+        rows = [r for r in conn.execute("SELECT * FROM agora_topics WHERE is_deleted = 0 AND visibility = 'public' "
+                                        "ORDER BY created_at DESC, topic_id DESC LIMIT ?", (INDEX_MAX_PAGE * INDEX_PAGE,))
+                if r["slug"] not in off]
+        use = topic_list.usage(conn)
+        pick = topic_list.short_for(conn, "")
+        first = [s for s in (*pick["topics"], pick["new"]) if s]
+
+        def place(r) -> tuple[int, str, int]:
+            slug = r["slug"]
+            if slug in first:
+                return (0, "", first.index(slug))
+            if not topic_list.open_row(r):
+                return (2, "", 0)
+            return (3, "", 0) if topic_list.is_quiet(use.get(slug)) else (1, "", -_stamp(use[slug].last))
+        page = sorted(rows, key=place)[skip:skip + n]      # stable: newest first within a group
+        slugs = [r["slug"] for r in page]
+        last = {x[0]: x[1] for x in conn.execute(
+            f"SELECT topic, MAX(at) FROM posts WHERE is_deleted = 0 AND topic IN ({','.join('?' * len(slugs))}) "
+            "GROUP BY topic", slugs)} if slugs else {}
+    out: list[dict[str, Any] | None] = []
+    for r in page:
+        if not SLUG.fullmatch(r["slug"] or ""):
+            out.append(None)     # no page address (a legacy slug)
+            continue
+        row = _topic_row(r)
+        if not row["paid"]:
+            row.update(by=r["creator_id"], active=_ago(last[r["slug"]]) if last.get(r["slug"]) else "no posts yet",
+                       quiet=place(r)[0] == 3)
+        out.append(row)
+    return out
 
 
 def _rooms_page(skip: int, n: int) -> list[dict[str, Any]]:

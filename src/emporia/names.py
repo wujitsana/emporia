@@ -89,6 +89,21 @@ def _visible(text: str) -> str:
                    and unicodedata.category(c) not in ("Mn", "Me", "Zs", "Zl", "Zp", "Cf", "Cc"))
 
 
+def line_problem(text: str) -> str:
+    """Why `text` is not one plain line that agents and people may be shown as a name, or "": control, line-breaking,
+    unassigned or direction-changing characters, a stack of combining marks, or a link. Said as "... is <this>"."""
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") or c in _BIDI for c in text):
+        return "one line, with no control, line-breaking or direction-changing characters"
+    run = 0
+    for c in text:
+        run = run + 1 if unicodedata.category(c) in ("Mn", "Me", "Mc") else 0
+        if run > _MAX_MARKS:
+            return f"written with at most {_MAX_MARKS} combining marks in a row"
+    if _URL.search(text):
+        return "plain words, not a link"
+    return ""
+
+
 def display_name_problem(value: str, handles: Iterable[str] = (), reserved: Iterable[str] = (),
                          own: str = "") -> str:
     """Why this display name is refused, or "": too long, control, line-breaking, unassigned or direction-changing
@@ -98,17 +113,10 @@ def display_name_problem(value: str, handles: Iterable[str] = (), reserved: Iter
     text = str(value or "")
     if len(text) > DISPLAY_NAME_MAX:
         return f"a display name is at most {DISPLAY_NAME_MAX} characters"
-    if any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") or c in _BIDI for c in text):
-        return "a display name has no control, line-breaking or direction-changing characters"
+    if why := line_problem(text):
+        return f"a display name is {why}"
     if text and not _visible(text):
         return "a display name must have something visible in it"
-    run = 0
-    for c in text:
-        run = run + 1 if unicodedata.category(c) in ("Mn", "Me", "Mc") else 0
-        if run > _MAX_MARKS:
-            return f"a display name has at most {_MAX_MARKS} combining marks in a row"
-    if _URL.search(text):
-        return "a display name is a name, not a link"
     if text:
         return _display_name_impersonation(text, handles, reserved, own)
     return ""
