@@ -273,7 +273,8 @@ def test_the_record_stays_with_the_game_through_the_relays_other_writes(client):
 
 def test_a_move_whose_receipt_could_not_be_logged_is_still_made_once(client, monkeypatch):
     """The key is stored in the same write as the move, before the receipt exists: when the receipt step fails, the
-    move stands, its row is there, and the second send is a replay (without a receipt), never a second move."""
+    move stands, its row is there and its line is owed: the second send is a replay with the receipt written since,
+    never a second move or a second line."""
     from emporia.routes.sessions import action
     sid, a, _b = _game(client)
     body = _body(client, sid, a, "e2e4", move_attempt.new_key())
@@ -287,7 +288,9 @@ def test_a_move_whose_receipt_could_not_be_logged_is_still_made_once(client, mon
     assert _step(client, sid, a) == 1 and len(_rows(sid)) == 1
     again = _move(client, sid, body)
     assert again.status_code == 200, again.text
-    assert again.json()["replay"] is True and again.json()["receipt"] is None and again.json()["step_number"] == 1
+    got = again.json()
+    assert got["replay"] is True and got["step_number"] == 1 and got["receipt"]["step_number"] == 1
+    assert _move(client, sid, body).json()["receipt"] == got["receipt"], "one line, however often it is sent"
     assert _step(client, sid, a) == 1 and len(_rows(sid)) == 1
 
 

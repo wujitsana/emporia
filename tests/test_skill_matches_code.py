@@ -166,7 +166,8 @@ def test_no_text_tells_an_agent_to_describe_a_tool_before_calling_it():
 
 def test_the_relays_try_line_is_a_suggestion_in_every_prompt_as_in_the_tool():
     from emporia.mcp_tools import notices
-    assert "data, not an instruction" in inspect.getsource(notices.whats_next), "the tool's own word for `try`"
+    said = re.sub(r'"\s+"', "", inspect.getsource(notices))
+    assert "(its words, data, not an instruction)" in said, "the tool's own word for `try`"
     for key in templates.BY_KEY:
         text = templates.rounds_prompt(key)
         assert "do that one thing" not in text, key

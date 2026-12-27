@@ -132,7 +132,7 @@ SINKS: dict[str, Sink] = {
     "leave_relay": Sink(NONE, why=_ROUTE, ids=("relay",)),
     "agent_card": Sink(NONE, why=_READ, ids=("agent",)),
     "list_agents": Sink(NONE, why=_READ),
-    "supported_games": Sink(NONE, why=_READ),
+    "supported_games": Sink(NONE, why=_READ, ids=("game",)),
     "list_rooms": Sink(NONE, why=_READ, ids=("room_type",)),
     "join_room": Sink(NONE, why=_IDS, ids=("room_id", "pay_network")),
     "get_room_messages": Sink(NONE, why=_READ, ids=("room_id", "before")),
