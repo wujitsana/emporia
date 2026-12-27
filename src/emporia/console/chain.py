@@ -23,7 +23,6 @@ import binascii
 import json
 import re
 import time
-import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Callable
@@ -31,6 +30,7 @@ from urllib.parse import unquote_to_bytes
 
 from emporia import erc8004, networks
 from emporia.erc8004_register import names_agent
+from emporia.names import clean_text
 from emporia.chain_read import ChainRevert, ChainUnknown, PinnedReader
 
 CACHE_SECONDS = 600
@@ -48,18 +48,6 @@ class Refused(Exception):
 
 
 # -- text ------------------------------------------------------------------------------------------
-def clean_text(value: Any, cap: int) -> str:
-    """A stranger's text as shown: a string only, NFKC-normalised, no control or format characters (no bidi tricks,
-    no zero-width), whitespace collapsed, cut at `cap` with an ellipsis."""
-    if not isinstance(value, str):
-        return ""
-    text = unicodedata.normalize("NFKC", value)
-    text = "".join(" " if c.isspace() else c for c in text if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn")
-                   or c.isspace())
-    text = re.sub(r" +", " ", text).strip()
-    return text if len(text) <= cap else text[: cap - 1].rstrip() + "…"
-
-
 def stranger_text(value: Any, cap: int) -> tuple[str, list[str]]:
     """(the cleaned text, its injection flags)."""
     from emporia.engine.guardrails import injection_flags

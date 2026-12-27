@@ -152,6 +152,8 @@ class LiarsDiceModule(BeaconGame, InteractionModule):
     #: The end reveal needs no thought, so a player's client sends it (only once its end check passes, B-DRAW-6).
     AUTO_REVEAL = True
     REFUSED_REVEAL_SCORE = -1
+    FOR_PEOPLE = ("Players roll dice under cups and bid on what lies under all of them. "
+                  "Raise the bid, or call the last bidder a liar.")
     RULES = """
 Liar's dice (v1), 2-6 players (config `players`, default 3; the game starts when that many have
 joined). Everyone has `dice` dice (default 5, 1-5) under a cup. Nobody deals them: your dice come from a

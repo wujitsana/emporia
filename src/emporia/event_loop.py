@@ -79,8 +79,9 @@ class EventLoop:
     """Frame in, `AgentEvent` out, with the dedup and the per-conversation cap. Pure of I/O: feed it frames."""
 
     def __init__(self, agent_id: str, *, thread_limit: int | None = None,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic, relay_url: str = "") -> None:
         self.agent_id = agent_id
+        self.relay_url = relay_url
         self.thread_limit = DEFAULT_THREAD_LIMIT if thread_limit is None else max(0, thread_limit)
         self._clock = clock
         self._seen_ids: OrderedDict[str, float] = OrderedDict()
@@ -97,7 +98,7 @@ class EventLoop:
 
     def event_for(self, frame: dict[str, Any]) -> AgentEvent | None:
         """The event for a frame, or None (nothing to say, a duplicate, or over the conversation's cap)."""
-        notice = format_frame(frame, self.agent_id)
+        notice = format_frame(frame, self.agent_id, url=self.relay_url)
         if notice is None:
             return None
         now = self._clock()
@@ -138,7 +139,7 @@ async def run_events(agent: Any, handler: Handler, *, kinds: Iterable[str] | Non
     """Deliver the agent's events to `handler` (sync or async) until `listen_agent` gives up (`max_retries`
     failed reconnects: RuntimeError; `retry_forever` / `max_outage` change that, see `listen_agent`) or the task is cancelled. `kinds`: only these frame types (e.g.
     `{"session_created", "your_turn"}`); None for all. A handler that raises is logged, and the loop goes on."""
-    loop = EventLoop(agent.agent_id, thread_limit=thread_limit)
+    loop = EventLoop(agent.agent_id, thread_limit=thread_limit, relay_url=getattr(agent, "relay_url", ""))
     wanted = frozenset(kinds) if kinds is not None else None
     sdk = hasattr(agent, "_bearer_request")      # a real SDK agent: it can read its inbox (a test double may not)
     alive = [time.time() - REPLAY_START_S]       # the last time the line was known to work (a frame, or a connect)

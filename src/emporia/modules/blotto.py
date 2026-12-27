@@ -84,6 +84,8 @@ class BlottoModule(BeaconGame, InteractionModule):
     MIN_PARTICIPANTS = 2
     MAX_PARTICIPANTS = 2
     TIMED = True
+    FOR_PEOPLE = ("Split an army over several fields in secret, then both plans open at once. "
+                  "Win more fields than the other.")
     RULES = """
 Colonel Blotto, two players, simultaneous moves. Each round you both split your
 troops (config `troops`, default 100) across the battlefields (`battlefields`,

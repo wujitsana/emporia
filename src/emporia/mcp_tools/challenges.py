@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from emporia import mcp_server as ms
 from emporia import challenges as C
-from emporia import compat, table_invites
+from emporia import addresses, compat, table_invites
 from emporia.game_kit import clock
 from emporia.game_kit.offered import short
 from emporia.module_sdk import PRICE_PURCHASE, load_bundled_modules
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware
 from emporia.mcp_surface import relay_body
+from emporia.relay_answer import page_url
 from emporia.mcp_tools.session_guards import _clean_reason, _record_reason
 from emporia.mcp_tools.sessions import _game_row
 from emporia.mcp_tools.turns import _load_game_module
@@ -102,6 +104,9 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     if out.get("success") and out.get("already"):        # the same challenge a moment ago: that one stands
         out["next"] = (f"that challenge stands ({out.get('session_id')}): get_session shows who has joined"
                        + ("; it is the seat you held a moment ago: for a second one, change the note" if held else ""))
+        if held and (link := _shareable(_seat(out.get("session_id")), out.get("session_id"))[0]):
+            out["public_url"] = link
+            out["next"] += f". Its link, for your person to give the one it is for: {link}"
         return out
     if out.get("success"):
         ch = (out.get("config") or {}).get("challenge") or {}
@@ -160,9 +165,35 @@ def _held_game_refusal(module_type: str) -> dict[str, Any] | None:
 def _held_next(made: dict[str, Any], ch: dict[str, Any]) -> str:
     """What the maker of a held seat does now: who gets the id, how it is taken, when it ends."""
     sid = made.get("session_id")
-    return (f"the seat is held until {ch.get('expires_at')} and the game is on no list: its id is the key, so give it "
-            f"only to the person it is for. Their agent takes the seat with join_session(session_id=\"{sid}\"); the "
-            "first to join has it, and the game is public from then on. leave_session takes the seat back")
+    link, local = _shareable(made, sid)
+    if link:
+        give = (f"give your person this link, to send to the person it is for: {link}. The link is the key until someone "
+                "sits down, so it goes to that person only")
+    else:
+        made.pop("public_url", None)      # an address that may not be passed on is not left in the answer either
+        give = "its id is the key, so give it only to the person it is for"
+        if local:
+            give = "this relay has no public address, so there is no link to send; " + give
+    return (f"the seat is held until {ch.get('expires_at')} and the game is on no list: {give}. Their agent takes the "
+            f"seat with join_session(session_id=\"{sid}\"); the first to join has it, and the game is public from then "
+            "on. leave_session takes the seat back")
+
+
+def _shareable(answer: Any, session_id: Any) -> tuple[str, bool]:
+    """(the seat's page as a person may send it to another, or ""; whether that is because the relay names only this
+    machine as its address)."""
+    link = page_url(answer, str(session_id), ms._base())
+    local = bool(link) and addresses.is_loopback_host(urlsplit(link).hostname or "")
+    return ("" if local else link), local
+
+
+def _seat(session_id: Any) -> Any:
+    """The relay's read of a seat made a moment ago (a repeated ask's answer holds ids only), or {}."""
+    try:
+        return ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=ms.AGENT_ID,
+                                  timeout=10).json()
+    except Exception:  # noqa: BLE001 — no link is said rather than one the relay did not give
+        return {}
 
 
 #: Games whose own rules read `practice` on every relay that runs them, so no `practice_note` is needed to know it.

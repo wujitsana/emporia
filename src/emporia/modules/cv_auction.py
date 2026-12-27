@@ -92,6 +92,8 @@ class CommonValueAuctionModule(BeaconGame, InteractionModule):
     #: A phase (B-DUE-1): the commit phase is due before the table's round + `k`, the bid reveal before + 2 x `k`.
     CLOCK_ROUNDS = due_rounds.PHASE
     DEADLINE_ACTIONS = ("commit", "reveal")
+    FOR_PEOPLE = ("Make one secret bid for a pot whose value nobody knows, with only a private hint. "
+                  "The highest bid takes it, and overpaying loses.")
     RULES = """
 Common-value auction (v1), 3-8 players (config `players`, default 3; it starts when that many have
 joined; `spread`, default 10, 1-50). One pot, worth the same to everybody: V. Nobody knows V. You are told

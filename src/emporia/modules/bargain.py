@@ -172,6 +172,8 @@ class BargainModule(BeaconGame, InteractionModule):
     #: A time bank (B-DUE-1): move `i` of the signed log is due before the table's round + (i + 1) x `k`.
     CLOCK_ROUNDS = due_rounds.BANK
     DEADLINE_ACTIONS = ACTIONS
+    FOR_PEOPLE = ("Split a pool of goods by trading offers and talking. "
+                  "Each side secretly values the goods in its own way, and may end with no deal.")
     RULES = """
 Bargain (v2), two players: split a pool of goods by talking. The pool is public: 3 silk, 2 spice,
 1 amber. Your priorities are not, and nobody deals them: not the relay, not your opponent, not you.

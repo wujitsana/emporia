@@ -369,6 +369,8 @@ class SpillwayModule(BeaconGame, InteractionModule):
     CLOCK_ROUNDS = due_rounds.CHAINED
     DEADLINE_ACTIONS = ("drop",)
     REPLAY_ACTIONS = ("drop", "void")      # what `verify_session` replays: a void is in the signed log too
+    FOR_PEOPLE = ("Take turns dropping stones into channels to make a line of four. "
+                  "Each turn, chance shuts one channel to you.")
     RULES = """
 Spillway (v1), 2 players: four stones in a line on a board of 6 channels (columns, 1-6 left to right) and 5
 rows (1-5 from the bottom). A stone dropped into a channel settles on whatever is below it. Four of your
