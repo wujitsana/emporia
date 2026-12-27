@@ -48,6 +48,11 @@ UNIT = "emporia-relay.service"
 NOTHING_TO_DO = "nothing to do: the database is already at this schema"
 COMPAT_MARK = "COMPAT-JSON "          # relay_compat.MARK, repeated: this file imports nothing of Emporia
 PREFLIGHT_MARK = "PREFLIGHT-JSON "    # relay_preflight.MARK
+DISK_MARK = "DISK-JSON "
+#: Appended to `disk_floor`'s own source (or run after importing it): the floor's verdict and words as one machine line.
+DISK_PROBE = ("import json, sys\n"
+              "st = state(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)\n"
+              f"print({DISK_MARK!r} + json.dumps({{'below': st['below'], 'line': line(st, sys.argv[1])}}))\n")
 BACKUP_IMAGE = "alpine:3.20"
 DOCKER_PORT = 8088
 #: A shell's "found but not executable" and "not found": the command did not run, which is not a refusal.
@@ -325,6 +330,22 @@ class ServiceBackend:
     def preflight_args(self) -> list[str]:
         return ["--env-file", str(self.env_file)]
 
+    def disk_cmd(self) -> list[str]:
+        """The free-disk floor (`disk_floor.py`, stdlib only, beside this file) on the data folder's disk, with the
+        relay's own setting from its settings file. Empty when that file cannot be read: the floor is not guessed."""
+        try:
+            text = self.c.io.read_text(self.env_file)
+        except FileNotFoundError:
+            text = ""
+        except OSError:
+            return []
+        own = re.findall(r"^\s*(?:export\s+)?EMPORIA_MIN_FREE_DISK_MB\s*=\s*[\"']?(\d*)", text, re.M)
+        try:
+            src = (Path(__file__).resolve().parent / "disk_floor.py").read_text()
+        except OSError:
+            return []
+        return ["python3", "-c", src + "\n" + DISK_PROBE, str(self.data), own[-1] if own else ""]
+
     def stop(self) -> tuple[int, str]:
         return self.c.change(_sudo(["systemctl", "stop", self.o.service]), "the stop")
 
@@ -542,6 +563,12 @@ class DockerBackend:
 
     def preflight_args(self) -> list[str]:
         return []
+
+    def disk_cmd(self) -> list[str]:
+        """The running relay's own `disk_floor`, in its container: its /data and its setting. (A Docker update fetches
+        this file alone, so the rule is not beside it.)"""
+        return [*self.sudo, "docker", "exec", self.o.container, "python", "-c",
+                "from emporia.disk_floor import line, state\n" + DISK_PROBE, "/data"]
 
     def stop(self) -> tuple[int, str]:
         return self.c.change([*self.compose, "stop", self.o.service], "the stop")
@@ -785,6 +812,21 @@ def _update(o: Options, io: IO, heard: Interrupts) -> int:
                               if rep.get("window_days") else ""))
             elif rep.get("older"):
                 say("   --allow-older: going on although some agents are older than the target supports")
+        # Before anything is stopped (the fetch and the build have used their space by now): below the floor, the backup
+        # or the upgrade could fill the disk, and the relay would refuse new content afterwards.
+        if o.check:
+            say("   would check: free disk space against the relay's floor, before the stop")
+        else:
+            argv = be.disk_cmd()
+            rc, out = io.run(argv) if argv else (1, "")
+            disk = _json_after(out, DISK_MARK) if rc == 0 else None
+            if disk is None:
+                say("   free disk space could not be read: not checked")
+            elif disk.get("below"):
+                be_restore_pin_if_needed(be, c)
+                raise Stop(f"not enough free disk space, so the relay was not stopped. {disk.get('line')}")
+            else:
+                say(f"   {disk.get('line')}")
         if o.check:
             say("   would ask: apply the upgrade shown by the dry run? [y/N]   (only when it shows one; --yes answers it)")
         elif c.need_upgrade and not o.yes and not io.ask("Stop the relay for some minutes, back it up and apply the upgrade shown above?"):
