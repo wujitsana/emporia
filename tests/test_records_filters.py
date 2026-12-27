@@ -98,8 +98,8 @@ def test_practice_reads_the_practice_tables_and_an_older_relay_says_it_cannot(cl
     out = mcp_server.records(kind="practice", limit=3)
     assert out.get("success") is not False and out["practice"] is True and out["view"] == "practice"
     assert out["filters"] == {"limit": 3} and isinstance(out["results"], list)
-    refused = mcp_server.records(kind="practice", session_id="sess_x")
-    assert refused["success"] is False and "does not read session_id" in refused["error"]
+    refused = mcp_server.records(kind="practice", since="2026-01-01")
+    assert refused["success"] is False and "does not read since" in refused["error"]
 
     def old_relay(method, url, **kw):          # a 2.1.2 relay ignores `practice` and lists its ordinary results
         return type("R", (), {"status_code": 200, "text": "", "json": lambda self: {"results": [{"session_id": "x"}]}})()

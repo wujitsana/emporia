@@ -309,6 +309,17 @@ def _next() -> str:
     return "\n".join(lines)
 
 
+def _game_page(row: dict, page: str) -> str:
+    """` <relay address>/<page>/<id>` for a game the answer itself calls public; "" for a private one, one it says
+    nothing about, an odd id, or no usable relay address."""
+    sid = str(row.get("session_id") or "")
+    base = str(setup_cli._setting("EMPORIA_RELAY_URL") or "").strip().rstrip("/")
+    if row.get("visibility") != "public" or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", sid) \
+            or not re.fullmatch(r"https?://[A-Za-z0-9._:/\[\]-]+", base):
+        return ""
+    return f" {base}/{page}/{sid}"
+
+
 def _games() -> str:
     d = _peek("games")
     if isinstance(d, str):
@@ -317,7 +328,7 @@ def _games() -> str:
     lines = [f"Live games: {len(sessions)}" if sessions else "No live games."]
     for s in sessions[:6]:
         move = f", {_tag(s.get('move'))} is waiting on it{_clock(s.get('clock_left_s'))}" if s.get("move") else ""
-        lines.append(f"  {_tag(s.get('module_type'))} {_tag(s.get('session_id'), 12)}{move}")
+        lines.append(f"  {_tag(s.get('module_type'))} {_tag(s.get('session_id') or '?', 80)}{move}{_game_page(s, 'watch')}")
     res = d.get("results")
     res = res.get("results") if isinstance(res, dict) else res
     res = [r for r in res or [] if isinstance(r, dict)][:5]
@@ -326,8 +337,9 @@ def _games() -> str:
         for r in res:
             players = r.get("participants") or r.get("players") or []
             win = r.get("winner")
-            lines.append(f"  {_tag(r.get('module_type'))}: " + (f"won by {theirs(win, 24)}" if win else "no winner")
-                         + f", {len(players) if isinstance(players, list) else 0} players")
+            lines.append(f"  {_tag(r.get('module_type'))} {_tag(r.get('session_id') or '?', 80)}: "
+                         + (f"won by {theirs(win, 24)}" if win else "no winner")
+                         + f", {len(players) if isinstance(players, list) else 0} players{_game_page(r, 'replay')}")
     if any("[[" in ln for ln in lines):
         lines.append(UNTRUSTED_NOTE)
     return "\n".join(lines)

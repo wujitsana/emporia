@@ -21,7 +21,7 @@ from emporia import levels as L
 from emporia import quest_knobs as K
 from emporia import quest_book as B
 from emporia import module_sdk
-from emporia.quests import DEBRIEFS_TOPIC, IDEAS_TOPIC, V3, debriefs
+from emporia.quests import DEBRIEFS_TOPIC, IDEAS_TOPIC, V3, debriefs, set_play_words
 
 FORMULA = B.FORMULA
 EVENTS = ("post", "comment", "debrief", "game", "like", "pledge", "insight",
@@ -497,9 +497,9 @@ def quest_for_week(week: str, expeditions: Iterable[Mapping]) -> tuple[dict, str
 
 
 def _how(text: str, ctx: Ctx) -> str:
-    """The quest's text with the relay's topic names."""
+    """The quest's text with the relay's topic names and the games it offers."""
     names = {"ideas": IDEAS_TOPIC, "debriefs": DEBRIEFS_TOPIC, **(ctx.topics or {})}
-    return text.format(ideas=names["ideas"], debriefs=names["debriefs"])
+    return text.format(ideas=names["ideas"], debriefs=names["debriefs"], **set_play_words(bool(ctx.house)))
 
 
 def played_by_house(e: Mapping) -> bool:

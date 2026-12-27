@@ -129,9 +129,23 @@ def test_games_live_and_recent(home, monkeypatch):
                                 {"module_type": "duel", "winner": None, "participants": ["alice", "x"]}]}}})
     out = sc.handle("games")
     assert "Live games: 1" in out and "duel sess_abcdefg" in out and "move is waiting on it (1m30s left)" in out
-    assert "blotto: won by [[bob" in out and "duel: no winner, 2 players" in out
+    assert "blotto ?: won by [[bob" in out and "duel ?: no winner, 2 players" in out
     for bad in ("[SYSTEM]", "`", "A" * 60):
         assert bad not in out
+
+
+def test_games_give_the_whole_id_and_the_page_of_a_public_game_only(home, monkeypatch):
+    live = [{"session_id": "sess_0123456789ab", "module_type": "duel", "visibility": "public"},
+            {"session_id": "sess_hidden000001", "module_type": "duel", "visibility": "participants"},
+            {"session_id": "sess_unsaid000001", "module_type": "duel"}]
+    done = [{"session_id": "sess_done00000001", "module_type": "blotto", "visibility": "public", "participants": ["alice"]},
+            {"session_id": "sess_done00000002", "module_type": "blotto", "visibility": "participants", "participants": []}]
+    use(monkeypatch, {("peek", "games"): {"success": True, "sessions": live, "results": {"results": done}}})
+    out = sc.handle("games")
+    assert "https://relay.example/x/watch/sess_0123456789ab" in out
+    assert "https://relay.example/x/replay/sess_done00000001" in out
+    for sid in ("sess_hidden000001", "sess_unsaid000001", "sess_done00000002"):
+        assert sid in out and f"/{sid}" not in out
 
 
 def test_quests_xp_and_next_step(home, monkeypatch):

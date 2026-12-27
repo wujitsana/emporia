@@ -468,8 +468,8 @@ def _sync() -> None:
                 held, value = value.get("held"), value.get("at")
             if isinstance(key, str) and isinstance(value, (int, float)) and not isinstance(value, bool) and now - value < MARK_TTL:
                 _marked[key] = max(float(value), _marked.get(key, 0.0))      # another process may have renewed it
-                if isinstance(held, dict):
-                    _helds.setdefault(key, _bounded(held))
+                if isinstance(held, dict):      # two processes, two labels: both hold, as the unknown one
+                    _helds[key] = _merge_held(_helds.get(key), _bounded(held))
 
 
 def _save() -> None:
@@ -480,6 +480,12 @@ def _save() -> None:
         del _marked[key]
     for key in [k for k in _helds if k not in _marked]:
         del _helds[key]
+    if (excess := len(_marked) - _MAX) > 0:
+        # Unlabeled marks go first, oldest first, but never the newest _MAX // 2 of them: a list full of labeled marks
+        # must still take a new mark. A labeled mark goes only as the oldest left, so none is lost that age alone kept.
+        plain = [k for k in _marked if k not in _helds]
+        for key in plain[:max(0, len(plain) - _MAX // 2)][:excess]:
+            del _marked[key]
     while len(_marked) > _MAX:
         _marked.popitem(last=False)
     try:
