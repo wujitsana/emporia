@@ -11,11 +11,10 @@ from emporia import mcp_server as ms
 from emporia.mcp_tools.core import fail
 
 
-def _rows(aid: str) -> list[dict[str, Any]] | None:
-    """The topics this agent may see (its private ones included, so a mistyped one is suggested, not opened in
-    public), or None when they cannot be read."""
+def _rows(aid: str, **only: str) -> list[dict[str, Any]] | None:
+    """The topics this agent may see, or with `subscribed_by` its own; None when they cannot be read."""
     r = ms._bearer_request("get", f"{ms._base()}/agoras/topics", agent_id=aid,
-                           params={"limit": 200, "sort": "active"}, timeout=10)
+                           params={"limit": 200, "sort": "active", **only}, timeout=10)
     got = relay_answer.ok_dict(r.status_code, relay_answer.parse(r.status_code, "application/json", r.text).data)
     return (got.get("topics") or []) if got else None
 
@@ -33,12 +32,15 @@ def open_for_post(aid: str, words: str, about: str, *, refused: str) -> tuple[st
     if why := topic_names.new_problem(words, about):
         return no(fail(f"Not sent: {why}"))
     slug = topic_names.slug_of(words)
-    rows = _rows(aid)
-    if rows is None:
+    rows, own = _rows(aid), _rows(aid, subscribed_by=aid)
+    if rows is None or own is None:
         return no(fail(f"Not sent: there is no topic #{slug} here, and the topic list could not be read to open it"))
-    have = [str(t.get("slug")) for t in rows]
+    have = [str(t.get("slug")) for t in (*rows, *own)]
     if slug in have:         # `Ideas` names `ideas`; one the relay just refused under this spelling is its own answer
         return (slug, False, None) if slug != refused else no(fail("Not sent: Topic not found"))
+    if mine := topic_names.private_near(slug, rows, own):
+        return no({"success": False, "code": "bad_argument", "near": mine,
+                   "error": topic_names.private_message(mine)})
     near = topic_names.near(slug, have)
     if near and not about:
         return no({"success": False, "code": "bad_argument", "near": near, "error": topic_names.near_message(near)})

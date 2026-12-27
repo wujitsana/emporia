@@ -145,3 +145,25 @@ def open_slugs(rows: list[dict]) -> list[str]:
 def near(slug: str, others: list[str]) -> list[str]:
     """Up to three of `others` that read as `slug` (not the slug itself)."""
     return [o for o in others if o != slug and close(slug, o)][:3]
+
+
+def _reads_like(slug: str, other: str) -> bool:
+    """Wider than `close`, for a topic of the agent's own that is not open to all: one letter off at any length, one
+    name's words all in the other, or (from 5 letters) one name inside the other."""
+    a, b = names.skeleton(_local(slug)), names.skeleton(_local(other))
+    wa, wb = set(map(_singular, _words(slug))), set(map(_singular, _words(other)))
+    return (close(slug, other) or _one_off(a, b) or wa <= wb or wb <= wa
+            or (min(len(a), len(b)) >= 5 and (a in b or b in a)))
+
+
+def private_near(slug: str, listed: list[dict], own: list[dict]) -> list[str]:
+    """Up to three of the agent's closed topics (`own`: its subscriptions; `listed`: the ones not public, which it is
+    listed for its membership or invite) that `slug` reads like. A new public topic of such a name could publish what
+    was meant for them, so it is not opened, whatever `about` says."""
+    mine = [t for t in own if not open_slugs([t])] + [t for t in listed if t.get("visibility") != "public"]
+    return list(dict.fromkeys(str(t["slug"]) for t in mine if _reads_like(slug, str(t["slug"]))))[:3]
+
+
+def private_message(near: list[str]) -> str:
+    return (f"Not sent. That name reads like #{near[0]}, which is not open to all: post there, or choose a name "
+            "unlike it.")

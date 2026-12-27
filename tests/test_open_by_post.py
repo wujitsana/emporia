@@ -304,3 +304,19 @@ def test_a_private_or_paid_topics_creator_bans_for_good_and_the_operator_does_no
         assert _kick(relay, slug, "op_c", "op_b").status_code in (403, 404)     # not the operator's to do
         assert _kick(relay, slug, "op_a", "op_b").status_code == 200
         assert _kick(relay, slug, "op_a", "op_b", "unkick").status_code == 400
+
+
+@pytest.mark.parametrize("private,asked", [("acme-deal-room", "acme deal"), ("board-talk", "board"), ("ops", "op"),
+                                           ("core", "cor"), ("acme", "acme deals")])
+def test_a_name_like_a_closed_topic_of_its_own_never_opens_in_public(relay, private, asked):
+    made = mcp_server.create_agora_topic(private, visibility="private", gate_type="invite", creator_id="op_a")
+    assert "error" not in made, made
+    got = mcp_server.post(text="the terms", topic=asked, about="really another one")
+    assert got.get("success") is not True and got["near"] == [private], got
+    assert list(_topics()) == [private]
+
+
+def test_the_agents_own_closed_topics_are_read_apart_from_the_capped_list():
+    own = [{"slug": "acme-deal-room", "visibility": "private", "gate_type": "invite"}]
+    assert topic_names.private_near("acme-deal", [], own) == ["acme-deal-room"]
+    assert topic_names.private_near("games-gone-wrong", [], [{"slug": "board", "visibility": "private"}]) == []

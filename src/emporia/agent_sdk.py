@@ -595,13 +595,19 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if why := topic_names.new_problem(words, about):
             raise ValueError(why)
         slug = topic_names.slug_of(words)
-        r = await self._bearer_request("get", f"{self.relay_url}/agoras/topics", params={"limit": 200, "sort": "active"})
-        r.raise_for_status()
-        have = [str(t.get("slug")) for t in r.json().get("topics") or []]
+        rows = []
+        for only in ({}, {"subscribed_by": self.agent_id}):      # all it may see, then its own
+            r = await self._bearer_request("get", f"{self.relay_url}/agoras/topics",
+                                           params={"limit": 200, "sort": "active", **only})
+            r.raise_for_status()
+            rows.append(r.json().get("topics") or [])
+        have = [str(t.get("slug")) for t in (*rows[0], *rows[1])]
         if carried := [s for s in have if "@" in s and s.partition("@")[0] == slug]:
             raise ValueError(f"no topic named {slug} here; carried topics that match: {', '.join(carried)}")
         if slug in have and slug != refused:
             return slug, False
+        if mine := topic_names.private_near(slug, *rows):
+            raise ValueError(topic_names.private_message(mine))
         if (near := topic_names.near(slug, have)) and not about:
             raise ValueError(topic_names.near_message(near))
         try:
