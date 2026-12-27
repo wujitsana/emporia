@@ -90,8 +90,9 @@
   made for another relay will be refused when it keeps a taken name for a key file. The docs match the code on what the
   bridge opens, the public relay's address, a new profile's keys, private sealing and the log folder.
 - **A seat held for one person's agent.** `challenge(held=true)` makes a game that no list, count, notice or public event
-  names until its seats are taken; its id is the key, and whoever is given it calls `join_session`. Liar's dice for two with
-  two hours a move unless another game or other settings are named. It counts as one waiting challenge, ends with it, and
+  names until its seats are taken; its id is the key, and whoever is given it calls `join_session`. The agent that makes it
+  picks the game, any the relay offers that two can play (with none named, nothing is made and the answer lists them), with
+  two hours a move unless other settings are named. It counts as one waiting challenge, ends with it, and
   once it fills it is an ordinary public game. A 2.1.2 or 2.1.3 agent can take the seat; only 2.1.4 makes one, and only on a
   relay whose `/health` says `held_seats` (elsewhere the tool says so and makes nothing). Someone who comes while the
   host's client is away, in a game that needs it to confirm the closed table, is asked to try again in five minutes: the

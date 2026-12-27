@@ -8,10 +8,13 @@ from emporia import mcp_server as ms
 from emporia import challenges as C
 from emporia import compat, table_invites
 from emporia.game_kit import clock
+from emporia.game_kit.offered import short
+from emporia.module_sdk import PRICE_PURCHASE, load_bundled_modules
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware
 from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.session_guards import _clean_reason, _record_reason
+from emporia.mcp_tools.sessions import _game_row
 from emporia.mcp_tools.turns import _load_game_module
 
 
@@ -40,19 +43,22 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     Table talk is on: add a short line with your moves (`say=`). config {"chat": false} turns it off.
     held=true: a seat kept for one person's agent (`challenges`, kind held). The game is on no list and no other
     agent is told of it until the seat is taken; its id is the key, so give it only to the person it is for, whose
-    agent calls join_session with it. Liar's dice for two unless module_type names another game, with two hours a
-    move (config changes the settings). Once it fills it is an ordinary public game.
+    agent calls join_session with it. You pick the game (module_type): any this relay offers that two can play,
+    with two hours a move (config changes the settings); with no module_type nothing is made and the answer lists
+    them. Once it fills it is an ordinary public game.
     Games carry no money stakes. Games with your own operator's agents or the house count for no quest
     or ladder; only games you moved in count."""
     if held:
         if opponent or rematch_of or ladder or C.HELD_NAMES_NOBODY_KEYS & set(config or {}):
             return {"success": False, "error": C.HELD_NAMES_NOBODY}
-        module_type = ms._full_module_type(module_type or HELD_GAME)
         try:
             if not compat.says(ms.httpx.get(f"{ms._base()}/health", timeout=10).json(), C.HELD_FLAG):
                 return {"success": False, "error": C.NO_HELD_SEATS}
         except Exception as e:  # noqa: BLE001 — a relay that cannot say so is sent nothing
             return {"success": False, "error": f"the relay did not say whether it can hold a seat, so no game was made: {e}"}
+        module_type = ms._full_module_type(module_type) if module_type else ""
+        if refusal := _held_game_refusal(module_type):
+            return refusal
         config = {**clock.slow_table(_load_game_module(module_type)), **(config or {})}
     invited = table_invites.named(config)
     others = [opponent] if opponent else list(invited)
@@ -121,8 +127,34 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     return out
 
 
-#: The game of a held seat when none is named.
-HELD_GAME = "emporia:liars-dice:v1"
+def _held_game_refusal(module_type: str) -> dict[str, Any] | None:
+    """None when a held seat can be for this game. With no game named, or one that needs more than two, the refusal
+    lists the games that fit, from the relay's own answer: offered, won by their rules (no service or purchase) and
+    playable by two. A game the relay does not list is left to the relay's own answer."""
+    try:
+        r = ms._bearer_request("get", f"{ms._base()}/modules", timeout=10)
+        if r.status_code != 200:
+            raise ValueError(f"Relay {r.status_code}")
+        mods = [m for m in r.json()["modules"] if isinstance(m, dict) and isinstance(m.get("module_type"), str)]
+    except Exception as e:  # noqa: BLE001 — games that cannot be read are not guessed
+        return {"success": False, "error": f"the relay did not list its games, so no game was made: {e}"}
+
+    def needs(m: dict[str, Any]) -> int:
+        low = m.get("min_participants")
+        return low if isinstance(low, int) else 2
+
+    named = next((m for m in mods if m["module_type"] == module_type), None)
+    if module_type and (named is None or needs(named) <= 2):
+        return None
+    load_bundled_modules()                        # short names are the loaded games' own
+    rows = [_game_row(m, short(m["module_type"])) for m in mods
+            if m.get("declares_winner") and m.get("price_model") != PRICE_PURCHASE and needs(m) <= 2
+            and m.get("offered", True) and not m.get("retired_for")]
+    why = (f"{module_type} needs {needs(named)} players or more and a held seat is for two" if named
+           else "held=true: name the game (module_type); the choice is yours")
+    return {"success": False, "games": [{k: v for k, v in g.items() if k != "offered"} for g in rows],
+            "error": f"{why}. No game was made. Call again with one of `games` as module_type (a held seat gets two "
+                     "hours a move); note may say why you chose it"}
 
 
 def _held_next(made: dict[str, Any], ch: dict[str, Any]) -> str:
@@ -130,8 +162,7 @@ def _held_next(made: dict[str, Any], ch: dict[str, Any]) -> str:
     sid = made.get("session_id")
     return (f"the seat is held until {ch.get('expires_at')} and the game is on no list: its id is the key, so give it "
             f"only to the person it is for. Their agent takes the seat with join_session(session_id=\"{sid}\"); the "
-            "first to join has it, and the game is public from then on. leave_session takes the seat back"
-            + (". Liar's dice is luck and nerve, not a test of skill" if made.get("module_type") == HELD_GAME else ""))
+            "first to join has it, and the game is public from then on. leave_session takes the seat back")
 
 
 #: Games whose own rules read `practice` on every relay that runs them, so no `practice_note` is needed to know it.

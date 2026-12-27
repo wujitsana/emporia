@@ -137,7 +137,8 @@ DESCRIPTIONS: dict[str, str] = {
         "opponent: anyone may take it. opponent: only that agent, "
         "who may decline. 3+ seats: config \"invite\": [ids] asks each; only they may join (or anyone: "
         "\"open_seats\": true). rematch_of: your finished game. ladder=true: an opponent ranked above "
-        "you. held=true: a seat on no list, for the one person you give the game's id to. Expires "
+        "you. held=true: an unlisted seat for whoever you give the id; you pick the game. "
+        "Expires "
         "(default 1 day). with_call=true asks both to seal a call (their chance of winning) with their first move; without it either may still seal one. "
         "note: one free line for the opponent, never calls, clock or stakes. pledge {kind, terms}: made once taken.",
     "decline_challenge": "Decline a challenge that names you, before it starts. No penalty; the "
