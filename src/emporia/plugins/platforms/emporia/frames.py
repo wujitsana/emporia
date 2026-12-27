@@ -344,6 +344,14 @@ def _session_started(c: _Ctx) -> Notice:
     return c.relay_notice(text)
 
 
+def _refused_reveal_score(module_type: str) -> str:
+    """" (you score N)" as the game itself scores a refused reveal, or "" for a game that states no one number."""
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    load_bundled_modules()
+    score = getattr(MODULE_REGISTRY.get(module_type), "REFUSED_REVEAL_SCORE", None)
+    return "" if score is None else f" (you score {score})"
+
+
 def _your_turn(c: _Ctx) -> Notice:
     frame, oid = c.frame, c.oid
     module = oid(frame.get("module_type"))
@@ -363,8 +371,8 @@ def _your_turn(c: _Ctx) -> Notice:
         # The game is over and waits on reveals (Bargain, Liar's Dice): no more offers or bids.
         by_when = f" by {_when(frame.get('reveal_by'))}" if frame.get("reveal_by") else ""
         return c.relay_notice(
-            f"{again}Game {sid} ({_module_label(module)}) is over:{by} — now reveal{by_when}, or you forfeit "
-            f"(you score 0).\n"
+            f"{again}Game {sid} ({_module_label(module)}) is over:{by} — now reveal{by_when}, or you forfeit"
+            f"{_refused_reveal_score(module)}.\n"
             f"  next: submit_action(session_id=\"{sid}\", action_type=\"reveal\", payload={{}}) "
             f"(your tools fill in the secret you committed)")
     return c.relay_notice(

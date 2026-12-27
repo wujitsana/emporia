@@ -128,6 +128,9 @@ class BeaconGame:
     CLOCK_ROUNDS: str = ""
     #: The actions a deadline binds (a move or a sealed bid, never a secret's reveal after the play).
     DEADLINE_ACTIONS: tuple[str, ...] = ()
+    #: What a seat that refuses its end reveal scores, for the notice that asks for it; None: the game states no one
+    #: number there.
+    REFUSED_REVEAL_SCORE: int | None = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -142,6 +145,11 @@ class BeaconGame:
         order (each with its seat's name as `sender`); `seats` are the signed seats in order. A game whose reveal
         opens after a signed end says what that end is; the default asks nothing (the game has no secret phase)."""
         return ""
+
+    def reveal_due(self, data: dict[str, Any]) -> bool:
+        """Whether a player's secret is owed now. The deadline sweep asks it of every `AUTO_REVEAL` game. Default:
+        once the play has ended; a game that also holds a clock's end open for the reveals says so (Spillway v2)."""
+        return bool(data.get("ended"))
 
     def witness_named(self, data: dict[str, Any], chain: list[dict[str, Any]]) -> dict[int, int]:
         """`{entry index: the drand round the act names}` for the acts of the signed log `chain` that name a round
