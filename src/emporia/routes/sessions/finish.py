@@ -149,20 +149,10 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
         marked = SessionState(data=marked.data, current_agent=marked.current_agent, step_number=marked.step_number,
                               metadata=leavers.with_side_act(marked.metadata, leavers.side_entry(
                                   kind, act, signature, session_audit.head_of(session_id), int(time.time()))))
-    over, outcome, result = False, {}, "out"
-    if plays_on:
-        try:     # the rules may end the game at once without this seat (its pick was the only one owed)
-            over, outcome = module.is_terminal(await _with_beacon(module, session_id, marked))
-            if over and due_rounds.keeps_to_rounds(module, marked.metadata) \
-                    and module.end_on_deadline(rand_game.ruled(marked.data, marked.metadata), outcome):
-                over, outcome = False, {}    # a move deadline's end of a table held to due rounds is the sweep's: it stamps its due round (B-DUE-2)
-        except Exception:  # noqa: BLE001 - the table goes on; the sweep looks at it as it does any table
-            relay_state.logger.exception("leave_running_end_unreadable", extra={"session_id": session_id})
-    else:
-        over, outcome, result = True, leavers.forfeit_outcome(s["participants"], state.metadata, leaver), "forfeit"
     from emporia.routes.sessions.owed import act_line, append_line, note_owed   # here: loaded first, routes reorder
-    # the seat's signed leave in the hash chain, noted with the mark (`owed`); None for a game that keeps it beside
-    line = None if leavers.replayed_by_previous(module) else act_line(kind, act, signature)
+    # noted with the mark (`owed`), so a relay that stops still writes the line and does what follows it. `beside`: a
+    # game that keeps the leave beside the chain writes no line
+    line, beside = act_line(kind, act, signature), leavers.replayed_by_previous(module)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:     # the mark, only if no move landed since the load (the move lock is held)
         cur = conn.execute("UPDATE sessions SET state_json = ?, updated_at = ? WHERE session_id = ? "
                            "AND status = 'active' AND step_number = ?",
@@ -170,18 +160,51 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
                             datetime.now(UTC).isoformat(), session_id, step))
         if cur.rowcount != 1:
             return None
-        if line:
-            note_owed(conn, session_id, line)
+        note_owed(conn, session_id, line, beside=beside)
     # the seat's own signed leave joins the game's public log, in the hash chain after every entry before it: what a
     # `verify` reads to know the relay did not put the seat out on its own say (`leavers.check_leaves`)
-    if line:
+    if not beside:
         append_line(session_id, line)
+    return await _after_leave(session_id, leaver)
+
+
+async def _after_leave(session_id: str, leaver: str) -> dict[str, Any] | None:
+    """What follows a seat's stored leave, read from the stored state alone: the table's end, or the notices of a table
+    that goes on. `finish_owed` calls it again for a leave the relay did not finish, so a game already over is neither
+    ended nor announced twice. Answers as `_leave_running`; None when another end took the table first."""
+    s = rs.load_session(session_id)
+    if not s or s["status"] not in ("active", "completed"):
+        return None
+    module = get_interaction_module(s["module_type"])
+    state = SessionState.from_dict(s["state"])
+    if leaver not in leavers.left_of(state.metadata):
+        return None
+    if s["status"] == "completed":      # the end was stored; the relay may have stopped before it was told
+        from emporia.routes.sessions.owed import _told_the_end
+        if not _told_the_end(s):
+            await _finish_session(session_id, s, module,
+                                  state.metadata.get("clock_end") or module.is_terminal(state)[1])
+        return None
+    in_play = leavers.active(s["participants"], state.metadata)     # the seats left without the leaver
+    plays_on = len(in_play) >= 2 and module.PLAYS_ON_WITHOUT_A_SEAT
+    step = int(s["step_number"])
+    over, outcome, result = False, {}, "out"
+    if plays_on:
+        try:     # the rules may end the game at once without this seat (its pick was the only one owed)
+            over, outcome = module.is_terminal(await _with_beacon(module, session_id, state))
+            if over and due_rounds.keeps_to_rounds(module, state.metadata) \
+                    and module.end_on_deadline(rand_game.ruled(state.data, state.metadata), outcome):
+                over, outcome = False, {}    # a move deadline's end of a table held to due rounds is the sweep's: it stamps its due round (B-DUE-2)
+        except Exception:  # noqa: BLE001 - the table goes on; the sweep looks at it as it does any table
+            relay_state.logger.exception("leave_running_end_unreadable", extra={"session_id": session_id})
+    else:
+        over, outcome, result = True, leavers.forfeit_outcome(s["participants"], state.metadata, leaver), "forfeit"
     event = {"type": "participant_left", "session_id": session_id, "agent_id": leaver, "running": True,
              "table": "ended" if over else "goes_on", "result": result}
     if over:
         if result == "forfeit" or module.USES_RAND:       # one end, in one write with "completed", as the clock's (R-K1)
-            end_state = marked if result == "forfeit" else await _with_beacon(module, session_id, marked)
-            if _store_clock_end(session_id, end_state, outcome, loaded=(marked.metadata or {}), claim=True) is None:
+            end_state = state if result == "forfeit" else await _with_beacon(module, session_id, state)
+            if _store_clock_end(session_id, end_state, outcome, loaded=(state.metadata or {}), claim=True) is None:
                 return None          # the sweep or a move ended it first: the mark stays in the record
         elif not rs.claim_session_status(session_id, "active", "completed"):
             return None
@@ -202,7 +225,7 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
         _remind_later(session_id, waiting, step, data)
         _watch_table(session_id, module)
     return {"table": "ended" if over else "goes_on", "result": result, "session_id": session_id,
-            "seats_in_play": len(in_play) - 1, **({"outcome": outcome} if over else {})}
+            "seats_in_play": len(in_play), **({"outcome": outcome} if over else {})}
 
 
 def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, Any],

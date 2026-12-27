@@ -5,7 +5,8 @@ The acts are a move and the signed table acts that change the record without one
 confirmation, a round proof). The line is noted in the act's own transaction, as a row of `relay_secrets` (the relay's
 own name and value table, never published), and the row is dropped once the line and the notices are done. A relay
 killed or a disk that refuses the append leaves the row; it is finished before the table's next signed act (a replay
-included), at start-up and by the session sweep. A table act's notices are not repeated.
+included), at start-up and by the session sweep. A leave also owes what follows its line, the table's end or its
+notices (`finish._after_leave`); the other table acts owe no notice.
 """
 
 from __future__ import annotations
@@ -29,14 +30,16 @@ _MOVE = _ACT | {"step_number", "rationale", "say", "stable_id", "model_commit", 
 LOG_WAIT = "The relay could not write this table's log just now: try again shortly."
 
 
-def note_owed(conn: Any, session_id: str, line: dict[str, Any], *, post_say: bool = False) -> None:
+def note_owed(conn: Any, session_id: str, line: dict[str, Any], *, post_say: bool = False,
+              beside: bool = False) -> None:
     """In the act's transaction. `line` is what `log_public_receipt` takes after the session's id; it gets its time
-    here, so the line written now and one written later are the same."""
+    here, so the line written now and one written later are the same. `beside`: a leave kept beside the chain, whose
+    line is never appended: the row only owes what follows it."""
     line.setdefault("timestamp", int(time.time()))
     # one row at most waits per table: every act under the table's lock finishes it first
     name = f"{line['step_number']:08d}" if "step_number" in line else "act"
     conn.execute("INSERT OR REPLACE INTO relay_secrets (name, value) VALUES (?, ?)",
-                 (f"{PREFIX}{session_id}:{name}", json.dumps({"line": line, "post_say": post_say})))
+                 (f"{PREFIX}{session_id}:{name}", json.dumps({"line": line, "post_say": post_say, "beside": beside})))
 
 
 def act_line(kind: str, payload: dict[str, Any], signature: str) -> dict[str, Any]:
@@ -64,7 +67,8 @@ def _read(value: str) -> dict[str, Any] | None:
         owed = json.loads(value)
         line = owed["line"]
         ok = set(line) in (_ACT, _MOVE) and isinstance(line.get("step_number", 0), int) \
-            and isinstance(line["sender"], str) and isinstance(owed["post_say"], bool)
+            and isinstance(line["sender"], str) and isinstance(line["payload"], dict) \
+            and isinstance(owed["post_say"], bool) and isinstance(owed["beside"], bool)
     except (ValueError, KeyError, TypeError):
         return None
     return owed if ok else None
@@ -100,7 +104,7 @@ def paid_up(session_id: str) -> None:
 
 def owes_line(session_id: str) -> bool:
     """Whether a stored act of this table is not in the public log yet: no clock ends the table meanwhile."""
-    return any(not _logged(session_id, o["line"]) for _, o in owed_rows(session_id))
+    return any(not o["beside"] and not _logged(session_id, o["line"]) for _, o in owed_rows(session_id))
 
 
 async def finish_owed(session_id: str) -> None:
@@ -112,7 +116,7 @@ async def finish_owed(session_id: str) -> None:
     async with rs.inbox_batch():
         for _, owed in rows:
             line = owed["line"]
-            block = _logged(session_id, line) or append_line(session_id, line)
+            block = "" if owed["beside"] else _logged(session_id, line) or append_line(session_id, line)
             try:
                 if "step_number" in line:
                     _give_time_back(session_id, line["step_number"] + 1)
@@ -121,6 +125,8 @@ async def finish_owed(session_id: str) -> None:
                     _give_time_back(session_id, s["step_number"])
             except Exception:  # noqa: BLE001 - the line is in the log; a notice never holds the table up
                 relay_state.logger.exception("owed_notices_failed", extra={"session_id": session_id})
+            if "step_number" not in line and line["action"] in (leavers.LEAVE, leavers.UNSIGNED_LEAVE):
+                await _after_leave(session_id, line["payload"].get("agent_id"))     # a failure keeps the row
     paid_up(session_id)
 
 
@@ -212,6 +218,6 @@ async def finish_all_owed() -> None:
 from emporia.routes.sessions.action import _mover, _one_move_at_a_time, action_receipt
 from emporia.routes.sessions.chat import _store_chat
 from emporia.routes.sessions.clocks import _watch_table
-from emporia.routes.sessions.finish import _finish_session
+from emporia.routes.sessions.finish import _after_leave, _finish_session
 from emporia.routes.sessions.reminders import _remind_later, _waiting_at
 from emporia.routes.sessions.sweeps import hold_for_restart, stored_now

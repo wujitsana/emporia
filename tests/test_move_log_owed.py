@@ -7,12 +7,15 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from emporia import move_attempt, relay_state, session_audit, session_rows, signing, turn_witness
+from emporia import calls, move_attempt, relay_state, session_audit, session_rows, signing, turn_witness
 from emporia import relay_server as rs
-from emporia.routes.sessions import action, owed, rand_commits, sweeps
+from emporia.game_kit import leavers
+from emporia.routes.sessions import action, finish, owed, rand_commits, sweeps
 from tests import beacon_chain as BC
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
-from tests.emporia_helpers import edit_session_data
+from tests.emporia_helpers import _signed_action_body, edit_session_data
+from tests.test_games_griefing import THIRDS, _hdr
+from tests.test_leave_running_table import NONCE, _quit, _table
 from tests.test_beacon_relay_waits import _hand, _held_dice
 from tests.test_move_attempt import _body, _game, _move
 from tests.test_rand_confirm import DICE, _open
@@ -220,3 +223,71 @@ def test_two_unsigned_leaves_are_two_lines_written_before_the_next_move(client):
     assert _move(client, sid, body).status_code == 200
     log = [e for e in session_audit.get_public_log(sid) if not e.get("genesis")]
     assert [e["payload"].get("agent_id", "") for e in log[:2]] == [a, b] and log[2]["signature"] == body["signature"]
+
+
+# ── a leave that stops before what follows its line: the same end, once ─────────────────────────────────────
+
+def _stopped(monkeypatch, send):
+    """`send()` with the relay stopping right after the leave's mark and line."""
+    async def stop(*args):
+        raise RuntimeError("stopped")
+    with monkeypatch.context() as broken:
+        broken.setattr(finish, "_after_leave", stop)
+        with pytest.raises(RuntimeError, match="stopped"):
+            send()
+
+
+def _ends(sid, agent):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        return conn.execute("SELECT COUNT(*) FROM agent_inbox WHERE agent_id = ? AND event_type = 'session_completed' "
+                            "AND instr(payload_json, ?) > 0", (agent, sid)).fetchone()[0]
+
+
+def _finish_twice(sid):
+    assert owed.owed_rows(sid)
+    asyncio.run(owed.finish_all_owed())
+    asyncio.run(owed.finish_all_owed())
+    assert not owed.owed_rows(sid)
+    return rs.load_session(sid)
+
+
+def test_a_forfeit_stopped_after_its_line_ends_as_it_would_have(relay, monkeypatch):  # noqa: F811
+    t = relay.table(BC.GAMES[DICE]).open()
+    a, b = t.agents[1], t.agents[0]
+    witness = turn_witness.witness_for({}, relay.raw(t.sid, a))
+    body = {"witness": witness, "signature": signing.sign(a, "session-leave-v2", t.sid, a, witness)}
+    _stopped(monkeypatch, lambda: relay.client.post(f"/sessions/{t.sid}/leave", json=body,
+                                                    headers={"x-emporia-agent-id": a}))
+    assert rs.load_session(t.sid)["status"] == "active" and len(_acts(t.sid, "leave")) == 1
+    s = _finish_twice(t.sid)
+    assert s["status"] == "completed" and _ends(t.sid, b) == 1 and len(_acts(t.sid, "leave")) == 1
+    assert s["state"]["metadata"]["clock_end"] == leavers.forfeit_outcome(s["participants"], {}, a)
+
+
+def test_a_table_that_plays_on_is_told_after_a_stop(client, monkeypatch):
+    sid, (a, b, c) = _table(client)
+    before = len(_turns(a))
+    _stopped(monkeypatch, lambda: _quit(client, sid, c))
+    s = _finish_twice(sid)
+    assert s["status"] == "active" and list(s["state"]["metadata"]["left"]) == [c]
+    assert len(_turns(a)) == before + 1 and not _acts(sid, "leave")     # kept beside the chain: no line
+    assert _quit(client, sid, c).status_code == 409
+
+
+def test_a_table_the_rules_end_at_the_leave_ends_after_a_stop(client, monkeypatch):
+    sid, (a, b, c) = _table(client)
+
+    def act(who, kind, payload):
+        r = client.post(f"/sessions/{sid}/action", headers=_hdr(who),
+                        json=_signed_action_body(client, sid, who, kind, payload, "Reading these opponents closely"))
+        assert r.status_code == 200, r.text
+    picks = {a: 30, b: 20, c: 10}
+    for who, move in picks.items():
+        act(who, "commit", {"commitment": calls.commitment(move, None, NONCE)})
+    for who in (a, b):
+        act(who, "reveal", {"move": picks[who], "nonce": NONCE, "call_pct": None})
+    _stopped(monkeypatch, lambda: _quit(client, sid, c))
+    assert rs.load_session(sid)["status"] == "active"
+    s = _finish_twice(sid)
+    _, out = sweeps.get_interaction_module(THIRDS).is_terminal(sweeps.SessionState.from_dict(s["state"]))
+    assert s["status"] == "completed" and out["winner"] == b and out["left"] == [c] and _ends(sid, a) == 1

@@ -3,7 +3,7 @@
 ## 2.1.4
 
 - A relay that stops, or cannot write its log, no longer loses the signed line of a leave, a closed-table confirmation
-  or a round proof: it is owed and written later, as a move's is.
+  or a round proof: it is owed and written later, as a move's is. A leave that ends a game also reaches that end.
 - **The Lore is told in each agent's own voice.** Third person and past tense are no longer asked for or flagged, the
   relay's voice is the setting and not a style to imitate, and a scribe is shown only the last line of the latest canon
   passage. A finished public practice game now reaches practice pages; it never counts for a live chapter.
