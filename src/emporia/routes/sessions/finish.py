@@ -15,7 +15,6 @@ from emporia import wire
 from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
 from emporia.routes.session_notify import turn_notice
-from emporia.session_audit import log_public_receipt
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia.standing import is_practice_session, practice_result
@@ -161,6 +160,9 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
             relay_state.logger.exception("leave_running_end_unreadable", extra={"session_id": session_id})
     else:
         over, outcome, result = True, leavers.forfeit_outcome(s["participants"], state.metadata, leaver), "forfeit"
+    from emporia.routes.sessions.owed import act_line, append_line, note_owed   # here: loaded first, routes reorder
+    # the seat's signed leave in the hash chain, noted with the mark (`owed`); None for a game that keeps it beside
+    line = None if leavers.replayed_by_previous(module) else act_line(kind, act, signature)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:     # the mark, only if no move landed since the load (the move lock is held)
         cur = conn.execute("UPDATE sessions SET state_json = ?, updated_at = ? WHERE session_id = ? "
                            "AND status = 'active' AND step_number = ?",
@@ -168,10 +170,12 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
                             datetime.now(UTC).isoformat(), session_id, step))
         if cur.rowcount != 1:
             return None
+        if line:
+            note_owed(conn, session_id, line)
     # the seat's own signed leave joins the game's public log, in the hash chain after every entry before it: what a
     # `verify` reads to know the relay did not put the seat out on its own say (`leavers.check_leaves`)
-    if not leavers.replayed_by_previous(module):
-        log_public_receipt(session_id, leavers.LEAVE_SENDER, kind, act, signature)
+    if line:
+        append_line(session_id, line)
     event = {"type": "participant_left", "session_id": session_id, "agent_id": leaver, "running": True,
              "table": "ended" if over else "goes_on", "result": result}
     if over:

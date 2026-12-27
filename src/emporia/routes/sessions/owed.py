@@ -1,15 +1,17 @@
-"""What a move still owes once it is stored: its signed line in the public log, then the notices. (Part of the
+"""What a stored act still owes: its signed line in the public log, then a move's notices. (Part of the
 `emporia.routes.sessions` package.)
 
-The line is noted in the move's own transaction, as a row of `relay_secrets` (the relay's own name and value table,
-never published), and the row is dropped once the line and the notices are done. A relay killed or a disk that
-refuses the append leaves the row; it is finished before the table's next signed act (a replay of the move
-included), at start-up and by the session sweep.
+The acts are a move and the signed table acts that change the record without one (a leave, a closed-table
+confirmation, a round proof). The line is noted in the act's own transaction, as a row of `relay_secrets` (the relay's
+own name and value table, never published), and the row is dropped once the line and the notices are done. A relay
+killed or a disk that refuses the append leaves the row; it is finished before the table's next signed act (a replay
+included), at start-up and by the session sweep. A table act's notices are not repeated.
 """
 
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 from fastapi import HTTPException
@@ -22,15 +24,38 @@ from emporia.routes.session_notify import turn_notice
 from emporia.session_rows import OWED_PREFIXES
 
 PREFIX, BAD_PREFIX = OWED_PREFIXES      # a row that cannot be read is renamed to the second and never read again
-_LINE = frozenset({"sender", "action", "payload", "signature", "step_number", "rationale", "say", "stable_id",
-                   "model_commit", "say_tags"})
+_ACT = frozenset({"sender", "action", "payload", "signature", "timestamp"})           # a table act: it has no step
+_MOVE = _ACT | {"step_number", "rationale", "say", "stable_id", "model_commit", "say_tags"}
 LOG_WAIT = "The relay could not write this table's log just now: try again shortly."
 
 
-def note_owed(conn: Any, session_id: str, line: dict[str, Any], *, post_say: bool) -> None:
-    """In the move's transaction. `line` is what `log_public_receipt` takes after the session's id."""
+def note_owed(conn: Any, session_id: str, line: dict[str, Any], *, post_say: bool = False) -> None:
+    """In the act's transaction. `line` is what `log_public_receipt` takes after the session's id; it gets its time
+    here, so the line written now and one written later are the same."""
+    line.setdefault("timestamp", int(time.time()))
+    # one row at most waits per table: every act under the table's lock finishes it first
+    name = f"{line['step_number']:08d}" if "step_number" in line else "act"
     conn.execute("INSERT OR REPLACE INTO relay_secrets (name, value) VALUES (?, ?)",
-                 (f"{PREFIX}{session_id}:{line['step_number']:08d}", json.dumps({"line": line, "post_say": post_say})))
+                 (f"{PREFIX}{session_id}:{name}", json.dumps({"line": line, "post_say": post_say})))
+
+
+def act_line(kind: str, payload: dict[str, Any], signature: str) -> dict[str, Any]:
+    """The line of a signed table act (`leavers.TABLE_ACTIONS`)."""
+    return {"sender": leavers.LEAVE_SENDER, "action": kind, "payload": payload, "signature": signature}
+
+
+def append_line(session_id: str, line: dict[str, Any]) -> str:
+    """Write a noted line and return its block hash; 503 when the log cannot be written (the row stays)."""
+    try:
+        return session_audit.log_public_receipt(session_id, **line)
+    except OSError as e:
+        raise HTTPException(503, LOG_WAIT) from e
+
+
+def _logged(session_id: str, line: dict[str, Any]) -> str:
+    """The block hash of `line` in the log, or ""."""
+    step = line.get("step_number")
+    return session_audit.receipt_hash(session_id, line["signature"], step, line["payload"] if step is None else None)
 
 
 def _read(value: str) -> dict[str, Any] | None:
@@ -38,8 +63,8 @@ def _read(value: str) -> dict[str, Any] | None:
     try:
         owed = json.loads(value)
         line = owed["line"]
-        ok = set(line) == _LINE and isinstance(line["step_number"], int) and isinstance(line["sender"], str) \
-            and isinstance(owed["post_say"], bool)
+        ok = set(line) in (_ACT, _MOVE) and isinstance(line.get("step_number", 0), int) \
+            and isinstance(line["sender"], str) and isinstance(owed["post_say"], bool)
     except (ValueError, KeyError, TypeError):
         return None
     return owed if ok else None
@@ -74,9 +99,8 @@ def paid_up(session_id: str) -> None:
 
 
 def owes_line(session_id: str) -> bool:
-    """Whether a stored move of this table is not in the public log yet: no clock ends the table meanwhile."""
-    return any(not session_audit.receipt_hash(session_id, o["line"]["signature"], o["line"]["step_number"])
-               for _, o in owed_rows(session_id))
+    """Whether a stored act of this table is not in the public log yet: no clock ends the table meanwhile."""
+    return any(not _logged(session_id, o["line"]) for _, o in owed_rows(session_id))
 
 
 async def finish_owed(session_id: str) -> None:
@@ -88,14 +112,13 @@ async def finish_owed(session_id: str) -> None:
     async with rs.inbox_batch():
         for _, owed in rows:
             line = owed["line"]
+            block = _logged(session_id, line) or append_line(session_id, line)
             try:
-                block = (session_audit.receipt_hash(session_id, line["signature"], line["step_number"])
-                         or session_audit.log_public_receipt(session_id, **line))
-            except OSError as e:
-                raise HTTPException(503, LOG_WAIT) from e
-            try:
-                _give_time_back(session_id, line["step_number"] + 1)
-                await _catch_up(session_id, line, owed["post_say"], block)
+                if "step_number" in line:
+                    _give_time_back(session_id, line["step_number"] + 1)
+                    await _catch_up(session_id, line, owed["post_say"], block)
+                elif s := rs.load_session(session_id):      # a table act moves no step
+                    _give_time_back(session_id, s["step_number"])
             except Exception:  # noqa: BLE001 - the line is in the log; a notice never holds the table up
                 relay_state.logger.exception("owed_notices_failed", extra={"session_id": session_id})
     paid_up(session_id)

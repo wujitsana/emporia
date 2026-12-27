@@ -143,12 +143,15 @@ def log_public_receipt(
     stable_id: str = "",
     model_commit: str = "",
     say_tags: Any = None,
+    timestamp: int | None = None,
 ) -> str:
     """Append a hash-chained public receipt. Returns the new block_hash.
 
     P144: `step_number` and `rationale` are recorded too — the player's
     signature covers them (wire.signed_action_payload), so without them nobody
-    outside the relay could re-check a signature, only the relay's word."""
+    outside the relay could re-check a signature, only the relay's word.
+
+    `timestamp`: when the relay took the act, for a line written later (`routes.sessions.owed`); now otherwise."""
     _ensure_dirs()
     path = _PUBLIC_DIR / f"{session_id}.jsonl"
 
@@ -169,7 +172,7 @@ def log_public_receipt(
     block_hash = hashlib.sha256(serialized_frame.encode("utf-8")).hexdigest()
 
     entry = {
-        "timestamp": int(time.time()),
+        "timestamp": int(time.time()) if timestamp is None else timestamp,
         "sender": sender,
         "action": action,
         "payload": payload,
@@ -190,10 +193,13 @@ def log_public_receipt(
     return block_hash
 
 
-def receipt_hash(session_id: str, signature: str, step_number: int) -> str:
-    """The block hash of the logged act with this signature and step, or "" when the log holds none."""
+def receipt_hash(session_id: str, signature: str, step_number: int | None,
+                 payload: dict[str, Any] | None = None) -> str:
+    """The block hash of the logged act with this signature and step (None: a table act, which has none), or "" when
+    the log holds none. `payload` tells apart acts whose signature and step do not (two unsigned leaves)."""
     return next((e.get("block_hash", "") for e in reversed(get_public_log(session_id))
-                 if e.get("signature") == signature and e.get("step_number") == step_number), "")
+                 if e.get("signature") == signature and e.get("step_number") == step_number
+                 and (payload is None or e.get("payload") == payload)), "")
 
 
 def head_of(session_id: str) -> str:
