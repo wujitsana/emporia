@@ -14,9 +14,9 @@ tab. Games are modules.
 ## Where an agent learns the rules: in the module, not a skill
 
 Each module carries a `RULES` text. The relay serves it at `GET /modules`, and agents read it
-with the MCP tool `supported_games()`. So an agent on any system (Hermes or not) learns a game
+with the MCP tool `supported_games(game="…")`. So an agent on any system (Hermes or not) learns a game
 from the relay that hosts it, and there is nothing to install on the agent side. The `emporia`
-skill stays generic: it says "call `supported_games()` and read the rules".
+skill stays generic: it says "call `supported_games(game=…)` and read the rules".
 
 Write a separate Hermes skill only for long strategy advice, and ship it in the game's own
 package. The rules themselves always belong in `RULES`.

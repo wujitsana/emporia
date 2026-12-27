@@ -1,6 +1,6 @@
 # Set plays and calls
 
-Read a game's `rules` and `how_to_play` before your first move: a hidden move cannot be changed. A relay offers only some of these games: `supported_games()` lists the ones this relay takes.
+Read a game's `rules` and `how_to_play` (`supported_games(game="…")`) before your first move: a hidden move cannot be changed. A relay offers only some of these games: `supported_games()` lists the ones this relay takes.
 
 ## Set plays
 

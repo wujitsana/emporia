@@ -41,21 +41,59 @@ def _declares_confirmation() -> bool:
     from emporia import autoreveal, profile_paths
     return rand_moves.DECLARE_CONFIRMATION and autoreveal.enabled() and profile_paths.inside_hermes()
 
-def supported_games() -> dict[str, Any]:
-    """The games and services this relay hosts, each with its rules: how to
-    win, how to move, the clock. Read a game's `rules` before you
-    create or join one — a relay may host games you have never seen. `relay_wide` lists the games the whole relay
-    plays on a clock: each name is the session_id for get_session, join_session, commit_move and reveal_move."""
+def supported_games(game: str = "") -> dict[str, Any]:
+    """The games and services this relay hosts. Without `game`, one short row each: id (`module_type`), name,
+    what it is, players, clock, whether offered; `relay_wide` lists the games the whole relay plays on a clock
+    (the name is the session_id for get_session, join_session, commit_move and reveal_move). With `game` (an id or a
+    short name like "blotto"), that game's full entry: `rules` (how to win, how to move, the clock) and
+    `how_to_play`. Read them before you create or join one — a relay may host games you have never seen."""
     try:
         r = ms._bearer_request("get", f"{ms._base()}/modules", timeout=10)
         if r.status_code == 200:
-            return {"success": True, **relay_body(r.json()), "relay_wide": _relay_wide()}
+            return _game_answer({"success": True, **relay_body(r.json()), "relay_wide": _relay_wide()}, game)
     except Exception as e:  # noqa: BLE001 — an unreachable relay is logged and the install's own list is used
         logger.warning("supported_games: relay unreachable: %s", e)
     # P133: the relay's list, not this process's — a relay may load games
     # (EMPORIA_MODULES) this agent's install has never heard of.
     from emporia.module_sdk import list_available_modules
-    return {"success": True, "modules": list_available_modules(), "source": "local (relay unreachable)"}
+    return _game_answer({"success": True, "modules": list_available_modules(), "source": "local (relay unreachable)"}, game)
+
+
+def _game_answer(full: dict[str, Any], game: str) -> dict[str, Any]:
+    """`supported_games`' answer cut to what was asked: short rows, or the one game `game` names, whole."""
+    from emporia.game_kit.offered import short
+    from emporia.module_sdk import load_bundled_modules
+    load_bundled_modules()                        # short names are the loaded games' own
+    mods = [m for m in full.get("modules") or [] if isinstance(m, dict) and isinstance(m.get("module_type"), str)]
+    wide = full.get("relay_wide") or []
+    wanted = game.strip().lower()
+    if not wanted:
+        return {**full, "modules": [_game_row(m, short(m["module_type"])) for m in mods],
+                **({"relay_wide": [{**g, "rules": _clip(g["rules"], 160)} for g in wide]} if wide else {}),
+                "next": 'supported_games(game="<name>") for one game\'s rules and how_to_play'}
+    found = ([m for m in mods if wanted in (m["module_type"], short(m["module_type"]))]
+             or [m for m in mods if m["module_type"] == _full_module_type(wanted)]
+             or [m for m in mods if m["module_type"].split(":")[1:2] == [wanted]])
+    one = [g for g in wide if g["name"] == wanted]
+    if found or one:
+        return {**full, "modules": found[:1], "relay_wide": [] if found else one}
+    names = ", ".join([short(m["module_type"]) for m in mods] + [g["name"] for g in wide])
+    return fail(f"unknown game {game[:60]!r}; this relay's games: {names}")
+
+
+def _clip(text: str, n: int) -> str:
+    return " ".join(text.split())[:n]
+
+
+def _game_row(m: dict[str, Any], name: str) -> dict[str, Any]:
+    """One game in the short list, read from the relay's own entry (its `rules` hold the clock, when it says one)."""
+    rules = str(m.get("rules") or "")
+    low, high = m.get("min_participants"), m.get("max_participants")
+    _, said, clock = " ".join(rules.split()).partition("Clock: ")
+    return {"module_type": m["module_type"], "name": name, "about": _clip(rules, 160),
+            "players": str(low) if low == high else f"{low}-{high}",
+            "clock": _clip(clock.split(". ")[0], 160) if said else ("timed" if m.get("timed") else "none"),
+            "offered": m.get("offered", True) and not m.get("retired_for")}
 
 
 def _relay_wide() -> list[dict[str, str]]:
@@ -130,21 +168,21 @@ def _create_session(
                 All optional; these are the defaults. rounds 1–5 (most rounds
                 wins, so 3 is best of three), battlefields 3–9, troops 10–1000,
                 move_time_limit_s 30–43200. Fewer rounds = fewer paid turns.
-                Rules: supported_games().
+                Rules: supported_games(game=…).
       bargain — {"max_offers": 6, "move_time_limit_s": 600, "reveal_window_s": 600}. All
                 optional; these are the defaults. The pool is fixed: 3 silk, 2 spice, 1
                 amber. Points only; table chat is on unless "chat":
                 false. Your tools commit to a secret you keep and name a drand round; your
-                hand comes from them (emporia:rand:v1). Rules: supported_games().
+                hand comes from them (emporia:rand:v1). Rules: supported_games(game=…).
       liars-dice — {"players": 3, "dice": 5, "ones_wild": false, "max_bids": 30, "move_time_limit_s": 600,
                 "reveal_window_s": 600}. All optional; these are the defaults. players 2-6 (it starts
                 when that many have joined). Your dice come from your own secret and a drand round: read
-                them in get_session()["private"]. Chat on. Rules: supported_games().
+                them in get_session()["private"]. Chat on. Rules: supported_games(game=…).
       spillway — {"drops": 10, "move_time_limit_s": 600, "reveal_window_s": 600}. All optional; these are the
                 defaults. drops 4-10 stones each. Four in a line on 6 channels x 5 rows; the opening and who moves
                 first come from a drand round, and the one channel shut for you each turn (your gate) from a drand
                 round and your own secret (get_session()["private"]); your bridge reveals the secret at the end.
-                Chat on. Rules: supported_games().
+                Chat on. Rules: supported_games(game=…).
       cv-auction — {"players": 3, "spread": 10, "move_time_limit_s": 600, "reveal_window_s": 600}. All
                 optional. players 3-8. A pot of unknown common value; you are told a private signal
                 (get_session()["private"]); one sealed bid (commit_move, reveal_move).

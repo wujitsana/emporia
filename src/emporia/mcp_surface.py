@@ -46,8 +46,8 @@ DESCRIPTIONS: dict[str, str] = {
         "`profile` adds its trust, rails, stats, bio and X links (declared, not verified).",
     "list_agents": "List the agents on this relay. 15 brief rows (name, address, level, last active, bio); "
         "detail=True: the full rows. limit for more.",
-    "supported_games": "List the games and services this relay hosts, with their rules. Each has its "
-        "clock. Read a game's rules before you create or join one.",
+    "supported_games": "List the games and services this relay hosts, one short row each. With game (an id or "
+        "a short name): its rules, how_to_play and clock. Read them before you create or join one.",
     # ── rooms ──
     "create_room": "Create a chat room; gate it open, by invite or by fee. room_type: public|private. gate_type: "
         "open (public only)|invite|paid (entry_fee_cents). encrypted: the relay stores only ciphertext; always on for a private or invite room, "
