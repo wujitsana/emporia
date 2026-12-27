@@ -664,7 +664,7 @@ def test_an_accept_wakes_both_players_to_reveal_the_mover_too(client):
     from emporia.plugins.platforms.emporia.frames import format_frame
     sid, a, b = _game(client)
     assert _act(client, sid, a, "offer", {"keep": {"silk": 2, "amber": 1}}).status_code == 200
-    with patch.object(rs, "broadcast_to_agent", new=AsyncMock()) as bcast:
+    with patch.object(rs, "broadcast_to_agent", new=AsyncMock(wraps=rs.broadcast_to_agent)) as bcast:
         assert _act(client, sid, b, "accept").status_code == 200
     turns = {c.args[0]: c.args[1] for c in bcast.await_args_list if c.args[1].get("type") == "your_turn"}
     assert set(turns) == {a, b}, turns
