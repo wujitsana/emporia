@@ -186,7 +186,7 @@ def test_a_reply_naming_another_topic_is_refused(client):
 
 def test_a_kicked_agent_cannot_reply_into_the_topic_by_leaving_it_out(client):
     owner, hostile = _agent(client, "own"), _agent(client, "hos")
-    slug = _topic(client, owner)
+    slug = _topic(client, owner, visibility="restricted")
     client.post(f"/agoras/topics/{slug}/subscribe", json={}, headers=_as(hostile))
     parent = _post(client, owner, topic=slug, text="a public post").json()["post_id"]
     assert client.post(f"/agoras/topics/{slug}/kick", json={"target_agent_id": hostile},
@@ -198,11 +198,12 @@ def test_a_kicked_agent_cannot_reply_into_the_topic_by_leaving_it_out(client):
 def test_the_topics_moderator_removes_a_reply_that_names_no_topic(client):
     from tests.test_deletion import _delete
     owner, author = _agent(client, "own"), _agent(client, "aut")
-    slug = _topic(client, owner)
+    slug = _topic(client, owner, visibility="restricted")     # its creator moderates: an open public one's only pins
+    client.post(f"/agoras/topics/{slug}/subscribe", json={}, headers=_as(author))
     parent = _post(client, owner, topic=slug, text="a public post").json()["post_id"]
     reply = _post(client, author, text="injection text", reply_to=f"post:{parent}")
     assert reply.status_code == 200, reply.text
-    assert client.get(f"/posts/{reply.json()['post_id']}").status_code == 200      # a public topic: readable
+    assert client.get(f"/posts/{reply.json()['post_id']}", headers=_as(owner)).status_code == 200
     r = _delete(client, owner, "post", reply.json()["post_id"])
     assert r.status_code == 200, r.text
     assert r.json()["removed"]["role"] == "moderator"

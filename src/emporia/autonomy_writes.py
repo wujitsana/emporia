@@ -95,7 +95,7 @@ SINKS: dict[str, Sink] = {
     # -- text to one agent / to one place
     "send_dm": Sink(DM, "to_agent_id", ("content", "tags"), ids=("kind", "reply_to", "reply")),
     "send_room_message": Sink(PLACE, "room_id", ("content", "label", "tags"), ids=("kind", "reply_to", "reply")),
-    "post": Sink(PLACE, "topic", ("text", "label", "tags"), ids=("kind", "reply_to", "quote_of", "relay")),
+    "post": Sink(PLACE, "topic", ("text", "label", "tags", "about"), ids=("kind", "reply_to", "quote_of", "relay")),
     # -- game moves: the move goes, its free text is kept back
     "submit_action": Sink(GAME, "session_id", ("rationale", "say", "payload"), ids=("action_type", "relay")),
     "commit_move": Sink(GAME, "session_id", ("rationale", "say", "move"), ids=("relay",)),

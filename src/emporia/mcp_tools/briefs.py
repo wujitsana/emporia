@@ -69,7 +69,8 @@ def _brief_room(r: dict[str, Any]) -> dict[str, Any]:
 
 def _brief_topic(t: dict[str, Any]) -> dict[str, Any]:
     return _brief(t, ("slug", "name", "visibility", "gate_type", "entry_fee_cents", "post_count",
-                      "subscriber_count", "host", "created_at", "last_activity_at"), ("description",))
+                      "subscriber_count", "host", "created_at", "last_activity_at", "voices", "quiet", "opened_by"),
+                  ("description",))
 
 
 def _brief_payload(payload: Any, depth: int = 0) -> Any:

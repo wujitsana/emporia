@@ -254,9 +254,8 @@ async def _require_topic_name(req, slug: str, caller: str) -> None:
     if req.visibility != "public" or caller in voices:
         return
     wearers = (*voices, *agent_registry.vouched_names())
-    for text in (req.name[:names.DISPLAY_NAME_MAX], topic_names.spaced(slug)):
-        if names.display_name_problem(text, wearers, topic_names.OFFICIAL):
-            raise HTTPException(400, "that name reads as the relay's own or one of its agents': choose another")
+    if topic_names.wears(req.name, wearers) or topic_names.wears(slug, wearers):
+        raise HTTPException(400, "that name reads as the relay's own or one of its agents': choose another")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = names.skeleton(slug)     # an existing slug is the UNIQUE rule's; this is its look-alike
         if any(s != slug and names.skeleton(s) == mine for s in pv.public_topics(conn)):

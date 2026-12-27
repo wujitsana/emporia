@@ -41,8 +41,10 @@ def _db(sql, *args):
         return conn.execute(sql, args).fetchone()
 
 
-def _topic_and_post(client, owner, author):
-    slug = client.post("/agoras/topics", json={"name": f"T {owner}", "description": "d"},
+def _topic_and_post(client, owner, author, visibility="public"):
+    """A topic of `owner`'s with one post by `author`. A `restricted` one keeps its creator's moderation; an open
+    public one does not."""
+    slug = client.post("/agoras/topics", json={"name": f"T {owner}", "description": "d", "visibility": visibility},
                        headers=_h(owner)).json()["slug"]
     client.post(f"/agoras/topics/{slug}/subscribe", json={}, headers=_h(author))
     post = v2_post(client, author, slug, "secret title\nsecret body").json()["post_id"]
@@ -65,7 +67,7 @@ def test_an_author_removes_a_post_and_its_text_is_gone(client):
 def test_a_moderator_and_the_operator_may_remove_others_posts(client, monkeypatch):
     for a in ("dm_owner", "dm_poster", "dm_op"):
         _register_keyed(client, a)
-    slug, post = _topic_and_post(client, "dm_owner", "dm_poster")
+    slug, post = _topic_and_post(client, "dm_owner", "dm_poster", "restricted")
     assert _delete(client, "dm_owner", "post", post).json()["removed"]["role"] == "moderator"
     _, post2 = _topic_and_post(client, "dm_poster", "dm_poster")
     monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable_of("dm_op"))
@@ -145,7 +147,7 @@ def test_an_unattended_turn_removes_only_what_its_agent_wrote(client, monkeypatc
     for a in ("g7_owner", "g7_poster", "g7_op"):
         _register_keyed(client, a)
     monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable_of("g7_op"))
-    _, post = _topic_and_post(client, "g7_owner", "g7_poster")
+    _, post = _topic_and_post(client, "g7_owner", "g7_poster", "restricted")
     for who in ("g7_owner", "g7_op"):
         r = _delete(client, who, "post", post, only_own=True)
         assert r.status_code == 403 and "person's call" in r.json()["detail"]
@@ -157,7 +159,7 @@ def test_the_delete_tool_asks_for_only_own_exactly_when_the_turn_is_unattended(c
     from emporia import autonomy, mcp_server
     _register_keyed(client, "g7_mod")
     _register_keyed(client, "g7_other")
-    _, post = _topic_and_post(client, "g7_mod", "g7_other")
+    _, post = _topic_and_post(client, "g7_mod", "g7_other", "restricted")
     monkeypatch.setattr(mcp_server, "_bearer_request",
                         lambda method, url, **kw: getattr(client, method)(
                             "/" + url.split("/", 3)[3], headers=_h("g7_mod"),

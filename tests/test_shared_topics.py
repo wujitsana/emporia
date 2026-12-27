@@ -343,7 +343,8 @@ def test_an_old_protocol_peer_is_refused_by_name(host, client):
     assert b.call(client, "GET", "/federation/v1/topics").status_code == 200       # a current peer is fine
 
 
-def test_a_host_removal_travels_as_a_marker_and_keeps_who_removed_it(host, client):
+def test_a_host_removal_travels_as_a_marker_and_keeps_who_removed_it(host, client, monkeypatch):
+    """A shared topic is public and open: its opener only pins, so the removal is the host's operator's."""
     b = host.peers["b"]
     bob = RemoteAgent(b)
     post = bob.post(host.key, "rude")
@@ -351,14 +352,15 @@ def test_a_host_removal_travels_as_a_marker_and_keeps_who_removed_it(host, clien
     at = datetime.now(UTC).isoformat()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (host.owner,)).fetchone()[0]
+    monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable)
     r = client.post("/delete", headers=_as(host.owner), json={
         "kind": "post", "item": post["post_id"], "by": host.owner, "at": at,
         "signature": identity.sign(wire.signed_delete_payload("post", post["post_id"], stable, at), host.owner)})
-    assert r.status_code == 200 and r.json()["removed"]["role"] == "moderator", r.text
+    assert r.status_code == 200 and r.json()["removed"]["role"] == "operator", r.text
     page = b.call(client, "GET", f"/federation/v1/topics/{host.slug}/posts?after=0").json()["pages"][0]
     assert post["post_id"] not in [p["post_id"] for p in page["posts"]]
     [m] = [x for x in page["removals"] if x["post_id"] == post["post_id"]]
-    assert m["by"] == f"{host.owner}@{own_host()}" and m["role"] == "moderator" and m["signature"]
+    assert m["by"] == f"{host.owner}@{own_host()}" and m["role"] == "operator" and m["signature"]
 
 
 def test_nothing_that_crosses_counts_here(host, client):

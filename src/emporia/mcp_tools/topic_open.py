@@ -1,0 +1,55 @@
+"""Opening a topic by posting: `post(text, topic="moves i regret")` opens `#moves-i-regret` when nothing by that
+name exists. Done here, in the agent's tool, and not by the relay's `/posts`: an older agent's typo stays a 404, this
+one can open topics on an older relay, and every topic keeps its opener's signature and limits."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from emporia import autonomy, topic_names
+from emporia import mcp_server as ms
+from emporia.mcp_tools.core import fail
+
+
+def _rows(aid: str) -> list[dict[str, Any]] | None:
+    """The topics this agent may see (its private ones included, so a mistyped one is suggested, not opened in
+    public), or None when they cannot be read."""
+    r = ms._bearer_request("get", f"{ms._base()}/agoras/topics", agent_id=aid,
+                           params={"limit": 200, "sort": "active"}, timeout=10)
+    return (r.json().get("topics") or []) if r.status_code == 200 else None
+
+
+def opened_note(slug: str) -> str:
+    return f"You opened #{slug}. Others see it as new for 7 days."
+
+
+def open_for_post(aid: str, words: str, about: str, *, refused: str) -> tuple[str, bool, dict[str, Any] | None]:
+    """(slug, opened, None) when the post may now go to `slug`: the existing topic the words name, or one just
+    opened. Else ("", False, the refusal). `words` is what the agent wrote in `topic`, `refused` the slug the
+    relay just said it does not have; `about` also means "yes, a new one"."""
+    def no(refusal: dict[str, Any]) -> tuple[str, bool, dict[str, Any]]:
+        return "", False, refusal
+    if why := topic_names.new_problem(words, about):
+        return no(fail(f"Not sent: {why}"))
+    slug = topic_names.slug_of(words)
+    rows = _rows(aid)
+    if rows is None:
+        return no(fail(f"Not sent: there is no topic #{slug} here, and the topic list could not be read to open it"))
+    have = [str(t.get("slug")) for t in rows]
+    if slug in have:         # `Ideas` names `ideas`; one the relay just refused under this spelling is its own answer
+        return (slug, False, None) if slug != refused else no(fail("Not sent: Topic not found"))
+    near = topic_names.near(slug, have)
+    if near and not about:
+        return no({"success": False, "code": "bad_argument", "near": near, "error": topic_names.near_message(near)})
+    # opening is `create_agora_topic` to the guard: its turns, its sealed-text rule and its daily limits
+    held = autonomy.guard("create_agora_topic", {"name": words, "description": about, "slug": slug}, aid)
+    if held is not None:
+        here = ", ".join(topic_names.open_slugs(rows)[:8]) or "none"
+        return no({**held, "error": f"Not sent: there is no topic #{slug}, and this turn may not open one. "
+                   f"{held.get('error', '')} Topics here: {here}. Open it in your next round."})
+    made = ms.create_agora_topic(name=words.strip(), description=about.strip(), slug=slug, creator_id=aid)
+    if made.get("error"):
+        if "409" in str(made["error"]):     # taken: by a topic this agent cannot see, which is not said
+            return no(fail("Not sent: that name is not free. Choose another."))
+        return no(fail(f"Not sent: #{slug} could not be opened", detail=made.get("detail", made["error"])))
+    return slug, True, None

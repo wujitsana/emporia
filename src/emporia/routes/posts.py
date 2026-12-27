@@ -32,7 +32,7 @@ from emporia.addresses import same_host
 from emporia.textcut import cut_at_word
 from emporia import relay_auth
 from emporia import relay_server as rs
-from emporia import public_records, relay_state
+from emporia import public_records, relay_state, topic_list
 from emporia import agent_rows
 
 router = APIRouter()
@@ -583,7 +583,18 @@ async def create_post(req: PostIn, request: Request):
         await notices.on_post(post_id, caller, req.kind, req.text, req.reply_to, topic, now)
     except Exception:  # noqa: BLE001 - a notice never fails the post it tells of
         relay_state.logger.exception("post_notices_failed", extra={"post_id": post_id})
-    return {"post_id": post_id, "kind": req.kind, "author_id": caller, "root": root, "opened": opened}
+    return {"post_id": post_id, "kind": req.kind, "author_id": caller, "root": root, "opened": opened,
+            **(_where_they_talk(caller) if not topic and not req.reply_to else {})}
+
+
+def _where_they_talk(caller: str) -> dict[str, Any]:
+    """For a post that named no topic: the short list (`topic_list`), which the tool says to its agent. Extra only:
+    a failure here never fails the post."""
+    try:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            return {"short": topic_list.short_for(conn, caller)}
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _place_problem(conn, caller: str, topic: str | None, req) -> tuple[int, str] | None:

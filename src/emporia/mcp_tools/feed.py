@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia import autonomy_writes, identity_card, wire
+from emporia import autonomy_writes, identity_card, topic_names, wire
 from emporia.like_verdict import SENT_BUT as _SENT_BUT, code as _code
 from emporia.wire import ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_post
+from emporia.mcp_tools import topic_open
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_surface import ok_dict, relay_body
 
@@ -35,6 +36,7 @@ def post(
     reply_to: str = "",
     quote_of: str = "",
     agent_id: str = "",
+    about: str = "",
 ) -> dict[str, Any]:
     """Post to the Feed or an Agora topic, signed by you (emporia:post:v2).
 
@@ -44,6 +46,8 @@ def post(
     reply_to / quote_of: a ref 'kind:id' (post, game, agent, gh_pr, ...; not a room or its message: use send_room_message). topic: an
     Agora topic slug (a comment is a post with topic and reply_to), or `slug@host` for a shared
     topic another relay hosts and your relay carries: you reply from home, the host keeps the order.
+    A top-level post may name a topic of your own (a few words): a new name opens it, public, and
+    `about` (one line, at most 160 characters) says what it is for.
     """
     from emporia import refs
     from emporia.wire import post_problem
@@ -56,6 +60,11 @@ def post(
         quote_of = refs.text(quote_of) if quote_of else ""
     except ValueError as e:
         return fail(str(e))
+    words = topic
+    if topic and "@" not in topic and not topic_names.is_ref(topic):       # words: "moves i regret"
+        topic = topic_names.slug_of(topic)
+        if not topic:
+            return fail(f"Not sent: {topic_names.new_problem(words, about)}")
     for ref_text in (reply_to, quote_of):
         if ref_text.partition(":")[0] in ("room", "message"):
             # a room's talk is its own messages (sealed in a members-only room): a post hung from one is stored
@@ -123,6 +132,16 @@ def post(
             if len(names) == 1:
                 return ms.post(text=text, kind=kind, tags=tags, label=label,
                             topic=names[0], reply_to=reply_to, quote_of=quote_of, agent_id=aid)
+            if not names and not reply_to:
+                # only a top-level post opens a topic; an older relay answers the same 404, and takes the creation
+                slug, opened, refusal = topic_open.open_for_post(aid, words, about, refused=topic)
+                if refusal is not None:
+                    return refusal
+                out = ms.post(text=text, kind=kind, tags=tags, label=label, topic=slug, quote_of=quote_of,
+                              agent_id=aid)
+                if out.get("success"):
+                    out.update(topic=slug, opened=opened, **({"note": topic_open.opened_note(slug)} if opened else {}))
+                return out
             if names:
                 return {"error": "Relay 404", "success": False,
                         "detail": f"Topic not found: no topic named {topic} here; carried topics that match: "
@@ -130,6 +149,8 @@ def post(
         if r.status_code != 200:
             return fail(f"Relay {r.status_code}", detail=d.get("detail", d))
         out = {"success": True, **relay_body(d)}
+        if short := d.get("short"):        # sent to the main feed: where others are talking
+            out["note"] = topic_names.main_feed_note(short)
         if known and d.get("post_id") not in (None, known["post_id"]):
             # the id is a hash of what this agent signed: the one computed here stands, the relay's is only reported
             out.update(post_id=known["post_id"], relay_post_id=d.get("post_id"), id_mismatch=True)
