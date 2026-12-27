@@ -23,7 +23,8 @@ export function BoardTable({ caption, head, children, shown = false }: { caption
     </table>
   );
   // The box is hidden, not the table: a table grows past `width: 1px` and widened the page on a phone.
-  return drawn ? table : <div className={styles.sr}>{table}</div>;
+  // Drawn, it scrolls inside its own box.
+  return <div className={drawn ? styles.scroll : styles.sr}>{table}</div>;
 }
 
 /**

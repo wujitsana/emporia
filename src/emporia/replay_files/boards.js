@@ -12675,8 +12675,8 @@ var EmporiaBoards = (function(exports) {
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", { children })
 			]
 		});
-		return drawn ? table : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-			className: BoardKit_module_default.sr,
+		return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: drawn ? BoardKit_module_default.scroll : BoardKit_module_default.sr,
 			children: table
 		});
 	}

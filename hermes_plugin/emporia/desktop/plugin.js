@@ -19051,8 +19051,8 @@ function BoardTable({ caption, head, children, shown = false }) {
 			/* @__PURE__ */ jsx("tbody", { children })
 		]
 	});
-	return drawn ? table : /* @__PURE__ */ jsx("div", {
-		className: BoardKit_module_default.sr,
+	return /* @__PURE__ */ jsx("div", {
+		className: drawn ? BoardKit_module_default.scroll : BoardKit_module_default.sr,
 		children: table
 	});
 }

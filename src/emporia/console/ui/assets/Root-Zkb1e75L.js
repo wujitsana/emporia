@@ -1,4 +1,4 @@
-import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-bViAV_2-.js";
+import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-fgujsWy-.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -19034,8 +19034,8 @@ function BoardTable({ caption, head, children, shown = false }) {
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", { children })
 		]
 	});
-	return drawn ? table : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-		className: BoardKit_module_default.sr,
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: drawn ? BoardKit_module_default.scroll : BoardKit_module_default.sr,
 		children: table
 	});
 }

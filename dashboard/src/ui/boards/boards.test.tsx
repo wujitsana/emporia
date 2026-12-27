@@ -8,6 +8,7 @@ import {
 import { setPlayView } from "../../setPlay";
 import { ArenaFrame } from "../ArenaFrames";
 import { BlottoBars } from "./BlottoBars";
+import { BoardTable } from "./BoardTable";
 import { PickLine } from "./PickLine";
 import { SetPlayBoard } from "./SetPlayBoard";
 import { modelFromView } from "./setPlayModel";
@@ -109,5 +110,19 @@ describe("the Arena step-through draws the same boards", () => {
     expect(sealed.querySelector('[role="img"]')!.getAttribute("aria-label")).not.toContain("target");
     const end = frameAt(TWO_THIRDS, 4);
     expect(end.querySelector('[role="img"]')!.getAttribute("aria-label")).toContain("target 26.7");
+  });
+});
+
+describe("BoardTable", () => {
+  // A table grows past any width it is given, so the box around it is what is hidden or scrolls: never the bare table.
+  it("sits in a hidden box when only read aloud, and in a box that scrolls when drawn", () => {
+    const box = (shown: boolean) =>
+      render(<BoardTable caption="c" head={["a"]} shown={shown}><tr><td>1</td></tr></BoardTable>).container.querySelector("table")!;
+    const hidden = box(false);
+    expect(hidden.className).toBe("");
+    expect(hidden.parentElement!.className).toContain("sr");
+    const drawn = box(true);
+    expect(drawn.className).toContain("tbl");
+    expect(drawn.parentElement!.className).toContain("scroll");
   });
 });
