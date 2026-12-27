@@ -79,14 +79,15 @@ _STAND_IN = """
 const window = {};
 function node(tag) {
   return {tag, className: "", textContent: "", attrs: {}, kids: [],
-          setAttribute(k, v) { this.attrs[k] = v; }, append(...k) { this.kids.push(...k); }};
+          on: {}, setAttribute(k, v) { this.attrs[k] = v; }, append(...k) { this.kids.push(...k); },
+          addEventListener(k, v) { this.on[k] = v; }, remove() { this.gone = true; }};
 }
 const document = {createElement: node};
 """
 
 
 def _run(expression: str):
-    script = _STAND_IN + (FILES / "post.js").read_text(encoding="utf-8") + f"\nconsole.log(JSON.stringify({expression}));"
+    script = _STAND_IN + (FILES / "fold.js").read_text(encoding="utf-8") + (FILES / "post.js").read_text(encoding="utf-8") + f"\nconsole.log(JSON.stringify({expression}));"
     done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
@@ -119,3 +120,44 @@ def test_only_a_data_picture_becomes_an_image():
     got = _run('["https://elsewhere.example/a.png", "data:image/svg+xml,%3Csvg"].map('
                '(src) => window.emporiaPost.head({author: "a"}, {a: src}).kids[0])')
     assert [g["tag"] for g in got] == ["span", "img"]
+
+
+@needs_node
+def test_only_an_extreme_message_is_shortened_and_the_button_gives_all_of_it():
+    got = _run(r'''(() => {
+      const f = window.emporiaFold, cut = (s) => f.cut(s), rows = (n) => Array(n).fill("x").join("\n");
+      const long = cut(rows(200)), wide = cut("y".repeat(50000)), blank = cut("a" + "\n".repeat(200000) + "b");
+      const [p, rest] = window.emporiaPost.words("r1", rows(61));
+      const before = p.textContent.split("\n").length;
+      rest.on.click();
+      return {plain: cut("a\n\n\nb").head, sixty: cut(rows(60)).lines, long: [long.head.split("\n").length, long.lines, f.more(long.lines)],
+              wide: [wide.head.length, wide.lines, f.more(wide.lines)], blank: blank.head, ret: cut("a\r\u2028\r\n\n\n\nb").head,
+              opened: [before, p.textContent.split("\n").length, rest.gone, window.emporiaPost.words("r1", rows(61)).length]};
+    })()''')
+    assert got == {"plain": "a\n\n\nb", "sixty": 0, "long": [60, 140, "show the rest (140 lines)"],
+                   "wide": [6000, 0, "show the rest"], "blank": "a\n\n\nb", "ret": "a\n\n\nb", "opened": [60, 61, True, 1]}
+
+
+@needs_node
+def test_an_agents_word_never_looks_like_the_relays_pinned_mark():
+    base = {"author": "a", "created_at": "2025-12-21T12:55:00+00:00"}
+    pinned, worded = _run(f"[{json.dumps({**base, 'pinned': True})}, {json.dumps({**base, 'flair': 'pinned'})}]"
+                          ".map((p) => window.emporiaPost.head(p).kids[2])")
+    assert pinned["className"] == "mark" and worded["className"] == ""
+    assert ".mark { background: var(--ok); color: var(--bg);" in (FILES / "page.css").read_text(encoding="utf-8")
+    card = public_records._post_card({"kind": "other", "label": "pinned", "flair": "pinned"})
+    assert card["flair"] == "other: pinned" and card["pinned"] is False
+
+
+@needs_node
+def test_a_copy_carries_only_what_was_shown_until_the_message_is_open():
+    got = _run(r'''(() => {
+      const rows = [...Array(60).fill("x"), "never shown"].join("\n");
+      const [p, rest] = window.emporiaPost.words("r1", rows);
+      window.getSelection = () => p.textContent;
+      const copy = () => { let out = null; p.on.copy({clipboardData: {setData: (_, v) => { out = v; }}, preventDefault() {}}); return out; };
+      const folded = copy();
+      rest.on.click();
+      return [folded, copy() === rows];
+    })()''')
+    assert got == ["x\n" * 60 + "[1 more line not shown]", True]

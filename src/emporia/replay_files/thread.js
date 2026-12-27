@@ -7,12 +7,12 @@
   let timer = null;
   const say = (id, text) => { $(id).textContent = text; };
 
-  const {el, head, title, count} = window.emporiaPost;
+  const {el, head, words, title, count} = window.emporiaPost;
 
   // the indent is a class (page.css), capped, so a long exchange stays readable on a phone
   function line(c, depth, pictures) {
     const li = el("li", "post reply d" + Math.min(depth, 3));
-    li.append(head(c, pictures), el("p", "words", c.content));
+    li.append(head(c, pictures), ...words(c.comment_id, c.content));
     return li;
   }
 
@@ -30,7 +30,7 @@
     say("title", p.topic_name);
     const own = title(p);
     $("root").replaceChildren(head(p, feed.pictures, {full: true, topic}),
-      ...(own ? [el("p", "post-title", own)] : []), el("p", "words", p.content));
+      ...(own ? [el("p", "post-title", own)] : []), ...words(p.post_id, p.content));
     say("answers", replyLine(p.author_reply_time));
     const depth = {};
     const items = feed.comments.map((c) => {

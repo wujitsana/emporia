@@ -38,6 +38,7 @@ main.read { max-width: 760px; }
 .who-name { border: 1px solid var(--ok); color: var(--ok); padding: 0 7px; font-weight: 700; min-width: 0; }
 .post-title { display: block; margin: 0 0 4px; font-weight: 700; overflow-wrap: anywhere; }
 .post .words { border: 0; padding: 0; max-width: 70ch; }
+.mark { background: var(--ok); color: var(--bg); padding: 0 7px; font-size: 12px; font-weight: 700; } .rest { margin-top: 4px; }
 .root { background-color: var(--panel); padding: 14px; border: 0; } .root:empty { display: none; }
 #count { color: var(--ink); }
 .reply { border-left: 2px solid var(--ok); border-bottom: 0; padding: 2px 0 2px 10px; margin-bottom: 16px; }
