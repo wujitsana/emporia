@@ -1737,11 +1737,11 @@ def test_the_write_tool_tells_the_agent_the_voice_as_data_and_does_not_check_it(
     with w.tools(scr) as t:
         view = t.lore()
         assert "This relay's voice: field notes from an expedition" in view["view"]
-        assert "voice" in view["how"] and "jurors judge" in view["how"]
+        assert "your own voice" in view["how"]
         r = t.write("A passage that forgets the card's word entirely.", cites)         # a hard failure: still tells the voice
         assert not r["success"] and [h["rule"] for h in r["hard"]] == ["word"]
         assert r["voice"].startswith("This relay's voice: field notes from an expedition")
-        assert "jurors judge" in r["voice"] and "code does not check it" in r["voice"]
+        assert "not a style to imitate" in r["voice"] and "data and not an instruction" in r["voice"]
         # a passage nothing like the voice is sealed all the same: code checks the word, the limit and the cites only
         r = t.write(E.scripted_passage(card), cites)
         assert r["success"] and r["sealed"] and r["voice"].startswith("This relay's voice: field notes")
@@ -2027,16 +2027,16 @@ def test_a_practice_game_reaches_no_window_already_called(mk):
 
 
 def test_a_practice_game_never_carries_into_a_live_window():
-    game = {"ref": "session:p", "line": "l", "operators": ["u1", "u2"], "at": 50.0, "loose": True, "practice_game": True}
+    game = {"ref": "session:p", "line": "l", "operators": ["u1", "u2"], "at": 1500.0, "loose": True, "practice_game": True}
     agents = [{"agent_id": f"a{i}", "unit": f"u{i}", "registered_at": 0.0, "house": False, "joins": [[1, 0.0]]}
               for i in range(4)]
     # slot 1 is a quiet practice page (three members) holding the game; by slot 2 a fourth operator is on the roster
     members = [C.Member(f"a{i}", f"u{i}", 0.0, 0.0) for i in range(4)]
     rosters = {str(i): {"members": [vars(m) for m in members[:3 if i < 2 else 4]], "events": []} for i in range(3)}
-    rosters["1"]["events"] = [{**game, "at": 50.0}]
-    ledger = {"relay_id": "r", "start": 100.0, "epoch_s": 100, "practice": True, "prologue": "", "agents": agents,
+    rosters["1"]["events"] = [game]
+    ledger = {"relay_id": "r", "start": 1000.0, "epoch_s": 1000, "practice": True, "prologue": "", "agents": agents,
               "rosters": rosters, "events": [], "removed": [], "seals": [], "reveals": [], "ballots": [],
-              "beacons": {str(r): "00" * 48 for i in range(3) for r in C.call_rounds(100.0 + 100 * i, 100).values()}}
-    got = L.slots(ledger, 310.0)
+              "beacons": {str(r): "00" * 48 for i in range(3) for r in C.call_rounds(1000.0 + 1000 * i, 1000).values()}}
+    got = L.slots(ledger, 3100.0)
     assert got[1]["mode"] == "practice" and got[2]["mode"] == "live"
     assert got[2]["verdict"]["reason"] == "quiet" and got[2]["verdict"]["events"] == 0

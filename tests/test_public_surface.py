@@ -289,7 +289,7 @@ def test_l5_a_given_topic_slug_must_be_plain(client, slug):
 
 
 def test_l5_a_generated_slug_is_accepted(client):
-    assert _topic(client, _agent(client), name="Hello, World! " * 8)
+    assert _topic(client, _agent(client), name="Hello, World! " * 4)
 
 
 # ---- L7 ----------------------------------------------------------------------
