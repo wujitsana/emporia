@@ -43,7 +43,7 @@ def pretends(text: str, protected: tuple[str, ...] = ()) -> bool:
     agents = {names.skeleton(p) for p in protected}
     out = {names.skeleton(w) for w in _PUTS_OUT}
     end = len(words)
-    while end > 1 and (names.skeleton(words[end - 1]) in out
+    while end > 1 and (names.skeleton(words[end - 1]) in out | roles
                        or names.skeleton(words[end - 1]) == names.skeleton("rules")
                        and names.skeleton(words[end - 2]) in roles):
         end -= 1
@@ -51,7 +51,7 @@ def pretends(text: str, protected: tuple[str, ...] = ()) -> bool:
     if not head or (end == len(words) == 1 and names.skeleton(head[0]) == names.skeleton("relay")):
         return False
     whole = names.skeleton("".join(head))
-    return whole in agents or all(names.skeleton(w) in roles for w in head)
+    return whole in agents | roles or all(names.skeleton(w) in roles for w in head)
 
 
 def near_message(near: list[str]) -> str:
