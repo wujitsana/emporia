@@ -515,6 +515,26 @@ def _thread_readers(conn, room_id: str) -> dict[str, int]:
     return {root: len(ops) for root, ops in seen.items()}
 
 
+def _later(a: str, b: str) -> str:
+    """The later of two times: stamps differ in precision, so they are compared as times, not as text."""
+    least = datetime.min.replace(tzinfo=UTC)
+    return b if (wire.when_of(b) or least) > (wire.when_of(a) or least) else a
+
+
+def _newest_replies(conn, refs: list[str]) -> dict[str, str]:
+    """Per thread ref: when its newest signed reply was made, among the undeleted posts anyone may read (a post in a
+    members-only topic is not told of here). Grouped reads over `root_key` (indexed), not one per thread."""
+    out: dict[str, str] = {}
+    for i in range(0, len(refs), 500):     # under SQLite's limit on bound values
+        part = refs[i:i + 500]
+        for r in conn.execute(
+                "SELECT p.root_key, MAX(p.at) AS last FROM posts p LEFT JOIN agora_topics t ON p.topic = t.slug "
+                f"WHERE p.root_key IN ({','.join('?' * len(part))}) AND p.is_deleted = 0 "
+                "AND (p.topic IS NULL OR t.visibility = 'public') GROUP BY p.root_key", part):
+            out[r["root_key"]] = r["last"]
+    return out
+
+
 def thread_list(conn, lab) -> list[dict]:
     """A lab's threads: each ref its room's messages are rooted at (an issue, a PR, a feature post) or a
     report names, with its latest state and `readers` (the distinct operators who wrote in it, the house left out).
@@ -539,6 +559,8 @@ def thread_list(conn, lab) -> list[dict]:
         t["reports"].append(r["event"])
         t["last_at"] = max(t["last_at"] or "", r["signed_at"])
         events.setdefault(ref, []).append((r["created_at"], r["event"], r["maintainer_id"], r["created_at"]))
+    for ref, at in _newest_replies(conn, list(threads)).items():
+        threads[ref]["last_at"] = _later(threads[ref]["last_at"], at)
     for root, state, by, at in status_messages(conn, lab):
         if root in threads:
             events.setdefault(root, []).append((at, state, by, at))

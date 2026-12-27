@@ -994,3 +994,45 @@ def test_on_the_way_back_the_commands_started_ignore_a_ctrl_c_and_the_callers_ha
         heard.stop_hearing()
         assert subprocess.run(child, capture_output=True, text=True).stdout.split() == ["True", "True"]
     assert signal.getsignal(signal.SIGINT) == before
+
+
+# ─── free disk space, before the stop ───────────────────────────────────────────────────────────────────────────
+
+def _disk_says(sim: Sim, below: bool):
+    plain = sim.run
+
+    def run(argv, cwd=None):
+        rc, out = plain(argv, cwd=cwd)
+        if ru.DISK_PROBE in " ".join(argv):
+            out = ru.DISK_MARK + json.dumps({"below": below, "line": "disk: 0.5 GB free, below the floor of 4.0 GB"}) + "\n"
+        return rc, out
+    sim.run = run
+    return sim
+
+
+@pytest.mark.parametrize("layout", ["service", "docker"])
+def test_too_little_disk_space_refuses_before_the_relay_is_stopped(tmp_path, layout):
+    sim = _disk_says(Sim(tmp_path, layout=layout, need_upgrade=True), below=True)
+    assert sim.go() == 1
+    assert "not enough free disk space" in sim.out() and "0.5 GB free" in sim.out()
+    assert not any("systemctl stop" in c or " stop emporia-relay" in c for c in sim.cmds()) and sim.asked == 0
+    if layout == "docker":      # the pin was put back: a later `up` would not start the new image
+        assert any(sim._restore(c) for c in sim.calls)
+
+
+def test_enough_disk_space_goes_on_and_is_said(tmp_path):
+    sim = _disk_says(Sim(tmp_path), below=False)
+    assert sim.go() == 0 and "0.5 GB free" in sim.out()
+
+
+def test_the_service_disk_probe_runs_the_floor_rule_with_the_relays_own_setting(tmp_path):
+    import subprocess
+    import sys
+
+    sim = Sim(tmp_path)
+    (sim.folder / ".env").write_text("EMPORIA_MIN_FREE_DISK_MB=999999999\n")
+    assert sim.go() in (0, 1)
+    argv = next(c for c in sim.calls if c[:2] == ["python3", "-c"] and ru.DISK_PROBE in c[2])
+    assert argv[-1] == "999999999"
+    got = subprocess.run([sys.executable, "-I", *argv[1:]], capture_output=True, text=True, check=True).stdout
+    assert ru._json_after(got, ru.DISK_MARK)["below"] is True, got

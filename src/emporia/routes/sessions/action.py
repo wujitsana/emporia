@@ -333,12 +333,20 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     _require_step_still(session_id, s["step_number"])
     say_flags = ({"say_dropped": True, "say_note": f"move taken; your line was not posted ({say_why})"}
                  if say_dropped else {})
-    # P112: the deadline sweep can end a service session too. Whoever moves it
-    # from active to completed first settles it; the other is told.
-    if is_over and not rs.claim_session_status(session_id, "active", "completed"):
-        raise HTTPException(409, "This session has already ended.")
 
-    rs.save_session(
+    def with_the_move(conn) -> None:
+        rs.record_action(session_id, req.agent_id, req.action_type, req.payload, {
+            "success": result.success,
+            "artifacts": result.artifacts,
+            "new_state": new_state.data if new_state else None,
+        }, conn=conn)
+        if req.model_commit:
+            conn.execute("INSERT OR IGNORE INTO model_commits (session_id, step, stable_id, model_commit) "
+                         "VALUES (?,?,?,?)", (session_id, s["step_number"], mover, req.model_commit))
+
+    # One transaction: state, step, status, attempt key and action row, only on the table this move was checked
+    # against. A crash leaves the whole move or none; of two ends (P112: the sweep's too) one writes and settles.
+    if not rs.save_session(
         session_id=session_id,
         module_type=s["module_type"],
         config=s["config"],
@@ -356,16 +364,11 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
             req.attempt_key, s["step_number"], req.action_type, req.payload,
             {"step_number": s["step_number"] + 1, "is_terminal": is_over, "outcome": outcome if is_over else None,
              **say_flags}))} if req.attempt_key else {}),
-    )
-    rs.record_action(session_id, req.agent_id, req.action_type, req.payload, {
-        "success": result.success,
-        "artifacts": result.artifacts,
-        "new_state": new_state.data if new_state else None,
-    })
-    if req.model_commit:
-        with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            conn.execute("INSERT OR IGNORE INTO model_commits (session_id, step, stable_id, model_commit) "
-                         "VALUES (?,?,?,?)", (session_id, s["step_number"], mover, req.model_commit))
+        expect=("active", s["step_number"]),
+        then=with_the_move,
+    ):
+        _require_step_still(session_id, s["step_number"])
+        raise HTTPException(409, "This session has already ended.")
 
     # Public audit receipt
     block_hash = (log_public_receipt(session_id, req.agent_id, req.action_type, req.payload,

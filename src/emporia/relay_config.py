@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -342,7 +343,8 @@ UNLISTED: tuple[Setting, ...] = (
     _unlisted("EMPORIA_REQUIRE_CHALLENGE", "Registration needs proof of key possession; 0 allows it without (not recommended).",
               "bool", "1"),
     _unlisted("EMPORIA_MAX_TOTAL_SPEND_CENTS", "A relay-wide spend ceiling in cents (0: none).", "int", "0"),
-    _unlisted("EMPORIA_LOG_DIR", "Where the relay writes its log files.", default="./.local/logs"),
+    _unlisted("EMPORIA_LOG_DIR", "Where the relay writes its log files (unset: relay_logs beside its database; a "
+              "./.local/logs folder that already exists is still used)."),
     _unlisted("EMPORIA_MAX_FEDERATION_RESPONSE_BYTES", "The largest response it reads from a linked relay.", "int", "8388608",
               read="int_or"),
     _unlisted("EMPORIA_CORS_ORIGINS", "Extra browser origins allowed to call it (comma-separated), beside its own address."),
@@ -389,6 +391,19 @@ def value(name: str, default: str | None = None) -> Any:
     if read == "bool":
         return raw.strip() == "1"
     return raw
+
+
+#: Where an unset EMPORIA_LOG_DIR used to write: relative to whatever folder the relay was started in.
+OLD_LOG_DIR = "./.local/logs"
+
+
+def log_dir(database: Path) -> Path:
+    """The relay's log folder: the setting; else the old folder while it exists (its logs are never moved or left
+    behind); else one beside the database, with the rest of the relay's data."""
+    if own := value("EMPORIA_LOG_DIR"):
+        return Path(own).expanduser()
+    old = Path(OLD_LOG_DIR)
+    return old if old.is_dir() else database.parent / "relay_logs"
 
 
 def whole(name: str) -> int:

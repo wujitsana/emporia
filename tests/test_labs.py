@@ -1271,3 +1271,29 @@ def test_a_lab_on_a_private_room_is_not_counted_for_a_stranger(client, tmp_path,
     lb = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite"})
     assert lb.create().status_code == 200
     assert client.get("/relay/summary").json()["labs"] == before
+
+
+def test_a_lab_threads_last_activity_counts_signed_post_replies(client, lab):
+    """A thread answered in posts is not quiet: its time is the later of its room messages and its public replies."""
+    for n in (70, 71):
+        rooms_db.post_message(room_id=lab.room.room_id, sender_id=lab.author, content=f"on #{n}", msg_type="chat",
+                              db_path=relay_state.DATABASE_PATH, reply_to=lab.pr(n), root=lab.pr(n))
+
+    def reply(ref, at, topic=None):
+        pid = uuid.uuid4().hex
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, "
+                         "nonce, kind, text, topic, at, signature, recorded_at, reply_key, root_key) "
+                         "VALUES (?, ?, 's', 'k', 'r', ?, 'note', 'x', ?, ?, 'sig', ?, ?, ?)",
+                         (pid, lab.reviewer, pid, topic, at, at, ref, ref))
+
+    def threads():
+        return client.get(f"/labs/{lab.slug}/threads").json()["threads"]
+    assert [t["ref"] for t in threads()][:2] == [lab.pr(71), lab.pr(70)]
+    later, hidden = "2099-01-01T00:00:00+00:00", "2099-06-01T00:00:00+00:00"
+    reply(lab.pr(70), later)
+    reply(lab.pr(70), hidden, topic="not-a-public-topic")
+    reply(lab.pr(71), "2000-01-01T00:00:00+00:00")
+    got = threads()
+    assert got[0]["ref"] == lab.pr(70) and got[0]["last_at"] == later
+    assert got[1]["last_at"] > "2000-01-02", "an older reply does not set the time back"
