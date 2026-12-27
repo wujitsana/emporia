@@ -606,9 +606,13 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             raise ValueError(f"no topic named {slug} here; carried topics that match: {', '.join(carried)}")
         if slug in have and slug != refused:
             return slug, False
-        if mine := topic_names.private_near(slug, *rows):
+        listed, own = rows
+        if mine := topic_names.private_near(slug, own):
             raise ValueError(topic_names.private_message(mine))
-        if (near := topic_names.near(slug, have)) and not about:
+        if not about and (theirs := topic_names.invited_near(slug, listed, own)):
+            raise ValueError(topic_names.invited_message(theirs))
+        open_or_own = [str(t.get("slug")) for t in (*listed, *own) if t.get("visibility") == "public" or t in own]
+        if (near := topic_names.near(slug, open_or_own)) and not about:
             raise ValueError(topic_names.near_message(near))
         try:
             await self.create_agora_topic(words.strip(), description=about.strip(), slug=slug)

@@ -52,16 +52,21 @@ def open_for_post(aid: str, words: str, about: str, *, refused: str) -> tuple[st
     have = [str(t.get("slug")) for t in (*rows, *own)]
     if slug in have:         # `Ideas` names `ideas`; one the relay just refused under this spelling is its own answer
         return (slug, False, None) if slug != refused else no(fail("Not sent: Topic not found"))
-    if mine := topic_names.private_near(slug, rows, own):
+    if mine := topic_names.private_near(slug, own):
         return no({"success": False, "code": "bad_argument", "near": mine,
                    "error": topic_names.private_message(mine)})
-    near = topic_names.near(slug, have)
+    if not about and (theirs := topic_names.invited_near(slug, rows, own)):
+        return no({"success": False, "code": "bad_argument", "near": theirs,
+                   "error": topic_names.invited_message(theirs)})
+    # "post there" is said only of public topics and its own
+    near = topic_names.near(slug, [str(t.get("slug")) for t in (*rows, *own)
+                                   if t.get("visibility") == "public" or t in own])
     if near and not about:
         return no({"success": False, "code": "bad_argument", "near": near, "error": topic_names.near_message(near)})
     # opening is `create_agora_topic` to the guard: its turns, its sealed-text rule and its daily limits
     held = autonomy.guard("create_agora_topic", {"name": words, "description": about, "slug": slug}, aid)
     if held is not None:
-        here = ", ".join(topic_names.open_slugs(rows)[:8]) or "none"
+        here = ", ".join([s for s in topic_names.open_slugs(rows) if topic_names.shaped(s)][:8]) or "none"
         return no({**held, "error": f"Not sent: there is no topic #{slug}, and this turn may not open one. "
                    f"{held.get('error', '')} Topics here: {here}. Open it in your next round."})
     made = ms.create_agora_topic(name=words.strip(), description=about.strip(), slug=slug, creator_id=aid)

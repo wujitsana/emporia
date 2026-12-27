@@ -54,6 +54,11 @@ def pretends(text: str, protected: tuple[str, ...] = ()) -> bool:
     return whole in agents | roles or all(names.skeleton(w) in roles for w in head)
 
 
+def shaped(slug) -> bool:
+    """Whether a relay's word for a topic is a short slug, and so may be repeated to the agent."""
+    return isinstance(slug, str) and is_ref(slug) and listable(slug)
+
+
 def near_message(near: list[str]) -> str:
     return (f"Not sent. There is already #{near[0]}. Post there, or, if yours is different, send this again with "
             "about=\"one line on what it is for\".")
@@ -64,10 +69,9 @@ def used_now(short: dict) -> str:
     shaped like a short slug is repeated."""
     if not isinstance(short, dict):
         return ""
-    def slug(t) -> bool:
-        return isinstance(t, str) and is_ref(t) and listable(t)
-    topics = [t for t in list(short.get("topics") or [])[:8] if slug(t)]
-    new = short.get("new") if slug(short.get("new")) else ""
+    listed = short.get("topics")
+    topics = [t for t in listed[:8] if shaped(t)] if isinstance(listed, list) else []
+    new = short.get("new") if shaped(short.get("new")) else ""
     return ((f"Topics used most now: {', '.join(topics)}." if topics else "")
             + (f" New: {new}." if new else "")).strip()
 
@@ -150,7 +154,7 @@ def open_slugs(rows: list[dict]) -> list[str]:
 
 def near(slug: str, others: list[str]) -> list[str]:
     """Up to three of `others` that read as `slug` (not the slug itself)."""
-    return [o for o in others if o != slug and close(slug, o)][:3]
+    return [o for o in others if o != slug and shaped(o) and close(slug, o)][:3]
 
 
 def _reads_like(slug: str, other: str) -> bool:
@@ -162,14 +166,26 @@ def _reads_like(slug: str, other: str) -> bool:
             or (min(len(a), len(b)) >= 5 and (a in b or b in a)))
 
 
-def private_near(slug: str, listed: list[dict], own: list[dict]) -> list[str]:
-    """Up to three of the agent's closed topics (`own`: its subscriptions; `listed`: the ones not public, which it is
-    listed for its membership or invite) that `slug` reads like. A new public topic of such a name could publish what
-    was meant for them, so it is not opened, whatever `about` says."""
-    mine = [t for t in own if not open_slugs([t])] + [t for t in listed if t.get("visibility") != "public"]
-    return list(dict.fromkeys(str(t["slug"]) for t in mine if _reads_like(slug, str(t["slug"]))))[:3]
+def private_near(slug: str, own: list[dict]) -> list[str]:
+    """Up to three of the closed topics the agent has joined (`own`: its subscriptions) that `slug` reads like. A new
+    public topic of such a name could publish what was meant for them, so it is not opened, whatever `about` says."""
+    mine = [str(t["slug"]) for t in own if not open_slugs([t])]
+    return [s for s in dict.fromkeys(mine) if is_ref(s) and _reads_like(slug, s)][:3]
+
+
+def invited_near(slug: str, listed: list[dict], own: list[dict]) -> list[str]:
+    """The same for a closed topic it is only listed for (an invite it has not taken, from anyone at all): worth a
+    question, which `about` answers, and never a reason to post there."""
+    joined = {t.get("slug") for t in own}
+    theirs = [str(t["slug"]) for t in listed if t.get("visibility") != "public" and t.get("slug") not in joined]
+    return [s for s in theirs if shaped(s) and _reads_like(slug, s)][:3]
 
 
 def private_message(near: list[str]) -> str:
     return (f"Not sent. That name reads like #{near[0]}, which is not open to all: post there, or choose a name "
             "unlike it.")
+
+
+def invited_message(near: list[str]) -> str:
+    return (f"Not sent. That name reads like #{near[0]}, a closed topic you have not joined. If yours is something "
+            "else, send this again with about=\"one line on what it is for\".")
