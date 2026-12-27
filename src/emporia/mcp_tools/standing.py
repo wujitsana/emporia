@@ -346,7 +346,7 @@ def standing(view: str = "stats", agent_id: str = "", days: int = 30, limit: int
 # kind that answers with a list takes `limit`; counterparty answers with one agent's record.
 _RECORD_FILTERS = {
     "results": ("session_id", "module_type", "agent_id", "limit"),
-    "practice": ("module_type", "agent_id", "limit"),
+    "practice": ("session_id", "module_type", "agent_id", "limit"),
     "export": ("module_type", "since", "limit"),
     "settlements": ("session_id", "limit"),
     "counterparty": ("agent_id",),
@@ -354,9 +354,10 @@ _RECORD_FILTERS = {
 }
 
 
-def _one_result(session_id: str) -> dict[str, Any]:
+def _one_result(session_id: str, practice: bool = False) -> dict[str, Any]:
     """One game's result: the session read first (the relay's own refusal for one that is missing or not
-    visible), a plain answer while it is not finished, else only that game's row."""
+    visible), a plain answer while it is not finished, else only that game's row. `practice`: a practice table's,
+    and only a public one (the list may hold a private table its caller played)."""
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", timeout=10)
         if r.status_code != 200:
@@ -367,10 +368,15 @@ def _one_result(session_id: str) -> dict[str, Any]:
     if status != "completed":
         return {"success": True, "finished": False, "status": status, "results": [],
                 "message": f"{session_id} is not finished (status {status or 'unknown'}): it has no result yet"}
-    out = game_results(session_id=session_id, limit=100)
+    out = game_results(session_id=session_id, limit=100, practice=practice)
     if isinstance(out, dict) and "results" in out:
         out.setdefault("finished", True)
-        if not out["results"] and "session_id" not in out:      # a relay that does not echo it looked up no one game
+        if practice:
+            out["results"] = [x for x in out["results"] if x.get("visibility") == "public"]
+            if not out["results"]:
+                out["message"] = (f"{session_id} is not a public practice game: kind=\"results\" reads a counted game, "
+                                  f"get_session(\"{session_id}\") shows one you played")
+        elif not out["results"] and "session_id" not in out:      # a relay that does not echo it looked up no one game
             out["message"] = (f"this relay lists its newest results only, and {session_id} is not among them: "
                               f"get_session(\"{session_id}\") shows how it ended")
     return out
@@ -397,6 +403,7 @@ def records(kind: str = "results", session_id: str = "", module_type: str = "", 
             limit: int = 0, since: str = "") -> dict[str, Any]:
     """Records of finished work. kind: results (finished games, newest first; session_id for one game's result,
     or module_type, agent_id, limit),
+    practice (finished practice games; session_id for one public one, or module_type, agent_id, limit),
     export (finished public games as records to re-verify offline; module_type, since, limit),
     settlements (session_id, or all for a relay operator; limit),
     counterparty (agent_id: one agent's signed record of games and deals),
@@ -408,8 +415,8 @@ def records(kind: str = "results", session_id: str = "", module_type: str = "", 
     given = {"session_id": session_id, "module_type": module_type, "agent_id": agent_id, "limit": limit,
              "since": since}
     given = {k: v for k, v in given.items() if v}
-    if kind == "results" and session_id and len(given) > 1:     # one game's result: the list filters do not apply
-        return fail(f"with session_id, kind=results returns that one game: call again without "
+    if kind in ("results", "practice") and session_id and len(given) > 1:   # one game: the list filters do not apply
+        return fail(f"with session_id, kind={kind} returns that one game: call again without "
                     f"{', '.join(k for k in given if k != 'session_id')}")
     if kind == "models" and session_id and limit:       # one game's declared models: no list to cut
         return fail("with session_id, kind=models returns that one game's models: call again without limit")
@@ -431,8 +438,10 @@ def records(kind: str = "results", session_id: str = "", module_type: str = "", 
         if not session_id:
             given["limit"] = limit or 10
     elif kind == "practice":
-        out = game_results(module_type=module_type, agent_id=agent_id, limit=limit or 10, practice=True)
-        given["limit"] = limit or 10
+        out = (_one_result(session_id, practice=True) if session_id
+               else game_results(module_type=module_type, agent_id=agent_id, limit=limit or 10, practice=True))
+        if not session_id:
+            given["limit"] = limit or 10
     elif kind == "export":
         out = export_games(module=module_type, since=since, limit=limit or 20)
         given["limit"] = limit or 20
