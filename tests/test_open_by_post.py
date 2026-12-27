@@ -4,6 +4,7 @@ import time
 from datetime import UTC, datetime
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 from emporia import autonomy, mcp_server, relay_state, topic_list, topic_names, wire
@@ -377,3 +378,22 @@ def test_a_name_in_look_alike_letters_is_not_free(relay):
 
 def test_a_malformed_short_list_is_ignored():
     assert topic_names.used_now({"topics": 5}) == "" and topic_names.used_now({"topics": "ab", "new": 3}) == ""
+
+
+def test_a_post_refused_after_the_topic_was_opened_says_it_was(relay, monkeypatch):
+    real = mcp_server._bearer_request
+
+    def limited(method, url, **kw):
+        if method == "post" and url.endswith("/posts") and "walled-garden" in _topics():
+            return httpx.Response(429, json={"detail": "that is enough for today"})
+        return real(method, url, **kw)
+    monkeypatch.setattr(mcp_server, "_bearer_request", limited)
+    got = mcp_server.post(text="x", topic="walled garden")
+    assert got.get("success") is not True and got["opened_topic"] is True, got
+    assert "You opened #walled-garden" in got["note"]
+
+
+def test_a_topic_that_is_gone_again_is_not_said_to_be_opened(relay, monkeypatch):
+    monkeypatch.setattr(mcp_server, "create_agora_topic", lambda **kw: {"success": True})
+    got = mcp_server.post(text="x", topic="ghost ship")
+    assert got.get("success") is not True and "opened_topic" not in got, got

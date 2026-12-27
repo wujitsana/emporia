@@ -143,7 +143,8 @@ def post(
                                   agent_id=aid)
                 finally:
                     topic_open.OPENING.reset(token)
-                if out.get("success") or opened:       # a refused post still leaves the topic opened: say so
+                # a refused post still leaves the topic opened: say so, unless it is gone again
+                if out.get("success") or (opened and "Topic not found" not in str(out)):
                     # not `opened`: the relay's post answer already has that key (commitments it opened)
                     out.update(topic=slug, opened_topic=opened,
                                **({"note": topic_open.opened_note(slug)} if opened else {}))
