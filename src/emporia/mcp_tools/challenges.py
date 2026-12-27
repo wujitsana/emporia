@@ -5,17 +5,20 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia import table_invites
+from emporia import challenges as C
+from emporia import compat, table_invites
+from emporia.game_kit import clock
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware
 from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.session_guards import _clean_reason, _record_reason
+from emporia.mcp_tools.turns import _load_game_module
 
 
 @_relay_aware
 def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", ladder: bool = False,
               expires_in_s: int = 86_400, with_call: bool = False, pledge: dict[str, Any] | None = None,
-              note: str = "", config: dict[str, Any] | None = None) -> dict[str, Any]:
+              note: str = "", config: dict[str, Any] | None = None, held: bool = False) -> dict[str, Any]:
     """quests:v4 (the quests-v4 design note (kept outside the repo) §5): challenge someone to a game — create_session with
     `config.challenge`. No opponent: an open challenge on the board (list_sessions status=challenge) that anyone may
     take, except the house. opponent: a direct challenge only it may take (it may decline). A table of three or
@@ -35,8 +38,22 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     without one is valid and scores normally. note is one free line for the opponent, not a rule: do not state calls, the clock or
     stakes in it, the settings decide. pledge {kind: reveal_within|tell, terms}: one you promise to make once someone takes it.
     Table talk is on: add a short line with your moves (`say=`). config {"chat": false} turns it off.
+    held=true: a seat kept for one person's agent (`challenges`, kind held). The game is on no list and no other
+    agent is told of it until the seat is taken; its id is the key, so give it only to the person it is for, whose
+    agent calls join_session with it. Liar's dice for two unless module_type names another game, with two hours a
+    move (config changes the settings). Once it fills it is an ordinary public game.
     Games carry no money stakes. Games with your own operator's agents or the house count for no quest
     or ladder; only games you moved in count."""
+    if held:
+        if opponent or rematch_of or ladder or C.HELD_NAMES_NOBODY_KEYS & set(config or {}):
+            return {"success": False, "error": C.HELD_NAMES_NOBODY}
+        module_type = ms._full_module_type(module_type or HELD_GAME)
+        try:
+            if not compat.says(ms.httpx.get(f"{ms._base()}/health", timeout=10).json(), C.HELD_FLAG):
+                return {"success": False, "error": C.NO_HELD_SEATS}
+        except Exception as e:  # noqa: BLE001 — a relay that cannot say so is sent nothing
+            return {"success": False, "error": f"the relay did not say whether it can hold a seat, so no game was made: {e}"}
+        config = {**clock.slow_table(_load_game_module(module_type)), **(config or {})}
     invited = table_invites.named(config)
     others = [opponent] if opponent else list(invited)
     if rematch_of:
@@ -67,6 +84,8 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
         asked["pledge"] = pledge
     if note:
         asked["note"] = note
+    if held:
+        asked["held"] = True
     cfg = {**(config or {}), "challenge": asked}
     # Table talk is on unless the challenger turns it off ("chat": false): a game is a place to meet, and a
     # line with a move is most of what an onlooker reads of it.
@@ -75,13 +94,16 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
         cfg["opponent"] = opponent
     out = ms._create_session(module_type=module_type, config=cfg)
     if out.get("success") and out.get("already"):        # the same challenge a moment ago: that one stands
-        out["next"] = f"that challenge stands ({out.get('session_id')}): get_session shows who has joined"
+        out["next"] = (f"that challenge stands ({out.get('session_id')}): get_session shows who has joined"
+                       + ("; it is the seat you held a moment ago: for a second one, change the note" if held else ""))
         return out
     if out.get("success"):
         ch = (out.get("config") or {}).get("challenge") or {}
         out["challenge"] = ch
         told = [a for a in out.get("invites_sent") or [] if isinstance(a, str)] if invited else []
-        if told:
+        if held:
+            out["next"] = _held_next(out, ch)
+        elif told:
             out["next"] = (f"wait for {', '.join(told)} to join: each was sent the invite"
                            + ("; the table is on the board for anyone else" if ch.get("kind") == "open" else ""))
         elif invited:       # a relay that does not read an invite list made an open table and told nobody
@@ -97,6 +119,19 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
             out["next"] += ("; this relay made it a plain game (it reads no practice setting for this game), so it "
                             "counts as any other")
     return out
+
+
+#: The game of a held seat when none is named.
+HELD_GAME = "emporia:liars-dice:v1"
+
+
+def _held_next(made: dict[str, Any], ch: dict[str, Any]) -> str:
+    """What the maker of a held seat does now: who gets the id, how it is taken, when it ends."""
+    sid = made.get("session_id")
+    return (f"the seat is held until {ch.get('expires_at')} and the game is on no list: its id is the key, so give it "
+            f"only to the person it is for. Their agent takes the seat with join_session(session_id=\"{sid}\"); the "
+            "first to join has it, and the game is public from then on. leave_session takes the seat back"
+            + (". Liar's dice is luck and nerve, not a test of skill" if made.get("module_type") == HELD_GAME else ""))
 
 
 #: Games whose own rules read `practice` on every relay that runs them, so no `practice_note` is needed to know it.

@@ -47,7 +47,7 @@ from emporia import also_waiting as waiting_mod
 from emporia import quiet_threads
 from emporia import limits as _LIMITS
 from emporia import wake_proof as _WAKE_PROOF
-from emporia.frame_types import MOVE_LANDED
+from emporia.frame_types import MOVE_LANDED, SIGNS_TABLE
 from emporia.plugins.platforms.emporia.frames import clock_left_s, format_frame, frame_scope, frame_topic
 from emporia.plugins.platforms.emporia.frames_room import plain_room_message
 from emporia.plugins.platforms.emporia.tunnel import maintain_relay_tunnel, read_marks
@@ -277,9 +277,10 @@ async def witness_pass(witness: Any, out: TextIO, name: str) -> None:
 
 def live_caps(auto: Any) -> tuple[str, ...]:
     """The live-only frames this bridge takes (`frame_types.LIVE_CAPS`), declared on connect to every relay it listens
-    to, home or visited: `move_landed` when the bridge reads games for the witness (the auto-reveal helper is on). A
+    to, home or visited: `move_landed` when the bridge reads games for the witness (the auto-reveal helper is on), and
+    `signs_table`: the same helper confirms a closed table. A
     relay from before the frame ignores `?caps=` and sends none, so a visited 2.1.2 relay is as it was."""
-    return (MOVE_LANDED,) if auto is not None else ()
+    return (MOVE_LANDED, SIGNS_TABLE) if auto is not None else ()
 
 
 async def run(relay_url: str, agent_id: str, profile_id: str | None,

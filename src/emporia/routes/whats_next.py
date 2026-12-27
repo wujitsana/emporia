@@ -31,6 +31,7 @@ from emporia import (
     frame_types,
     notices,
     operators,
+    public_records,
     relay_modules,
     table_invites,
     topic_list,
@@ -378,7 +379,7 @@ def _joinable_table(agent_id: str, rows: list[Any]) -> Any:
         d = rs._session_row_to_dict(r)
         cfg = d.get("config") or {}
         free = len(d["participants"]) < int(cfg.get("players", tesseract.DEFAULTS["players"]))
-        if (free and not table_invites.named_only(cfg) and rs._session_viewer_allowed(d, None)
+        if (free and not table_invites.named_only(cfg) and public_records.listed(d)
                 and _seat_open(agent_id, d["session_id"])):
             return r
     return None
@@ -442,7 +443,7 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False,
         players = s["participants"]
         counted = bool(players and others(players[0]) and not is_practice_session(s))
         if agent_id in players or not players or counted == practice or len(players) >= module.MAX_PARTICIPANTS \
-                or not rs._session_viewer_allowed(s, None):
+                or not public_records.listed(s):
             continue
         if practice and s["module_type"] in tesseract.GAME_IDS and not tesseract.is_practice(s.get("config")):
             continue

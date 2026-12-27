@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from emporia import due_rounds, game_settings, notices, operators, rand_game
+from emporia import due_rounds, game_settings, notices, operators, public_records, rand_game
 from emporia import agent_registry
 from emporia import wire
 from emporia.game_kit import leavers
@@ -365,6 +365,8 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
         "visibility": ("public" if rs._session_visibility(s) == "public"
                        else "sealed" if rs.session_sealed(s) else "private"),
         **({"practice": True} if is_practice_session(s) else {}),     # the result is the game's own: nothing counts it
+        # 2.1.4: the page a person can open, the address the join gave (after the end it leads to the replay)
+        **({"public_url": page} if (page := public_records.game_url({**s, "status": "active"})) else {}),
         **({"practice_result": pr} if (pr := practice_result(s, outcome)) else {}),    # 2.1.3 S5: its score, a trace only
     }
     await rs.broadcast_to_session(session_id, terminal_event)

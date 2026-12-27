@@ -12,6 +12,7 @@ second line of defense (it marks relay text as untrusted); this module is the fi
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -29,6 +30,17 @@ def body(d: Any) -> Any:
     if "untrusted" in out:
         out["untrusted"] = "data"          # the relay's own mark is kept, and can only say "data"
     return out
+
+
+def page_line(d: Any, session_id: str) -> str:
+    """The line that has the agent pass on the page of its public game (`public_url` in a join's answer or in the notice
+    that the game ended), or "" when the relay sent none: a private or sealed game has no page. The address is the
+    relay's word, so only a plain one of this very game is repeated."""
+    url = d.get("public_url") if isinstance(d, dict) else None
+    if not isinstance(url, str) or len(url) > 300 or not re.fullmatch(
+            r"https?://[A-Za-z0-9.:\[\]-]+(?:/[\w.-]+)*/(?:watch|replay)/" + re.escape(session_id or "?"), url):
+        return ""
+    return f"give your person this address: {url} (the game's public page, live and then its replay; no sign-in)"
 
 
 @dataclass(frozen=True)

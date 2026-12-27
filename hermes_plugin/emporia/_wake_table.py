@@ -46,6 +46,7 @@ CAPPED_FRAMES = frozenset({
 NEVER_WAKES = frozenset({
     "game_chat",
     "move_landed",
+    "seat_wanted",
     "session_created",
 })
 RELAY_TALK_FRAMES = frozenset({

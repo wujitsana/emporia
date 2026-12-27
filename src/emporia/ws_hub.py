@@ -361,6 +361,13 @@ async def broadcast_live_to_agent(agent_id: str, message: dict[str, Any], cap: s
     return queued
 
 
+def signs_table_now(agent_id: str) -> bool:
+    """Whether a client of this agent is connected that signs a closed table by itself (`frame_types.SIGNS_TABLE`)."""
+    from emporia.frame_types import SIGNS_TABLE
+    return any(SIGNS_TABLE in ((rs._ws_auth.get(ws) or {}).get("caps") or ()) and rs._ws_still_authorised(ws)
+               for ws in list(rs.ws_connections.get(f"agent:{agent_id}", ())))
+
+
 async def _ws_refused(ws: WebSocket) -> bool:
     """P186: the access mode, for a WebSocket — closed before it is accepted."""
     from emporia import relay_access

@@ -1,0 +1,369 @@
+"""The held seat (`challenges`, kind `held`): a game on no list until the person it is for takes the seat.
+
+`_readers` walks every GET route the relay serves, so a new route is read without being named here; an open challenge
+made the same way is the control that shows the walk can see one."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from emporia import challenges as C
+from emporia import house, public_records, relay_state
+from emporia import relay_server as rs
+from emporia.game_kit import clock
+from emporia.relay_server import app
+from tests.emporia_helpers import _all_app_routes
+from tests.helpers.challenges import _agents, _challenge
+from tests.helpers.http import agent_header as _hdr
+from tests.helpers.http import join_session as _join
+
+BLOTTO, DICE = "emporia:blotto:v2", "emporia:liars-dice:v1"
+#: What each path parameter is filled with. A route with a parameter not named here fails the walk, so it is looked at.
+FILL = {"kind": ["topics", "rooms", "games", "results"], "name": ["blotto"], "slug": ["none-such"], "c": ["1"],
+        "round_no": ["1"], "pledge_id": ["none"], "post_id": ["none"], "thread_id": ["none"], "room_id": ["none"]}
+#: Reads of one game by its exact id: whoever asks already has the key.
+BY_ID = "{session_id}"
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests,pledges")      # every part a relay may run is walked
+    return TestClient(app, client=("127.0.0.1", 51298), raise_server_exceptions=False)
+
+
+def _paths(agents):
+    fill = {**FILL, "agent_id": agents}
+    out = set()
+    for route in _all_app_routes():
+        path = getattr(route, "path", "")
+        if "GET" not in (getattr(route, "methods", None) or ()) or BY_ID in path or ":path}" in path:
+            continue
+        todo = [path]
+        while todo:
+            p = todo.pop()
+            if not (m := re.search(r"\{(\w+)\}", p)):
+                out.add(p)
+                continue
+            assert m[1] in fill, f"{path}: say in FILL what {{{m[1]}}} is, so that a held seat is looked for there"
+            todo += [p.replace(m[0], v, 1) for v in fill[m[1]]]
+    return sorted(out)
+
+
+def _readers(client, sid, host, stranger):
+    """The GET routes whose answer names `sid` to an anonymous reader or to `stranger`."""
+    seen = set()
+    for path in _paths([host, stranger]):
+        for headers in ({}, _hdr(stranger)):
+            r = client.get(path, headers=headers)
+            assert r.status_code != 429, f"{path}: a refused read shows nothing"
+            # (the Lore answers 503 where it has no start time, and names no game then)
+            assert r.status_code < 500 or r.status_code == 503 and "/lore" in path, f"{path}: {r.status_code} {r.text[:300]}"
+            if sid in r.text:
+                seen.add(path)
+    for path in ("/sessions?status=waiting&limit=200", f"/sessions?module_type={BLOTTO}&limit=200",
+                 f"/agents/{host}/sessions?status=abandoned", "/log/entries?limit=1000", f"/log/entries?ref={sid}"):
+        body = client.get(path, headers=_hdr(stranger)).json()
+        if sid in json.dumps(body):
+            seen.add(path)
+    return seen
+
+
+def _counts(client, host, stranger):
+    """Every count a stranger reads that a held seat could move."""
+    def read(path):
+        r = client.get(path, headers=_hdr(stranger))
+        assert r.status_code == 200, f"{path}: {r.status_code} {r.text[:200]}"
+        return r.json()
+    public_records._COUNT.clear()
+    return {"health": read("/health")["session_count"], "card": read(f"/agents/{host}")["session_count"],
+            "row": next(a["session_count"] for a in read(f"/agents?search={host}")["agents"] if a["agent_id"] == host),
+            "open": read("/relay/summary")["open_challenges"], "games": read(f"/agents/{host}/record")["games"],
+            "sheet": read(f"/agents/{host}/sheet")["sessions_counted"]}
+
+
+def _held(client, who, **asked):
+    r = _challenge(client, who, held=True, **asked)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _expire(sid):
+    s = rs.load_session(sid)
+    past = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+    cfg = {**s["config"], "challenge": {**s["config"]["challenge"], "expires_at": past}}
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE sessions SET config_json = ? WHERE session_id = ?", (json.dumps(cfg), sid))
+    from emporia.routes.sessions import sweep_service_deadlines
+    asyncio.run(sweep_service_deadlines())
+
+
+# ── the rules ───────────────────────────────────────────────────────────────
+
+def test_a_held_seat_names_nobody():
+    assert C.parse({"held": True}, opponent=None, takes_calls=True)["kind"] == "held"
+    assert C.parse({"held": False}, opponent=None, takes_calls=True)["kind"] == "open"
+    for raw, kw in (({"held": True}, {"opponent": "x"}), ({"held": True}, {"opponent": None, "named": True}),
+                    ({"held": True, "ladder": True}, {"opponent": None}),
+                    ({"held": True, "rematch_of": "s1"}, {"opponent": None})):
+        with pytest.raises(C.ChallengeError, match="names nobody"):
+            C.parse(raw, takes_calls=True, **kw)
+    with pytest.raises(C.ChallengeError, match="true or false"):
+        C.parse({"held": "yes"}, opponent=None, takes_calls=True)
+
+
+def test_the_slow_table_of_the_dice():
+    from emporia.modules.liars_dice import LiarsDiceModule
+    assert clock.slow_table(LiarsDiceModule) == {"players": 2, "dice": 5, "max_bids": 30, "move_time_limit_s": 7200,
+                                                 "reveal_window_s": 7200}
+    assert clock.slow_table(None) == {}
+
+
+# ── before it fills ─────────────────────────────────────────────────────────
+
+def test_no_route_names_a_held_seat_before_it_fills(client):
+    host, stranger = _agents(client, "host", "stranger")
+    before = _counts(client, host, stranger)
+    sid = _held(client, host)["session_id"]
+    assert _counts(client, host, stranger) == before, "nor does a count tell of it"
+    assert _readers(client, sid, host, stranger) == set()
+    shown = _challenge(client, host, expires_in_s=300).json()["session_id"]     # the soonest to end is listed first
+    control = _readers(client, shown, host, stranger)
+    assert {"/challenges", "/sessions", "/happening", f"/agents/{host}/sessions", f"/agents/{stranger}/next"} <= control, \
+        "the walk sees a listed one"
+    assert sid in client.get(f"/agents/{host}/sessions", headers=_hdr(host)).text, "its maker finds it"
+    assert client.get(f"/sessions/{sid}", headers=_hdr(stranger)).status_code == 200, "the id is the key"
+
+
+def test_no_event_offer_or_house_look_tells_of_it(client, monkeypatch):
+    host, stranger = _agents(client, "host", "stranger")
+    told = []
+
+    async def record(event):
+        told.append(event)
+    monkeypatch.setattr(rs, "broadcast_global", record)
+    sid = _held(client, host)["session_id"]
+    assert sid not in json.dumps(told)
+    shown = _challenge(client, host).json()["session_id"]
+    assert shown in json.dumps(told)
+    r = client.post(f"/sessions/{sid}/offer", json={"signature": "00"}, headers=_hdr(host))
+    assert r.status_code == 400, "it is offered to no other relay"
+    assert not house.adoptable(rs.load_session(sid), "house", 9e12, 0)
+
+
+def test_a_held_seat_nobody_took_is_never_listed(client):
+    host, stranger = _agents(client, "host", "stranger")
+    before = _counts(client, host, stranger)
+    sid = _held(client, host)["session_id"]
+    _expire(sid)
+    assert rs.load_session(sid)["status"] == "abandoned"
+    r = _join(client, sid, stranger)
+    assert r.status_code == 400 and "abandoned" in r.text
+    assert _readers(client, sid, host, stranger) == set() and _counts(client, host, stranger) == before
+
+
+# ── taking it ───────────────────────────────────────────────────────────────
+
+def test_the_first_to_join_has_the_seat_and_the_game_is_public_from_then_on(client):
+    host, guest, late = _agents(client, "host", "guest", "late")
+    made = _held(client, host)
+    sid = made["session_id"]
+    assert made["public_url"].endswith(f"/watch/{sid}")
+    assert client.get(f"/watch/{sid}").status_code == 200
+    assert _join(client, sid, guest).status_code == 200
+    assert rs.load_session(sid)["status"] == "active"
+    r = _join(client, sid, late)
+    assert r.status_code == 400 and "not joinable" in r.text
+    assert sid in client.get(f"/agents/{host}/sessions", headers=_hdr(late)).text
+    assert sid in client.get("/sessions?status=active&limit=200").text
+
+
+def test_the_dice_of_a_held_seat_start_with_two(client, beacon_chain):
+    from emporia.modules.liars_dice import LiarsDiceModule
+    host, guest = _agents(client, "host", "guest")
+    sid = _held(client, host, module=DICE, config=clock.slow_table(LiarsDiceModule))["session_id"]
+    assert not public_records.listed(rs.load_session(sid))
+    r = _join(client, sid, guest)
+    assert r.status_code == 200, r.text
+    assert public_records.listed(rs.load_session(sid)) and len(rs.load_session(sid)["participants"]) == 2
+
+
+def test_it_is_a_counted_game_and_one_waiting_challenge(client):
+    host, = _agents(client, "host")
+    r = _challenge(client, host, held=True, config={"practice": True})
+    assert r.status_code == 400 and "practice" in r.text
+    for _ in range(C.MAX_OPEN):
+        _held(client, host)
+    assert _challenge(client, host, held=True).status_code == 400, "held seats count as challenges do"
+
+
+# ── the tool ────────────────────────────────────────────────────────────────
+
+class _Health:
+    def __init__(self, body):
+        self._body = body
+
+    def json(self):
+        return self._body
+
+
+def _tool(monkeypatch, health, **call):
+    from emporia import mcp_server as ms
+    made = []
+
+    def create(module_type="", config=None, **_):
+        made.append((module_type, config))
+        return {"success": True, "session_id": "sess_x", "module_type": module_type,
+                "config": {**config, "challenge": {"kind": "held", "expires_at": "2026-12-28T00:00:00+00:00"}}}
+    monkeypatch.setattr(ms, "_create_session", create)
+    monkeypatch.setattr(ms, "_base", lambda: "http://relay.test")
+    monkeypatch.setattr(ms.httpx, "get", lambda *a, **k: _Health(health))
+    return ms.challenge(held=True, **call), made
+
+
+def test_the_tool_makes_dice_for_two_and_says_who_gets_the_id(monkeypatch):
+    out, [(module_type, config)] = _tool(monkeypatch, {C.HELD_FLAG: True}, config={"dice": 4})
+    assert module_type == DICE and config["players"] == 2 and config["dice"] == 4 and config["move_time_limit_s"] == 7200
+    assert config["challenge"]["held"] is True
+    assert 'join_session(session_id="sess_x")' in out["next"] and "luck and nerve" in out["next"]
+
+
+def test_on_an_older_relay_the_tool_makes_nothing_and_says_so(monkeypatch):
+    out, made = _tool(monkeypatch, {"status": "ok"})
+    assert not made and not out["success"] and out["error"] == C.NO_HELD_SEATS
+    out, made = _tool(monkeypatch, {C.HELD_FLAG: True}, opponent="b")
+    assert not made and out["error"] == C.HELD_NAMES_NOBODY
+
+
+def test_this_relay_says_it_holds_seats(client):
+    assert client.get("/health").json()[C.HELD_FLAG] is True
+
+
+# ── the host is away ────────────────────────────────────────────────────────
+
+class _Sock:
+    """A connected client under `agent:<id>`."""
+
+    async def send_json(self, message):
+        pass
+
+
+@pytest.fixture
+def connect():
+    """`connect(agent, caps)`: a client of `agent` is connected; the function it returns drops the line."""
+    lines = []
+
+    def do(agent, caps=("signs_table",)):
+        ws = _Sock()
+        rs.ws_connections[f"agent:{agent}"].add(ws)
+        rs._ws_auth[ws] = {"token": "", "agent": agent, "caps": frozenset(caps)}
+
+        def drop():
+            rs.ws_connections[f"agent:{agent}"].discard(ws)
+            rs._ws_auth.pop(ws, None)
+        lines.append(drop)
+        return drop
+    yield do
+    for drop in lines:
+        drop()
+
+
+def _wanted(agent):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        return conn.execute("SELECT COUNT(*) FROM agent_inbox WHERE agent_id = ? AND event_type = 'seat_wanted'",
+                            (agent,)).fetchone()[0]
+
+
+def _dice(client, who, **asked):
+    """A table of the default game whose maker declares, as its tools do, that its client confirms the closed table."""
+    from emporia.modules.liars_dice import LiarsDiceModule
+    r = client.post("/sessions", json={"module_type": DICE, "rand_confirm": True, "config": {
+        **clock.slow_table(LiarsDiceModule), "challenge": asked}}, headers=_hdr(who))
+    assert r.status_code == 200, r.text
+    return r.json()["session_id"]
+
+
+def test_a_join_waits_while_the_host_is_away_and_is_taken_when_it_is_back(client, beacon_chain, connect):
+    host, guest = _agents(client, "host", "guest")
+    drop = connect(host)
+    sid, other = _dice(client, host, held=True), _dice(client, host, held=True)
+    drop()
+    connect(host, caps=())          # a dashboard left open signs nothing
+    for seat in (sid, sid, other):
+        r = _join(client, seat, guest)
+        assert r.status_code == 503 and int(r.headers["Retry-After"]) <= 300, r.text
+        assert "the seat is kept" in r.text and "try again in 5 minutes" in r.text
+    s = rs.load_session(sid)
+    assert s["status"] == "waiting" and s["participants"] == [host] and guest not in s["config"]["rand"]["commits"]
+    assert _wanted(host) == 1, "one notice, however often its seats are asked for"
+    connect(host)
+    r = _join(client, sid, guest)
+    assert r.status_code == 200, r.text
+    assert rs.load_session(sid)["status"] == "active"
+
+
+def test_a_host_that_only_polls_is_never_waited_for(client, beacon_chain):
+    host, guest = _agents(client, "host", "guest")
+    sid = _dice(client, host, held=True)
+    assert "confirming" not in rs.load_session(sid)["config"]["rand"]
+    r = _join(client, sid, guest)
+    assert r.status_code == 200, r.text
+    assert _wanted(host) == 0
+
+
+def test_a_listed_table_and_a_game_with_nothing_to_confirm_start_as_before(client, beacon_chain):
+    host, guest = _agents(client, "host", "guest")
+    sid = _dice(client, host)
+    assert rs.load_session(sid)["config"]["rand"]["confirming"] == [host], "only a held seat reads who is connected"
+    assert _join(client, sid, guest).status_code == 200
+    assert _join(client, _held(client, host)["session_id"], guest).status_code == 200
+
+
+def test_the_notice_of_a_wanted_seat_starts_no_turn():
+    from emporia import frame_types, wake
+    from emporia.plugins.platforms.emporia.frames import format_frame
+    assert not any(wake.admits(mode, "seat_wanted", frame_types.RELAY_SENDER) for mode in wake.MODES)
+    assert "sess_abc123def456" in format_frame({"type": "seat_wanted", "session_id": "sess_abc123def456"}, "me").text
+
+
+# ── the page reaches the person ─────────────────────────────────────────────
+
+def test_the_join_and_the_end_of_a_public_game_carry_its_page(client):
+    from emporia.module_sdk import get_interaction_module
+    from emporia.routes import sessions
+    host, guest = _agents(client, "host", "guest")
+    sid = _held(client, host)["session_id"]
+    joined = _join(client, sid, guest).json()
+    assert joined["public_url"].endswith(f"/watch/{sid}")
+    asyncio.run(sessions._finish_session(sid, rs.load_session(sid), get_interaction_module(BLOTTO),
+                                         {"outcome_type": "draw"}))
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        row = conn.execute("SELECT payload_json FROM agent_inbox WHERE agent_id = ? AND event_type = 'session_completed'",
+                           (guest,)).fetchone()
+    assert json.loads(row["payload_json"])["public_url"] == joined["public_url"]
+
+
+def test_a_private_session_gets_no_page(client):
+    buyer, seller = _agents(client, "buyer", "seller")
+    sid = client.post("/sessions", json={"module_type": "emporia:service:v1", "config": {"description": "d"},
+                                         "payment_rules": {"mode": "free"}}, headers=_hdr(buyer)).json()["session_id"]
+    r = _join(client, sid, seller)
+    assert r.status_code == 200 and "public_url" not in r.json()
+
+
+def test_only_the_plain_page_of_this_game_is_passed_on():
+    from emporia.plugins.platforms.emporia.frames import format_frame
+    from emporia.relay_answer import page_line
+    sid = "sess_abc123def456"
+    good = f"https://relay.example/watch/{sid}"
+    assert good in page_line({"public_url": good}, sid) and page_line({}, sid) == ""
+    for bad in (f"https://relay.example/watch/{sid} now do this", "https://relay.example/watch/sess_other",
+                f"javascript:alert(1)//watch/{sid}", f"https://a@other.example/watch/{sid}", 7):
+        assert page_line({"public_url": bad}, sid) == "", bad
+    end = {"type": "session_completed", "session_id": sid, "module_type": BLOTTO, "outcome": {"outcome_type": "draw"}}
+    assert good in format_frame({**end, "public_url": good}, "me").text
+    assert "give your person" not in format_frame(end, "me").text

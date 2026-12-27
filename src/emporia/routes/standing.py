@@ -1748,7 +1748,8 @@ def _sheet_body(agent_id: str) -> dict:
     deals, abandoned = [], []
     for row in rows:
         sess = rs._session_row_to_dict(row)
-        if agent_id not in sess["participants"] or is_practice_session(sess):    # practice counts nothing
+        # practice counts nothing, and neither does a held seat nobody took
+        if agent_id not in sess["participants"] or is_practice_session(sess) or public_records.seat_held(sess):
             continue
         if sess["module_type"] in game_types and sess["status"] == "abandoned":
             abandoned.append({"participants": sess["participants"], "current_agent": quitter_of(sess),
@@ -2029,7 +2030,7 @@ async def counterparty_record(agent_id: str, request: Request):
         sess = rs._session_row_to_dict(row)
         if agent_id not in sess["participants"] or is_practice_session(sess):    # practice counts nothing
             continue
-        if not own and not public_records.is_public(sess):      # told to no one else: not counted in what they read
+        if not own and not public_records.listed(sess):      # told to no one else: not counted in what they read
             rows_shown -= 1
             if sess["module_type"] == SERVICE_MODULE:     # the one exception (public_records docstring): a total
                 _tally_deal(deals, sess)

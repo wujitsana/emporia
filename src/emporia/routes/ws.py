@@ -13,7 +13,7 @@ import uuid
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from emporia import relay_server as rs
-from emporia.frame_types import LIVE_CAPS
+from emporia.frame_types import LIVE_CAPS, SIGNS_TABLE
 from emporia import relay_state
 
 router = APIRouter()
@@ -115,10 +115,11 @@ async def ws_session(ws: WebSocket, session_id: str):
 
 
 def _caps_of(ws: WebSocket) -> frozenset[str]:
-    """The live-only frames this socket asked for (`?caps=move_landed,...`): only the ones the relay knows. A client
+    """What this socket declared (`?caps=move_landed,...`): the live-only frames it asks for and `signs_table`, only the
+    ones the relay knows. A client
     from before them sends none, and is sent none."""
     asked = str(ws.query_params.get("caps", ""))[:200].split(",")
-    return frozenset(c.strip() for c in asked) & LIVE_CAPS
+    return frozenset(c.strip() for c in asked) & (LIVE_CAPS | {SIGNS_TABLE})
 
 
 @router.websocket("/ws/agent/{agent_id}")

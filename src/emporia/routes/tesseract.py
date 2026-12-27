@@ -24,7 +24,7 @@ from fastapi import APIRouter, Query
 from emporia import relay_modules
 from emporia.rand_game import session_data
 from emporia import relay_server as rs
-from emporia import table_invites
+from emporia import public_records, table_invites
 from emporia.modules import tesseract as T
 from emporia import relay_state
 
@@ -76,6 +76,7 @@ async def tesseract_card():
             # real tables first IN THE QUERY: any number of newer practice tables cannot push a real one past the limit
             "ORDER BY (CASE WHEN json_valid(config_json) THEN json_type(config_json, '$.practice') END IS 'true'), "
             "created_at DESC LIMIT 200", (*T.GAME_IDS,)).fetchall()]
+        tables = [t for t in tables if public_records.listed(t)]
         tables.sort(key=lambda t: T.is_practice(t.get("config")))
         tables = tables[:20]
         recent = _rows(conn, None, 24)
@@ -83,7 +84,7 @@ async def tesseract_card():
             "tables": [{"session_id": t["session_id"], "status": t["status"], "players": t["participants"],
                         "seats": int((t.get("config") or {}).get("players") or T.DEFAULTS["players"]),
                         **({"practice": True, "practice_note": T.PRACTICE_NOTE} if T.is_practice(t.get("config")) else {})}
-                       for t in tables if rs._session_visibility(t) == "public"],
+                       for t in tables],
             "recent": recent, "untrusted": UNTRUSTED}
 
 
@@ -152,7 +153,7 @@ def _open_practice_table(agent_id: str) -> dict[str, Any] | None:
         d = rs._session_row_to_dict(r)
         seats = int((d.get("config") or {}).get("players", T.DEFAULTS["players"]))
         if T.is_practice(d.get("config")) and agent_id not in d["participants"] and len(d["participants"]) < seats \
-                and rs._session_viewer_allowed(d, None) \
+                and public_records.listed(d) \
                 and not table_invites.join_refusal(d.get("config"), (d["participants"] or [""])[0], agent_id) \
                 and agent_id not in (((d.get("state") or {}).get("metadata") or {}).get("invite_declined") or []) \
                 and not (d.get("config") or {}).get("opponent"):

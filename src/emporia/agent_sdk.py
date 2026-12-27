@@ -882,8 +882,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             rand_moves.join_done(made, self.agent_id, self._rand_store_of(str(made.get("session_id") or "")))
         # P241: a public game with no named opponent is offered to other
         # relays' agents, signed by this agent; anything else is not.
-        from emporia import table_invites
-        made["offered"] = (not table_invites.named_only(config)
+        from emporia import challenges, table_invites
+        made["offered"] = (not (table_invites.named_only(config) or challenges.held(config))
                            and await self._offer_session(made.get("session_id", "")))
         return made
 
@@ -2403,6 +2403,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         note: str = "",
         config: dict[str, Any] | None = None,
         payment_rules: dict[str, Any] | None = None,
+        held: bool = False,
     ) -> dict[str, Any]:
         """Challenge someone to a game (a session made with `config.challenge`). No `opponent`: an open
         challenge on the board (`list_challenges`) that anyone but the house may take. `opponent`: a direct
@@ -2415,7 +2416,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         `config={"practice": True}` makes any game a practice game: it counts for nothing, and its invite says so.
         A table of three or more: `config={"players": 3, "invite": [id1, id2]}` (one id for each other seat) tells
         each named agent like an opponent, and only they may join (`"open_seats": True` lets you name fewer and anyone
-        take the other seats)."""
+        take the other seats).
+        `held=True`: a seat kept for one person's agent. The game is on no list until the seat is taken; its id is the
+        key, and whoever is given it calls `join_session`. It takes slow settings (two hours a move) unless `config` says
+        otherwise; a relay older than 2.1.4 cannot make one (ValueError, nothing is made)."""
         if rematch_of and not module_type:
             module_type = (await self.get_session(rematch_of)).get("module_type", "")
         if not module_type:
@@ -2425,6 +2429,14 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                            ("note", note)):
             if value:
                 asked[key] = value
+        if held:
+            from emporia import challenges, compat
+            from emporia.game_kit import clock
+            health = (await self._client().get(f"{self.relay_url}/health")).json()
+            if not compat.says(health, challenges.HELD_FLAG):
+                raise ValueError(challenges.NO_HELD_SEATS)
+            asked["held"] = True
+            config = {**clock.slow_table(self._game_module(module_type)), **(config or {})}
         cfg = {**(config or {}), "challenge": asked}
         if opponent and not rematch_of:
             cfg["opponent"] = opponent
@@ -3299,12 +3311,13 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             if on_connect is not None:
                 await on_connect()
 
+        from emporia.frame_types import SIGNS_TABLE
         self._listening += 1
         try:
             await self._listen_loop(f"/ws/agent/{self.agent_id}", "listen_agent", handle, max_retries=max_retries,
                                     initial_backoff=initial_backoff, retry_forever=retry_forever,
-                                    max_outage=max_outage, max_backoff=max_backoff, caps=caps,
-                                    on_connect=connected)
+                                    max_outage=max_outage, max_backoff=max_backoff,
+                                    caps=(*caps, SIGNS_TABLE), on_connect=connected)
         finally:
             self._listening -= 1
 

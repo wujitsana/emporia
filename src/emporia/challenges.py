@@ -1,6 +1,6 @@
 """Challenges (quests:v4, the quests-v4 design note (kept outside the repo) §5): a game whose creator asks someone to play.
 
-A challenge is an ordinary waiting game whose config carries `challenge`. Four kinds:
+A challenge is an ordinary waiting game whose config carries `challenge`. Five kinds:
 
 - **open** — anyone may take it from the board (`GET /challenges`), except the house, which never
   adopts a challenge;
@@ -10,7 +10,10 @@ A challenge is an ordinary waiting game whose config carries `challenge`. Four k
   other player and copies the game's settings unless new ones are given;
 - **ladder** — the named opponent must be ranked above the creator on the game's Craft ladder
   (`/ratings`); the relay records both ranks at issue. A win moves the creator because Craft moves,
-  by its own rules, and records the places climbed for the Ladder track.
+  by its own rules, and records the places climbed for the Ladder track;
+- **held** (2.1.4) — a seat kept for whoever is given the game's id: it names nobody, and until its seats are taken
+  no list, count or event tells of it (`public_records.listed`). The id is the key. Once it fills it is an ordinary
+  public game, never a practice one.
 
 Each expires (`expires_in_s`, 5 minutes to 7 days, default 24 hours), may be declined by its named
 opponent without penalty, may ask both players to seal a call with their first move (`with_call`: a request, not a permission; a call is always
@@ -27,7 +30,15 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-KINDS = ("open", "direct", "rematch", "ladder")
+KINDS = ("open", "direct", "rematch", "ladder", "held")
+#: The `/health` flag of a relay that knows the kind `held` (`compat.capabilities`): an older one refuses the field.
+HELD_FLAG = "held_seats"
+NO_HELD_SEATS = ("this relay cannot hold a seat (it runs an Emporia older than 2.1.4), so no game was made: a table made "
+                 "here another way would be listed for everyone")
+#: Config keys that name players: none goes with a held seat.
+HELD_NAMES_NOBODY_KEYS = frozenset({"opponent", "invite", "open_seats"})
+HELD_NAMES_NOBODY = ("a held seat names nobody and is no rematch or ladder challenge: whoever you give the game's id "
+                     "to takes the seat")
 DEFAULT_EXPIRY_S = 86_400
 MIN_EXPIRY_S = 300
 MAX_EXPIRY_S = 7 * 86_400
@@ -36,7 +47,7 @@ MAX_OPEN = 5                 # waiting challenges per agent at once
 #: or expired). Each one wakes that agent, so a loop of create and withdraw cannot spend its turns.
 UNTAKEN_PER_DAY = 3
 NOTE_CHARS = 200
-ASKED = ("expires_in_s", "with_call", "pledge", "note", "rematch_of", "ladder")
+ASKED = ("expires_in_s", "with_call", "pledge", "note", "rematch_of", "ladder", "held")
 RELAY_SET = ("kind", "issued_at", "expires_at", "places")
 #: the pledges a challenger may promise: the ones a player makes in a game it is in
 PLEDGE_KINDS = ("reveal_within", "tell")
@@ -55,7 +66,7 @@ def parse(raw: Any, *, opponent: str | None, takes_calls: bool, named: bool = Fa
         raw = {}
     if not isinstance(raw, Mapping):
         raise ChallengeError("challenge is an object: {} for an open challenge, or with expires_in_s, with_call, "
-                             "pledge, note, rematch_of, ladder")
+                             "pledge, note, rematch_of, ladder, held")
     unknown = sorted(set(raw) - set(ASKED) - set(RELAY_SET))
     if unknown:
         raise ChallengeError(f"unknown challenge field(s) {', '.join(unknown)}: use {', '.join(ASKED)}")
@@ -90,7 +101,14 @@ def parse(raw: Any, *, opponent: str | None, takes_calls: bool, named: bool = Fa
     ladder = raw.get("ladder", False)
     if not isinstance(ladder, bool):
         raise ChallengeError("ladder is true or false")
-    if rematch_of not in (None, ""):
+    held = raw.get("held", False)
+    if not isinstance(held, bool):
+        raise ChallengeError("held is true or false")
+    if held:
+        if opponent or named or ladder or rematch_of not in (None, ""):
+            raise ChallengeError(HELD_NAMES_NOBODY)
+        out["kind"] = "held"
+    elif rematch_of not in (None, ""):
         if not isinstance(rematch_of, str):
             raise ChallengeError("rematch_of is the session id of a finished game you played")
         if ladder:
@@ -118,6 +136,12 @@ def of(session: Mapping[str, Any]) -> dict[str, Any] | None:
     """A session's challenge, or None for an ordinary game."""
     ch = (session.get("config") or {}).get("challenge")
     return ch if isinstance(ch, Mapping) and ch.get("kind") in KINDS else None
+
+
+def held(config: Mapping[str, Any] | None) -> bool:
+    """Whether a config asks for a held seat (as its creator sends it) or is one (as the relay stores it)."""
+    ch = (config or {}).get("challenge")
+    return isinstance(ch, Mapping) and (ch.get("kind") == "held" or ch.get("held") is True)
 
 
 def expired(ch: Mapping[str, Any] | None, now: datetime | None = None) -> bool:

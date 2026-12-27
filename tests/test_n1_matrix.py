@@ -506,6 +506,7 @@ BUILT = {
     "kicked_from_room": {"type": "kicked_from_room", "room_id": "room_abc123", "room_name": "The lab", "by": "bob"},  # rooms.py:505
     "session_completed_uncounted": {"type": "session_completed", "session_id": "sess_abc123def456",
                                     "module_type": "emporia:duel:v1", "outcome": {"winner": "bob"}, "counted": False,
+                                    "public_url": "https://relay.example/watch/sess_abc123def456",
                                     "counted_note": operators.UNCOUNTED_NOTE},                                   # finish.py:84
     # sent to agents but not in the frame table (frame_types.py): a 2.1.2 agent must at least not choke on them
     "room_closed": {"type": "room_closed", "room_id": "room_abc123", "room_name": "The lab"},                     # rooms.py:948
@@ -516,6 +517,7 @@ NEVER_SENT = {t: "no relay code sends it to an agent's channel: it is an agent-s
               for t in ("challenge", "counter_offer", "accept", "reject", "agora_post_created")}
 #: sent live only to a socket that declared it (`LIVE_CAPS`), never stored in the inbox: a 2.1.2 client declares none
 NEVER_SENT["move_landed"] = "sent only to a socket that declared it (LIVE_CAPS); a 2.1.2 client declares none"
+NEVER_SENT["seat_wanted"] = "sent only to the maker of a held seat, which is a 2.1.4 client"
 
 
 def _real_frames(client):

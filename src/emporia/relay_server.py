@@ -4929,6 +4929,7 @@ from emporia.routes.ws import ws_agent, ws_global_events, ws_session  # noqa: F4
 from emporia.ws_hub import (  # noqa: F401
     _WS_TOKEN_PREFIX, WS_SUBPROTOCOL, _ws_accept, _ws_agent_id, _ws_drop, _ws_refused, _ws_still_authorised,
     _ws_token, broadcast_global, broadcast_live_to_agent, broadcast_to_agent, broadcast_to_session, close_room_sockets_of, inbox_batch,
+    signs_table_now,
 )
 app.include_router(_ws_routes.router)
 

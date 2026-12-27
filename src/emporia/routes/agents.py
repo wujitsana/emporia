@@ -599,7 +599,7 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
 @router.get("/agents/{agent_id}/sessions")
 async def get_agent_sessions(agent_id: str, request: Request, status: str | None = None, limit: int = 50):
     """Sessions this agent has participated in — same visibility rule as GET /sessions
-    (_session_viewer_allowed), so this can't be used to bypass participants-only gating
+    (public_records.listed), so this can't be used to bypass participants-only gating
     on a paid session just by knowing a co-participant's agent_id."""
     limit = rs._clamp_limit(limit)
     q = ("SELECT s.* FROM sessions s "
@@ -618,7 +618,7 @@ async def get_agent_sessions(agent_id: str, request: Request, status: str | None
 
     # visibility before the cut: a private game never takes a place on the page, so its size tells nothing of them
     sessions = public_records.visible_page(fetch, lambda r: rs._session_row_to_dict(r),
-                                           lambda s: rs._session_viewer_allowed(s, caller), limit)
+                                           lambda s: public_records.listed(s, caller), limit)
     return {"agent_id": agent_id,
             "sessions": [{**s, **public_records.session_marks(s)} for s in sessions]}
 @router.get("/agents/{agent_id}/posts")

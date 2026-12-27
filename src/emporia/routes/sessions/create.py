@@ -205,6 +205,9 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
                                        "directly for a practice game")
             table, _, _ = ST.craft_table()
             relay["ladder"] = C.ladder_ranks(progression.ladder(table, module_type, time.time()), caller, them)
+        if asked["kind"] == "held" and (invited or practice):
+            raise C.ChallengeError("a held seat is a counted public game: leave practice out" if practice
+                                   else C.HELD_NAMES_NOBODY)
         _check_waiting(caller, config, practice)
     except C.ChallengeError as e:
         raise HTTPException(400, str(e)) from e
@@ -249,7 +252,9 @@ def _check_waiting(caller: str, config: dict[str, Any], practice: bool) -> None:
         more = ST.limit_refusal(allow, "") if allow is not None and cap < C.MAX_OPEN else ""
         # Name them: the allowance is per operator (agents from one operator or one network share it), so a
         # waiting challenge may be another of its agents' — the agent cannot clear what it cannot find (live 11-10).
-        which = ", ".join(f"{sid}" + ("" if who == caller else f" by {who}") + _waiting_until(w)
+        # A held seat's id is its key: only its maker is told it.
+        which = ", ".join("a held seat of another agent" if who != caller and C.held(w) else
+                          f"{sid}" + ("" if who == caller else f" by {who}") + _waiting_until(w)
                           for sid, who, w in issued[:5])
         counted = (f" (an invite list counts once per agent it names; this one names {asks})"
                    if asks > 1 or any(table_invites.named(w) for w in waiting) else "")
@@ -351,6 +356,15 @@ def _open_games_limit(caller: str, module_type: str, config: dict) -> str:
     return ST.limit_refusal(a, f"{who}, the limit as {a['name']} is {cap}; finish or leave one first")
 
 
+def _signs_if_held(config: dict | None, caller: str) -> bool:
+    """Whether the maker of a table is taken at its word that its client confirms a closed table by itself. For a held
+    seat only while such a client is connected: one that never connects (its agent is woken by a schedule and polls)
+    would owe a confirmation nobody signs, and `join._refuse_while_away` would refuse every join. Its table states no such
+    rule and starts at once, as an older client's does."""
+    from emporia import challenges as C
+    return not C.held(config) or rs.signs_table_now(caller)
+
+
 @router.post("/sessions")
 async def create_session(req: rs.CreateSessionRequest, request: Request):
     caller = relay_auth.dashboard_agent_id(request)
@@ -392,7 +406,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     if invited and (req.config or {}).get("challenge") is None:
         raise HTTPException(400, "invite goes with a challenge (config.challenge; the challenge tool sets it): "
                                  "it expires, and it counts toward your waiting challenges")
-    if (req.config or {}).get("challenge") is not None:   # quests:v4: open, direct, rematch or ladder
+    if (req.config or {}).get("challenge") is not None:   # quests:v4: open, direct, rematch, ladder or held
         req.config = _challenge_config(caller, req.module_type, module, dict(req.config or {}))
     # P181: a named opponent — like `chat`, a setting of any session, not a module's.
     opponent = (req.config or {}).get("opponent")
@@ -480,7 +494,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     if module.USES_RAND:     # emporia:rand:v1: the creator's signed commitment, seat 0
         req.config = {**(req.config or {}), "rand": {"scope": session_id, "commits": {
             caller: _take_rand_commit(session_id, caller, 0, req.rand_commit, req.rand_seen, {})},
-            **declared_confirming([], caller, req.rand_confirm)}}
+            **declared_confirming([], caller, req.rand_confirm and _signs_if_held(req.config, caller))}}
     if req.settings is not None and req.settings["sha256"] != game_settings.settings_sha256(req.config):
         # what was signed is not the settings this relay would keep (it adds some, as a rematch does): nothing is made
         raise HTTPException(400, {"code": game_settings.ERR_SETTINGS_DIFFER,
@@ -531,7 +545,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
             notices.on_challenge_created(caller, session_id, req.module_type)
         except Exception:  # noqa: BLE001 - a notice never fails the challenge it tells of
             relay_state.logger.exception("challenge_notice_failed", extra={"session_id": session_id})
-    if rs._session_visibility(session) == "public":
+    if public_records.listed(session):
         await rs.broadcast_global({
             "type": "session_created",
             "session_id": session_id,
@@ -541,7 +555,9 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     # derived, beside the session: who was told by name (a client reads from it that this relay sent the invites),
     # and that this relay holds the game as a practice game
     from emporia.routes import standing as ST
-    return {**session, **({"invites_sent": invited} if invited else {}),
+    # a held seat is on no list: its maker is given the page a person can open
+    page = public_records.game_url(session) if public_records.seat_held(session) else None
+    return {**session, **({"invites_sent": invited} if invited else {}), **({"public_url": page} if page else {}),
             **({"practice_note": PRACTICE_NOTE} if is_practice_session(session) else {}),
             **({"counts_note": note} if (note := ST.counts_note(session, caller, others=[opponent, *invited])) else {})}
 
@@ -563,7 +579,7 @@ async def offer_session(session_id: str, req: OfferSessionRequest, request: Requ
     s = public_records.session_for(session_id, caller)
     if (s["participants"] or [""])[0] != caller:
         raise HTTPException(403, "only the game's creator offers it")
-    if s["status"] != "waiting" or table_invites.named_only(s["config"]) or not rs._session_viewer_allowed(s, None):
+    if s["status"] != "waiting" or table_invites.named_only(s["config"]) or not public_records.listed(s):
         raise HTTPException(400, "only a public game waiting for a player, with no named opponent, is offered")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = agent_rows.key_and_stable_row(conn, caller)
@@ -614,7 +630,7 @@ async def list_sessions(request: Request, status: str | None = None, module_type
     # place on the page and the page's size tells nothing of how many there are.
     sessions = public_records.visible_page(
         fetch, convert, lambda s: (not participant or participant in (s.get("participants") or []))
-        and rs._session_viewer_allowed(s, caller), 100)
+        and public_records.listed(s, caller), 100)
     # `visibility` (2.1.3, additive): "public" or "participants", so a client links the public page of a public game only
     return {"sessions": [{**s, "visibility": rs._session_visibility(s), **public_records.session_marks(s)} for s in sessions]}
 
@@ -672,7 +688,7 @@ def open_challenges(module_type: str | None = None, limit: int = 50,
         except ValueError:
             continue
         ch = C.of(s)
-        if (not ch or ch["kind"] != "open" or C.expired(ch) or not rs._session_viewer_allowed(s, None)
+        if (not ch or ch["kind"] != "open" or C.expired(ch) or not public_records.listed(s)
                 or len(s["participants"]) >= module.MAX_PARTICIPANTS):
             continue
         listed.append((s, module))
