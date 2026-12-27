@@ -3195,6 +3195,15 @@ async def _beacon_clock_loop() -> None:
         _BEACON_CLOCK_WAKE.clear()
 
 
+async def _finish_owed_moves() -> None:
+    """Moves stored whose signed log line or notices were left undone (`routes.sessions.owed`)."""
+    try:
+        from emporia.routes.sessions import finish_all_owed
+        await finish_all_owed()
+    except Exception:
+        logger.exception("Finishing the moves left undone failed — will retry next interval")
+
+
 async def _session_sweep_loop() -> None:
     """Sweeps service sessions past their deadline and any session nobody has touched for a day, every
     EMPORIA_PAYOUT_RECONCILE_INTERVAL_SECONDS (default 300 s; the setting keeps its old name). Same shape as
@@ -3206,6 +3215,7 @@ async def _session_sweep_loop() -> None:
         rearm_timers()      # the timers a restart lost, from what is stored (RANK9)
     except Exception:
         logger.exception("Re-arming the table timers failed — the sweep will do it table by table")
+    await _finish_owed_moves()
     wait = min(restart_grace.FIRST_PASS_S, _SESSION_SWEEP_INTERVAL_SECONDS)     # the first pass soon after start
     while True:
         await asyncio.sleep(wait)
@@ -3214,6 +3224,7 @@ async def _session_sweep_loop() -> None:
             counts: dict[str, int] = {}
             # P112: service sessions whose deadline passed with nobody acting.
             from emporia.routes.sessions import sweep_idle_sessions, sweep_service_deadlines
+            await _finish_owed_moves()      # before a sweep ends a table whose log is a line short
             counts.update(await sweep_service_deadlines())
             # P129: any other session nobody has touched for a day.
             counts.update(await sweep_idle_sessions())

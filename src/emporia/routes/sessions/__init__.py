@@ -35,6 +35,7 @@ _MODULES = (
     "rand_commits",
     "join",
     "action",
+    "owed",
     "sweeps",
     "finish",
     "lifecycle",

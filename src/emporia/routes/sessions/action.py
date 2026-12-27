@@ -54,8 +54,12 @@ def _one_move_at_a_time(fn):
     async def run(session_id: str, *args, **kwargs):
         lock = _MOVE_LOCKS.setdefault(session_id, asyncio.Lock())
         try:
-            async with lock, rs.inbox_batch():
-                return await fn(session_id, *args, **kwargs)
+            async with lock:
+                await finish_owed(session_id)      # an earlier move's log line comes before anything this act logs
+                async with rs.inbox_batch():
+                    done = await fn(session_id, *args, **kwargs)
+                paid_up(session_id)                # its line is logged and its notices are stored
+                return done
         finally:
             if not lock.locked() and not getattr(lock, "_waiters", None):
                 _MOVE_LOCKS.pop(session_id, None)
@@ -334,7 +338,13 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     say_flags = ({"say_dropped": True, "say_note": f"move taken; your line was not posted ({say_why})"}
                  if say_dropped else {})
 
+    # the signed line of the public log: noted with the move, appended after it (`owed`)
+    line = {"sender": req.agent_id, "action": req.action_type, "payload": req.payload, "signature": req.signature,
+            "step_number": s["step_number"], "rationale": req.peer_text_rationale, "say": req.say,
+            "stable_id": mover, "model_commit": req.model_commit, "say_tags": req.say_tags}
+
     def with_the_move(conn) -> None:
+        note_owed(conn, session_id, line, post_say=bool(req.say) and not say_dropped)
         rs.record_action(session_id, req.agent_id, req.action_type, req.payload, {
             "success": result.success,
             "artifacts": result.artifacts,
@@ -371,11 +381,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         raise HTTPException(409, "This session has already ended.")
 
     # Public audit receipt
-    block_hash = (log_public_receipt(session_id, req.agent_id, req.action_type, req.payload,
-                                     req.signature, step_number=s["step_number"],
-                                     rationale=req.peer_text_rationale, say=req.say,
-                                     stable_id=mover, model_commit=req.model_commit, say_tags=req.say_tags)
-                  if req.signature else None)
+    block_hash = log_public_receipt(session_id, **line)
     # Rooms v2: the line sent with a move is a post replying to the game, tied to the move's number
     said = (_store_chat(s, req.agent_id, req.say.strip(), kind=None if rs.session_sealed(s) else "note",
                         tags=None if rs.session_sealed(s) else (req.say_tags or None),
@@ -537,6 +543,7 @@ def action_receipt(session_id: str, step_number: int, agent_id: str, action_type
 from emporia.routes.sessions.chat import _announce_chat, _check_chat, _require_sealed, _store_chat
 from emporia.routes.sessions.clocks import _CLOCK_TOLD, _watch_table
 from emporia.routes.sessions.finish import _finish_session
+from emporia.routes.sessions.owed import finish_owed, note_owed, paid_up
 from emporia.routes.sessions.rand_commits import _with_beacon, end_unconfirmed
 from emporia.routes.sessions.sweeps import ENDED, _end_on_time, _is_move_clock_end
 from emporia.routes.sessions.reminders import (

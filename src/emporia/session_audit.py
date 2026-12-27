@@ -184,9 +184,16 @@ def log_public_receipt(
         **({"model_commit": model_commit} if model_commit else {}),
         **({"say_tags": say_tags} if say and say_tags else {}),
     }
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, sort_keys=True) + "\n")
+    torn = path.exists() and path.stat().st_size > 0 and not path.read_bytes().endswith(b"\n")
+    with path.open("a", encoding="utf-8") as f:     # a line a killed write cut short never swallows the next one
+        f.write(("\n" if torn else "") + json.dumps(entry, sort_keys=True) + "\n")
     return block_hash
+
+
+def receipt_hash(session_id: str, signature: str, step_number: int) -> str:
+    """The block hash of the logged act with this signature and step, or "" when the log holds none."""
+    return next((e.get("block_hash", "") for e in reversed(get_public_log(session_id))
+                 if e.get("signature") == signature and e.get("step_number") == step_number), "")
 
 
 def head_of(session_id: str) -> str:

@@ -1,0 +1,74 @@
+"""A stored move's signed log line and notices are never lost: what is left undone is finished, once."""
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+
+from emporia import move_attempt, relay_state, session_audit
+from emporia import relay_server as rs
+from emporia.routes.sessions import action, owed
+from tests.test_move_attempt import _body, _game, _move
+
+
+def _lines(sid, signature):
+    return [e for e in session_audit.get_public_log(sid) if e.get("signature") == signature]
+
+
+def _turns(agent):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute("SELECT payload_json FROM agent_inbox WHERE agent_id = ? AND event_type = 'your_turn'",
+                            (agent,)).fetchall()
+    return [json.loads(r[0]) for r in rows]
+
+
+def _cannot(*args, **kwargs):
+    raise OSError("the disk is full")
+
+
+def test_a_line_that_could_not_be_appended_is_appended_by_the_replay(client, monkeypatch):
+    sid, a, b = _game(client)
+    body = _body(client, sid, a, "e2e4", move_attempt.new_key())
+    before = len(_turns(b))
+    monkeypatch.setattr(action, "log_public_receipt", _cannot)
+    monkeypatch.setattr(session_audit, "log_public_receipt", _cannot)
+    with pytest.raises(OSError):
+        _move(client, sid, body)
+    assert rs.load_session(sid)["step_number"] == 1 and not _lines(sid, body["signature"])
+    with pytest.raises(OSError):     # still unwritable: a replay is not answered as a success
+        _move(client, sid, body)
+    monkeypatch.undo()
+    again = _move(client, sid, body).json()
+    assert again["replay"] is True and again["receipt"]["block_hash"] == _lines(sid, body["signature"])[0]["block_hash"]
+    assert len(_lines(sid, body["signature"])) == 1 and not owed.owed_rows(sid)
+    assert len(_turns(b)) == before + 1 and session_audit.verify_chain(sid)[0]
+
+
+def test_a_relay_stopped_after_the_append_finishes_the_notices_without_a_second_line(client, monkeypatch):
+    sid, a, b = _game(client)
+    body = _body(client, sid, a, "e2e4")
+    before = len(_turns(b))
+    monkeypatch.setattr(action, "action_receipt", _cannot)
+    with pytest.raises(OSError):
+        _move(client, sid, body)
+    monkeypatch.undo()
+    assert len(_lines(sid, body["signature"])) == 1 and owed.owed_rows(sid) and len(_turns(b)) == before
+    asyncio.run(owed.finish_all_owed())
+    asyncio.run(owed.finish_all_owed())
+    assert len(_lines(sid, body["signature"])) == 1 and not owed.owed_rows(sid) and len(_turns(b)) == before + 1
+
+
+def test_a_move_that_goes_through_owes_nothing(client):
+    sid, a, _b = _game(client)
+    body = _body(client, sid, a, "e2e4")
+    assert _move(client, sid, body).status_code == 200
+    assert len(_lines(sid, body["signature"])) == 1 and not owed.owed_rows(sid)
+
+
+def test_a_line_cut_short_does_not_swallow_the_next(client):
+    sid, a, _b = _game(client)
+    with (session_audit._PUBLIC_DIR / f"{sid}.jsonl").open("a", encoding="utf-8") as f:
+        f.write('{"sender": "cut')
+    body = _body(client, sid, a, "e2e4")
+    assert _move(client, sid, body).status_code == 200 and len(_lines(sid, body["signature"])) == 1
