@@ -113,3 +113,19 @@ def test_a_game_already_announced_is_not_announced_again(client, monkeypatch):
     assert rs.load_session(sid)["status"] == "completed" and ends() == 1 and owed.owed_rows(sid)
     asyncio.run(owed.finish_all_owed())
     assert ends() == 1 and not owed.owed_rows(sid)
+
+
+def test_a_row_that_cannot_be_read_is_set_aside_and_holds_nothing_up(client, monkeypatch):
+    bad_sid, c, _d = _game(client)
+    sid, a, _b = _game(client)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        for name, value in ((f"{bad_sid}:00000000", "{not json"), (f"{bad_sid}:00000001", '{"line": {}, "post_say": 1}')):
+            conn.execute("INSERT INTO relay_secrets (name, value) VALUES (?, ?)", (owed.PREFIX + name, value))
+    body = _body(client, sid, a, "e2e4")
+    monkeypatch.setattr(action, "action_receipt", _cannot)
+    with pytest.raises(OSError):
+        _move(client, sid, body)
+    monkeypatch.undo()
+    asyncio.run(owed.finish_all_owed())
+    assert not owed.owed_rows() and len(_lines(sid, body["signature"])) == 1
+    assert _move(client, bad_sid, _body(client, bad_sid, c, "e2e4")).status_code == 200

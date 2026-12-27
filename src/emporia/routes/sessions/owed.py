@@ -21,6 +21,9 @@ from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.routes.session_notify import turn_notice
 
 PREFIX = "owed_log:"
+BAD_PREFIX = "owed_bad:"       # a row that cannot be read, kept and never read again
+_LINE = frozenset({"sender", "action", "payload", "signature", "step_number", "rationale", "say", "stable_id",
+                   "model_commit", "say_tags"})
 LOG_WAIT = "The relay could not write this table's log just now: try again shortly."
 
 
@@ -30,6 +33,18 @@ def note_owed(conn: Any, session_id: str, line: dict[str, Any], *, post_say: boo
                  (f"{PREFIX}{session_id}:{line['step_number']:08d}", json.dumps({"line": line, "post_say": post_say})))
 
 
+def _read(value: str) -> dict[str, Any] | None:
+    """A row as `note_owed` wrote it, or None."""
+    try:
+        owed = json.loads(value)
+        line = owed["line"]
+        ok = set(line) == _LINE and isinstance(line["step_number"], int) and isinstance(line["sender"], str) \
+            and isinstance(owed["post_say"], bool)
+    except (ValueError, KeyError, TypeError):
+        return None
+    return owed if ok else None
+
+
 def _span(session_id: str) -> tuple[str, str]:
     """The names of a table's rows (of every table's, for ""), as a range of the primary key."""
     stem = PREFIX + (f"{session_id}:" if session_id else "")
@@ -37,10 +52,20 @@ def _span(session_id: str) -> tuple[str, str]:
 
 
 def owed_rows(session_id: str = "") -> list[tuple[str, dict[str, Any]]]:
+    """`(session_id, row)` for every row that reads; one that does not is logged once and set aside."""
+    found = []
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT name, value FROM relay_secrets WHERE name >= ? AND name < ? ORDER BY name",
                             _span(session_id)).fetchall()
-    return [(r[0][len(PREFIX):].rsplit(":", 1)[0], json.loads(r[1])) for r in rows]
+        for name, value in rows:
+            sid = name[len(PREFIX):].rsplit(":", 1)[0]
+            if (owed := _read(value)) is not None:
+                found.append((sid, owed))
+                continue
+            conn.execute("UPDATE OR REPLACE relay_secrets SET name = ? WHERE name = ?",
+                         (BAD_PREFIX + name[len(PREFIX):], name))
+            relay_state.logger.error("owed_row_set_aside", extra={"session_id": sid})
+    return found
 
 
 def paid_up(session_id: str) -> None:
