@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
+import { isValidElement, memo, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { Navigate } from "../../navigation";
 import { exactTime, kindMarks, shortUtc } from "../../postCardModel";
 import { branchesOf, idOfRef, type StreamMessage } from "../../threadModel";
@@ -37,10 +37,12 @@ type MessageProps = { r: StreamMessage; byStarter: boolean; to?: string; depth?:
 
 /** What a message draws of its record. A refresh reads every record anew, so a long thread compares these and draws
  *  again only what differs (500 replies, one new: one is drawn). */
-const DRAWN = ["post_id", "author_id", "at", "text", "kind", "label", "likes", "author_note", "extra"] as const;
+const DRAWN = ["post_id", "author_id", "at", "text", "kind", "label", "likes", "author_note"] as const;
+/** A view's marks (`extra`) are a new element on every draw (Rooms, Messages): compared by what they are given. */
+const marks = (x: ReactNode) => JSON.stringify(isValidElement(x) ? x.props : x);
 function unchanged(a: MessageProps, b: MessageProps): boolean {
   return a.byStarter === b.byStarter && a.to === b.to && a.depth === b.depth && a.target === b.target
-    && a.navigate === b.navigate && DRAWN.every((k) => a.r[k] === b.r[k]);
+    && a.navigate === b.navigate && DRAWN.every((k) => a.r[k] === b.r[k]) && marks(a.r.extra) === marks(b.r.extra);
 }
 
 /**

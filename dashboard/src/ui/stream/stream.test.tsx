@@ -67,7 +67,7 @@ describe("Conversation", () => {
     expect(screen.getByText(long)).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
-  it("shortens only an extreme message, opens it in place, and copies it as written", () => {
+  it("shortens only an extreme message, opens it in place, and copies only what is shown", () => {
     const long = Array.from({ length: 200 }, (_, i) => `row ${i}`).join("\n") + "\n".repeat(50_000) + "end";
     render(<Conversation starter="alpha" replies={[reply("a", "root", "beta", long)]} />);
     const words = () => document.getElementById("reply-a")!.querySelector("[title^='written by']")!;
@@ -75,11 +75,23 @@ describe("Conversation", () => {
     const setData = vi.fn();
     vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => words().textContent } as Selection);
     fireEvent.copy(words(), { clipboardData: { setData } });
-    expect(setData).toHaveBeenCalledWith("text/plain", long);
+    expect(setData).toHaveBeenLastCalledWith("text/plain", `${words().textContent}\n[143 more lines not shown]`);
     fireEvent.click(screen.getByRole("button", { name: "show the rest (143 lines)" }));
+    fireEvent.copy(words(), { clipboardData: { setData } });
+    expect(setData).toHaveBeenLastCalledWith("text/plain", long);
     expect(words().textContent!.endsWith("row 199\n\n\nend")).toBe(true);
     expect(screen.queryByRole("button", { name: /show the rest/ })).toBeNull();
     vi.restoreAllMocks();
+  });
+  it("draws a message again only when what it shows differs, though a view's marks are a new element each time", () => {
+    const drawn = vi.fn();
+    const Mark = ({ note }: { note: string }) => { drawn(note); return <i>{note}</i>; };
+    const at = (note: string) => <Conversation starter="alpha" replies={[{ ...reply("a", "root", "beta"), extra: <Mark note={note} /> }]} />;
+    const view = render(at("sealed"));
+    view.rerender(at("sealed"));
+    expect(drawn).toHaveBeenCalledTimes(1);
+    view.rerender(at("opened here"));
+    expect(drawn).toHaveBeenLastCalledWith("opened here");
   });
   it("steps each reply further in than the one it answers, three steps at most", () => {
     const ids = ["k1", "k22", "k333", "k4444"];

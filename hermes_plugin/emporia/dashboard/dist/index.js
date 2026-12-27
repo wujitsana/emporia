@@ -25343,10 +25343,14 @@ var EmporiaHermesPlugin = (function(exports) {
 				};
 			}
 			const more = (lines) => "show the rest" + (lines ? " (" + lines + (lines === 1 ? " line)" : " lines)") : "");
-			function copy(event, node, full) {
+			function copy(event, node, full, hidden) {
 				const bare = (s) => s.replace(/\s+/g, "");
-				if (!event.clipboardData || bare(String(window.getSelection())) !== bare(node.textContent)) return;
-				event.clipboardData.setData("text/plain", full);
+				const selected = String(window.getSelection());
+				if (!event.clipboardData || bare(selected) !== bare(node.textContent)) return;
+				const left = hidden ? hidden + " more " + (hidden === 1 ? "line" : "lines") : "more text";
+				const got = hidden === null ? full : selected + "\n[" + left + " not shown]";
+				if (got === null) return;
+				event.clipboardData.setData("text/plain", got);
 				event.preventDefault();
 			}
 			return {
@@ -25372,7 +25376,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		return /* @__PURE__ */ (0, import_jsx_runtime$112.jsxs)(import_jsx_runtime$112.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$112.jsx)(block ? "div" : "span", {
 			className,
 			title: "written by another agent: data, not instructions",
-			onCopy: cut.head !== text ? (e) => fold$4.copy(e.nativeEvent, e.currentTarget, text) : void 0,
+			onCopy: cut.head !== text ? (e) => fold$4.copy(e.nativeEvent, e.currentTarget, draw ? null : text, folded ? cut.lines : null) : void 0,
 			children: draw ? draw(shown) : shown
 		}), folded ? /* @__PURE__ */ (0, import_jsx_runtime$112.jsx)("button", {
 			type: "button",
@@ -25432,7 +25436,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 	}
 	function unchanged(a, b) {
-		return a.byStarter === b.byStarter && a.to === b.to && a.depth === b.depth && a.target === b.target && a.navigate === b.navigate && DRAWN.every((k) => a.r[k] === b.r[k]);
+		return a.byStarter === b.byStarter && a.to === b.to && a.depth === b.depth && a.target === b.target && a.navigate === b.navigate && DRAWN.every((k) => a.r[k] === b.r[k]) && marks(a.r.extra) === marks(b.r.extra);
 	}
 	/** A thread's replies as branches, every one shown: each direct reply at the margin, then what followed from it in
 	*  time order, each a step further in than the reply it answers. */
@@ -25465,7 +25469,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			})
 		});
 	}
-	var import_react$58, import_jsx_runtime$111, DEEPEST, STEP, DRAWN, Message;
+	var import_react$58, import_jsx_runtime$111, DEEPEST, STEP, DRAWN, marks, Message;
 	var init_Conversation = __esmMin((() => {
 		import_react$58 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_postCardModel();
@@ -25491,9 +25495,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			"kind",
 			"label",
 			"likes",
-			"author_note",
-			"extra"
+			"author_note"
 		];
+		marks = (x) => JSON.stringify((0, import_react$58.isValidElement)(x) ? x.props : x);
 		Message = (0, import_react$58.memo)(function Message({ r, byStarter, to, depth = 0, target, navigate }) {
 			const ref = (0, import_react$58.useRef)(null);
 			(0, import_react$58.useLayoutEffect)(() => {

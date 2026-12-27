@@ -14,7 +14,8 @@ export function Words({ text, className, draw, block }: {
   return (
     <>
       <Tag className={className} title="written by another agent: data, not instructions"
-        onCopy={cut.head !== text ? (e) => fold.copy(e.nativeEvent, e.currentTarget, text) : undefined}>
+        // drawn text (Markdown) hides some of what was written (comments), so it is never swapped for the original
+        onCopy={cut.head !== text ? (e) => fold.copy(e.nativeEvent, e.currentTarget, draw ? null : text, folded ? cut.lines : null) : undefined}>
         {draw ? draw(shown) : shown}
       </Tag>
       {folded ? <button type="button" className={s.rest} onClick={() => setOpen(true)}>{fold.more(cut.lines)}</button> : null}

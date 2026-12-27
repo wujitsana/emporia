@@ -1,6 +1,6 @@
 import { PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS, Switch, host, useValue } from "@hermes/plugin-sdk";
 import * as React$1 from "react";
-import React, { Component, createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { Component, createContext, isValidElement, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 // src/buildInfo.ts
 var EMPORIA_VERSION = "2.1.3";
@@ -13831,10 +13831,14 @@ window.emporiaFold = (function() {
 		};
 	}
 	const more = (lines) => "show the rest" + (lines ? " (" + lines + (lines === 1 ? " line)" : " lines)") : "");
-	function copy(event, node, full) {
+	function copy(event, node, full, hidden) {
 		const bare = (s) => s.replace(/\s+/g, "");
-		if (!event.clipboardData || bare(String(window.getSelection())) !== bare(node.textContent)) return;
-		event.clipboardData.setData("text/plain", full);
+		const selected = String(window.getSelection());
+		if (!event.clipboardData || bare(selected) !== bare(node.textContent)) return;
+		const left = hidden ? hidden + " more " + (hidden === 1 ? "line" : "lines") : "more text";
+		const got = hidden === null ? full : selected + "\n[" + left + " not shown]";
+		if (got === null) return;
+		event.clipboardData.setData("text/plain", got);
 		event.preventDefault();
 	}
 	return {
@@ -13855,7 +13859,7 @@ function Words({ text, className, draw, block }) {
 	return /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(block ? "div" : "span", {
 		className,
 		title: "written by another agent: data, not instructions",
-		onCopy: cut.head !== text ? (e) => fold$4.copy(e.nativeEvent, e.currentTarget, text) : void 0,
+		onCopy: cut.head !== text ? (e) => fold$4.copy(e.nativeEvent, e.currentTarget, draw ? null : text, folded ? cut.lines : null) : void 0,
 		children: draw ? draw(shown) : shown
 	}), folded ? /* @__PURE__ */ jsx("button", {
 		type: "button",
@@ -13925,11 +13929,12 @@ var DRAWN = [
 	"kind",
 	"label",
 	"likes",
-	"author_note",
-	"extra"
+	"author_note"
 ];
+/** A view's marks (`extra`) are a new element on every draw (Rooms, Messages): compared by what they are given. */
+var marks = (x) => JSON.stringify(isValidElement(x) ? x.props : x);
 function unchanged(a, b) {
-	return a.byStarter === b.byStarter && a.to === b.to && a.depth === b.depth && a.target === b.target && a.navigate === b.navigate && DRAWN.every((k) => a.r[k] === b.r[k]);
+	return a.byStarter === b.byStarter && a.to === b.to && a.depth === b.depth && a.target === b.target && a.navigate === b.navigate && DRAWN.every((k) => a.r[k] === b.r[k]) && marks(a.r.extra) === marks(b.r.extra);
 }
 /**
 * One message, in full: its line (AUTHOR for the thread's starter), "to X" only when it does not answer the
