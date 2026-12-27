@@ -473,6 +473,71 @@ def test_the_sdk_hands_in_the_same_authorization_after_a_refusal_and_signs_nothi
     assert agent_wallet.ledger_spent(a.profile_id) == spent
 
 
+# ── C1 (12-27): what is signed is always what the record can ask the chain about ───────────────────────────────────
+
+LOOSE = {"0X": lambda a: "0X" + a[2:], "no prefix": lambda a: a[2:], "a space": lambda a: a + " ", "short": lambda a: a[:-1]}
+
+
+@pytest.mark.parametrize("field", ["asset", "payTo"])
+@pytest.mark.parametrize("how", LOOSE)
+def test_the_payer_signs_for_no_loosely_written_address(field, how):
+    leg = _leg(10_000, OTHER)
+    leg[field] = LOOSE[how](leg[field])
+    with pytest.raises(x402_payer.X402PayerError, match="is not an address"):
+        x402_payer.build_payment_payload(leg, "0x" + "11" * 32)
+
+
+def test_a_relay_that_writes_the_token_as_0X_is_paid_nothing(wallet_env):  # noqa: F811
+    relay = _creator_relay("mh_0x_owner", 100, 1_000_000)
+    for entry in relay.challenge["x402"]["accepts"]:
+        entry["asset"] = "0X" + entry["asset"][2:]
+    for _ in range(2):
+        assert _join_paying(relay, "mh_0x_payer")["success"] is False
+    assert not any("PAYMENT-SIGNATURE" in c["headers"] for c in relay.calls)
+    assert agent_wallet.ledger_spent("mh_0x_payer") == 0
+
+
+def test_a_fee_leg_with_a_loosely_written_token_signs_neither_leg(wallet_env, card_ok):  # noqa: F811
+    fee = {**_leg(10_000, FEE_TO), "asset": "0X" + USDC[2:]}
+    relay = _with_fee(_creator_relay("mh_0x_fee_owner", 100, 990_000), [fee])
+    assert _join_paying(relay, "mh_0x_fee_payer")["success"] is False
+    assert not any("PAYMENT-SIGNATURE" in c["headers"] for c in relay.calls)
+    assert agent_wallet.ledger_spent("mh_0x_fee_payer") == 0
+
+
+@pytest.mark.parametrize("spelling", [USDC, USDC.lower()])
+def test_an_honest_relays_spelling_signs_the_same_and_is_recorded_in_the_clients_own(monkeypatch, spelling):
+    """The entry goes back as the relay wrote it, the signature does not depend on the letter case, and the record
+    holds this client's spelling."""
+    monkeypatch.setattr(x402_payer.secrets, "token_bytes", lambda n: b"\x07" * n)
+
+    def paid(asset):
+        return x402_payer.build_payment_payload({**_leg(10_000, OTHER), "asset": asset}, "0x" + "11" * 32, now=2_000_000_000)
+    payload = paid(spelling)
+    assert payload["accepted"]["asset"] == spelling and payload["payload"] == paid(USDC)["payload"]
+    found = paid_inflight.x402_authorization({"PAYMENT-SIGNATURE": x402_payer.payment_signature_header(payload)})
+    assert found["evm"]["legs"][0]["asset"] == USDC
+
+
+@pytest.mark.parametrize("field, value", [("asset", "0X" + USDC[2:]), ("from", "0X" + "cd" * 20), ("nonce", "0x12"),
+                                          ("validBefore", "0"), ("network", "")])
+def test_a_signed_payment_the_chain_could_not_be_asked_about_is_never_sent(field, value):
+    payload = _decode(_signed(int(time.time()) + 300, "12"))
+    (payload["accepted"] if field in ("asset", "network") else payload["payload"]["authorization"])[field] = value
+    with pytest.raises(paid_inflight.PaymentNotRecorded, match="Nothing was sent"):
+        paid_inflight.x402_authorization({"PAYMENT-SIGNATURE": x402_payer.payment_signature_header(payload)})
+
+
+def test_a_tempo_offer_names_its_token_and_payee_as_addresses():
+    from emporia import networks
+    net = "eip155:42431"
+    good = {"currency": networks.NETWORKS[net].usdc, "recipient": _hex(20, "ab"), "methodDetails": {"chainId": 42431}}
+    agent_wallet._check_tempo_offer(net, good)
+    for field in ("currency", "recipient"):
+        with pytest.raises(agent_wallet.AgentWalletError, match="not paid"):
+            agent_wallet._check_tempo_offer(net, {**good, field: "0X" + good[field][2:]})
+
+
 # ── M8: the newest payout wallet a payee signed ───────────────────────────────────────────────────────────────────
 
 def _statement(priv, address: str, at: str) -> dict:

@@ -137,6 +137,35 @@ def family(caip2: str) -> str | None:
     return None
 
 
+#: The one shape of an address, per wallet family. Other readers are looser than this and than each other (`0X...`, no
+#: prefix), and a payment signed for a spelling its record cannot read could be signed twice.
+ADDRESS = {"evm": re.compile(r"0x[0-9a-fA-F]{40}"), "svm": re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")}
+
+
+def is_address(wallet_family: str | None, value: object) -> bool:
+    """Whether `value` is an address of `wallet_family` ("evm" or "svm"): asked of every address another side names,
+    before anything is signed for it and when a signed payment is recorded."""
+    shape = ADDRESS.get(wallet_family or "")
+    return shape is not None and isinstance(value, str) and shape.fullmatch(value) is not None
+
+
+def known_token(caip2: str, asset: object, own: str | None = None) -> str:
+    """This client's own spelling of the stablecoin `asset` names on a network, or "" when it is not an address or not
+    a token this client pays with there: the table's, or the person's (`own`; by default EMPORIA_X402_ASSET_<NETWORK>)."""
+    kind = family(caip2)
+    if not is_address(kind, asset):
+        return ""
+    if own is None:
+        own = os.getenv("EMPORIA_X402_ASSET_" + re.sub(r"[:-]", "_", caip2.upper()), "")
+    known = NETWORKS.get(caip2)
+    evm = kind == "evm"                 # hex is one address in any letter case; base58 is not
+    named = str(asset).lower() if evm else asset
+    for token in (known.usdc if known else "", own.strip().lower() if evm else own.strip()):
+        if token and (token.lower() if evm else token) == named:
+            return token
+    return ""
+
+
 # Short names for the CLI: `--networks base-sepolia,solana-devnet`.
 ALIASES: dict[str, str] = {
     "base-sepolia": "eip155:84532", "base": "eip155:8453",

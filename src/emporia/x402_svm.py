@@ -194,11 +194,10 @@ def build_payment_payload(requirement: dict[str, Any], seed: bytes, *,
     # S-5: only the network's own USDC mint is signed for (the person's EMPORIA_X402_ASSET_<NETWORK> may name
     # another), with 6 decimals, so the daily caps count dollars and the cluster is the one named.
     from emporia import networks as _networks
-    known = _networks.NETWORKS.get(network)
-    allowed = {known.usdc} if known and known.usdc else set()
-    if own := os.getenv("EMPORIA_X402_ASSET_" + re.sub(r"[:-]", "_", network.upper()), "").strip():
-        allowed.add(own)
-    if str(mint) not in allowed:
+    for what, address in (("payee", pay_to), ("fee payer", fee_payer)):
+        if not _networks.is_address("svm", address):
+            raise SvmPayError(f"refusing to sign: the {what} the relay names, {str(address)[:48]!r}, is not an address")
+    if not _networks.known_token(network, mint):
         raise SvmPayError(f"refusing to sign: the relay asked for mint {str(mint)[:48]!r} on {network}, which is "
                           f"not the USDC mint this client knows for that network")
     token_program = extra.get("tokenProgram") or TOKEN_PROGRAM

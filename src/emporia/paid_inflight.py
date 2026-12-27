@@ -315,7 +315,6 @@ def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     raise PaymentInFlight(_svm_words(current, state, detail, check))
 
 
-_EVM_HEX = {"from": 40, "asset": 40, "nonce": 64}
 #: The whole chain read for one record (every leg, on every RPC): past it the record is held, "unresolved".
 _READ_DEADLINE_S = 20.0
 #: One RPC request's own limit, inside the whole read's, and the most of an answer read.
@@ -543,7 +542,8 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
 
 def x402_authorization(headers: dict[str, str]) -> dict[str, Any]:
     """What a signed x402 entry says about itself, for `begin`: the payee, the amount, the nonce, the deadline.
-    A Solana payment has neither: its memo and the payee's token account (`svm`) stand in for them."""
+    A Solana payment has neither: its memo and the payee's token account (`svm`) stand in for them. A payment the chain
+    could not be asked about is not sent: PaymentNotRecorded, before anything leaves."""
     from emporia.payments import extract_x402_payload, x402_network_family
     payload = extract_x402_payload(headers.get("PAYMENT-SIGNATURE")) or {}
     accepted = payload.get("accepted") or {}
@@ -557,7 +557,12 @@ def x402_authorization(headers: dict[str, str]) -> dict[str, Any]:
     family = x402_network_family(accepted.get("network") or "")
     if family == "svm":
         found.update(_svm_identity(headers, payload, accepted))
-    elif family == "evm" and (evm := _evm_identity(headers, payload, valid_before)):
+    else:
+        evm = _evm_identity(headers, payload, valid_before)
+        if family != "evm" or evm is None:
+            raise PaymentNotRecorded(
+                "not paid: this payment could not be recorded before it was sent (its network, token, payer, nonce or "
+                "deadline cannot be read), so it could not be told from one never made. Nothing was sent.")
         found["evm"] = evm
         found["valid_before"] = evm["valid_before"]      # the latest leg's: the record lasts as long as any leg can
     return found
@@ -565,23 +570,28 @@ def x402_authorization(headers: dict[str, str]) -> dict[str, Any]:
 
 def _evm_leg(payload: dict[str, Any]) -> dict[str, str] | None:
     """{asset, from, nonce, valid_before} of one signed EVM authorization, or None when any of it is not the shape
-    the chain is asked about with. Each leg keeps its own deadline: the relay sets each leg's window."""
+    the chain is asked about with. The token is recorded in this client's own spelling when it knows it (a signer may
+    allow one this process does not). Each leg keeps its own deadline: the relay sets each leg's window."""
     import re
-    auth = (payload.get("payload") or {}).get("authorization") or {}
-    leg = {"asset": str((payload.get("accepted") or {}).get("asset") or ""), "from": str(auth.get("from") or ""),
-           "nonce": str(auth.get("nonce") or "")}
+
+    from emporia.networks import is_address, known_token
+    accepted, auth = payload.get("accepted") or {}, (payload.get("payload") or {}).get("authorization") or {}
+    asset, payer, nonce = accepted.get("asset"), auth.get("from"), str(auth.get("nonce") or "")
     try:
         until = int(auth.get("validBefore") or 0)
     except (TypeError, ValueError):
         return None
-    if until > 0 and all(re.fullmatch(f"0x[0-9a-fA-F]{{{n}}}", leg[k]) for k, n in _EVM_HEX.items()):
-        return {**leg, "valid_before": until}
-    return None
+    if until <= 0 or not is_address("evm", asset) or not is_address("evm", payer) \
+            or not re.fullmatch(r"0x[0-9a-fA-F]{64}", nonce):
+        return None
+    return {"asset": known_token(str(accepted.get("network") or ""), asset) or asset, "from": payer, "nonce": nonce,
+            "valid_before": until}
 
 
 def _evm_identity(headers: dict[str, str], payload: dict[str, Any], valid_before: int) -> dict[str, Any] | None:
     """What the chain is asked about a signed EVM entry (and its fee leg), and the headers handed to the relay again
-    on a repeat; None when it cannot be read (the record then runs out on the clock, as before)."""
+    on a repeat; None when it cannot be read (then nothing is sent; only a record an earlier
+    version stored without it still runs out on the clock)."""
     from emporia.payments import extract_x402_payload
     legs = [_evm_leg(payload)]
     if headers.get("PAYMENT-SIGNATURE-FEE"):
