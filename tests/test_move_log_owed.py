@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from emporia import move_attempt, relay_state, session_audit
+from emporia import move_attempt, relay_state, session_audit, session_rows
 from emporia import relay_server as rs
 from emporia.routes.sessions import action, owed, sweeps
 from tests.emporia_helpers import edit_session_data
@@ -129,3 +129,14 @@ def test_a_row_that_cannot_be_read_is_set_aside_and_holds_nothing_up(client, mon
     asyncio.run(owed.finish_all_owed())
     assert not owed.owed_rows() and len(_lines(sid, body["signature"])) == 1
     assert _move(client, bad_sid, _body(client, bad_sid, c, "e2e4")).status_code == 200
+
+
+def test_a_deleted_session_takes_its_owed_rows_with_it(client, monkeypatch):
+    sid, a, _b = _game(client)
+    monkeypatch.setattr(action, "log_public_receipt", _cannot)
+    assert _move(client, sid, _body(client, sid, a, "e2e4")).status_code == 503
+    monkeypatch.undo()
+    assert owed.owed_rows(sid)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        session_rows.delete_session_rows(conn, sid)
+    assert not owed.owed_rows(sid)

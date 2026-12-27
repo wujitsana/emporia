@@ -19,9 +19,9 @@ from emporia import relay_server as rs
 from emporia.game_kit import leavers
 from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.routes.session_notify import turn_notice
+from emporia.session_rows import OWED_PREFIXES
 
-PREFIX = "owed_log:"
-BAD_PREFIX = "owed_bad:"       # a row that cannot be read, kept and never read again
+PREFIX, BAD_PREFIX = OWED_PREFIXES      # a row that cannot be read is renamed to the second and never read again
 _LINE = frozenset({"sender", "action", "payload", "signature", "step_number", "rationale", "say", "stable_id",
                    "model_commit", "say_tags"})
 LOG_WAIT = "The relay could not write this table's log just now: try again shortly."
