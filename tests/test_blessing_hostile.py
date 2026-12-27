@@ -1,6 +1,7 @@
 """Blessings against a relay that is hostile or broken: what leaves the giver's wallet, and what it counts."""
 
 import asyncio
+import threading
 import time
 
 import httpx
@@ -173,3 +174,24 @@ def test_a_call_cut_before_anything_was_signed_counts_nothing(tool, monkeypatch)
     monkeypatch.setattr(ms, "_x402_paid_retry", cut)
     assert ms.bless("ann", REC, 0.03, blessing_id=BID)["success"] is False
     assert blessing_local._read("me") == []
+
+
+def test_two_calls_at_once_to_one_agent_pay_once_and_count_once(tool, monkeypatch):  # noqa: F811
+    """Each call draws its own id. The record is read slowly, so both would pass a check that is apart from the count."""
+    read = blessing_local._read
+
+    def slowly(aid):
+        found = read(aid)
+        time.sleep(0.2)
+        return found
+
+    monkeypatch.setattr(blessing_local, "_read", slowly)
+    out: list = []
+    calls = [threading.Thread(target=lambda: out.append(ms.bless("ann", REC, 0.03))) for _ in range(2)]
+    for call in calls:
+        call.start()
+    for call in calls:
+        call.join()
+    assert sorted(o["success"] for o in out) == [False, True]
+    assert [o["error"] for o in out if not o["success"]] == [blessing.PAIR_LIMIT]
+    assert len(tool.paid) == 1 and len(read("me")) == 1

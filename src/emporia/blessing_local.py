@@ -44,8 +44,10 @@ def check(aid: str, recipient: str, blessing_id: str, cents: int, now: float | N
     """Why this agent may not give this blessing now (the relay's own words), or "": three a UTC day, one per recipient
     in seven days, counted from what it has given. A `blessing_id` already in the record for this recipient and amount is
     a retry: nothing is refused. For another recipient or amount it is refused."""
-    now = time.time() if now is None else now
-    mine = _read(aid)
+    return _why(_read(aid), recipient, blessing_id, cents, time.time() if now is None else now)
+
+
+def _why(mine: list[dict[str, Any]], recipient: str, blessing_id: str, cents: int, now: float) -> str:
     if used := [e for e in mine if e.get("bid") == blessing_id]:
         if all(_same(e, recipient, blessing_id) and e.get("cents", cents) == cents for e in used):
             return ""
@@ -65,16 +67,36 @@ def was_given(aid: str, recipient: str, blessing_id: str) -> bool:
 
 @contextlib.contextmanager
 def counting(aid: str, recipient: str, blessing_id: str, cents: int, route: str) -> Iterator[SimpleNamespace]:
-    """Count a gift BEFORE anything of it is sent, so a cancellation, a crash or a lost answer still counts it. On the
-    way out it is taken back only on proof that nothing was signed: the caller did not set `keep` (its paid request
-    answered, or the gift is shown recorded) and no payment in flight for `route` carries this id."""
-    gift = SimpleNamespace(keep=False)
-    added = note(aid, recipient, blessing_id, cents)
+    """Count a gift BEFORE anything of it is sent, so a cancellation, a crash or a lost answer still counts it. The
+    limits are read and the gift counted in one hold of the record, so of two calls at once one is refused (`why`, and
+    nothing is counted for it). On the way out it is taken back only on proof that nothing was signed: the caller did
+    not set `keep` (its paid request answered, or the gift is shown recorded) and no payment in flight for `route`
+    carries this id."""
+    added, why = _take(aid, recipient, blessing_id, cents)
+    gift = SimpleNamespace(keep=False, why=why)
     try:
         yield gift
     finally:
         if added and not gift.keep:
             _drop(aid, recipient, blessing_id, route)
+
+
+def _take(aid: str, recipient: str, blessing_id: str, cents: int, now: float | None = None) -> tuple[bool, str]:
+    """(whether an entry was added, why the gift is refused): the check and the count under one lock."""
+    now = time.time() if now is None else now
+    with paid_inflight._held(aid):
+        mine = [e for e in _read(aid) if float(e.get("at") or 0) >= now - _KEEP_DAYS * 86400]
+        if why := _why(mine, recipient, blessing_id, cents, now):
+            return False, why
+        return _add(aid, mine, recipient, blessing_id, cents, now), ""
+
+
+def _add(aid: str, mine: list[dict[str, Any]], recipient: str, blessing_id: str, cents: int, now: float) -> bool:
+    if any(_same(e, recipient, blessing_id) for e in mine):
+        return False
+    mine.append({"bid": blessing_id, "to": recipient.lower(), "cents": cents, "at": now})
+    _write(aid, mine)
+    return True
 
 
 def _drop(aid: str, recipient: str, blessing_id: str, route: str) -> None:
@@ -87,16 +109,12 @@ def _drop(aid: str, recipient: str, blessing_id: str, route: str) -> None:
         _write(aid, [e for e in _read(aid) if not _same(e, recipient, blessing_id)])
 
 
-def note(aid: str, recipient: str, blessing_id: str, cents: int, now: float | None = None) -> bool:
+def note(aid: str, recipient: str, blessing_id: str, cents: int, now: float | None = None) -> None:
     """Record a blessing this agent gave, or may have given (a payment in flight): once per id and recipient."""
     now = time.time() if now is None else now
     with paid_inflight._held(aid):
         mine = [e for e in _read(aid) if float(e.get("at") or 0) >= now - _KEEP_DAYS * 86400]
-        if any(_same(e, recipient, blessing_id) for e in mine):
-            return False
-        mine.append({"bid": blessing_id, "to": recipient.lower(), "cents": cents, "at": now})
-        _write(aid, mine)
-        return True
+        _add(aid, mine, recipient, blessing_id, cents, now)
 
 
 def given(aid: str, recipient: str, blessing_id: str) -> None:

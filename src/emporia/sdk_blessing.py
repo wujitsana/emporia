@@ -56,12 +56,12 @@ class BlessingMixin:
         bid = blessing_id or held or "bls_" + secrets.token_hex(8)
         if why := blessing.id_problem(bid):
             raise ValueError(why)
-        if why := blessing_local.check(self.profile_id, agent, bid, cents):
-            raise ValueError(why)
         body = {"blessing_id": bid, "amount_cents": cents, "record": record, "note": note, "place_kind": kind,
                 "place_id": ident}
         key = paid_inflight.route_key("post", url)
         with blessing_local.counting(self.profile_id, agent, bid, cents, key) as gift:
+            if gift.why:
+                raise ValueError(gift.why)
             resp = await self._bearer_request("post", url, json=body)
             sent = held == bid      # whether a signed authorization has left this machine, now or for this id before
             if resp.status_code == 402:

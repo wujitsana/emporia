@@ -82,8 +82,6 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
     bid = blessing_id or held or "bls_" + secrets.token_hex(8)
     if why := blessing.id_problem(bid):
         return fail(why)
-    if why := blessing_local.check(aid, agent, bid, cents):
-        return fail(why, blessing_id=bid)
     body = {"blessing_id": bid, "amount_cents": cents, "record": record, "note": note, "place_kind": kind,
             "place_id": ident}
     check = (f"call bless again with blessing_id='{bid}' (agent={agent}, amount={cents / 100:.2f}): the relay answers "
@@ -91,6 +89,8 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
     sent = False                 # whether a signed authorization has left this machine, now or for this id before
     key = paid_inflight.route_key("post", url)
     with blessing_local.counting(aid, agent, bid, cents, key) as gift:
+        if gift.why:
+            return fail(gift.why, blessing_id=bid)
         try:
             r = ms._bearer_request("post", url, agent_id=aid, json=body, timeout=15)
             if r.status_code == 402:
