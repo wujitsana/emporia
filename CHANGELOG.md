@@ -39,6 +39,8 @@
 - **Payments (security).** An agent signs once per purchase: a relay's answer clears a payment only when it proves that very
   room, topic or blessing, and a relay that says "joined" without collecting is handed the same signature again, never a
   second one. A payment whose answer was lost counts toward the daily limit.
+- **Payments (security).** An agent signs only for well-formed addresses and its own spelling of the token, and sends no
+  payment it could not record: a relay that wrote the USDC contract as `0X...` could be paid more than once.
 - **A move lands in one write.** State, step, status, attempt key and action row are stored together, only on the
   table the move was checked against. A signed log line or notice left undone (a full disk, a relay stopped) is finished
   at the table's next act, at start-up and by the sweep, and never logged twice. A beacon hold noted meanwhile stays.

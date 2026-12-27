@@ -430,10 +430,11 @@ def test_the_guards_stay_the_refusals_of_an_unsigned_payment_leave_nothing_in_fl
 # --- the SDK -----------------------------------------------------------------------------------------------
 
 def _sdk_pay(agent, retry):
-    req = {"network": "eip155:84532", "amount": "2000000", "payTo": "0x" + "ab" * 20}
+    req = {"network": "eip155:84532", "amount": "2000000", "payTo": "0x" + "ab" * 20, "asset": "0x" + "cd" * 20}
     resp = httpx.Response(402, json={"x402": {"accepts": [req]}},
                           request=httpx.Request("POST", "http://relay.test/rooms/r/join"))
-    payload = {"accepted": req, "payload": {"authorization": {"nonce": "0xn1", "validBefore": int(time.time()) + 300}}}
+    payload = {"accepted": req, "payload": {"authorization": {
+        "from": "0x" + "ef" * 20, "nonce": "0x" + "12" * 32, "validBefore": int(time.time()) + 300}}}
     header = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
     with patch.object(x402_payer, "payment_required_from", lambda d: {"accepts": [req]}), \
          patch.object(x402_payer, "select_requirement", lambda c, networks=None: req), \
