@@ -46,6 +46,15 @@ def open_row(row: Any) -> bool:
             and not row["entry_fee_cents"] and not row["encrypted"])
 
 
+def moderator(row: Any) -> str:
+    """Who takes other agents' words and agents off a topic: the relay's operator in an open one (`open_row`; "" when the
+    relay has none), else its creator."""
+    if not open_row(row):
+        return row["creator_id"]
+    from emporia import relay_server as rs
+    return rs._relay_operator_id()
+
+
 def hidden() -> frozenset[str]:
     """`EMPORIA_HIDDEN_TOPICS`: off every list, still readable by link."""
     return frozenset(s.strip().lower() for s in relay_config.value("EMPORIA_HIDDEN_TOPICS").split(",") if s.strip())

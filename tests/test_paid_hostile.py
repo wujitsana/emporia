@@ -224,15 +224,42 @@ def test_a_rejoin_the_relay_charges_for_gets_the_old_payment_until_it_cannot_be_
     assert join()["success"] is True and len(set(_signatures(relay))) == 2
 
 
-def test_after_its_end_a_shown_payment_is_dropped_without_the_chain_and_a_renewal_pays(wallet_env, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a: pytest.fail("the chain is not needed"))
-    relay, join, payer = _room("renewal")
+#: What the chain says of a shown payment whose end this host's clock has passed: (used, the chain's own time) and
+#: whether a renewal is then paid for.
+CHAIN = {"open": (lambda: (False, int(time.time())), False), "unreadable": (lambda: 1 / 0, False),
+         "over": (lambda: (False, int(time.time()) + 3600), True), "used": (lambda: (True, 0), True)}
+
+
+@pytest.mark.parametrize("says", CHAIN)
+def test_past_this_hosts_clock_the_chain_says_whether_a_shown_payment_is_over(wallet_env, monkeypatch, says):  # noqa: F811
+    answer, renewed = CHAIN[says]
+    monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a: answer())
+    relay, join, payer = _room(f"renewal_{says}")
     assert join()["success"] is True
     _end(payer)
-    assert join()["success"] is True and len(set(_signatures(relay))) == 2
+    paid_inflight.begin(payer, "POST http://relay/rooms/r9/join", payee="", amount=1)       # another route prunes nothing
+    out = join()
+    assert out["success"] is renewed
+    assert renewed or ("emporia wallet release" in out["error"] and "wallet pending" not in out["error"])
+    assert len(set(_signatures(relay))) == (2 if renewed else 1)
 
 
-def test_the_sdk_hands_in_a_shown_payment_again_and_signs_no_second_one():
+def test_a_tempo_transfer_is_made_once_whatever_a_200_says(wallet_env, monkeypatch):  # noqa: F811
+    relay, _, payer = _room("tempo_200")
+    offer = {"network": "eip155:42431", "payee": relay.challenge["payee"], "request": {
+        "amount": "1000000", "recipient": relay.challenge["x402"]["accepts"][0]["payTo"]}}
+    relay.challenge["tempo"], made = offer, []
+    monkeypatch.setattr(agent_wallet, "pay_tempo", lambda *a: made.append(a) or f"transfer-{len(made)}")
+    answers = iter([_Resp(200, {}), _Resp(200, ["x"]), _JOINED])
+    post = relay.post
+    monkeypatch.setattr(relay, "post", lambda url, headers=None, **kw: next(answers) if "PAYMENT-TEMPO" in (headers or {})
+                        else post(url, headers=headers, **kw), raising=False)
+    said = [_call(relay, "join_room", room_id="r1", agent_id=payer, pay_with_tempo=True)["success"] for _ in range(3)]
+    assert said == [False, False, True] and len(made) == 1 and paid_inflight._read(payer) == {}
+
+
+def test_the_sdk_hands_in_a_shown_payment_again_and_signs_no_second_one(monkeypatch):
+    monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a: (False, int(time.time()) + 3600))
     sent: list = []
     agent = _sdk({"json": {"status": "joined", "room_id": "r1"}}, sent)
     for _ in range(2):

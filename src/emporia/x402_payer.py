@@ -34,8 +34,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
-import re
 import secrets
 import time
 from typing import Any
@@ -188,7 +186,7 @@ def build_payment_payload(
 ) -> dict[str, Any]:
     """Sign one requirement into an x402 v2 PaymentPayload.
 
-    `requirement` is echoed into `accepted` verbatim rather than rebuilt from
+    `requirement` is echoed into `accepted` (which no signature covers) verbatim rather than rebuilt from
     its parts. The resource server compares its own computed requirement
     against this field, so anything this module normalised, reordered or
     dropped on the way through would read as tampering — and the point of the
@@ -222,13 +220,14 @@ def build_payment_payload(
     # Relay audit F8: the relay names the token in its 402, but only the known USDC of this network is
     # ever signed for (the person's own EMPORIA_X402_ASSET_<NETWORK> may name another), and the
     # authorization may not stay valid longer than MAX_TIMEOUT_SECONDS.
+    # Every address the 402 names is checked here, for the main payment and the fee alike, and what is signed is this
+    # client's own spelling of the token: what is signed is then always something `paid_inflight` can record.
     from emporia import networks as _networks
-    known = _networks.NETWORKS.get(network)
-    allowed = {known.usdc.lower()} if known and known.usdc else set()
-    own = os.getenv("EMPORIA_X402_ASSET_" + re.sub(r"[:-]", "_", network.upper()), "").strip().lower()
-    if own:
-        allowed.add(own)
-    if str(asset).lower() not in allowed:
+    for what, address in (("token", asset), ("payee", pay_to)):
+        if not _networks.is_address("evm", address):
+            raise X402PayerError(f"refusing to sign: the {what} the relay names, {str(address)[:48]!r}, is not an address")
+    token = _networks.known_token(network, asset)
+    if not token:
         raise X402PayerError(
             f"refusing to sign: the relay asked for token {asset!r} on {network}, which is not the "
             f"USDC contract this client knows for that network")
@@ -261,7 +260,7 @@ def build_payment_payload(
         # values and are readable only from the chain — which is why they
         # have to arrive in the challenge.
         "domain": {"name": extra["name"], "version": extra["version"], "chainId": chain_id,
-                   "verifyingContract": asset},
+                   "verifyingContract": token},
         "message": {"from": signer.address, "to": pay_to, "value": int(amount), "validAfter": valid_after,
                     "validBefore": valid_before, "nonce": nonce},
     }

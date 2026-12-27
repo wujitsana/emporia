@@ -111,9 +111,8 @@ async def kick_from_agora_topic(slug: str, req: TopicKickRequest, request: Reque
     back (`lift`, signed as `unkick`)."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = public_records.topic_for(conn, slug, relay_auth.dashboard_agent_id(request))
-        actor = row["creator_id"]
+        actor = topic_list.moderator(row)
         if anyones := topic_list.open_row(row):
-            actor = rs._relay_operator_id()
             if not actor or relay_auth.dashboard_agent_id(request) != actor:
                 raise HTTPException(403, "An open public topic belongs to everyone who writes in it: its opener pins, "
                                          "and only the relay's operator removes posts or agents")

@@ -164,10 +164,10 @@ def test_behind_a_signer_mainnet_is_asked_here_before_the_hand_over(monkeypatch,
     signer, seen = _Signer(mainnet), []
     monkeypatch.setattr(agent_wallet, "remote", lambda: signer)
     monkeypatch.setattr(agent_wallet, "APPROVER", lambda m: seen.append(m) or True)
-    offer = {"network": "eip155:42431", "request": {"amount": "1000", "currency": "USD", "recipient": "0xabc"}}
+    offer = {"network": "eip155:42431", "request": {"amount": "1000", "currency": "0x20c0" + "0" * 36, "recipient": "0x" + "ab" * 20}}
     assert agent_wallet.pay_tempo("agent_a", offer) == "h"
     if mainnet:
-        assert "0xabc" in seen[0] and "Tempo" in seen[0]
+        assert "0x" + "ab" * 20 in seen[0] and "Tempo" in seen[0]
     assert len(seen) == asked and signer.called == ["tempo"]
     if mainnet:
         assert "0.001" in seen[0] and "agent_a" in seen[0] and "Terms " in seen[0]
@@ -181,7 +181,8 @@ def test_behind_a_signer_a_declined_or_unaskable_mainnet_payment_is_never_handed
     for approver, text in ((lambda m: False, "declined"), (None, "cannot ask")):
         monkeypatch.setattr(agent_wallet, "APPROVER", approver)
         with pytest.raises(agent_wallet.AgentWalletError, match=text):
-            agent_wallet.pay_tempo("agent_a", {"request": {"amount": "1000"}})
+            agent_wallet.pay_tempo("agent_a", {"network": "eip155:42431", "request": {
+                "amount": "1000", "currency": "0x20c0" + "0" * 36, "recipient": "0x" + "ab" * 20}})
     assert signer.called == []
 
 
@@ -244,6 +245,7 @@ def test_a_declined_or_cancelled_mainnet_payment_is_not_paid(monkeypatch):
 
 
 def test_sign_exact_behind_a_signer_approves_what_it_hands_over_and_nothing_else(monkeypatch):
+    from tests.test_money_hardening import _signed
     """S4: the requirement is chosen here by the local rule, shown as it is, and the signer is handed that one
     entry alone with its network pinned. A two-entry offer: the second network is the agent's pick."""
     from emporia import networks
@@ -264,15 +266,16 @@ def test_sign_exact_behind_a_signer_approves_what_it_hands_over_and_nothing_else
 
         def call(self, op, payload):
             self.payload = payload
-            return {"header": "h"}
+            return {"header": header}
+    header = _signed(2_000_000_000, "12")
     signer, seen = Wallet(), []
     monkeypatch.setattr(agent_wallet, "remote", lambda: signer)
     monkeypatch.setattr(agent_wallet, "APPROVER", lambda m: seen.append(m) or True)
     monkeypatch.setattr(agent_wallet, "_regate_actual", lambda header, counted: None)
-    assert agent_wallet.sign_exact("agent_a", body) == "h"
+    assert agent_wallet.sign_exact("agent_a", body) == header
     sent = signer.payload["body"]["x402"]["accepts"]
     assert [e["network"] for e in sent] == [sepolia] and signer.payload["network"] == sepolia
     flat = {"accepts": accepts, "resource": {"url": "http://relay/r"}}                  # a top-level challenge
-    assert agent_wallet.sign_exact("agent_a", flat) == "h"
+    assert agent_wallet.sign_exact("agent_a", flat) == header
     assert [e["network"] for e in signer.payload["body"]["accepts"]] == [sepolia]
     assert "0.25" in seen[0] and "bb" * 20 in seen[0] and "aa" * 20 not in seen[0] and "Base Sepolia" in seen[0]

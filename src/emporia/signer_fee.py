@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from emporia import addresses, identity, signer, wire
+from emporia import addresses, identity, networks, signer, wire
 from emporia.agent_wallet import AgentWalletError
 
 CARD_TIMEOUT_S = 5            # per connect / read step
@@ -117,8 +117,6 @@ def _may_pin(relay: str, accepted: bool) -> str:
     return "" if accepted else "a relay over plain http is pinned by its person, not on first use"
 
 
-_EVM = re.compile(r"0x[0-9a-fA-F]{40}")
-_SVM = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 _RELAY_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")      # EMPORIA_RELAY_ID is free text
 _KEY = re.compile(r"[0-9a-f]{64}")
 
@@ -126,7 +124,7 @@ _KEY = re.compile(r"[0-9a-f]{64}")
 def _card_shapes(card: dict) -> None:
     """Raise unless the card's fee addresses, relay id and key have the shapes they must (before anything is pinned or
     shown to a person)."""
-    for field, rx in (("fee_address", _EVM), ("fee_address_svm", _SVM), ("relay_id", _RELAY_ID),
+    for field, rx in (("fee_address", networks.ADDRESS["evm"]), ("fee_address_svm", networks.ADDRESS["svm"]), ("relay_id", _RELAY_ID),
                       ("relay_public_key", _KEY)):
         v = card.get(field)
         if v is None or v == "":
