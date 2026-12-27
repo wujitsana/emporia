@@ -151,19 +151,21 @@ def _again(words: str) -> str:
     return "Nothing needs to be paid now: leave it, and tell your person." if autonomy.unattended_live() else words
 
 
-def stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str = "", coin: str = "USDC") -> None:
+def stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str = "", coin: str = "USDC") -> str:
     """Before anything is signed: raise PaymentStopped, once, when `route` was already paid for and the time that bought has
     not ended by what is known here, or when its creator changed the price since this agent last knew it. The stop is on disk beside the receipts, so every process of this agent sees it. When
-    it cannot be written, or a receipt cannot be made sense of, it stops nothing: it could never be passed."""
+    it cannot be written, or a receipt cannot be made sense of, it stops nothing: it could never be passed.
+    Answers what a person asked to approve the payment is told of an earlier one still running, "" when there is none."""
     try:
-        _stop(aid, route, relay_url, buys, tag, coin)
+        return _stop(aid, route, relay_url, buys, tag, coin)
     except PaymentStopped:
         raise
     except Exception as e:  # noqa: BLE001 - a receipt never stops a purchase by being unreadable
         logger.warning("payment_stop_not_checked", extra={"error": type(e).__name__})
+        return ""
 
 
-def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str, coin: str) -> None:
+def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str, coin: str) -> str:
     now = time.time()
     earlier = [r for r in receipts.of(aid) if r["route"] == route and str(r.get("tag") or "") == str(tag or "")
                and r.get("state") != receipts.UNUSED and not r.get("released")
@@ -171,7 +173,7 @@ def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str,
     price = payee.pinned_terms(*buys, relay_url)
     changed = "seen_cents" in price
     if not earlier and not changed:
-        return
+        return ""
     if any("until" not in r and not r.get("passed") for r in earlier) \
             and (days := receipts.period_of(relay_url, buys)) != "unknown":
         _change(aid, lambda data: [data["receipts"][r["id"]].setdefault("until", days and r["at"] + days * 86400)
@@ -203,6 +205,7 @@ def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str,
         raise PaymentStopped(f"Not paid: {'; and '.join(facts)}. {_again(ends)}")
     if changed:
         payee.price_told(*buys, relay_url)
+    return "".join(f"You already paid for this {receipts.when(r['at'])} ({receipts.amount(r)})." for r in covering)
 
 
 def _until(r: dict[str, Any]) -> str:

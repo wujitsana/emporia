@@ -296,6 +296,13 @@ def untold(aid: str, who: str) -> list[dict[str, str]]:
     return [n for n in notices(aid) if who not in told_by[n["of"]].get(n["id"], [])]
 
 
+def for_person(aid: str) -> dict[str, Any]:
+    """`emporia peek inbox`'s part, for the plugin's notices: how many the person was not told yet (`emporia wallet show`
+    tells them), and a mark that changes with which ones. No text, and nothing a relay said."""
+    left = [n["id"] for n in untold(aid, "person")]
+    return {"count": len(left), "mark": hashlib.sha256(" ".join(sorted(left)).encode()).hexdigest()[:12]}
+
+
 def told(aid: str, who: str, said: list[dict[str, str]]) -> None:
     """Under the in-flight lock."""
     def edit(data: dict[str, Any]) -> None:

@@ -616,6 +616,19 @@ def plain_text(text: Any, limit: int = 400) -> str:
 _APPROVAL_TERMS: contextvars.ContextVar[dict | None] = contextvars.ContextVar("emporia_approval_terms", default=None)
 
 
+#: What the approver is told of an earlier payment for the same thing, on mainnet (`payment_review.stop`).
+_PAID_BEFORE: contextvars.ContextVar[str] = contextvars.ContextVar("emporia_paid_before", default="")
+
+
+@contextlib.contextmanager
+def paid_before(words: str):
+    token = _PAID_BEFORE.set(words)
+    try:
+        yield
+    finally:
+        _PAID_BEFORE.reset(token)
+
+
 def approval_terms() -> dict:
     return dict(_APPROVAL_TERMS.get() or {})
 
@@ -675,8 +688,9 @@ def require_approval(agent_id: str, amount_atomic: int, what: str, terms: dict |
     bound = f" Terms {terms_digest(terms)}." if terms else ""
     why = ("Mainnet is unlocked (real money): every payment needs your approval." if real_money
            else f"Above your ${limit / 100:.2f} approval threshold.")
+    earlier = f"{_PAID_BEFORE.get()} " if real_money and _PAID_BEFORE.get() else ""
     message = (f"Emporia: {agent_id} wants to pay {_exact(amount_atomic)} {plain_text(what)}.{bound} "
-               f"{why} Approve this payment?")
+               f"{earlier}{why} Approve this payment?")
     approver = scope.approver if scope is not None else APPROVER
     t = terms or {}
     token = _APPROVAL_TERMS.set({

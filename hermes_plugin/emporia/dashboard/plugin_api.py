@@ -656,6 +656,7 @@ def _notices_now() -> list[dict]:
     inbox = mod._peek("inbox", home)
     found = mod.collect(home, probe=False, waited_s=waited_s, has_rounds=has_rounds,
                         relay_note=bool(inbox and (inbox.get("by_type") or {}).get(mod.RELAY_NOTE_FRAME)),
+                        payments=(inbox or {}).get("payments"),
                         rounds_problem=mod.rounds_trouble(home))
     value = [{"id": n["id"], "text": n["text"]} for n in found]
     _notices_cache.update({"at": now, "value": value, "home": here})

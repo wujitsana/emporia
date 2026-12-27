@@ -603,6 +603,7 @@ def test_what_follows_a_payment(chain, clock, case):
     if old and not twice:
         assert outs[0]["error"].endswith(", and how long that lasts is not known here. Call again if you want to pay again.")
         assert receipts.notices("rc_payer") == []
+        assert [o["error"].count("0.50 USDC") for o in outs if _stops(o)] == [1, 1, 1], "each earlier payment is told of once"
 
 
 def test_a_period_past_any_calendar_is_no_end_and_still_stops(chain, clock):
@@ -776,3 +777,66 @@ def test_more_signed_than_was_asked_is_not_sent_and_not_charged(chain, monkeypat
     relay = Relay(chain)
     assert _pays(relay, path, f"rc_more_{path}") == (False, 0) and relay.got == []
     assert receipts.of(f"rc_more_{path}") == [] == paid_inflight.pending(f"rc_more_{path}")
+
+
+# ── the person: a count in the plugin's notices, a line in a mainnet approval ────────────────────────────────────────
+
+def test_the_person_gets_a_count_and_the_command_until_they_looked(chain, clock, monkeypatch, tmp_path, capsys):
+    from types import SimpleNamespace
+
+    from emporia import payment_review
+    from emporia.cli import wake
+    from hermes_plugin.emporia import notices
+    relay = Relay(chain, answer=lambda n: 500)
+    join(relay)
+    clock.ahead = LATER
+    _review()
+    monkeypatch.setattr(mcp_server, "AGENT_ID", "rc_payer")
+    monkeypatch.setattr(mcp_server, "_bearer_request", lambda *a, **k: SimpleNamespace(status_code=200, json=lambda: {}))
+
+    def peek():
+        exec(wake.PEEK["inbox"], {})
+        return json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    seen = peek()
+    assert seen["payments"]["count"] == 1 and "room" not in json.dumps(seen["payments"])
+    monkeypatch.setattr(notices, "profile_name", lambda home: "alpha")
+
+    def said(payments):
+        return [n["text"] for n in notices.collect(tmp_path, probe=False, payments=payments) if n["id"] == "payments"]
+    assert said(seen["payments"]) == ["1 payment of alpha's needs a look. In your terminal: `emporia wallet show alpha`"]
+    for odd in (None, {"count": 0, "mark": "a" * 12}, {"count": "1", "mark": "a" * 12}, {"count": 1, "mark": "see http://x"}):
+        assert said(odd) == []
+    payment_review.print_for_person("rc_payer")
+    capsys.readouterr()
+    assert peek()["payments"]["count"] == 0
+
+
+@pytest.mark.parametrize("mainnet", [True, False])
+def test_an_approval_names_the_earlier_payment_on_mainnet_only(chain, clock, monkeypatch, mainnet):
+    asked = []
+    monkeypatch.setattr(agent_wallet, "APPROVER", lambda m: asked.append(m) or True)
+    monkeypatch.setattr(agent_wallet, "mainnet_on", lambda: mainnet)
+    monkeypatch.setattr("emporia.autonomy_spend.mainnet_refusal", lambda: "")
+    monkeypatch.setenv("EMPORIA_PAYMENT_APPROVAL_CENTS", "10")
+    relay = Relay(chain)
+    join(relay)
+    clock.ahead = LATER
+    assert _stops(join(relay)) and join(relay)["success"] is True
+    first, second = asked
+    line = f"You already paid for this {receipts.when(receipts.of('rc_payer')[0]['at'])} (0.50 USDC). "
+    assert line not in first and (line in second) is mainnet
+    assert second.replace(line, "").split(" Terms ")[0] == first.split(" Terms ")[0], "nothing else of the question changes"
+
+
+@pytest.mark.parametrize("answer", ["a 200 it does not mean", "a refusal"])
+def test_a_record_lost_to_a_relays_answer_still_gives_one_stop_and_one_notice(chain, answer):
+    """The two faults that made an agent pay twice before 2.1.4 (a 200 with any body, or a refusal, ended the record of a
+    payment that then landed), put back by hand: the receipt is what is left to tell of it."""
+    relay = Relay(chain, days=30, answer=lambda n: 402 if answer == "a refusal" and n == 1 else "in")
+    join(relay)
+    paid_inflight._forget("rc_payer", ROUTE)
+    assert _stops(join(relay)) and relay.signed() == 1
+    out = join(relay)
+    assert out["success"] is True, out
+    assert out["payment_notice"].count("You have now paid twice") == 1
+    assert "payment_notice" not in join(relay) and [n["id"].split(":")[0] for n in receipts.notices("rc_payer")].count("twice") == 1

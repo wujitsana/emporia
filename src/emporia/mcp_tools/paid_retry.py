@@ -114,12 +114,12 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
     if why := payee.within_signed_fee(amount, max_cents):
         raise payee.PayeeError(why)
     request = offer.get("request") or {}
-    payment_review.stop(aid, key, ms._base(), buys, coin="in stablecoin")
+    earlier = payment_review.stop(aid, key, ms._base(), buys, coin="in stablecoin")
     paid_inflight.begin(aid, key, payee=request.get("recipient") or "", amount=amount,
                         ref=(request.get("methodDetails") or {}).get("memo") or "", hold=True,
                         receipt={**payment_receipts.facts(ms._base(), buys, max_cents, amount, payees), "rail": "tempo",
                                  "network": str(offer.get("network") or ""), "token": str(request.get("currency") or "")})
-    with paid_inflight.unsent(aid, key, tempo.TempoNotSent, agent_wallet.AgentWalletError):
+    with paid_inflight.unsent(aid, key, tempo.TempoNotSent, agent_wallet.AgentWalletError), agent_wallet.paid_before(earlier):
         header = agent_wallet.pay_tempo(aid, offer)
     paid_inflight.keep_credential(aid, key, header)
     return _tempo_present(aid, key, method, url, header, check or _PAID_CHECK, proves, **kwargs)
@@ -233,9 +233,9 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
         fee_req, card = _check_fee_leg(fee_offer, req, max_cents)
         checked["x402_fee"] = {**fee_offer, "accepts": [fee_req]}
         asked += int(fee_req.get("amount") or 0)
-    payment_review.stop(aid, key, ms._base(), buys, tag)
-    headers = agent_wallet.sign_entry(aid, checked, network=req.get("network") or network,   # + the fee leg
-                                      card=card, max_cents=max_cents)
+    with agent_wallet.paid_before(payment_review.stop(aid, key, ms._base(), buys, tag)):
+        headers = agent_wallet.sign_entry(aid, checked, network=req.get("network") or network,   # + the fee leg
+                                          card=card, max_cents=max_cents)
     paid_inflight.begin_signed(aid, key, headers, tag=tag, tag_cents=tag_cents,
                                receipt=payment_receipts.facts(ms._base(), buys, max_cents, asked, payees))
     with paid_inflight.sending(aid, key, check or _PAID_CHECK, proves) as paid:
