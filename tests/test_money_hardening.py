@@ -365,7 +365,7 @@ def test_a_fee_leg_with_a_longer_window_keeps_the_record_until_its_own_deadline(
 
 
 @pytest.mark.usefixtures("wallet_env")
-def test_a_refusal_keeps_an_x402_record_and_closes_any_other_and_a_200_closes_all():
+def test_a_refusal_keeps_an_x402_record_and_closes_any_other_and_a_proven_200_ends_the_hold():
     _evm_record("mh_refused", valid_before=int(time.time()) + 300)
     paid_inflight.sending("mh_refused", ROUTE, "c").answered(_Resp(403, {}))
     assert paid_inflight._read("mh_refused"), "EVM: kept"
@@ -375,8 +375,12 @@ def test_a_refusal_keeps_an_x402_record_and_closes_any_other_and_a_200_closes_al
     paid_inflight.begin("mh_refused_old", ROUTE, payee="p", amount=1, valid_before=int(time.time()) + 300)
     paid_inflight.sending("mh_refused_old", ROUTE, "c").answered(_Resp(403, {}))
     assert paid_inflight._read("mh_refused_old") == {}, "a record with nothing on chain to ask about: closed"
+    paid_inflight.sending("mh_refused", ROUTE, "c").answered(_Resp(200, {}))
+    assert not paid_inflight._read("mh_refused")[ROUTE].get("shown"), "a 200 that proves nothing changes nothing"
     paid_inflight.sending("mh_refused", ROUTE, "c", lambda d: True).answered(_Resp(200, {}))
-    assert paid_inflight._read("mh_refused") == {}
+    kept = paid_inflight._read("mh_refused")[ROUTE]
+    assert kept["shown"] is True and kept["evm"], "proven: kept until its own end, to hand in again, never sign anew"
+    assert paid_inflight.pending("mh_refused") == [], "and nothing is in flight"
 
 
 def test_the_chain_read_asks_the_tokens_authorization_state_at_one_block(monkeypatch):
