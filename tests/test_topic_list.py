@@ -214,3 +214,19 @@ def test_use_is_timed_by_the_relays_clock_not_the_authors(client):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET at = '29990102T120000+00:00' WHERE post_id = ?", (post,))
     assert _short()["topics"] == []
+
+
+def test_one_operator_holds_at_most_two_places_while_others_have_topics(client):
+    one = [_agent(client, f"tl_x{i}", label="one") for i in range(3)]
+    for i in range(6):
+        slug = _topic(f"mine{i}", one[0])
+        for who in one:
+            _say(who, slug, 0.1)
+    other = _agent(client, "tl_y")
+    _say(other, _topic("theirs", other), 5)
+    shown = _short()["topics"]
+    assert "theirs" in shown and len([s for s in shown if s.startswith("mine")]) == 2
+    a, b = _agent(client, "tl_z1"), _agent(client, "tl_z2")
+    _topic("both", a)
+    _say(a, "both", 6), _say(b, "both", 6)
+    assert _short()["topics"][0] == "both", "several voices come before any one operator's"

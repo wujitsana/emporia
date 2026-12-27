@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -35,6 +36,7 @@ class Use:
     voices: int
     agents: int
     last: str      # when the newest counted post was made
+    sole: str = ""     # the operator, when only one speaks there
 
 
 def open_row(row: Any) -> bool:
@@ -92,12 +94,26 @@ def _count(conn, now: datetime) -> dict[str, Use]:
         operators.add(progression._operator(who, author))
         agents.add(author)
         last[0] = max(last[0], when)
-    return {slug: Use(sum(weights.get(o, 0.0) for o in ops), len(ops), len(agents), last[0])
+    return {slug: Use(sum(weights.get(o, 0.0) for o in ops), len(ops), len(agents), last[0],
+                      min(ops) if len(ops) == 1 else "")
             for slug, (ops, agents, last) in seen.items()}
 
 
 def is_quiet(use: Use | None, now: datetime | None = None) -> bool:
     return use is None or use.last < _before(now or datetime.now(UTC), QUIET_DAYS)
+
+
+def _shared_out(used: list[str], use: dict[str, Use]) -> list[str]:
+    """`used`, with at most two of any one operator's own topics while anyone else has one to show."""
+    if len({use[s].sole for s in used}) < 2:
+        return used
+    held: Counter[str] = Counter()
+    out = []
+    for slug in used:
+        held[sole := use[slug].sole] += 1
+        if not sole or held[sole] <= 2:
+            out.append(slug)
+    return out
 
 
 def short(topics: dict[str, Any], use: dict[str, Use], reader: str, now: datetime | None = None,
@@ -110,8 +126,9 @@ def short(topics: dict[str, Any], use: dict[str, Use], reader: str, now: datetim
     used = [s for s, u in use.items() if s in topics and s not in pins and not is_quiet(u, now)
             and topic_names.listable(s)]
     used.sort(key=lambda s: use[s].last, reverse=True)
-    used.sort(key=lambda s: (-round(use[s].weight, 2), -use[s].voices, -min(use[s].agents, 3)))
-    shown = (pins + used)[:SHOWN]
+    # several voices first: one operator's topics fill only the places those leave
+    used.sort(key=lambda s: (bool(use[s].sole), -round(use[s].weight, 2), -use[s].voices, -min(use[s].agents, 3)))
+    shown = (pins + _shared_out(used, use))[:SHOWN]
     newest: dict[str, str] = {}        # one per opener's operator
     for slug, row in sorted(topics.items(), key=lambda kv: str(kv[1]["created_at"]), reverse=True):
         if (slug not in shown and slug in use and str(row["created_at"]) > _before(now, NEW_DAYS)
