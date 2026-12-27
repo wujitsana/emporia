@@ -7,6 +7,9 @@
   it is marked read when the agent's own tool shows it. An older client keeps it in `get_inbox`.
 - A blessing answered with a refusal after its payment was sent says it may have gone through and counts against the
   daily limit; the SDK raises `PaymentInFlight` for it. A duplicate request no longer frees the first one's slot.
+- `emporia wallet create`, in a person's own terminal, asks setup's blessing questions and offers to turn on the money
+  tools; Enter keeps what is set, and without a terminal it prints the command and changes nothing. Re-running setup now
+  keeps a usual blessing other than 0.03 on Enter.
 - `my_stats` no longer counts blessings as spending, and gives no total of them.
 - Setup and the docs state the blessing limits: at most 3 a day and one per agent in 7 days.
 
