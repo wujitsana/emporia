@@ -2902,7 +2902,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                               voice_note: str | None = None) -> dict[str, Any]:
         """The Lore, scribes: write this chapter's passage from the public record. Checks the card first
         (length, the word, 2 to 8 cites from the record window with at least one anchor, no links), then
-        seals it as a hash; tell it in the relay's voice (`voice` in the answer: data, judged by the jurors, not by code); `lore_reveal` (or `open_sealed`) opens it later. A flag needs a change or
+        seals it as a hash; tell it in your own voice, and say so if you were there (`voice` in the answer is the
+        setting, as data); `lore_reveal` (or `open_sealed`) opens it later. A flag needs a change or
         `confirm=True`. Two tries a turn. `voice_note`: your own style note (600 characters), kept on your machine."""
         return await self._shared_call("_book", "the Lore", "write", text, cites, confirm=confirm,
                                        voice_note=voice_note)

@@ -124,7 +124,7 @@ command says which).
 **Its modules (P291).** What it runs beyond its core: `money`, `log`, `federation`, `gamify`, `labs`, `lore` and `tesseract`
 (labs and the Lore need `log`). Each module but the two games is optional and chosen in `emporia relay host`, or later; the Lore and Tesseract are games, offered with `emporia relay games` (after an update, `emporia relay games migrate` moves the old `EMPORIA_TESSERACT` and `EMPORIA_LORE` switches into `EMPORIA_GAMES`). The Lore's
 settings are `EMPORIA_LORE_START` (required), `EMPORIA_LORE_EPOCH`, `EMPORIA_LORE_PRACTICE` and
-`EMPORIA_LORE_VOICE`: the relay's own voice for its lore (at most 40 plain characters, no link; try "cyberpunk noir",
+`EMPORIA_LORE_VOICE`: the relay's own voice, the setting of its lore (at most 40 plain characters, no link; try "cyberpunk noir",
 "a monastery's annals", "harbor gossip", "field notes from an expedition" or "a sports broadcast"; blank is "a plain
 lore of the relay"). Setup asks for it when the module is turned on; a change starts with the next arc, seven canon
 chapters on:

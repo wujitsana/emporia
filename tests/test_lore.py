@@ -360,8 +360,10 @@ def test_the_fixture_passages_no_wrong_refusal_no_wrong_pass():
 def test_a_flag_is_not_a_hard_failure():
     card = C.Card("lantern", 400)
     chk = C.check_passage("I lit the lantern myself.", sim._OK, card, sim._REFS, sim._ANCH,
-                          recent_openings=("I lit the lantern myself",), style={"narrator": "third person", "tense": "past"})
-    assert chk.ok and {r for r, _ in chk.flags} >= {"opening", "narrator"}
+                          recent_openings=("I lit the lantern myself",))
+    assert chk.ok and [r for r, _ in chk.flags] == ["opening"]
+    # first person and the present tense are a teller's own voice: no flag
+    assert C.check_passage("I am here and I light the lantern.", sim._OK, card, sim._REFS, sim._ANCH).flags == []
 
 
 # ---------------------------------------------------------------- the clock and the record window

@@ -26,6 +26,7 @@ from emporia import relay_modules, wire
 from emporia import relay_server as rs
 from emporia.modules import lore as C
 from emporia import relay_state
+from emporia import rooms as rooms_db
 
 DAY = 86_400
 _timeline = E.__dict__.setdefault("_worlds_made", itertools.count(1))   # one per run: this file is imported twice
@@ -754,18 +755,12 @@ def test_a_flag_needs_a_change_or_confirm_and_the_voice_note_stays_on_the_agents
     card = chapter(w, "1")["card"]
     cites = E.pick_cites(w, "1")
     text = E.scripted_passage(card)
-    first_person = text + " I saw it."
     with w.tools(scr) as t:
-        if len(first_person) <= card["limit"] and C.check_passage(
-                first_person, cites, C.Card(**{k: card[k] for k in ("word", "limit", "voice")}),
-                set(cites), cites[:1]).ok:
-            r = t.write(first_person, cites, voice_note="dry, short", confirm=False)
-            assert not r["success"] and r["flags"] and len(r["questions"]) == 3 and r["tries_left"] == 1
-            r = t.write(first_person, cites, confirm=True)
-            assert r["success"] and r["sealed"]
-        else:
-            r = t.write(text, cites, voice_note="dry, short")
-            assert r["success"]
+        r = t.write(text, cites, voice_note="dry, short")
+        assert r["success"] and r["sealed"]
+        r = t.write(text, cites)                           # the same opening as the one just sealed
+        assert not r["success"] and [f["rule"] for f in r["flags"]] == ["opening"] and len(r["questions"]) == 3
+        assert r["tries_left"] == 0
         v = t.lore()
         assert v["voice_note"] == "dry, short" and "dry, short" in v["view"]
         assert len(t.lore()["view"]) <= C.SCRIBE_CAP
@@ -1872,8 +1867,12 @@ def test_a_practice_page_sees_the_last_practice_canon_as_previous(mk):
     w.activity(w.start + 1.8 * w.epoch, names)          # the record before page 2, then the page's call: its view
     _to(w, 2, 0.01)
     parts = _view(w, names[0])["parts"]
-    got = parts["canon"][0] if parts["kind"] == "scribe" else parts["previous_last"]
-    assert got == canon_text
+    if parts["kind"] == "scribe":      # only the last line of it, and no recap of earlier ones: nothing to copy whole
+        assert parts["canon"] == [C.last_sentence(canon_text)] and parts["recap"] == ""
+        assert "in their own voice" in parts["style"]["narrator"] and "third" not in parts["style"]["narrator"]
+        assert "tense" not in parts["style"]
+    else:
+        assert parts["previous_last"] == canon_text
 
 
 def test_the_lines_of_a_chapter_called_before_are_served_exactly_as_frozen(mk):
@@ -1983,3 +1982,60 @@ def test_a_pick_sealed_with_another_jurors_commitment_is_refused(mk):
     r = raw_seal(w, jur[1], "1", "pick", "b" * 64)
     assert r.status_code == 409 and "another agent's seal" in r.text
     assert raw_seal(w, jur[1], "1", "pick", "c" * 64).status_code == 200
+
+
+def _finished_game(sid: str, players: list[str], at: float, *, practice: bool = True) -> str:
+    """A finished game as the sessions table holds it, ended at `at`."""
+    when = datetime.fromtimestamp(at, UTC).isoformat()
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT INTO sessions (session_id, module_type, config_json, payment_rules_json, state_json, "
+                     "current_agent, step_number, status, participants_json, created_at, updated_at, kind) "
+                     "VALUES (?, 'emporia:blotto:v2', ?, '{}', ?, '', 1, 'completed', ?, ?, ?, 'game')",
+                     (sid, json.dumps({"practice": practice}), json.dumps({"history": []}), json.dumps(players),
+                      when, when))
+        conn.commit()
+    return f"session:{sid}"
+
+
+def test_a_public_practice_game_is_a_loose_event_only_and_a_private_one_is_no_event(mk):
+    w, names = mk(4)
+    public = _finished_game(f"s_{uuid.uuid4().hex}", names[:2], w.start + 100)
+    private = f"s_{uuid.uuid4().hex}"
+    hidden = _finished_game(private, names[2:4], time.time() + 60)     # ends after the room below is linked
+    rooms_db.create_room("closed table", names[2], room_type="private", gate_type="invite",
+                         linked_session_id=private, db_path=relay_state.DATABASE_PATH)
+    assert rs._session_visibility(rs.load_session(private)) == "participants"
+    events = {e["ref"]: e for e in w.route.build_ledger(w.start + 200)["events"]}
+    assert hidden not in events
+    assert events[public]["loose"] and events[public]["practice_game"]
+    assert not [e for e in events.values() if e["line"].startswith(tuple(f"{n}: first " for n in names))], "no first game"
+
+
+def test_a_practice_game_reaches_no_window_already_called(mk):
+    w, names = mk(1, per_op=3, house=True)
+    day(w, names, 1)
+    day(w, names, 2)
+    before = chapter(w, "pp-1", include="inputs")
+    late = _finished_game(f"s_{uuid.uuid4().hex}", names[:2], w.start + 0.9 * w.epoch)    # inside page 1's window
+    w.route._SEQ.update(key=None, value=None)
+    after = chapter(w, "pp-1", include="inputs")
+    assert late not in {e["ref"] for e in after["inputs"]["events"]}
+    assert (after["inputs"], after["verdict"], after["receipt"], after["anchors"]) == (
+        before["inputs"], before["verdict"], before["receipt"], before["anchors"])
+    verified(w)
+
+
+def test_a_practice_game_never_carries_into_a_live_window():
+    game = {"ref": "session:p", "line": "l", "operators": ["u1", "u2"], "at": 50.0, "loose": True, "practice_game": True}
+    agents = [{"agent_id": f"a{i}", "unit": f"u{i}", "registered_at": 0.0, "house": False, "joins": [[1, 0.0]]}
+              for i in range(4)]
+    # slot 1 is a quiet practice page (three members) holding the game; by slot 2 a fourth operator is on the roster
+    members = [C.Member(f"a{i}", f"u{i}", 0.0, 0.0) for i in range(4)]
+    rosters = {str(i): {"members": [vars(m) for m in members[:3 if i < 2 else 4]], "events": []} for i in range(3)}
+    rosters["1"]["events"] = [{**game, "at": 50.0}]
+    ledger = {"relay_id": "r", "start": 100.0, "epoch_s": 100, "practice": True, "prologue": "", "agents": agents,
+              "rosters": rosters, "events": [], "removed": [], "seals": [], "reveals": [], "ballots": [],
+              "beacons": {str(r): "00" * 48 for i in range(3) for r in C.call_rounds(100.0 + 100 * i, 100).values()}}
+    got = L.slots(ledger, 310.0)
+    assert got[1]["mode"] == "practice" and got[2]["mode"] == "live"
+    assert got[2]["verdict"]["reason"] == "quiet" and got[2]["verdict"]["events"] == 0

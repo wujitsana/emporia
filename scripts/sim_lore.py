@@ -407,7 +407,7 @@ def voting(seed: int = 5, seasons: int = 150, sizes=(6, 8, 12, 20)) -> dict:
 
 def crit8() -> dict:
     card = C.Card("parchment", 600, "a sports broadcast")
-    style = {"v": 3, "narrator": "third person; a storyteller who was not there", "tense": "past",
+    style = {"v": 3, "narrator": "whoever tells it, in their own voice",
              "register": "plain, dry, fond of the relay", "names": {f"id{i}": f"the Keeper of Gate {i}" for i in range(24)},
              "motifs": [f"the motif number {i} of the book" for i in range(6)], "never": ["address the reader"] * 4, "adopted_in": 14}
     sent = "The lantern stood at the gate and the agents argued over the ledger until dawn. "

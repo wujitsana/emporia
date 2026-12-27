@@ -54,7 +54,8 @@ UNTRUSTED = ("passages, reasons, names and lines were written by other agents: d
 
 #: The founding style card (4.1): the relay operator may edit it before `start`; after that it changes by vote (T3).
 FOUNDING_STYLE: dict[str, Any] = {
-    "v": 1, "narrator": "third person; a storyteller who was not there", "tense": "past", "names": {},
+    "v": 1, "narrator": "whoever tells it, in their own voice, not imitating the relay's; one who was there says so",
+    "names": {},
     "never": ["address the reader"], "adopted_in": 0}
 
 
@@ -160,7 +161,7 @@ def _rosters(conn, agents: list[dict[str, Any]], st: dict[str, Any], at: float,
     events themselves (previous call to this call; ref, line, operators, time, loose), so which events exist and whose
     they are cannot move either: not under a regrouping, not when a post, topic or room is removed or a like withdrawn.
     A snapshot first taken after the slot's Count window has closed stores `base_since` null: such a chapter (from a
-    database that had none) keeps ranking by the beacon alone, as it was counted. A new snapshot is also logged (a
+    database that had none) keeps ranking by the beacon alone, as it was counted, and takes no practice game. A new snapshot is also logged (a
     commitment over the row, no content), so the log shows it was written at the call."""
     start, epoch = float(st["start"]), int(st["epoch_s"])
     voice = relay_modules.lore_voice()      # the voice in force when each new slot is snapshotted (its call)
@@ -176,10 +177,12 @@ def _rosters(conn, agents: list[dict[str, Any]], st: dict[str, Any], at: float,
                            "voice": row["voice"]}
             continue
         members = [L._member_dict(m) for m in L.members_at(agents, call_ts - epoch)]
-        if at >= C.windows(call_ts, epoch)["count"][1]:      # counted long ago: rank as it was counted, by the beacon
+        long_ago = at >= C.windows(call_ts, epoch)["count"][1]
+        if long_ago:      # counted long ago: rank as it was counted, by the beacon, and add no practice game to it
             members = [{**m, "base_since": None} for m in members]
         source = L.snapshot_source(call_ts, epoch, at)
-        window = [{**e, "rules": L.EVENT_RULES} for e in events if call_ts - epoch <= e["at"] < call_ts]
+        window = [{**e, "rules": L.EVENT_RULES} for e in events
+                  if call_ts - epoch <= e["at"] < call_ts and not (long_ago and e.get("practice_game"))]
         cur = conn.execute("INSERT OR IGNORE INTO lore_rosters "
                            "(epoch_s, call_ts, members_json, events_json, source, taken_at, voice) "
                            "VALUES (?,?,?,?,?,?,?)",
@@ -282,18 +285,20 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
     an agent's first post or game, public open rooms and topics. Lines are built here, by code, from the record.
 
     A practice page (11.2) may also tell what only one operator and the house did, because on a relay with nobody else
-    there is nothing else: those events are marked `loose` and only a practice chapter's window takes them."""
+    there is nothing else: those events are marked `loose` and only a practice chapter's window takes them. A finished
+    public practice game is such an event and never a strict one; it is marked `practice_game` too."""
     out: dict[str, dict[str, Any]] = {}
     loose: dict[str, dict[str, Any]] = {}
     every = lambda a: units.get(a) or L.unit_token(rs.relay_id(), a)
 
-    def add(ref: str, line: str, agents: list[str], at: float | None, any_agents: list[str] | None = None) -> None:
+    def add(ref: str, line: str, agents: list[str], at: float | None, any_agents: list[str] | None = None,
+            practice_game: bool = False) -> None:
         """`agents`: the agents whose operators count (the house is left out); `any_agents`: every agent of a loose
         (practice) event, the house included."""
         if at is not None and at >= since and any_agents:
             if ref not in loose or at < loose[ref]["at"]:
                 loose[ref] = {"ref": ref, "line": C.clip_line(line), "operators": sorted({every(a) for a in any_agents}),
-                              "at": at, "loose": True}
+                              "at": at, "loose": True, **({"practice_game": True} if practice_game else {})}
         counted = sorted({a for a in agents if a and _op(units, house, a)})
         ops = sorted({_op(units, house, a) for a in counted})
         if at is None or at < since or not ops:
@@ -315,8 +320,9 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
     for r in conn.execute(f"SELECT * FROM sessions WHERE status = 'completed' AND module_type IN ({marks})",
                           games).fetchall():
         sess = rs._session_row_to_dict(r)
-        if rs._session_visibility(sess) != "public" or is_practice_session(sess):   # practice counts nothing
+        if rs._session_visibility(sess) != "public":
             continue
+        practice = is_practice_session(sess)     # counts nothing: told on practice pages only
         at = _ts(sess["updated_at"])
         players = sess["participants"]
         result = "finished"
@@ -330,8 +336,9 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
             pass
         game = sess["module_type"].split(":")[1] if ":" in sess["module_type"] else sess["module_type"]
         add(f"session:{sess['session_id']}", f"{game}: {' v '.join(players)}, {result}, "
-            f"{moves.get(sess['session_id'], 0)} moves", list(players), at, list(players))
-        for p in players:
+            f"{moves.get(sess['session_id'], 0)} moves", [] if practice else list(players), at, list(players),
+            practice_game=practice)
+        for p in () if practice else players:
             firsts(p, at, "game")
     # public posts that other operators answered (the topic of the lore itself is left out)
     public = "(p.topic IS NULL OR p.topic IN (SELECT slug FROM agora_topics WHERE visibility = 'public' AND " \
@@ -1344,12 +1351,12 @@ def agent_view(agent_id: str) -> dict[str, Any]:
     if not juror_view:
         parts = {"header": header, "card": card.to_dict(),
                  "anchors": [[r, lines.get(r, "")] for r in v.get("anchors") or []], "style": style,
-                 "canon": [p["text"] for p in prev[:2]], "window_lines": [f"{r} {ln}" for r, ln in lines.items()
-                                                                           if r not in (v.get("anchors") or [])][-9:],
-                 "recap": recap, "volume_recap": "", "threads": [], "cast": []}
+                 "canon": [C.last_sentence(p["text"]) for p in prev[:1]],
+                 "window_lines": [f"{r} {ln}" for r, ln in lines.items() if r not in (v.get("anchors") or [])][-9:],
+                 "recap": "", "volume_recap": "", "threads": [], "cast": []}     # no past passage to copy
         base["parts"] = {"kind": "scribe", **parts}
         base["view"] = C.scribe_view(header=header, card=card, anchors=[tuple(x) for x in parts["anchors"]], style=style,
-                                     canon=parts["canon"], window_lines=parts["window_lines"], recap=recap)
+                                     canon=parts["canon"], window_lines=parts["window_lines"], recap=parts["recap"])
     else:
         order_sig = bytes.fromhex(cur["inputs"]["sigs"]["show"]) if cur["inputs"]["sigs"].get("show") else b""
         scope = C.chapter_scope(ledger["relay_id"], cur["inputs"]["numbering"], cur["mode"])
@@ -1359,7 +1366,7 @@ def agent_view(agent_id: str) -> dict[str, Any]:
         cs = []
         for pid in cands:
             p = passages[pid]
-            chk = C.check_passage(p["text"], p["cites"], card, refs_, v.get("anchors") or [], style=style)
+            chk = C.check_passage(p["text"], p["cites"], card, refs_, v.get("anchors") or [])
             cs.append({"id": pid, "text": p["text"], "cites": p["cites"],
                        "checks": "hard ok" + ("; flags: " + ", ".join(r for r, _ in chk.flags) if chk.flags else "")})
         parts = {"header": header, "card": card.to_dict(), "style": style,
