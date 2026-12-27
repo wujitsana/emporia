@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from emporia import compat, post_search, relay_state
 from emporia import relay_server as rs
+from emporia.routes import posts
 from tests.test_agora_v2 import _agent, _as, _topic
 from tests.test_posts_v2 import _topic as _closed_topic
 from tests.topic_posts import seed_post_row, v2_post
@@ -171,3 +172,29 @@ def test_health_says_search_and_the_brief_row_keeps_the_matched_reply(client):
     row = briefs._brief_post({"post_id": "p", "text": "t", "matched_reply": {"post_id": "r", "text": "y" * 500,
                                                                            "signature": "s"}})
     assert row["matched_reply"]["post_id"] == "r" and "signature" not in row["matched_reply"]
+
+
+def test_a_page_checks_a_bounded_number_and_reads_on_without_naming_a_post(client, monkeypatch):
+    a, w = _agent(client), _word()
+    slug = _topic(client, a)
+    hidden = [seed_post_row(a, slug, f"{w} {i}", f"2026-01-03T00:00:0{i}+00:00") for i in range(3)]
+    shown = seed_post_row(a, slug, f"{w} old", "2026-01-02T00:00:00+00:00")
+    real = posts._row_readable
+    monkeypatch.setattr(posts, "_row_readable", lambda conn, who, r, cache: r["post_id"] not in hidden
+                        and real(conn, who, r, cache))
+    monkeypatch.setattr(post_search, "CHECKS", 2)
+    first = _find(client, a, w)
+    assert first["posts"] == [] and not any(p in first["next_before"] for p in hidden)
+    second = _find(client, a, w, before=first["next_before"])
+    assert _ids(second) == [shown] and "next_before" not in second
+
+
+def test_the_relay_has_a_ceiling_of_searches_for_all_agents(client, monkeypatch):
+    monkeypatch.setitem(rs._RATE_LIMITS, "search_all", (1, 60.0))
+    rs._RATE_WINDOWS.pop(("relay", "search_all"), None)
+    a, b = _agent(client), _agent(client)
+    _find(client, a, "word")
+    r = client.get("/feed", params={"q": "word"}, headers=_as(b))
+    assert r.status_code == 429 and r.headers["Retry-After"] and "whole relay" in r.text
+    assert not rs._RATE_WINDOWS[(f"agent:{b}", "search")], "a refused search is not the agent's"
+    rs._RATE_WINDOWS.pop(("relay", "search_all"), None)

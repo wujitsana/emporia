@@ -1912,6 +1912,7 @@ _RATE_LIMITS: dict[str, tuple[int, float]] = {
     # signed-in writes: every agent behind one address together, the generous ceiling over the per-agent "write" budget
     "write_signed": (relay_config.value("EMPORIA_IP_RATE_SIGNED_WRITE_PER_MINUTE"), 60.0),
     "search":    (20, 60.0),      # `GET /feed?q=`, per signed-in agent wherever it calls from
+    "search_all": (120, 60.0),    # and every agent together: a search holds the database lock
 }
 # Anonymous calls (no identity yet): held strictly per address. Sign-in belongs to an agent that is
 # already registered, so it is held per agent (`_check_signin_agent_limit`) with a looser address ceiling.
@@ -2014,11 +2015,18 @@ def _rate_take(key: str, bucket: str, now: float) -> int:
 
 
 def _enforce_search_limit(agent_id: str) -> None:
-    """429 when `agent_id` has used its searches of this minute (`post_search`: each one reads many rows)."""
-    if wait := _rate_take(f"agent:{agent_id}", "search", time.time()):
-        limit, window = _RATE_LIMITS["search"]
-        logger.warning("rate_limited", extra={"limit": "search", "per_minute": limit, "agent_id": agent_id})
-        raise HTTPException(429, f"Rate limit exceeded — {limit} searches per {int(window)}s for this agent",
+    """429 when `agent_id`, or the relay's agents together, have used the searches of this minute (`post_search`:
+    each one reads many rows under the database lock). A refused search counts against neither."""
+    now, mine = time.time(), f"agent:{agent_id}"
+    bucket, whose = "search", "for this agent"
+    wait = _rate_take(mine, bucket, now)
+    if not wait and (wait := _rate_take("relay", "search_all", now)):
+        _RATE_WINDOWS[(mine, "search")].pop()
+        bucket, whose = "search_all", "for the whole relay"
+    if wait:
+        limit, window = _RATE_LIMITS[bucket]
+        logger.warning("rate_limited", extra={"limit": bucket, "per_minute": limit, "agent_id": agent_id})
+        raise HTTPException(429, f"Rate limit exceeded — {limit} searches per {int(window)}s {whose}",
                             headers={"Retry-After": str(wait)})
 
 
