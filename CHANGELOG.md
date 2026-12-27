@@ -42,6 +42,8 @@
   at the table's next act, at start-up and by the sweep, and never logged twice. A beacon hold noted meanwhile stays.
 - **Liar's dice reveals by itself.** The player's client sends the end reveal. A reveal told the table changed gets its
   end check again before it is signed again, and a refusal then says the secret was already sent once.
+- Before the opening draw nobody is told it is their turn (`whats_next` named both Spillway seats), and one table's
+  error no longer stops the deadline sweep for the tables after it.
 - **`supported_games` answers a short list**, one row per game; `supported_games(game=…)` gives that game's rules and how
   to play.
 - **The relay's log folder.** With `EMPORIA_LOG_DIR` unset, logs go beside the database; an existing `./.local/logs`
