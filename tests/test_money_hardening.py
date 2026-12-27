@@ -24,7 +24,7 @@ import pytest
 pytest.importorskip("eth_account")
 from eth_account import Account
 
-from emporia import agent_wallet, identity, mcp_server, paid_inflight, payee, signer, wire, x402_payer
+from emporia import agent_wallet, autonomy, identity, mcp_server, paid_inflight, payee, signer, wire, x402_payer
 from emporia.agent_sdk import EmporiaAgent
 from tests.test_agent_wallet import NET, _Resp, wallet_env  # noqa: F401  (fixture)
 from tests.test_money_fixes import _post
@@ -495,8 +495,8 @@ def test_a_relay_that_writes_the_token_as_0X_is_paid_nothing(wallet_env):  # noq
     relay = _creator_relay("mh_0x_owner", 100, 1_000_000)
     for entry in relay.challenge["x402"]["accepts"]:
         entry["asset"] = "0X" + entry["asset"][2:]
-    for _ in range(2):
-        assert _join_paying(relay, "mh_0x_payer")["success"] is False
+    out = _join_paying(relay, "mh_0x_payer")
+    assert out["success"] is False and "is not an address" in out["error"]
     assert not any("PAYMENT-SIGNATURE" in c["headers"] for c in relay.calls)
     assert agent_wallet.ledger_spent("mh_0x_payer") == 0
 
@@ -540,6 +540,83 @@ def test_a_tempo_offer_names_its_token_and_payee_as_addresses():
     for field in ("currency", "recipient"):
         with pytest.raises(agent_wallet.AgentWalletError, match="not paid"):
             agent_wallet._check_tempo_offer(net, {**good, field: "0X" + good[field][2:]})
+
+
+# ── F6, F7 (12-27): what is counted is what may leave ──────────────────────────────────────────────────────────────
+
+def _two_at_once(monkeypatch, second):
+    """Another call for the same route gets in between this one's check and its record, once."""
+    real, seen = paid_inflight.guard, []
+
+    def guard(*a, **k):
+        real(*a, **k)
+        seen.append(a)
+        if len(seen) == 1:
+            second()
+    monkeypatch.setattr(paid_inflight, "guard", guard)
+
+
+def _spending_unattended(monkeypatch):
+    monkeypatch.setattr(autonomy, "current", lambda now=None: autonomy.Turn(True, "rounds"))
+    monkeypatch.setenv("EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", "500")
+
+
+@pytest.mark.parametrize("fee", [0, 10_000])
+def test_the_loser_of_a_race_is_given_both_legs_back(wallet_env, card_ok, monkeypatch, fee):  # noqa: F811
+    _spending_unattended(monkeypatch)
+    payer = f"mh_race_{fee}"
+    relay = _creator_relay(f"mh_race_owner_{fee}", 100, 1_000_000 - fee)
+    if fee:
+        relay = _with_fee(relay, [_leg(fee, FEE_TO)])
+    agent_wallet.generate(payer)
+
+    def join():
+        with patch.object(mcp_server, "httpx", relay), \
+             patch.object(mcp_server, "_dashboard_bearer_headers", return_value={"Authorization": "Bearer t"}):
+            return mcp_server.join_room(room_id="r1", agent_id=payer, pay_with_x402=True)
+    won: list = []
+    _two_at_once(monkeypatch, lambda: won.append(join()))
+    assert join()["success"] is False and won[0]["success"] is True
+    assert len([c for c in relay.calls if "PAYMENT-SIGNATURE" in c["headers"]]) == 1
+    assert agent_wallet.ledger_spent(payer) == 1_000_000 and autonomy.spent_today_atomic() == 1_000_000
+
+
+def test_a_charge_is_kept_when_the_record_may_have_been_written(wallet_env, monkeypatch):  # noqa: F811
+    def torn(aid, entries):
+        raise OSError("the disk")
+    monkeypatch.setattr(paid_inflight, "_write", torn)
+    assert _join_paying(_creator_relay("mh_torn_owner", 100, 1_000_000), "mh_torn")["success"] is False
+    assert agent_wallet.ledger_spent("mh_torn") == 1_000_000
+
+
+def test_an_sdk_program_that_loses_a_race_gives_back_the_day_and_not_another_payments_allowance(wallet_env, monkeypatch):  # noqa: F811
+    _spending_unattended(monkeypatch)
+    assert autonomy.gate_spend(5) == ""                                # an unattended payment of the same amount, counted
+    agent_wallet.charge_daily("mh_sdk_race", 5, 100)
+    headers = {"PAYMENT-SIGNATURE": _signed(int(time.time()) + 300, "12").replace("=", "")}
+    monkeypatch.setattr(agent_wallet, "_signed_amount", lambda header, default: 5 if header else default)
+    paid_inflight.begin("mh_sdk_race", ROUTE, payee="0x1", amount=1, valid_before=int(time.time()) + 300)
+    with pytest.raises(paid_inflight.PaymentInFlight):
+        paid_inflight.begin_signed("mh_sdk_race", ROUTE, headers, allowance=False)
+    assert agent_wallet.ledger_spent("mh_sdk_race") == 0 and autonomy.spent_today_atomic() == 5
+
+
+@pytest.mark.parametrize("leg", ["token", "payee", "the fee's token"])
+def test_a_signer_is_never_asked_to_sign_for_a_malformed_address(monkeypatch, leg):
+    """An older signer signs it and counts it against its own caps, each time: it is refused before it is asked."""
+    asked: list = []
+    monkeypatch.setattr(agent_wallet, "remote", lambda: SimpleNamespace(
+        call=lambda op, payload: asked.append(op), wallet=lambda fresh=False: {"pay_networks": [NET], "families": ["evm"], "mainnet": False}))
+    entry, fee = _leg(990_000, OTHER), _leg(10_000, FEE_TO)
+    bad, field = {"token": (entry, "asset"), "payee": (entry, "payTo"), "the fee's token": (fee, "asset")}[leg]
+    bad[field] = LOOSE["0X"](bad[field])
+    body = {"x402": {"x402Version": 2, "accepts": [entry]}, "x402_fee": {"x402Version": 2, "accepts": [fee]}}
+    with pytest.raises(agent_wallet.AgentWalletError, match="is not an address"):
+        agent_wallet.sign_entry("agent_a", body, NET)
+    offer = {"network": "eip155:42431", "request": {"amount": "1", "currency": "0X20c0" + "0" * 36, "recipient": OTHER}}
+    with pytest.raises(agent_wallet.AgentWalletError, match="is not an address"):
+        agent_wallet.pay_tempo("agent_a", offer)
+    assert asked == []
 
 
 # ── M8: the newest payout wallet a payee signed ───────────────────────────────────────────────────────────────────

@@ -419,6 +419,32 @@ def test_a_tempo_transfer_that_fails_after_it_was_sent_stays_in_flight_one_that_
             assert len(paid_inflight._read(f"pi_t{left}")) == left
 
 
+#: How paying can end without naming a transfer, and whether the route stays held past every clock.
+UNNAMED = {"killed": (SystemExit("killed"), True), "unknown": (RuntimeError("?"), True),
+           "failed on chain": (tempo.TempoFailed("the transfer failed on chain"), False)}
+
+
+@pytest.mark.parametrize("how", UNNAMED)
+def test_a_process_that_dies_while_paying_leaves_the_route_held_not_on_a_clock(wallet_env, how):  # noqa: F811
+    error, held = UNNAMED[how]
+    aid = f"pi_dies_{how.split()[0]}"
+
+    def pay(a, offer):
+        assert paid_inflight._read(aid)[paid_inflight.route_key("post", URL)]["hold"] is True, "held before anything is sent"
+        raise error
+    with patch.object(mcp_server, "_check_payee_pinned", lambda *a, **k: None), patch.object(agent_wallet, "pay_tempo", pay), \
+            pytest.raises(type(error)):
+        mcp_server._tempo_paid_retry(_Resp(402, {"tempo": _OFFER}), aid, "post", URL, max_cents=100)
+    _run_out(aid)
+    transfers: list = []
+    if held:
+        with pytest.raises(paid_inflight.PaymentInFlight, match="may have been sent"):
+            _tempo_retry(lambda h: _IN, transfers, aid=aid)
+    else:
+        _tempo_retry(lambda h: _IN, transfers, aid=aid)
+    assert len(transfers) == (0 if held else 1)
+
+
 def test_the_guards_stay_the_refusals_of_an_unsigned_payment_leave_nothing_in_flight(wallet_env):  # noqa: F811
     with patch.object(mcp_server, "_check_payee_pinned", lambda *a, **k: None), \
          pytest.raises(payee.PayeeError, match="more than the 1.00"):
@@ -459,15 +485,16 @@ def test_the_sdk_says_in_flight_and_signs_nothing_on_a_repeat():
     spent = agent_wallet.ledger_spent(a.profile_id)
     with pytest.raises(paid_inflight.PaymentInFlight):
         _sdk_pay(a, lost)
-    assert len(sent) == 1 and agent_wallet.ledger_spent(a.profile_id) == spent
-    # the check shows membership: nothing in flight any more, and a later purchase is its own
+    assert len(sent) == 2 and sent[0] == sent[1], "the same authorization is handed in again, never a new one"
+    assert agent_wallet.ledger_spent(a.profile_id) == spent
+    # the check shows membership: nothing in flight any more, and what was signed is all the relay is ever handed
     paid_inflight.answered_free(a.profile_id, "post", "http://relay.test/rooms/r/join",
                                 _Resp(200, {"status": "already_member", "room_id": "r"}), paid_inflight.room_joined("r"))
 
     async def fine(headers):
         sent.append(headers)
         return httpx.Response(200, json={})
-    assert _sdk_pay(a, fine).status_code == 200 and len(sent) == 2
+    assert _sdk_pay(a, fine).status_code == 200 and len(sent) == 3 and sent[2] == sent[0]
 
 
 # --- a remote signer (EMPORIA_SIGNER_URL): the transfer is made on its side --------------------------------

@@ -237,3 +237,29 @@ def test_an_agent_cannot_release_its_own_hold(wallet_env, signed, monkeypatch): 
     with pytest.raises(paid_inflight.AgentWalletError, match="only a person releases"):
         paid_inflight.release(AID, KEY)
     assert [e["route"] for e in paid_inflight.pending(AID)] == [KEY]
+
+
+SHOWN = {"lands later": ({}, "can still land"), "no answer": ({"down": True}, "no clear answer"),
+         "landed": ({"land": True}, ""), "over": ({"over": True}, "")}
+
+
+@pytest.mark.parametrize("case", SHOWN)
+def test_a_payment_the_relay_showed_as_done_ends_on_the_chains_word_only(wallet_env, signed, chain, case):  # noqa: F811
+    """The relay answers "joined" and has not submitted the transaction yet: a second one is signed only once the chain
+    shows that the first landed or no longer can."""
+    says, held = SHOWN[case]
+    found = _begin(signed)
+    paid_inflight.sending(AID, KEY, "check", paid_inflight.room_joined("r1")).answered(
+        httpx.Response(200, json={"status": "joined", "room_id": "r1"}))
+    assert paid_inflight.pending(AID) == [], "nothing is in flight as far as the agent is told"
+    if says.pop("land", None):
+        chain["found"][(found["svm"]["account"], found["ref"])] = "5igSignature"
+    chain.update(says)
+    later = 1000.0 + 10 * paid_inflight.WINDOW_S           # this host's clock decides nothing
+    if held:
+        with pytest.raises(PaymentInFlight, match=held) as e:
+            paid_inflight.guard(AID, KEY, "check", now=later)
+        assert "the relay showed it done" in str(e.value) and "wallet pending" not in str(e.value)
+    else:
+        paid_inflight.guard(AID, KEY, "check", now=later)
+    assert bool(paid_inflight._read(AID)) is bool(held)

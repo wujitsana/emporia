@@ -115,7 +115,7 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
         raise payee.PayeeError(why)
     request = offer.get("request") or {}
     paid_inflight.begin(aid, key, payee=request.get("recipient") or "", amount=amount,
-                        ref=(request.get("methodDetails") or {}).get("memo") or "")
+                        ref=(request.get("methodDetails") or {}).get("memo") or "", hold=True)
     with paid_inflight.unsent(aid, key, tempo.TempoNotSent, agent_wallet.AgentWalletError):
         header = agent_wallet.pay_tempo(aid, offer)
     paid_inflight.keep_credential(aid, key, header)
@@ -224,7 +224,7 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
         checked["x402_fee"] = {**fee_offer, "accepts": [fee_req]}
     headers = agent_wallet.sign_entry(aid, checked, network=req.get("network") or network,   # + the fee leg
                                       card=card, max_cents=max_cents)
-    paid_inflight.begin(aid, key, **paid_inflight.x402_authorization(headers), tag=tag, tag_cents=tag_cents)
+    paid_inflight.begin_signed(aid, key, headers, tag=tag, tag_cents=tag_cents)
     with paid_inflight.sending(aid, key, check or _PAID_CHECK, proves) as paid:
         resp = ms._bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)
         paid.answered(resp)

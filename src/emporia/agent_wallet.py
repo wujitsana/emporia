@@ -763,11 +763,12 @@ def charge_daily(agent_id: str, amount_atomic: int, cap_atomic: int) -> None:
         identity._write_secret_atomically(path, json.dumps(entries).encode())
 
 
-def refund_daily(agent_id: str, amount_atomic: int) -> None:
+def refund_daily(agent_id: str, amount_atomic: int, allowance: bool = True) -> None:
     """P275: take back the newest charge of `amount_atomic` — the payment was
-    refused after it was charged, before anything was signed."""
+    refused after it was charged, before anything was signed. `allowance` False: it was never counted
+    against the unattended allowance, so nothing is given back there."""
     from emporia import autonomy
-    if _SCOPE.get() is None:          # in the signer there is no agent turn to count (see _charge_daily)
+    if allowance and _SCOPE.get() is None:          # in the signer there is no agent turn to count (see _charge_daily)
         autonomy.refund_spend(amount_atomic)
     with _ledger_held(agent_id) as (path, entries):
         for i in range(len(entries) - 1, -1, -1):
@@ -775,6 +776,20 @@ def refund_daily(agent_id: str, amount_atomic: int) -> None:
                 del entries[i]
                 identity._write_secret_atomically(path, json.dumps(entries).encode())
                 return
+
+
+def refund_signed(agent_id: str, headers: dict[str, str], allowance: bool = True) -> None:
+    """Take back what the signed legs in `headers` were charged here: only for an entry that can never leave this
+    process. Behind a signer only the allowance was counted here; the signer's own caps stay used, as for any payment
+    it signed."""
+    from emporia import autonomy
+    for name in ("PAYMENT-SIGNATURE", "PAYMENT-SIGNATURE-FEE"):
+        if not (amount := _signed_amount(headers.get(name) or "", 0)):
+            continue
+        if allowance and remote() is not None:
+            autonomy.refund_spend(amount)
+        else:
+            refund_daily(agent_id, amount, allowance)
 
 
 def _charge_daily(agent_id: str, amount_atomic: int) -> None:
@@ -854,6 +869,17 @@ def _regate_actual(header: str, counted: int) -> None:
     if 0 < actual < counted:
         autonomy.refund_spend(counted)
         autonomy.gate_spend(actual)
+
+
+def _require_addresses(network: Any, token: Any, payee: Any) -> None:
+    """Refuse an offer whose token or payee is not an address, before a signer is asked: an older one signs it, counts
+    it against its own caps, and the payment could not be recorded here, so it would be thrown away on every repeat.
+    Which tokens are paid stays the signer's say: it may know one this process does not."""
+    from emporia.networks import family, is_address
+    for what, address in (("token", token), ("payee", payee)):
+        if not is_address(family(str(network or "")), address):
+            raise AgentWalletError(f"not paid: the {what} the relay names, {str(address)[:48]!r}, is not an address. "
+                                   "Nothing was signed")
 
 
 def _choose_requirement(agent_id: str, body: dict, network: str = "") -> tuple[dict, dict]:
@@ -942,6 +968,7 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
     if (r := remote()) is not None:
         # The requirement is chosen here, by the same rule as for a local wallet, shown to the operator as it is,
         # and handed to the signer alone (network pinned): what was approved is what gets signed.
+        _require_addresses(requirement.get("network"), requirement.get("asset"), requirement.get("payTo"))
         amount = positive_atomic(requirement.get("amount"), "amount the relay asks for")      # S-1: counted here
         if fee_leg and card is not None:
             _check_fee_leg(requirement, creator_amount, card, max_cents)     # here first; the signer checks again
@@ -1027,9 +1054,13 @@ def sign_entry(agent_id: str, body: dict, network: str = "", *, card: Any = None
     signed or neither is: a refused fee leg gives the creator's daily charge back. `card` (the relay's signed
     card) and `max_cents` (the price its creator signed) are what the fee leg is checked against."""
     from emporia.payments import extract_x402_payload
+    fee = body.get("x402_fee") if isinstance(body, dict) else None
+    if fee and remote() is not None:           # both legs, before the signer signs (and counts) the first
+        for entry in fee.get("accepts") or []:
+            if isinstance(entry, dict) and entry.get("network") == network:
+                _require_addresses(network, entry.get("asset"), entry.get("payTo"))
     header = sign_exact(agent_id, body, network)
     headers = {"PAYMENT-SIGNATURE": header}
-    fee = body.get("x402_fee") if isinstance(body, dict) else None
     if not fee:
         return headers
     payload = extract_x402_payload(header) or {}
@@ -1073,6 +1104,7 @@ def pay_tempo(agent_id: str, offer: dict) -> str:
     if (r := remote()) is not None:
         amount = positive_atomic((offer.get("request") or {}).get("amount"), "amount the relay asks for")
         req = offer.get("request") or {}
+        _require_addresses(offer.get("network"), req.get("currency"), req.get("recipient"))
         _approve_before_signer(
             agent_id, amount, f"in stablecoin {req.get('currency')} on {_net(offer.get('network') or '')} to "
             f"{plain_text(req.get('recipient') or '?', 80)}",
