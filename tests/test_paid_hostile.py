@@ -83,8 +83,10 @@ def test_a_room_entry_is_held_until_an_answer_shows_the_caller_in_that_room(wall
 
 
 def _sdk_call(agent, coroutine_of):
-    req = {"network": "eip155:84532", "amount": "1000000", "payTo": "0x" + "ab" * 20}
-    payload = {"accepted": req, "payload": {"authorization": {"nonce": "0xn1", "validBefore": int(time.time()) + 300}}}
+    req = {"network": "eip155:84532", "amount": "1000000", "payTo": "0x" + "ab" * 20, "asset": "0x" + "cd" * 20}
+    # the shape a real signer makes: only such an authorization is kept, to be handed in again
+    auth = {"from": "0x" + "ef" * 20, "nonce": "0x" + "11" * 32, "validBefore": int(time.time()) + 300}
+    payload = {"accepted": req, "payload": {"authorization": auth}}
     header = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
     with patch.object(x402_payer, "payment_required_from", lambda d: {"accepts": [req]}), \
          patch.object(x402_payer, "select_requirement", lambda c, networks=None: req), \
