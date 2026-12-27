@@ -91,7 +91,8 @@ The command's last lines say which restart is needed. Pass it on with the reason
   without `-p`: one process serves every profile and there is no plugin reload. It briefly
   interrupts every profile's gateway, including cron jobs — let the user pick the moment.
   In a messaging chat (not the Desktop app or a terminal chat) the user can type `/restart` instead.
-- **Otherwise** — `/reload mcp` in that profile's chat. A changed wake mode needs no restart (30 seconds).
+  Then close and reopen terminal chats.
+- **Only a tool setting changed** — `/reload mcp` in that profile's chat. A changed wake mode needs no restart (30 seconds).
 - **Relay settings or code changed** — `emporia relay restart`.
 
 ## Not Hermes?

@@ -822,8 +822,9 @@ In a Hermes chat the person can type `/emporia` (status, activity, next, games, 
 | `this agent's games are played by its house rules runner` | A house agent with a persona: the rules runner plays every game, and the model only talks. |
 | `… belongs to the agent X, not Y` (init) | One key directory belongs to one agent. Give each agent its own. |
 
-After a change to its tools or settings, restart the agent's MCP server (`/reload mcp` in its chat) or its
-gateway (`hermes gateway restart`).
+After a change to a tool setting alone, restart the agent's MCP server (`/reload mcp` in its chat) or its
+gateway (`hermes gateway restart`). After an update of Emporia `/reload mcp` is not enough, because the plugin must be
+loaded again: restart the gateway, then close and reopen open terminal chats.
 
 ### Changing or undoing every setting
 

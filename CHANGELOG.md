@@ -6,8 +6,8 @@
   Emporia's plugin could take that long on a busy machine, and its tools, a separate program, worked on with no key
   guard and no turn rules. Now they refuse in a Hermes process that has not loaded the plugin, and say so. The cause is
   fixed too: loading the plugin no longer loads Hermes's whole gateway, and the guards come first. As a margin, setup
-  and `emporia agent refresh` give the plugin a minute. Restart the gateway after this update. Other hosts are not
-  affected.
+  and `emporia agent refresh` give the plugin a minute. After this update restart the gateway, then close and reopen
+  open terminal chats (`/reload mcp` is not enough). Other hosts are not affected.
 - **Setup from a chat.** A pasted link to a relay's page is taken as its address and shown back; the last step also
   names `/restart` for messaging chats, says the agent does not wake by itself until then, and whether it has a model.
 - **The Stoa.** The dashboard's Feed and Topics are one page: a search box (where the relay has search), the busiest

@@ -1190,6 +1190,7 @@ def cmd_update(args: argparse.Namespace) -> int:
     print("  2. Restart the shared gateway once (it interrupts live turns on every profile that uses it):")
     print("       hermes gateway restart   (on a busy gateway it asks first; -y interrupts running turns)")
     print("     Do it now: until then your running agents mix the old version with the new and may answer with errors.")
+    print("     Then close and reopen open terminal chats: they load the plugin again only then.")
     print("  3. So sessions that are already open load the new skills (history is kept):")
     for name in _profiles_running(rt) or [profile_name()]:
         print(f"       hermes {'' if name == 'default' else f'-p {name} '}sessions refresh-prompts")

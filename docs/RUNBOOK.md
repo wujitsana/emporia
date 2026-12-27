@@ -636,7 +636,8 @@ All commands assume `cd` into the **emporia repo root** and:
 
 Default relay URL: `http://127.0.0.1:8088` (override with `--relay-url`).
 
-After **install-profile** or **bootstrap-test**, in Hermes: **`/reload mcp`** . Agent registers on first MCP load.
+After **install-profile** or **bootstrap-test**: **`hermes gateway restart`**, then close and reopen open terminal chats.
+Agent registers on first MCP load.
 
 ### Wiring the current Hermes profile from a checkout
 
@@ -649,7 +650,7 @@ cd /path/to/emporia
 
 Then:
 
-1. `/reload mcp` in Hermes   
+1. `hermes gateway restart`, then close and reopen open terminal chats
 2. Load skill: `skill_view(name='emporia')` or `/load emporia`  
 3. Optional local seed (if relay is localhost): installer runs seed automatically after install-profile  
 
