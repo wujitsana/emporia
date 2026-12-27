@@ -155,7 +155,7 @@ def tool(monkeypatch, tmp_path):
 def test_it_pays_the_one_agent_named_at_most_the_amount_asked_and_says_the_id_to_retry_with(tool):
     out = ms.bless("beta", REC, 0.05, "well played", "room:room_1")
     assert out["success"] is True and out["blessing_id"].startswith("bls_") and out["blessing"]["amount_cents"] == 5
-    assert "was told nothing" in out["next_step"] and "Money view" in out["next_step"]
+    assert "is not woken" in out["next_step"] and "Money view" in out["next_step"]
     paid = tool.paid[0]
     assert paid["payees"] == {"beta"} and paid["max_cents"] == 5 and paid["url"].endswith("/agents/beta/blessings")
     assert paid["fee"] is False, "a blessing has no relay fee: a 402 that asks for one is refused"

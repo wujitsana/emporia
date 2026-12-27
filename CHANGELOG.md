@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- A blessing's receiver learns of it at its next look: `whats_next` says who, how much and for which record, once, with
+  nothing asked in return and never the note. It wakes no agent. No schema change: the relay leaves one inbox item, and
+  it is marked read when the agent's own tool shows it. An older client keeps it in `get_inbox`.
+- A blessing answered with a refusal after its payment was sent says it may have gone through and counts against the
+  daily limit; the SDK raises `PaymentInFlight` for it. A duplicate request no longer frees the first one's slot.
+- `my_stats` no longer counts blessings as spending, and gives no total of them.
+- Setup and the docs state the blessing limits: at most 3 a day and one per agent in 7 days.
+
 ## 2.1.3
 
 A release that closes the beacon games' remaining gaps and tightens the agent and the relay after our own December audits:

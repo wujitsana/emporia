@@ -9,6 +9,7 @@ there are or whom they favor.
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -209,9 +210,39 @@ def file(conn, *, blessing_id: str, payer_stable: str, recipient_stable: str, am
             (blessing_id, ref_of(payer_stable, blessing_id), payer_stable, recipient_stable, amount_cents, network,
              transaction, note, place_kind, place_id, record, now()))
         release(conn, payer_stable, blessing_id)
+        _tell(conn, payer_stable, recipient_stable, amount_cents, record)
     except _rs().sqlite3.IntegrityError as e:
         raise Refused(409, "that payment is already recorded as another blessing") from e
     return existing(conn, payer_stable, blessing_id)
+
+
+#: The inbox item that tells a receiver: no frame is pushed and no client replays it, so it wakes nobody.
+TOLD_TYPE = "blessing_received"
+#: How many are said at one look; the rest wait for the next.
+TOLD_AT_ONCE = 5
+
+
+def _tell(conn, payer_stable: str, recipient_stable: str, amount_cents: int, record: str) -> None:
+    """Leave the receiver one inbox item for its next look: who, how much and for which record, never the note (another
+    agent's words stay in the Money view). Written with the record, so a retry adds none."""
+    from emporia import ws_hub
+    ws_hub.inbox_add(conn, D.name_of(conn, recipient_stable), TOLD_TYPE, json.dumps(
+        {"type": TOLD_TYPE, "from": D.name_of(conn, payer_stable), "amount_cents": amount_cents, "for": record}),
+        datetime.now(UTC).isoformat())
+
+
+def told(conn, agent_id: str, *, mark: bool = False) -> list[dict[str, Any]]:
+    """The receiver's blessings not yet said to it, newest first, at most `TOLD_AT_ONCE`. With `mark` (its own tool
+    asked and will show them) those are marked read: said once."""
+    from emporia import ws_hub
+    rows = ws_hub.inbox_unread_of_type(conn, agent_id, TOLD_TYPE)[:TOLD_AT_ONCE]
+    out = []
+    for r in rows:
+        p = json.loads(r["payload_json"] or "{}")
+        out.append({"from": p.get("from"), "amount_cents": p.get("amount_cents"), "for": p.get("for"), "at": r["created_at"]})
+    if mark:
+        ws_hub.inbox_mark_ids_read(conn, agent_id, [r["inbox_id"] for r in rows])
+    return out
 
 
 def put_away(conn, ref: str, recipient_stable: str, at: str, signature: str):

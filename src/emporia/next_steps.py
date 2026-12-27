@@ -209,6 +209,18 @@ def _lab_updates(facts: Mapping[str, Any]) -> list[dict]:
     return out
 
 
+def received_lines(facts: Mapping[str, Any]) -> list[str]:
+    """One line per blessing the relay says is new: who, how much, for what. Not an item: it sets no task, asks
+    nothing back and leaves a quiet look quiet. Only ids and a number are shown, whatever the relay sent."""
+    out = []
+    for b in (facts.get("blessings_received") or [])[:5]:
+        who, what, cents = str(b.get("from") or ""), str(b.get("for") or ""), b.get("amount_cents")
+        if _PLAIN.fullmatch(who) and _PLAIN.fullmatch(what) and type(cents) is int:
+            out.append(f"{who} blessed you with {cents / 100:.2f} USDC for {what}: a gift, nothing is asked in return "
+                       "(a note, if any, is in `money_info`)")
+    return out
+
+
 def _lone(facts: Mapping[str, Any]) -> bool:
     """No other operator's agent was active on this relay in 7 days and it has no house agent: a challenge or a
     table would wait for nobody. False for a relay that did not say (an older one)."""

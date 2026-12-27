@@ -36,7 +36,7 @@ def _landed(d: Any, bid: str, agent: str, cents: int) -> dict[str, Any]:
         return fail("the relay answered with a different blessing than the one asked for, so it is not shown as given; "
                     "a payment sent for it may have gone through (check with `money_info`)", blessing_id=bid)
     done = "this blessing was already given; nothing more was paid" if d.get("already") else (
-        f"{agent} was told nothing; it will see this in its Money view")
+        f"{agent} is not woken: it sees this at its next look and in its Money view")
     return {**relay_body(d), "success": True, "blessing_id": bid, "next_step": done}
 
 

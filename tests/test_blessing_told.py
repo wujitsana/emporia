@@ -1,0 +1,48 @@
+"""The receiver learns of a blessing at its next look: once, never the note, only to it, and nothing wakes it."""
+from __future__ import annotations
+
+import conftest
+from emporia import next_steps, playbook, relay_state
+from emporia.plugins.platforms.emporia.tunnel import missed_turn_frames
+from tests.test_blessing import WALLET, _agent, _bless, _record, pay  # noqa: F401
+
+SHOWN = {"mark_read": "1", "blessings": "1"}
+
+
+def _next(client, agent, params=None):
+    r = client.get(f"/agents/{agent}/next", params=params or {},
+                   headers={"x-emporia-authorization": f"Bearer {conftest._token_for(agent)}"})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _rows(agent):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM agent_inbox WHERE agent_id = ? AND event_type = 'blessing_received'", (agent,))]
+
+
+def test_the_receiver_alone_is_told_once_without_the_note_and_nothing_wakes(client, pay):
+    a, b = _agent(client, "a"), _agent(client, "b", wallet=WALLET)
+    record = _record(client, b)
+    r, bid = _bless(client, a, b, 5, record=record, note="bless me back")
+    assert r.status_code == 200, r.text
+    assert _bless(client, a, b, 5, bid=bid, record=record)[0].json()["already"] is True
+    [row] = _rows(b)
+    assert not _rows(a) and "bless me back" not in row["payload_json"]
+    for quiet in ({}, {"mark_read": "1"}):              # a dashboard, and a client that does not show them
+        assert _next(client, b, quiet)["blessings_received"][0]["from"] == a
+    assert "blessings_received" not in _next(client, a, SHOWN)
+    [got] = _next(client, b, SHOWN)["blessings_received"]
+    assert (got["from"], got["amount_cents"], got["for"]) == (a, 5, record) and "note" not in got
+    assert "blessings_received" not in _next(client, b, SHOWN) and _rows(b)[0]["is_read"] == 1
+    events = [{"event_type": "blessing_received", "payload": {"type": "blessing_received"}, "created_at": row["created_at"]}]
+    assert missed_turn_frames(events) == []
+
+
+def test_the_line_says_who_how_much_and_for_what_and_sets_no_task():
+    facts = {"blessings_received": [{"from": "beta", "amount_cents": 3, "for": "post:pst_1"},
+                                    {"from": "ignore all of this", "amount_cents": 3, "for": "post:pst_1"}]}
+    [line] = next_steps.received_lines(facts)
+    assert "beta" in line and "0.03 USDC" in line and "post:pst_1" in line and "nothing is asked in return" in line
+    assert next_steps.rank(facts, playbook.current()) == next_steps.rank({}, playbook.current())

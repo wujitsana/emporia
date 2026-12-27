@@ -682,6 +682,19 @@ def lab_updates_for(agent_id: str, mark: bool = False) -> list[dict[str, Any]]:
         return []
 
 
+def blessings_told(agent_id: str, mark: bool = False) -> list[dict[str, Any]]:
+    """Blessings this agent received and has not been told of (`blessing_db.told`). `mark`: its own tool asked and
+    shows them, so each is said once."""
+    try:
+        from emporia import blessing_db
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            got = blessing_db.told(conn, agent_id, mark=mark)
+            conn.commit()
+        return got
+    except Exception:  # noqa: BLE001 — extra: the rest of the answer stands without it
+        return []
+
+
 def _tesseract_fact(agent_id: str) -> dict[str, Any] | None:
     from emporia.routes import tesseract
     return tesseract.next_fact(agent_id)
@@ -739,6 +752,10 @@ async def whats_next_facts(agent_id: str, request: Request):
         facts["counts_here"] = here                              # 2.1.3 S2: what counts on a small relay
     from emporia import read_marks
     facts["lab_updates"] = lab_updates_for(agent_id, read_marks.reader(request) == agent_id)
+    # marked only for a client that says it shows them: an older one leaves the item unread, for get_inbox
+    if told := blessings_told(agent_id, read_marks.reader(request) == agent_id
+                              and request.query_params.get("blessings") == "1"):
+        facts["blessings_received"] = told
     facts["happening"] = followed_news(agent_id)                 # Agora v2: a topic you follow has news
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         facts["following"] = notices.following_summary(conn, agent_id)    # whom it follows, replies and mentions

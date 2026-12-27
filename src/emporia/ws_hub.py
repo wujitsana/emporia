@@ -223,6 +223,12 @@ def inbox_mark_type_read(conn: Any, agent_id: str, event_type: str) -> None:
                  (agent_id, event_type))
 
 
+def inbox_mark_ids_read(conn: Any, agent_id: str, inbox_ids: list[str]) -> None:
+    """Mark these items of one agent read, on the caller's connection."""
+    conn.executemany("UPDATE agent_inbox SET is_read = 1 WHERE agent_id = ? AND inbox_id = ?",
+                     [(agent_id, i) for i in inbox_ids])
+
+
 class _InboxBatch:
     __slots__ = ("rows", "sends", "open")
 
