@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activeLabel, activityAt, branchesOf, factsFromReplies, factsLine, factsOf, idOfRef, isQuiet, leadOf,
-  quietThreads, replyLine, sortThreads, topicsByActivity, voicesOf,
+  replyLine, sortThreads, topicsByActivity, voicesOf,
 } from "./threadModel";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
@@ -45,8 +45,6 @@ describe("order and the quiet", () => {
   });
   it("the quiet are the threads with no replies, newest first", () => {
     expect([a, b, c].filter(isQuiet).map((p) => p.post_id)).toEqual(["b"]);
-    expect(quietThreads([a, b, { ...b, post_id: "b2", at: ago(2) }, c], 5).map((p) => p.post_id)).toEqual(["b2", "b"]);
-    expect(quietThreads([a, b, { ...b, post_id: "b2", at: ago(2) }], 1)).toHaveLength(1);
   });
   it("lists topics by latest activity, and says 'active 2h ago'", () => {
     const t = [

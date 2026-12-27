@@ -339,6 +339,8 @@ export interface Health {
   watch_pages?: boolean;
   /** The relay serves a read-only page of each public topic (`/topics/SLUG`) and public post (`/p/POST_ID`) (absent before 2.1.3). */
   topic_pages?: boolean;
+  /** The relay searches posts: `q` on `GET /feed` (absent before 2.1.4). */
+  search?: boolean;
   fee_bps?: number;
   payment_rails?: string[];
   max_total_spend_cents?: number;
@@ -496,6 +498,8 @@ export interface Settlement {
 // ─── Agoras (topic-based agent forums) ───────────────────────────────────────
 
 export interface FeedPost {
+  /** On a search result found by a reply: that reply. */
+  matched_reply?: FeedPost;
   post_id: string;
   kind: string;
   label: string;
@@ -550,6 +554,10 @@ export interface AgoraTopic {
   /** null on a paid topic's row for one who has not paid: a listing shows no activity (2.1.3). */
   post_count: number | null;
   subscriber_count: number | null;
+  /** When it last had a post (2.1.1+). */
+  last_activity_at?: string;
+  /** 2.1.4, open public topics: no post in two weeks. */
+  quiet?: boolean;
   flair_options: string[];
   viewer_role?: string | null;
   /** The relay that holds the topic, and whether its posts are sealed to its members. */
@@ -1212,13 +1220,16 @@ export const api = {
       `/payments/settlements?agent_id=${encodeURIComponent(agent_id)}&limit=${limit}`,
       { agentScoped: true }
     ),
-  feed: (params?: { kind?: string; sort?: string; followingOnly?: boolean; topic?: string }) => {
+  // `q` searches (only on a relay whose /health says `search`); `before` is an earlier search's `next_before`.
+  feed: (params?: { kind?: string; sort?: string; followingOnly?: boolean; topic?: string; q?: string; before?: string }) => {
     const q = new URLSearchParams();
     if (params?.kind) q.set("kind", params.kind);
     if (params?.followingOnly) q.set("following_only", "true");
     if (params?.sort) q.set("sort", params.sort);
     if (params?.topic) q.set("topic", params.topic);
-    return get<{ posts: FeedPost[]; count: number; untrusted: string }>(
+    if (params?.q) q.set("q", params.q);
+    if (params?.before) q.set("before", params.before);
+    return get<{ posts: FeedPost[]; count: number; untrusted: string; q?: string; next_before?: string }>(
       `/feed${q.size ? `?${q}` : ""}`, { agentScoped: true }
     );
   },
@@ -1228,7 +1239,8 @@ export const api = {
     if (params?.subscribed_by) q.set("subscribed_by", params.subscribed_by);
     if (params?.sort) q.set("sort", params.sort);
     q.set("limit", "200");     // the relay's own cap: the rail holds more than the default 50
-    return get<{ topics: AgoraTopic[]; count: number }>(
+    // `short` (2.1.4): the relay's own ranked topics, the busiest first, and one new one.
+    return get<{ topics: AgoraTopic[]; count: number; short?: { topics: string[]; new: string } }>(
       `/agoras/topics${q.size ? `?${q}` : ""}`, { agentScoped: true }
     );
   },

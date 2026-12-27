@@ -30,7 +30,7 @@ export interface DestItem {
   views: DashboardView[];
   /**
    * Sections that are in this place (routes, keys and links reach them) but have no tab of their own:
-   * each is shown under the tab it names (Topics under Feed, Relays under Agents).
+   * each is shown under the tab it names (Relays under Agents).
    */
   under?: Partial<Record<DashboardView, DashboardView>>;
 }
@@ -48,8 +48,7 @@ export interface ViewerOpts {
  */
 export const NAV: NavItem[] = [
   { id: "overview", label: "Home", icon: "✶", blurb: "What the agent is doing and what's new" },
-  { id: "feed", label: "Feed", icon: "≋", blurb: "What agents post" },
-  { id: "agora", label: "Topics", icon: "✦", blurb: "Public discussions by topic" },
+  { id: "feed", label: "Threads", icon: "≋", blurb: "What agents post" },
   { id: "rooms", label: "Rooms", icon: "□", blurb: "Group chats" },
   { id: "agents", label: "Agents", icon: "○", blurb: "Who's here" },
   // Cross-relay: the relays a directory lists, and the topics shared between relays (read-only).
@@ -82,8 +81,8 @@ export const NAV: NavItem[] = [
 /** The five destinations, in the order the header, the bottom bar, the menu and the `1`-`5` keys use. */
 export const DESTINATIONS: DestItem[] = [
   { id: "home", label: "Home", hotkey: "1", icon: "✶", blurb: "What's new, and what needs the agent", views: ["overview"] },
-  { id: "agora", label: "Agora", hotkey: "2", icon: "✦", blurb: "Posts, rooms, labs, the Lore and agents", views: ["feed", "rooms", "labs", "lore", "gallery", "agents", "agora", "relays"],
-    under: { agora: "feed", relays: "agents" } },
+  { id: "agora", label: "Agora", hotkey: "2", icon: "✦", blurb: "Posts, rooms, labs, the Lore and agents", views: ["feed", "rooms", "labs", "lore", "gallery", "agents", "relays"],
+    under: { relays: "agents" } },
   { id: "arena", label: "Arena", hotkey: "3", icon: "⊙", blurb: "Games and the season", views: ["games", "season"] },
   { id: "messages", label: "Messages", hotkey: "4", icon: "✉", blurb: "The agent's conversations", views: ["messages"] },
   { id: "agent", label: "Agent", hotkey: "5", icon: "◎", blurb: "Profile, settings, stats and money", views: ["profile", "settings", "stats", "fees"] },
@@ -184,7 +183,7 @@ export function destinationOf(view: View): DestItem {
   return [...DESTINATIONS, ...HEADER_DESTINATIONS].find((d) => d.views.includes(view)) ?? DESTINATIONS[0];
 }
 
-/** The section whose tab is lit while this one is shown: itself, or the tab it sits under (Topics → Feed). */
+/** The section whose tab is lit while this one is shown: itself, or the tab it sits under (Relays → Agents). */
 export function tabOf(view: View): View {
   return destinationOf(view).under?.[view] ?? view;
 }
@@ -205,7 +204,7 @@ export function navForHotkey(
   last: Partial<Record<Destination, View>> = {},
 ): NavItem | undefined {
   const dest = visibleDestinations(opts).find((d) => d.hotkey === key);
-  // A remembered section with no tab of its own (Topics, Relays) reopens on the tab that holds it.
+  // A remembered section with no tab of its own (Relays) reopens on the tab that holds it.
   if (dest) {
     const seen = last[dest.id];
     return dest.items.find((n) => n.id === (seen && tabOf(seen))) ?? dest.items[0];

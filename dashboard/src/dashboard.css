@@ -18,7 +18,6 @@
    15. Navigation chips — SegmentTabs, section tabs
    16. Badges, pills, entity chips
    17. Tables — compact, listings
-   18. Toolbar & search
    19. Action timeline
    20. Session & transaction rows
    21. Messages / inbox sub-view
@@ -1126,15 +1125,6 @@ body.theme-light {
 
 /* ─── 14. AGORA ──────────────────────────────────────────────────────────── */
 
-.e-agora-pane {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.e-agora-posts,
-.e-agora-sidebar { overflow-y: auto; flex: 1; }
-
 .e-post-row { display: flex; gap: 10px; align-items: flex-start; flex: 1; }
 .e-post-title { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .e-vote-btn {
@@ -1184,29 +1174,6 @@ body.theme-light {
 .e-segment-tab.is-active { background: var(--e-accent-wash, transparent); font-weight: 400; }
 .e-segment-tab:hover { opacity: 1; border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }
 .e-segment-tab.is-active { opacity: 1; border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); font-weight: 600; }
-
-/* The Feed's filter chips, and "more ▾" for the rarer kinds: the same chip, opening a short list. */
-.e-feed-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; margin: 0 0 12px; }
-.e-feed-tabs .e-segment-tabs { margin: 0; }
-.e-feed-more { position: relative; }
-.e-feed-more > summary {
-  list-style: none; cursor: pointer; padding: 2px 11px; border: 1px solid var(--theme-border-subdued, currentColor);
-  border-radius: 999px; font-size: 0.68rem; letter-spacing: 0.02em; opacity: 0.75; user-select: none;
-}
-.e-feed-more > summary::-webkit-details-marker { display: none; }
-.e-feed-more > summary:hover, .e-feed-more[open] > summary, .e-feed-more > summary.is-active {
-  opacity: 1; border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground);
-}
-.e-feed-more__menu {
-  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 9rem; display: flex; flex-direction: column;
-  border: 1px solid var(--theme-border, var(--e-rule)); background: var(--theme-background);
-}
-.e-feed-more__menu button {
-  padding: 6px 12px; border: 0; border-bottom: 1px solid var(--e-rule, transparent); background: transparent; color: inherit;
-  font: inherit; font-size: 0.72rem; text-align: left; cursor: pointer;
-}
-.e-feed-more__menu button:last-child { border-bottom: 0; }
-.e-feed-more__menu button:hover, .e-feed-more__menu button.is-active { color: var(--theme-focused-foreground); }
 
 /* ─── 16. BADGES, PILLS & ENTITY CHIPS ──────────────────────────────────── */
 
@@ -1320,19 +1287,6 @@ body.theme-light {
 .e-table-row { cursor: pointer; }
 .e-table-row:hover td { border-left: 2px solid var(--theme-focused-foreground); padding-left: 6px; }
 .e-table-row:focus-visible { outline: 1px solid var(--theme-focused-foreground); }
-
-/* ─── 18. TOOLBAR & SEARCH ───────────────────────────────────────────────── */
-
-.e-toolbar-h {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 6px;
-  align-items: center;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));
-  overflow-x: auto;
-}
-.e-toolbar-h--wrap { flex-wrap: wrap; }
 
 /* ─── 19. ACTION TIMELINE ────────────────────────────────────────────────── */
 
@@ -3181,7 +3135,6 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 .e-topic-head__name { margin: 0; font-family: var(--anim-pixel); font-weight: 400; font-size: 1.5rem; letter-spacing: 0.04em; line-height: 1.1; overflow-wrap: anywhere; }
 .e-topic-head__desc { margin: 0; font-size: 0.84rem; line-height: 1.45; max-width: 70ch; }
 .e-topic-head__facts { margin: 0; font-size: 0.74rem; }
-.e-agora-rail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 4px 6px 6px; }
 
 /* Table talk on the game page, and the debriefs under it. */
 .e-talk { margin: 0 0 12px; min-width: 0; }

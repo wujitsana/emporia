@@ -73,7 +73,7 @@ function SubscriptionsList({ agentId, navigate }: { agentId: string; navigate?: 
           <Group label={`Topics (${subs.topics.length})`} empty="Subscribed to no topics.">
             {subs.topics.map((t) => (
               <li key={t.slug}>
-                <button type="button" className="e-entity-chip" onClick={() => navigate?.("agora")}>{t.name}</button>
+                <button type="button" className="e-entity-chip" onClick={() => navigate?.("feed")}>{t.name}</button>
                 <span className="e-faint"> · {t.role}{t.visibility !== "public" ? ` · ${t.visibility}` : ""}</span>
               </li>
             ))}

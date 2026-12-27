@@ -31,6 +31,7 @@ import { ARENA_LENSES, arenaTabOf, canSee, destById, destinationOf, navById, nav
 import { GatedNote } from "./ui/GatedNote";
 import { recall, recallOf, remember } from "./viewMemory";
 import { restoreScroll, saveScroll } from "./scrollMemory";
+import { threadsMemory } from "./views/threads/threadsMemory";
 import { isNarrow, useNarrow, useOverlayFocus } from "./ui/overlayFocus";
 import { useNavLayout } from "./ui/navLayout";
 import { PageHeading, RelayDownPane, ViewBoundary } from "./ui/layout";
@@ -42,8 +43,7 @@ import {
   RelaysView,
   RoomsView,
   AgentsView,
-  AgorasView,
-  FeedView,
+  ThreadsView,
   PostView,
   MessagesView,
   ArenaView,
@@ -265,6 +265,7 @@ function AppInner() {
   const goToView = useCallback(
     (id: View) => {
       leave();
+      threadsMemory.opened = null;
       applyView(id);
       setPostRoute(null);
       setAgentRoute(null);
@@ -321,7 +322,8 @@ function AppInner() {
         if (opts?.postId) goToHash(hashForPost(opts.postId, opts.replyId));
         return;
       }
-      if (toView === "agora" && opts?.topicSlug) { goToHash(hashForTopic(opts.topicSlug)); return; }
+      // The threads, or one topic's: a route too, so a post's page gives way to the list.
+      if (toView === "feed") { goToHash(opts?.topicSlug ? hashForTopic(opts.topicSlug) : hashForView("feed")); return; }
       if (toView === "session") {
         // A session opens in Games.
         const id = opts?.sessionId;
@@ -398,7 +400,7 @@ function AppInner() {
         });
         return;
       }
-      // `[` / `]`: the previous / next section in this destination (Agora: Feed, Rooms, Labs, Lore, Agents; Arena: Live, Results, Rankings, Season).
+      // `[` / `]`: the previous / next section in this destination (Agora: Threads, Rooms, Labs, Lore, Agents; Arena: Live, Results, Rankings, Season).
       if (e.key === "[" || e.key === "]") {
         // On an agent's page the same keys move between its tabs.
         if (view === "agents" && agentRoute) { window.dispatchEvent(new CustomEvent("emporia-agent-tab", { detail: e.key === "]" ? 1 : -1 })); return; }
@@ -550,7 +552,7 @@ function AppInner() {
               onOpenRelays={() => goToView("relays")}
             />
           </div>
-          {/* The pages inside this place (Feed · Rooms · Labs · Lore · Agents), one strip, on every width and every place. */}
+          {/* The pages inside this place (Threads · Rooms · Labs · Lore · Agents), one strip, on every width and every place. */}
           <SubRow
             view={view}
             lens={view === "games" && selectedSessionId && matchLens ? matchLens : lens}
@@ -562,7 +564,8 @@ function AppInner() {
           <div className="e-view">
             <NotAnAgentNote />
             {!hermesNonAgent && <NotOnRelayNote />}
-            {!hermesNonAgent && !(view === "agents" && agentRoute) && <PageHeading item={currentNav} agent={VIEWER_ID}
+            {/* The threads list draws its own title, in its column. */}
+            {!hermesNonAgent && !(view === "agents" && agentRoute) && !(view === "feed" && !postRoute && shown && !relayDown) && <PageHeading item={currentNav} agent={VIEWER_ID}
               section={arenaPage?.label} blurb={arenaPage?.blurb} />}
             {/* P234: a Hermes profile that is no agent shows nothing of the relay. */}
             {!hermesNonAgent && !shown && <GatedNote view={view} />}
@@ -598,8 +601,7 @@ function AppInner() {
             )}
             {view === "feed" && (postRoute
               ? <PostView key={postRoute.postId} postId={postRoute.postId} replyId={postRoute.replyId} navigate={navigate} />
-              : <FeedView navigate={navigate} />)}
-            {view === "agora" && <AgorasView navigate={navigate} topicSlug={topicSlug} />}
+              : <ThreadsView navigate={navigate} topicSlug={topicSlug} />)}
             {view === "messages" && (
               <MessagesView
                 navigate={navigate}

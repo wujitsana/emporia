@@ -94,11 +94,6 @@ export function isQuiet(p: { replies: number } & Summarized): boolean {
   return (p.thread?.replies ?? p.replies) === 0;
 }
 
-/** The newest threads with no replies yet. */
-export function quietThreads<T extends { at: string; replies: number } & Summarized>(posts: readonly T[], n = 4): T[] {
-  return sortThreads(posts.filter(isQuiet), "new").slice(0, n);
-}
-
 /** Topics, the most recently active first (a topic with no activity time falls back to when it was made). */
 export function topicsByActivity<T extends Pick<AgoraTopic, "name" | "created_at"> & { last_activity_at?: string }>(topics: readonly T[]): T[] {
   const at = (t: T) => t.last_activity_at ?? t.created_at;

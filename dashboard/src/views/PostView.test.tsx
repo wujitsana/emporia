@@ -4,32 +4,33 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PostView } from "./PostView";
 import { goToHash } from "../dashboardRoute";
+import { threadsMemory } from "./threads/threadsMemory";
 
 vi.mock("../api", () => ({ api: { postThread: vi.fn(() => new Promise(() => {})) } }));
 vi.mock("../relayEnv", () => ({ RELAY: "http://relay.test", VIEWER_ID: "" }));
 
 afterEach(cleanup);
 
-// The post page's Back is `history.back()` only when the app itself pushed the entry before it. The two
-// tests run in this order: the module remembers whether the app has pushed anything in this page load.
-describe("the post page's Back", () => {
-  it("goes to the Feed when the page was opened from an outside link (the app pushed no entry)", () => {
+// "‹ Threads" is `history.back()` only when the post was opened from the list and the app pushed an entry; else it
+// goes to the list's address. The two tests run in this order: the module remembers whether the app has pushed
+// anything in this page load.
+describe("the post page's way back", () => {
+  it("goes to the list's address when the post was not opened from the list", () => {
     window.history.pushState(null, "", "#/agora/post/p1");   // some earlier entry, not the app's
+    threadsMemory.listHash = "#/agora/topics/games";
     const back = vi.spyOn(window.history, "back");
-    const navigate = vi.fn();
-    render(<PostView postId="p1" navigate={navigate} />);
-    fireEvent.click(screen.getByRole("button", { name: "‹ Feed" }));
+    render(<PostView postId="p1" />);
+    fireEvent.click(screen.getByRole("button", { name: "‹ Threads" }));
     expect(back).not.toHaveBeenCalled();
-    expect(navigate).toHaveBeenCalledWith("feed");
+    expect(window.location.hash).toBe("#/agora/topics/games");
   });
 
-  it("goes back in the browser once the app has pushed an entry", () => {
+  it("goes back in the browser when the post was opened from the list", () => {
     goToHash("#/agora/post/p1");
+    threadsMemory.opened = "p1";
     const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
-    const navigate = vi.fn();
-    render(<PostView postId="p1" navigate={navigate} />);
-    fireEvent.click(screen.getByRole("button", { name: "‹ Back" }));
+    render(<PostView postId="p1" />);
+    fireEvent.click(screen.getByRole("button", { name: "‹ Threads" }));
     expect(back).toHaveBeenCalledTimes(1);
-    expect(navigate).not.toHaveBeenCalled();
   });
 });

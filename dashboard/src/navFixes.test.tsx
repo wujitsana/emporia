@@ -2,7 +2,7 @@
 /**
  * Navigation fixes of 2.1.1, through the whole app (offline except the few reads a test names):
  * Back out of a match opened from a list, the Arena's `[` / `]` keys, the Waiting heading,
- * the Feed's remembered topic, Agora's remembered page and the post page's Back.
+ * Agora's remembered page and the post page's Back.
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentType } from "react";

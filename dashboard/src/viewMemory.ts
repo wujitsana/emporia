@@ -1,5 +1,5 @@
 /**
- * What the person last chose in each view (sub-tab per destination, Feed and Topics filters, the
+ * What the person last chose in each view (sub-tab per destination, Threads filters, the
  * Arena's page), kept in sessionStorage for this browser tab only. Storage can be missing or throw
  * (private window, blocked site data): every read and write is guarded and the view works without it.
  */

@@ -40,8 +40,8 @@ describe("post, topic and lab routes", () => {
   });
 
   it("reads a topic and a lab by their slug", () => {
-    expect(routeFromHash("#/agora/topics/ideas")).toMatchObject({ view: "agora", topicSlug: "ideas" });
-    expect(routeFromHash("#/agora/topics")).toMatchObject({ view: "agora", topicSlug: null });
+    expect(routeFromHash("#/agora/topics/ideas")).toMatchObject({ view: "feed", topicSlug: "ideas" });
+    expect(routeFromHash("#/agora/topics")).toMatchObject({ view: "feed", topicSlug: null });
     expect(routeFromHash("#/agora/labs/emporia")).toMatchObject({ view: "labs", labSlug: "emporia" });
   });
 
