@@ -60,40 +60,35 @@ class BlessingMixin:
             raise ValueError(why)
         body = {"blessing_id": bid, "amount_cents": cents, "record": record, "note": note, "place_kind": kind,
                 "place_id": ident}
-        resp = await self._bearer_request("post", url, json=body)
-        sent = held == bid      # whether a signed authorization has left this machine, now or for this id before
-        if resp.status_code == 402:
-            if held != bid and blessing_local.was_given(self.profile_id, agent, bid):
-                raise ValueError(blessing.given_words(bid))
-            check = (f"call bless again with blessing_id='{bid}': the relay answers 'already' if it went "
-                     f"through, and nothing more is paid.")
-            try:
+        key = paid_inflight.route_key("post", url)
+        with blessing_local.counting(self.profile_id, agent, bid, cents, key) as gift:
+            resp = await self._bearer_request("post", url, json=body)
+            sent = held == bid      # whether a signed authorization has left this machine, now or for this id before
+            if resp.status_code == 402:
+                if held != bid and blessing_local.was_given(self.profile_id, agent, bid):
+                    raise ValueError(blessing.given_words(bid))
+                check = (f"call bless again with blessing_id='{bid}': the relay answers 'already' if it went "
+                         f"through, and nothing more is paid.")
                 resp = await self._pay_and_retry_x402(
                     resp, lambda headers: self._bearer_request("post", url, json=body, headers=headers),
                     payees={agent}, max_cents=cents, gift={"tag": bid, "cents": cents, "check": check})
-                sent = True
-            except paid_inflight.PaymentInFlight:
-                blessing_local.note(self.profile_id, agent, bid, cents)       # it may have gone through: it counts
-                raise
-        if sent:
-            blessing_local.note(self.profile_id, agent, bid, cents)           # whatever the answer is, it counts (once per id)
-            if resp.status_code != 200:
+                sent = gift.keep = True
+            if sent and resp.status_code != 200:
                 raise paid_inflight.PaymentInFlight(blessing.unconfirmed_words(resp.status_code, agent, bid, cents))
-        _raise_for_status_or_payment(resp)
-        try:
-            got = resp.json()
-        except ValueError:
-            got = None
-        if not blessing.recorded(got, bid, agent, cents):
-            if sent:
-                raise paid_inflight.PaymentInFlight(blessing.unconfirmed_words(resp.status_code, agent, bid, cents))
-            raise ValueError("the relay's answer does not show the blessing asked for, so it is not given; nothing was "
-                             "signed")
-        if not got.get("already"):
-            blessing_local.note(self.profile_id, agent, bid, cents)
-        blessing_local.given(self.profile_id, agent, bid)
-        paid_inflight.settled(self.profile_id, "post", url, bid)
-        return {**got, "blessing_id": bid}
+            _raise_for_status_or_payment(resp)
+            try:
+                got = resp.json()
+            except ValueError:
+                got = None
+            if not blessing.recorded(got, bid, agent, cents):
+                if sent:
+                    raise paid_inflight.PaymentInFlight(blessing.unconfirmed_words(resp.status_code, agent, bid, cents))
+                raise ValueError("the relay's answer does not show the blessing asked for, so it is not given; nothing was "
+                                 "signed")
+            gift.keep = gift.keep or not got.get("already") or held == bid
+            blessing_local.given(self.profile_id, agent, bid)
+            paid_inflight.settled(self.profile_id, "post", url, bid)
+            return {**got, "blessing_id": bid}
 
     async def my_blessings(self, before: str = "", limit: int = 20) -> dict[str, Any]:
         """The blessings this agent gave and received, newest first (`blessings`, `next`). Notes were written by other

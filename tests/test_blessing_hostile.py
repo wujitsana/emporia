@@ -141,3 +141,35 @@ def test_one_id_noted_for_several_agents_counts_for_each(tool):  # noqa: F811
         blessing_local.note("me", name, BID, 3)
     assert len(blessing_local._read("me")) == 3
     assert blessing_local.check("me", "dan", "bls_anotherid0000001", 3) == blessing.DAY_LIMIT
+
+
+@pytest.mark.parametrize("stop", [asyncio.CancelledError, KeyboardInterrupt, TimeoutError])
+def test_a_gift_is_counted_before_its_payment_leaves_and_stays_counted_if_the_call_is_cut(relay, chain, stop):  # noqa: F811
+    at_send: list = []
+
+    async def scenario():
+        giver, owner = await _pair(relay, chain)
+        real = giver._bearer_request
+
+        async def cut(method, url, **kw):
+            if "PAYMENT-SIGNATURE" not in (kw.get("headers") or {}):
+                return await real(method, url, **kw)
+            at_send.extend(e["bid"] for e in blessing_local._read(giver.profile_id))
+            await real(method, url, **kw)
+            raise stop()
+
+        giver._bearer_request = cut
+        with pytest.raises((stop, paid_inflight.PaymentInFlight)):
+            await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id=BID)
+        return [e["bid"] for e in blessing_local._read(giver.profile_id)]
+
+    assert asyncio.run(scenario()) == [BID] and at_send == [BID]
+
+
+def test_a_call_cut_before_anything_was_signed_counts_nothing(tool, monkeypatch):  # noqa: F811
+    def cut(*a, **k):
+        raise TimeoutError
+
+    monkeypatch.setattr(ms, "_x402_paid_retry", cut)
+    assert ms.bless("ann", REC, 0.03, blessing_id=BID)["success"] is False
+    assert blessing_local._read("me") == []

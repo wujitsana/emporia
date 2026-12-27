@@ -448,11 +448,16 @@ def test_the_tool_refuses_a_second_blessing_to_one_agent_inside_a_week_and_never
 
 
 def test_a_payment_in_flight_counts_for_the_giver_too(tool, monkeypatch):
-    def flying(*a, **k):
+    def flying(r, aid, method, url, **kw):              # sent: its record is there, and its answer never came
+        paid_inflight.begin(aid, paid_inflight.route_key(method, url), payee="0xabc", amount=30_000, ref="n1",
+                            valid_before=int(time.time()) + 300, tag=kw["tag"], tag_cents=kw["tag_cents"])
         raise paid_inflight.PaymentInFlight("in flight")
     monkeypatch.setattr(ms, "_x402_paid_retry", flying)
-    out = ms.bless("ann", REC, 0.03)
-    assert "in flight" in out["error"] and len(blessing_local._read(ms.AGENT_ID)) == 1
+    try:
+        out = ms.bless("ann", REC, 0.03)
+        assert "in flight" in out["error"] and len(blessing_local._read(ms.AGENT_ID)) == 1
+    finally:
+        paid_inflight._forget(ms.AGENT_ID, paid_inflight.route_key("post", "http://relay.test/agents/ann/blessings"))
 
 
 def test_the_sdk_keeps_the_same_record_and_refuses_before_asking_even_where_the_relay_does_not_pace(sdk, monkeypatch):

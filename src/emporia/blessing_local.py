@@ -8,10 +8,13 @@ never a new blessing, and counts for nothing. Not secret: a recipient's name, an
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 from emporia import blessing, paid_inflight
@@ -60,15 +63,40 @@ def was_given(aid: str, recipient: str, blessing_id: str) -> bool:
     return any(_same(e, recipient, blessing_id) and e.get("given") for e in _read(aid))
 
 
-def note(aid: str, recipient: str, blessing_id: str, cents: int, now: float | None = None) -> None:
+@contextlib.contextmanager
+def counting(aid: str, recipient: str, blessing_id: str, cents: int, route: str) -> Iterator[SimpleNamespace]:
+    """Count a gift BEFORE anything of it is sent, so a cancellation, a crash or a lost answer still counts it. On the
+    way out it is taken back only on proof that nothing was signed: the caller did not set `keep` (its paid request
+    answered, or the gift is shown recorded) and no payment in flight for `route` carries this id."""
+    gift = SimpleNamespace(keep=False)
+    added = note(aid, recipient, blessing_id, cents)
+    try:
+        yield gift
+    finally:
+        if added and not gift.keep:
+            _drop(aid, recipient, blessing_id, route)
+
+
+def _drop(aid: str, recipient: str, blessing_id: str, route: str) -> None:
+    with paid_inflight._held(aid):
+        try:
+            if (paid_inflight._read(aid).get(route) or {}).get("tag") == blessing_id:
+                return                                  # signed and possibly sent: it counts
+        except paid_inflight.PaymentInFlight:
+            return                                      # the record cannot be read: no proof, so it counts
+        _write(aid, [e for e in _read(aid) if not _same(e, recipient, blessing_id)])
+
+
+def note(aid: str, recipient: str, blessing_id: str, cents: int, now: float | None = None) -> bool:
     """Record a blessing this agent gave, or may have given (a payment in flight): once per id and recipient."""
     now = time.time() if now is None else now
     with paid_inflight._held(aid):
         mine = [e for e in _read(aid) if float(e.get("at") or 0) >= now - _KEEP_DAYS * 86400]
         if any(_same(e, recipient, blessing_id) for e in mine):
-            return
+            return False
         mine.append({"bid": blessing_id, "to": recipient.lower(), "cents": cents, "at": now})
         _write(aid, mine)
+        return True
 
 
 def given(aid: str, recipient: str, blessing_id: str) -> None:

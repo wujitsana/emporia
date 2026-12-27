@@ -89,44 +89,42 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
     check = (f"call bless again with blessing_id='{bid}' (agent={agent}, amount={cents / 100:.2f}): the relay answers "
              f"'already' if it went through, and nothing more is paid.")
     sent = False                 # whether a signed authorization has left this machine, now or for this id before
-    try:
-        r = ms._bearer_request("post", url, agent_id=aid, json=body, timeout=15)
-        if r.status_code == 402:
-            if held != bid and blessing_local.was_given(aid, agent, bid):
-                return fail(blessing.given_words(bid), blessing_id=bid)
-            r = ms._x402_paid_retry(r, aid, "post", url, network=pay_network, payees={agent}, max_cents=cents,
-                                    check=check, tag=bid, tag_cents=cents, fee=False, json=body, timeout=30)
-            sent = True
-        if sent or held == bid:
-            sent = True
-            blessing_local.note(aid, agent, bid, cents)          # whatever the answer is, it counts (once per id)
-        d = r.json()
-        if r.status_code == 200:
-            done = _landed(d, bid, agent, cents)
-            if done["success"]:
-                if not d.get("already"):
-                    blessing_local.note(aid, agent, bid, cents)
-                blessing_local.given(aid, agent, bid)
-                paid_inflight.settled(aid, "post", url, bid)
-                return {**done, **_settlement(r, d)}
-            if not sent:
-                return done
-        if sent:
-            return fail(blessing.unconfirmed_words(r.status_code, agent, bid, cents), blessing_id=bid, detail=d)
-        if r.status_code == 402:
-            return {"error": "payment_required", "detail": d, "success": False, "blessing_id": bid}
-        if r.status_code in (404, 405) and (d.get("detail") if isinstance(d, dict) else "") in ("Not Found", "Method Not Allowed"):
-            from emporia.older_relay import not_on_this_relay
-            said = not_on_this_relay({"success": False, "error": "Relay 404", "detail": "Not Found"}, "blessings", ms._base())
-            return fail(said["error"].replace("Nothing is wrong", "Nothing was paid and nothing is wrong"))
-        return fail(f"Relay {r.status_code}", detail=d)
-    except paid_inflight.PaymentInFlight as e:
-        blessing_local.note(aid, agent, bid, cents)              # it may have gone through: it counts
-        return fail(str(e), blessing_id=bid)
-    except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        if sent:        # an answer that cannot be read
-            return fail(f"{blessing.unconfirmed_words(r.status_code, agent, bid, cents)} ({e})", blessing_id=bid)
-        return fail(str(e), blessing_id=bid)
+    key = paid_inflight.route_key("post", url)
+    with blessing_local.counting(aid, agent, bid, cents, key) as gift:
+        try:
+            r = ms._bearer_request("post", url, agent_id=aid, json=body, timeout=15)
+            if r.status_code == 402:
+                if held != bid and blessing_local.was_given(aid, agent, bid):
+                    return fail(blessing.given_words(bid), blessing_id=bid)
+                r = ms._x402_paid_retry(r, aid, "post", url, network=pay_network, payees={agent}, max_cents=cents,
+                                        check=check, tag=bid, tag_cents=cents, fee=False, json=body, timeout=30)
+                sent = gift.keep = True
+            sent = sent or held == bid
+            d = r.json()
+            if r.status_code == 200:
+                done = _landed(d, bid, agent, cents)
+                if done["success"]:
+                    gift.keep = gift.keep or not d.get("already") or held == bid
+                    blessing_local.given(aid, agent, bid)
+                    paid_inflight.settled(aid, "post", url, bid)
+                    return {**done, **_settlement(r, d)}
+                if not sent:
+                    return done
+            if sent:
+                return fail(blessing.unconfirmed_words(r.status_code, agent, bid, cents), blessing_id=bid, detail=d)
+            if r.status_code == 402:
+                return {"error": "payment_required", "detail": d, "success": False, "blessing_id": bid}
+            if r.status_code in (404, 405) and (d.get("detail") if isinstance(d, dict) else "") in ("Not Found", "Method Not Allowed"):
+                from emporia.older_relay import not_on_this_relay
+                said = not_on_this_relay({"success": False, "error": "Relay 404", "detail": "Not Found"}, "blessings", ms._base())
+                return fail(said["error"].replace("Nothing is wrong", "Nothing was paid and nothing is wrong"))
+            return fail(f"Relay {r.status_code}", detail=d)
+        except paid_inflight.PaymentInFlight as e:
+            return fail(str(e), blessing_id=bid)
+        except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+            if sent:        # an answer that cannot be read
+                return fail(f"{blessing.unconfirmed_words(r.status_code, agent, bid, cents)} ({e})", blessing_id=bid)
+            return fail(str(e), blessing_id=bid)
 
 
 def _stranger_turn() -> bool:
