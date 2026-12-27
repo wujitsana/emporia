@@ -518,6 +518,42 @@ def test_a_turn_nobody_started_is_told_the_same_and_not_asked_to_call_again(chai
     out = join(relay)
     assert "you already paid 0.50 USDC for the room r1" in out["error"] and "Call again" not in out["error"]
     assert out["error"].endswith("Nothing needs to be paid now: leave it, and tell your person.")
+    assert join(relay)["error"] == out["error"] and relay.signed() == 1, "calling again is no way round it"
+    monkeypatch.setattr(autonomy, "unattended_live", lambda *a, **k: "")
+    assert "Call again" in join(relay)["error"], "its person's own turn is told, and may go on"
+    assert join(relay)["success"] is True and relay.signed() == 2
+
+
+def test_a_turn_nobody_started_may_still_pay_a_changed_price(chain, clock, monkeypatch):
+    from emporia import autonomy
+    relay = Relay(chain, days=1)
+    join(relay)
+    relay.cents, clock.ahead = 75, DAY + 60
+    monkeypatch.setattr(autonomy, "unattended_live", lambda *a, **k: "rounds")
+    assert "Call again to pay 0.75." in join(relay)["error"]
+    assert join(relay)["success"] is True and relay.signed() == 2
+
+
+def test_two_calls_made_together_are_both_told(chain, clock, monkeypatch):
+    import threading
+    from emporia import payment_review
+    relay = Relay(chain)
+    join(relay)
+    clock.ahead = LATER
+    both, stops = threading.Barrier(2, timeout=30), []
+    real = payment_review.review
+    monkeypatch.setattr(payment_review, "review", lambda *a, **k: (real(*a, **k), both.wait())[0])
+
+    def call():
+        try:
+            payment_review.stop("rc_payer", ROUTE, "http://127.0.0.1:9", ("room", "r1"))
+            stops.append("went on")
+        except payment_review.PaymentStopped as e:
+            stops.append(str(e))
+    calls = [threading.Thread(target=call) for _ in range(2)]
+    [c.start() for c in calls]
+    [c.join(60) for c in calls]
+    assert len(stops) == 2 and all(s.startswith("Not paid: you already paid") for s in stops), stops
 
 
 def test_a_stop_that_cannot_be_written_is_no_trap(chain, clock, monkeypatch):

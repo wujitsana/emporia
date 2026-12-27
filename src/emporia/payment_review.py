@@ -4,7 +4,7 @@ of them and `paid_inflight._READ_DEADLINE_S` seconds in all. What a look finds i
 cannot be read changes nothing and is said so: nothing is assumed either way.
 
 And what an agent is told before it pays again (`stop`): a call that would pay for something already paid for stops once,
-unpaid, with the facts; the same call made again within `STOP_S` pays. The relay may have a reason this agent cannot see
+unpaid, with the facts; the same call made again within `STOP_S` pays (never in a turn nobody at the keyboard started). The relay may have a reason this agent cannot see
 (it was taken out, and let in again), so the words name what was paid and until when, and accuse nobody. After two payments
 for one purchase the next is its person's to allow (`emporia wallet release`)."""
 
@@ -145,12 +145,6 @@ def _after_paying(aid: str, route: str) -> dict[str, str]:
     return {"payment_notice": said} if said else {}
 
 
-def _again(words: str) -> str:
-    """How a stop ends: a turn nobody at the keyboard started is never asked to call again."""
-    from emporia import autonomy
-    return "Nothing needs to be paid now: leave it, and tell your person." if autonomy.unattended_live() else words
-
-
 def stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str = "", coin: str = "USDC") -> str:
     """Before anything is signed: raise PaymentStopped, once, when `route` was already paid for and the time that bought has
     not ended by what is known here, or when its creator changed the price since this agent last knew it. The stop is on disk beside the receipts, so every process of this agent sees it. When
@@ -201,8 +195,11 @@ def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str,
         unsure = "" if receipts.paid(r) else ", the chain could not be read just now to see whether it went through"
         facts.append(f"you already {went} {receipts.words(r)}{unsure}, and how long that lasts is not known here")
         ends = ends or "Call again if you want to pay again."
+    from emporia import autonomy
+    if (covering or unknown) and autonomy.unattended_live():     # paying again is not for a turn nobody at the keyboard started
+        raise PaymentStopped(f"Not paid: {'; and '.join(facts)}. Nothing needs to be paid now: leave it, and tell your person.")
     if facts and not _told_before(aid, f"{route} {tag}", " ".join(what), unknown, now):
-        raise PaymentStopped(f"Not paid: {'; and '.join(facts)}. {_again(ends)}")
+        raise PaymentStopped(f"Not paid: {'; and '.join(facts)}. {ends}")
     if changed:
         payee.price_told(*buys, relay_url)
     return "".join(f"You already paid for this {receipts.when(r['at'])} ({receipts.amount(r)})." for r in covering)
@@ -220,15 +217,17 @@ def _change(aid: str, edit: Callable[[dict[str, Any]], Any]) -> bool:
 
 
 def _told_before(aid: str, purchase: str, what: str, unknown: list[dict[str, Any]], now: float) -> bool:
-    """Whether this very stop was told within `STOP_S`: then the call goes on, and the stop is used up. Else it is written
-    down as told now. True as well when it cannot be written."""
+    """Whether this very stop was told within `STOP_S`, before this call began (`now`; two calls made together are both
+    told): then the call goes on, and the stop is used up. Else it is written down as told. True as well when it cannot
+    be written."""
     passed: list[bool] = []
 
     def edit(data: dict[str, Any]) -> None:
         stops = data["stops"] = {k: s for k, s in data["stops"].items() if now - float(s.get("at") or 0) <= STOP_S}
-        passed.append((stops.get(purchase) or {}).get("what") == what)
+        told = stops.get(purchase) or {}
+        passed.append(told.get("what") == what and float(told["at"]) <= now)
         if not passed[0]:
-            stops[purchase] = {"what": what, "at": now}
+            stops[purchase] = {"what": what, "at": time.time()}
             return
         del stops[purchase]
         for r in unknown:                    # told once for each earlier payment, not on every later call
