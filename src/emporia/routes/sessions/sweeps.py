@@ -125,6 +125,12 @@ async def _tell_reveals_due(module, s: dict, state: SessionState) -> None:
                                                        extra={"reveal": True, "reveal_by": by}))
 
 
+def _log_skipped(s: dict, e: Exception) -> None:
+    relay_state.logger.warning("deadline_sweep_skipped_session",
+                               extra={"session_id": s.get("session_id"), "module_type": s.get("module_type"),
+                                      "error": f"{type(e).__name__}: {e}"})
+
+
 async def _end_on_time(module, s: dict) -> str:
     """One active table as the deadline sweep reads it: the rounds it needs read in (`_with_beacon`); a hold while a
     round it cannot go on without is published and out of the relay's reach (`_hold_for_beacon`, for every game that
@@ -159,9 +165,7 @@ async def _end_on_time(module, s: dict) -> str:
     except Exception as e:  # noqa: BLE001 — one unreadable session must not stop the sweep
         # gamify-all review: the first timed session the sweep could not read raised out
         # of it, so no later session (of this game or any after it) was ever ended on time.
-        relay_state.logger.warning("deadline_sweep_skipped_session",
-                          extra={"session_id": s.get("session_id"), "module_type": s.get("module_type"),
-                                 "error": f"{type(e).__name__}: {e}"})
+        _log_skipped(s, e)
         return SKIPPED
     if is_over and not lost and _spared_for_restart(module, s["session_id"], state, outcome):
         is_over = False        # a move limit that ran out around the relay's own downtime: the table goes on for now
@@ -323,7 +327,11 @@ async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
             continue
         key = "service_timeouts" if module_type == SERVICE_MODULE else "game_timeouts"
         for s in _every_active(module_type, limit):
-            done = await _end_on_time(module, s)
+            try:
+                done = await _end_on_time(module, s)
+            except Exception as e:  # noqa: BLE001 — nor may a notice or an end's follow-up stop the other tables
+                _log_skipped(s, e)
+                done = SKIPPED
             if done == SKIPPED:
                 counts["skipped"] = counts.get("skipped", 0) + 1
             elif done == ENDED:
