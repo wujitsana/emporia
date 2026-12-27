@@ -30,7 +30,7 @@ def test_every_auto_reveal_game_answers_reveal_due():
         assert cls().reveal_due({}) is False, mt
 
 
-def test_the_sweep_reads_a_running_dice_table_and_one_waiting_on_reveals(client):
+def test_the_sweep_reads_a_running_dice_table_and_one_waiting_on_reveals(client):  # noqa: F811
     sid, _agents = _game(client, DICE, 2)
     _first_bid(client, sid)
     _sweep()
