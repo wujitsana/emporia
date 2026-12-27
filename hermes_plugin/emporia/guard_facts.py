@@ -359,8 +359,8 @@ FILES = (
      "holds": "the same in-flight record by its full name: `emporia signer add` leaves it in the profile when it "
               "moves the wallet's keys to a signer"},
     {"name": ".blessings.json", "folder": "keys", "who": "runtime", "disclose": True,
-     "holds": "`<wallet>.blessings.json`, beside the wallet's spend log: the blessings the agent gave (recipient, id "
-              "and time, kept 30 days), to hold its limits of three a day and one per recipient a week"},
+     "holds": "`<wallet>.blessings.json`, beside the wallet's spend log: the blessings the agent gave (recipient, id, "
+              "amount, time and whether the relay showed it recorded, kept 30 days), to hold its limits of three a day and one per recipient a week"},
     {"name": ".x402.blessings.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "the same blessings record by its full name: `emporia signer add` leaves it in the profile too"},
     {"name": ".sealed_sessions.json", "folder": "keys", "who": "runtime", "disclose": True,
