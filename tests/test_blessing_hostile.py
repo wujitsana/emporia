@@ -1,0 +1,108 @@
+"""Blessings against a relay that is hostile or broken: what leaves the giver's wallet, and what it counts."""
+
+import asyncio
+
+import httpx
+import pytest
+
+from emporia import mcp_server as ms
+from emporia import paid_inflight
+from tests.test_blessing_agent import REC, Reply, _pair, chain, relay, tool  # noqa: F401
+
+BID = "bls_hostileanswer001"
+
+
+def _asked_for(owner, **changes) -> dict:
+    return {"blessing": {"blessing_id": BID, "to": owner.agent_id, "amount_cents": 5, **changes}, "already": False}
+
+
+def _unusable(owner, kind: str) -> dict:
+    """What a 200 that does not show this blessing recorded looks like, as `httpx.Response` arguments."""
+    return {"page": {"text": "<html>gateway</html>"}, "empty": {"json": {}}, "list": {"json": ["ok"]},
+            "word": {"json": {"blessing": "recorded"}},
+            "other id": {"json": _asked_for(owner, blessing_id="bls_therelayschoice1")},
+            "other amount": {"json": _asked_for(owner, amount_cents=1)},
+            "other payee": {"json": _asked_for(owner, to="mallory")}}[kind]
+
+
+KINDS = ("page", "empty", "list", "word", "other id", "other amount", "other payee")
+
+
+def _hostile(giver, owner, kind: str, sent: list) -> None:
+    """The relay settles the payment and answers 200 with what cannot be used; asked again, it asks for money again."""
+    real = giver._bearer_request
+    asked: dict = {}
+
+    async def request(method, url, **kw):
+        signature = (kw.get("headers") or {}).get("PAYMENT-SIGNATURE")
+        if not url.endswith("/blessings"):
+            return await real(method, url, **kw)
+        if signature is None:
+            if "402" not in asked:
+                asked["402"] = await real(method, url, **kw)
+            return asked["402"]
+        sent.append(signature)
+        if len(sent) == 1:
+            await real(method, url, **kw)
+        return httpx.Response(200, request=httpx.Request("POST", url), **_unusable(owner, kind))
+
+    giver._bearer_request = request
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_200_that_does_not_show_the_blessing_after_payment_is_in_flight_never_a_refusal(relay, chain, kind):  # noqa: F811
+    async def scenario():
+        giver, owner = await _pair(relay, chain)
+        _hostile(giver, owner, kind, [])
+        with pytest.raises(paid_inflight.PaymentInFlight, match="may have gone through"):
+            await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id=BID)
+
+    asyncio.run(scenario())
+    assert chain.settle.await_count == 1
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_200_that_cannot_be_used_keeps_the_held_payment_and_a_repeat_signs_nothing_new(relay, chain, kind):  # noqa: F811
+    async def scenario():
+        giver, owner = await _pair(relay, chain)
+        sent: list = []
+        _hostile(giver, owner, kind, sent)
+        for amount in (0.05, None, 0.05):
+            with pytest.raises(paid_inflight.PaymentInFlight):
+                await giver.bless(owner.agent_id, owner.record, amount, blessing_id=BID)
+        with pytest.raises(paid_inflight.PaymentInFlight):
+            await giver.bless(owner.agent_id, owner.record, 0.10, blessing_id=BID)
+        return giver, sent
+
+    giver, sent = asyncio.run(scenario())
+    assert len(sent) == 3 and len(set(sent)) == 1, "the same authorization each time, never a new signature"
+    assert [e["tag"] for e in paid_inflight.pending(giver.profile_id)] == [BID]
+    assert chain.settle.await_count == 1
+
+
+def test_an_id_shown_recorded_and_asked_for_again_is_handed_the_same_payment(relay, chain):  # noqa: F811
+    async def scenario():
+        giver, owner = await _pair(relay, chain)
+        real, sent = giver._bearer_request, []
+
+        async def forgets(method, url, **kw):          # a relay that says it is recorded and then never heard of it
+            if signature := (kw.get("headers") or {}).get("PAYMENT-SIGNATURE"):
+                sent.append(signature)
+                return httpx.Response(200, request=httpx.Request("POST", url), json=_asked_for(owner))
+            return await real(method, url, **kw)
+
+        giver._bearer_request = forgets
+        for _ in range(2):
+            await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id=BID)
+        assert paid_inflight.pending(giver.profile_id) == [], "shown recorded: nothing is in flight"
+        return sent
+
+    sent = asyncio.run(scenario())
+    assert len(sent) == 2 and len(set(sent)) == 1
+
+
+@pytest.mark.parametrize("body", [{}, {"blessing": {}}, {"already": True}, ["ok"]])
+def test_the_tool_never_calls_a_200_given_unless_it_shows_the_blessing(tool, monkeypatch, body):  # noqa: F811
+    monkeypatch.setattr(ms, "_x402_paid_retry", lambda *a, **k: Reply(200, body))
+    out = ms.bless("beta", REC, 0.05, blessing_id=BID)
+    assert out["success"] is False and "does not show this blessing" in out["error"] and out["blessing_id"] == BID

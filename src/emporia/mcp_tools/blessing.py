@@ -30,14 +30,17 @@ def _held_refusal(agent: str, held: str, cents: int, asked: int = 0) -> dict[str
 
 
 def _landed(d: Any, bid: str, agent: str, cents: int) -> dict[str, Any]:
-    """The tool's answer for a blessing the relay recorded. The relay's words never replace the tool's own id."""
-    shown = (d.get("blessing") or {}) if isinstance(d, dict) else {}
-    if shown.get("blessing_id", bid) != bid or (isinstance(d, dict) and d.get("blessing_id", bid) != bid):
-        return fail("the relay answered with a different blessing than the one asked for: nothing is recorded here "
-                    "as given", blessing_id=bid)
-    done = "this blessing was already given; nothing more was paid" if d.get("already") else (
-        f"{agent} was told nothing; it will see this in its Money view")
-    return {**relay_body(d), "success": True, "blessing_id": bid, "next_step": done}
+    """The tool's answer to a 200: given only when the body shows this blessing recorded. The relay's words never
+    replace the tool's own id."""
+    if blessing.recorded(d, bid, agent, cents):
+        done = "this blessing was already given; nothing more was paid" if d.get("already") else (
+            f"{agent} was told nothing; it will see this in its Money view")
+        return {**relay_body(d), "success": True, "blessing_id": bid, "next_step": done}
+    shown = d.get("blessing") if isinstance(d, dict) else None
+    other = any(isinstance(part, dict) and part.get("blessing_id", bid) != bid for part in (d, shown))
+    return fail(("the relay answered with a different blessing than the one asked for" if other else
+                 "the relay's answer does not show this blessing recorded") + ", so it is not shown as given (check "
+                "with `money_info`)", blessing_id=bid)
 
 
 def bless(agent: str, record: str, amount: float | None = None, note: str = "", place: str = "",
@@ -87,7 +90,10 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
              f"'already' if it went through, and nothing more is paid.")
     try:
         r = ms._bearer_request("post", url, agent_id=aid, json=body, timeout=15)
-        proves = paid_inflight.any_answer
+
+        def proves(d: Any) -> bool:
+            return blessing.recorded(d, bid, agent, cents)
+
         paid_inflight.answered_free(aid, "post", url, r, proves, tag=bid)     # recorded: whatever was in flight landed
         if r.status_code == 402:
             r = ms._x402_paid_retry(r, aid, "post", url, network=pay_network, payees={agent}, max_cents=cents,

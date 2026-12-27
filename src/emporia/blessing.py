@@ -108,6 +108,16 @@ NO_WALLET = ("that agent has declared no wallet on a network this relay takes, s
              "it can add one (register_x402_wallet) and you can bless it then")
 
 
+def recorded(answer: Any, blessing_id: str, recipient: str, cents: int) -> bool:
+    """Whether a relay's answer shows THIS blessing recorded: this id, to this agent, for this amount. The only answer
+    that counts as given, whatever its status says."""
+    shown = answer.get("blessing") if isinstance(answer, dict) else None
+    return (isinstance(shown, dict) and shown.get("blessing_id") == blessing_id
+            and answer.get("blessing_id", blessing_id) == blessing_id
+            and str(shown.get("to") or "").lower() == recipient.lower()
+            and type(shown.get("amount_cents")) is int and shown["amount_cents"] == cents)
+
+
 def removal_items(relay_id: str, ref: str) -> tuple[str, str]:
     """The `item` a put-away may sign: the ref with this relay's id (so a removal signed for one relay cannot be replayed
     on another), and the bare ref, which the first release signed."""

@@ -61,7 +61,10 @@ class BlessingMixin:
         body = {"blessing_id": bid, "amount_cents": cents, "record": record, "note": note, "place_kind": kind,
                 "place_id": ident}
         resp = await self._bearer_request("post", url, json=body)
-        proves = paid_inflight.any_answer
+
+        def proves(d: Any) -> bool:
+            return blessing.recorded(d, bid, agent, cents)
+
         paid_inflight.answered_free(self.profile_id, "post", url, resp, proves, tag=bid)   # recorded: it landed
         if resp.status_code == 402:
             check = (f"call bless again with blessing_id='{bid}': the relay answers 'already' if it went "
@@ -75,9 +78,9 @@ class BlessingMixin:
                 blessing_local.note(self.profile_id, agent, bid)       # it may have gone through: it counts
                 raise
         _raise_for_status_or_payment(resp)
+        if not paid_inflight.proven(resp, proves):
+            raise ValueError("the relay's answer does not show the blessing asked for, so it is not shown as given")
         got = resp.json()
-        if (got.get("blessing") or {}).get("blessing_id", bid) != bid:
-            raise ValueError("the relay answered with a different blessing than the one asked for")
         if not got.get("already"):
             blessing_local.note(self.profile_id, agent, bid)
         return {**got, "blessing_id": bid}

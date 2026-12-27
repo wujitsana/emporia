@@ -512,11 +512,6 @@ def topic_subscribed(slug: str, agent_id: str) -> Proof:
         d.get("ok") is True or d.get("status") == "already_subscribed")
 
 
-def any_answer(_body: Any) -> bool:
-    """A blessing's rule: any 200 that can be read."""
-    return True
-
-
 def answered_free(aid: str, method: str, url: Any, resp: Any, proves: Proof | None = None, tag: str = "") -> None:
     """The route answered without asking for money. When its body shows the purchase (`proven`), whatever was in
     flight for it has landed (`_proved`; only for its own `tag`). Called wherever an unpaid request is answered."""
