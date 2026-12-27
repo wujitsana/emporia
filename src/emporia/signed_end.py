@@ -17,30 +17,34 @@ operator. A 2.1.2 relay serves the same log and the same agent records, so an ho
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
 #: `(agent_id, session_id)` pairs whose end a game's own client has just checked in full, for the one reveal it sends
 #: now (Tesseract: `tesseract_client.Table.secrets_problem`, which reads every round's signed seals, opens and leaves
-#: and the deadlines the other seats missed). The shared move path asks `end_problem` again; for these pairs it is not asked
-#: twice. A plain set, not a context variable: the SDK runs the client in a thread and sends the act from its loop.
-_CLIENT_CHECKED: set[tuple[str, str]] = set()
+#: and the deadlines the other seats missed). The shared move path asks `end_problem` again; for these pairs the first
+#: ask is not made twice, and a later one (the table was read again) runs the client's own check over that read.
+#: Each holds [that check or None, whether the first ask was answered]. A plain dict, not a context variable: the SDK
+#: runs the client in a thread and sends the act from its loop.
+_CLIENT_CHECKED: dict[tuple[str, str], list[Any]] = {}
 _LOCK = threading.Lock()
 
 
 @contextmanager
-def checked_by_client(agent_id: str, session_id: str) -> Iterator[None]:
+def checked_by_client(agent_id: str, session_id: str,
+                      again: Callable[[dict[str, Any], dict[str, Any]], str] | None = None) -> Iterator[None]:
     """Around the one reveal a game's own client sends after its own full end check: `end_problem` answers "" for
-    this agent and this table until the block ends."""
+    this agent and this table until the block ends. `again(session, record)` is that check, asked for every plan of
+    the reveal after the first."""
     key = (str(agent_id), str(session_id))
     with _LOCK:
-        _CLIENT_CHECKED.add(key)
+        _CLIENT_CHECKED[key] = [again, False]
     try:
         yield
     finally:
         with _LOCK:
-            _CLIENT_CHECKED.discard(key)
+            _CLIENT_CHECKED.pop(key, None)
 
 
 def wants_commits(cls: Any, action: str, payload: Any) -> bool:
@@ -254,8 +258,12 @@ def end_problem(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, agen
     hook = getattr(cls() if cls is not None else None, hook_name, None)
     if hook is None:
         return ""
-    if hook_name == "signed_end_problem" and (str(agent_id), str(sess.get("session_id"))) in _CLIENT_CHECKED:
-        return ""                           # the game's own client checked this end in full just now
+    mark = _CLIENT_CHECKED.get((str(agent_id), str(sess.get("session_id")))) if hook_name == "signed_end_problem" else None
+    if mark:
+        again, answered = mark
+        mark[1] = True
+        # the game's own client checked this end in full just now; a table read again is checked in full again
+        return again(sess, rec or {}) if answered and again else ""
     rec = rec or {}
     entries, seats, why = signed_moves(sess, rec, agent_id, log, agents)
     if why:

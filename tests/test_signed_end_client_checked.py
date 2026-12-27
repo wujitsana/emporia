@@ -61,3 +61,14 @@ def test_the_commits_hook_is_never_skipped_by_the_mark():
     with signed_end.checked_by_client("alice", "sess_abc"):
         got = signed_end.end_problem(_Commits, SESS, {}, "alice", [], {}, hook_name="signed_commits_problem")
     assert got.startswith("not revealed:")
+
+
+def test_a_second_ask_under_the_mark_runs_the_clients_own_check_over_the_new_read():
+    asked: list[tuple] = []
+
+    def again(sess, rec):
+        asked.append((sess, rec))
+        return "not revealed: a round is missing"
+    with signed_end.checked_by_client("alice", "sess_abc", again):
+        assert _ask() == "" and not asked
+        assert _ask() == "not revealed: a round is missing" and asked == [(SESS, {})]

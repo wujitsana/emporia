@@ -138,7 +138,8 @@ class Table:
         except (KeyError, ValueError, TypeError, OSError):
             return
 
-    def secrets_problem(self, session_id: str, sess: dict[str, Any], data: dict[str, Any]) -> str:
+    def secrets_problem(self, session_id: str, sess: dict[str, Any], data: dict[str, Any],
+                        rec: dict[str, Any] | None = None) -> str:
         """Why this client does not send its secret now, or "" (B-DRAW-6). The secret leaves only when the secrets
         phase is shown by what the players signed, never by what a relay serves or says of a clock. The rounds are
         read again here over the signed seats, the round the signed commitments name and the move limit this client
@@ -159,8 +160,9 @@ class Table:
             if status != 200:
                 raise ValueError(status)
             return body
-        with self._secret(session_id) as saved:
-            rec = dict(saved) if saved else {}
+        if rec is None:        # (given by a caller that holds the secret record already)
+            with self._secret(session_id) as saved:
+                rec = dict(saved) if saved else {}
         log, agents = signed_end.read(fetch, sess)
         entries, seats, why = signed_end.signed_moves(sess, rec, self.aid, log, agents)
         if why:
@@ -488,7 +490,9 @@ class Table:
             return {"success": False, "error": "no secret for this table on this machine: it was made by another install"}
         if why := self.secrets_problem(session_id, sess, data):
             return {"success": False, "error": why}
-        with signed_end.checked_by_client(self.aid, session_id):     # checked above: the move path does not ask again
+        def again(table: dict[str, Any], kept: dict[str, Any]) -> str:
+            return self.secrets_problem(session_id, table, session_data(table), kept)
+        with signed_end.checked_by_client(self.aid, session_id, again):     # checked above: asked again only of a new read
             res = self._act(session_id, "reveal", {"s": rec["s"], "nonce": rec["nonce"]},
                             f"{by_mark}revealing my secret so every target and score can be checked", say)
         if not res.get("success"):

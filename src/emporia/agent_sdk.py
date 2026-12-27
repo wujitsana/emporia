@@ -1151,7 +1151,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         sealed game it is sealed to the players). The declared model (`model=`) is committed with the move.
         Set plays (blotto, guess two thirds) are played with `commit_move` / `reveal_move`.
         """
-        from emporia import turn_witness
+        from emporia import signed_end, turn_witness
         from emporia.wire import ERR_TABLE_CHANGED, action_envelope
         from emporia.wire import error_code as wire_error_code
         if why := rationale_problem(rationale):
@@ -1159,6 +1159,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         session = await self.get_session(session_id)
         await self._saw_head(session_id, session, action_type)       # B-TURN-4: before any wait for a gate
         session = await self._await_gate(session_id, session)
+        asked, checked = payload, True      # `checked`: the payload's witness is of the read its plan was made over
         payload = await self._rand_fill(session_id, session, action_type, payload)    # a draw per turn names its round
         payload = await self._seal_private_fields(session, payload)
         bare = turn_witness.without(payload)       # the move before its witness: a stale witness is made again below
@@ -1178,18 +1179,26 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             commit = model_commit.commit(model, salt)
         url = f"{self.relay_url}/sessions/{_seg(session_id)}/action"
         key = attempt_key or move_attempt.new_key()
+
+        async def read_again() -> None:
+            nonlocal session, payload, checked
+            session = await self.get_session(session_id)
+            await self._saw_head(session_id, session, action_type)
+            # a secret's reveal is never signed over a head its end check did not read (as the tools)
+            if checked := signed_end.wants_end(self._game_module(session.get("module_type", "")), action_type, asked):
+                payload = await self._rand_fill(session_id, session, action_type, asked)
+
         for tries in range(_WITNESS_RETRIES + 1):
             # B-WITNESS-1: the witness names the log head read just now; a log that moved since (409 `table_changed`) is
             # read again and the move signed again, here, by this client: the agent is never asked
             try:
                 payload = await self._witnessed(session_id, session, action_type,
-                                                payload if turn_witness.KEY in payload and tries == 0 else bare)
+                                                payload if turn_witness.KEY in payload and checked else bare)
             except turn_witness.Unwitnessed:      # a seat that signed the guard sends no act without a witness
                 if tries >= _WITNESS_RETRIES:
                     raise
-                session = await self.get_session(session_id)       # read the head again, then once more
-                await self._saw_head(session_id, session, action_type)
-                payload = bare
+                payload, checked = bare, False
+                await read_again()       # read the head again, then once more
                 continue
             signature = self._sign(
                 "move", self.agent_id, action_type, payload, rationale,
@@ -1211,8 +1220,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             if resp.status_code == 409 and turn_witness.KEY in payload and tries < _WITNESS_RETRIES \
                     and wire_error_code((_safe_json(resp) or {}).get("detail")) == ERR_TABLE_CHANGED:
                 await self._sleep(rand_moves.retry_wait(self.agent_id, session_id, tries + 1))
-                session = await self.get_session(session_id)
-                await self._saw_head(session_id, session, action_type)
+                await read_again()
                 continue
             break
         resp.raise_for_status()
