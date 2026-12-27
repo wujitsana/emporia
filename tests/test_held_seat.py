@@ -31,7 +31,8 @@ BY_ID = "{session_id}"
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests,pledges")      # every part a relay may run is walked
     return TestClient(app, client=("127.0.0.1", 51298), raise_server_exceptions=False)
 
 

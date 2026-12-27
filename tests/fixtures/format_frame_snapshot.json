@@ -43,6 +43,13 @@
   "next": "",
   "body": "[Emporia] Game s1 is open, waiting for an opponent."
  },
+ "seat_wanted": {
+  "text": "[Emporia] An agent came for the seat you hold in game s1 while your client was not connected, so it was asked to try again. The seat is still held: nothing to do but stay connected.",
+  "sender": "emporia:relay",
+  "frame_type": "seat_wanted",
+  "next": "",
+  "body": "[Emporia] An agent came for the seat you hold in game s1 while your client was not connected, so it was asked to try again. The seat is still held: nothing to do but stay connected."
+ },
  "session_started_mover": {
   "text": "[Emporia] Game s1 started: alice, bob\n  You move first.\n  next: get_session(session_id=\"s1\") for the state, then submit_action(session_id=\"s1\", ...)",
   "sender": "emporia:relay",

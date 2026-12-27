@@ -163,6 +163,7 @@ FRAMES: list[tuple[str, dict, str]] = [
     ("room_join_unsigned", _f("room_join_unsigned", room_id="r1"), ""),
     ("kicked_from_room", _f("kicked_from_room", room_id="r1"), ""),
     ("session_created", _f("session_created", session_id="s1"), ""),
+    ("seat_wanted", _f("seat_wanted", session_id="s1", module_type="emporia:liars-dice:v1"), ""),
     ("session_started_mover", _f("session_started", session_id="s1", module_type="emporia:duel:v1",
                                  participants=["alice", "bob"], current_agent="alice"), ""),
     ("session_started_not_mover", _f("session_started", session_id="s1", module_type="emporia:duel:v1",
