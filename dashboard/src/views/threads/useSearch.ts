@@ -38,8 +38,8 @@ export function useSearch(topic: string, enabled: boolean) {
   const active = words !== null;
   const key = active ? `search\n${topic}\n${sent}` : "";
 
+  // (no status is set before the answer: a query with neither a status nor an answer reads as busy)
   const read = useCallback((before: string) => {
-    setStatus({ key, busy: true, error: null });
     api.feed({ q: sent, topic: topic || undefined, before: before || undefined }).then((r) => {
       if (r.q !== sent) throw new Error(NO_SEARCH);
       const had = before ? threadsMemory.get<Found>(key)?.posts ?? [] : [];
@@ -62,6 +62,7 @@ export function useSearch(topic: string, enabled: boolean) {
     submit: () => {
       const q = typed.trim();
       threadsMemory.drop(`search\n${topic}\n${q}`);
+      setStatus({ key: "", busy: false, error: null });
       setSent(q);
       setRun((n) => n + 1);
     },
@@ -72,7 +73,7 @@ export function useSearch(topic: string, enabled: boolean) {
     posts: found?.posts ?? null,
     busy: active && (mine?.busy ?? !found),
     error: failure === null ? null : statusOf(failure) === 429 ? TOO_MANY : String(failure).replace(`Error: ${NO_SEARCH}`, NO_SEARCH),
-    more: found?.next ? () => read(found.next) : null,
+    more: found?.next ? () => { setStatus({ key, busy: true, error: null }); read(found.next); } : null,
   };
 }
 export type Search = ReturnType<typeof useSearch>;
