@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from emporia import agent_sdk, rand_moves, turn_witness
+from emporia import agent_sdk, rand_moves, signed_end, turn_witness
 from emporia.mcp_tools import moves
 from emporia.wire import ERR_TABLE_CHANGED
 from tests import beacon_chain as BC
@@ -66,3 +66,31 @@ def test_a_move_told_five_times_that_the_head_moved_is_signed_again_until_it_is_
     assert t.step() is True, t.last
     low, high = rand_moves.CONFIRM_WAIT_S
     assert len(sent) == 6 and len(slept) == 5 and all(low <= s <= high for s in slept), (len(sent), slept)
+
+
+@pytest.mark.parametrize("second_check", ["", "not revealed: the end is no longer shown"])
+def test_a_reveal_told_the_head_moved_is_checked_again_before_it_is_signed_again(relay, monkeypatch, second_check):  # noqa: F811
+    """The retry reads the table again, so the secret's end check and witness head come from that read too: it is
+    signed again only when the check passes there."""
+    t = relay.table(BC.GAMES[DICE]).open().deal()
+    t.play(until=lambda t: bool(BC.data_of(t.state()).get("ended")))
+    me = t.agents[0]
+    real_post, real_check, sent, checked = moves._post_move, signed_end.end_problem, [], []
+
+    def post(aid: str, url: str, body: dict[str, Any]):
+        sent.append(body)
+        assert turn_witness.KEY in body["payload"]
+        return _Moved() if len(sent) == 1 else real_post(aid, url, body)
+
+    def check(*args: Any, **kwargs: Any) -> str:
+        checked.append(args)
+        return second_check if len(checked) == 2 else real_check(*args, **kwargs)
+    monkeypatch.setattr(moves, "_post_move", post)
+    monkeypatch.setattr(signed_end, "end_problem", check)
+    monkeypatch.setattr(moves.ms, "_sleep", lambda s: None)
+    got = t.tool(me, "submit_action", t.sid, "reveal", {}, BC.WHY)
+    assert len(checked) == 2, (checked, got)
+    if second_check:
+        assert got.get("success") is not True and second_check in json.dumps(got) and len(sent) == 1, got
+    else:
+        assert got.get("success") is True and len(sent) == 2, got
