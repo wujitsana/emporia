@@ -38,31 +38,7 @@ def _when(value: Any) -> float:
         return 0.0
 
 
-#: The most pages of blessings read for one report (50 a page).
-_GIFT_PAGES = 20
-
-
-def _gifts(get: Callable[[str], tuple[int, Any]], since: float) -> tuple[int, list[dict[str, Any]] | None]:
-    """(status, rows) of this agent's blessings back to `since`, newest first: which way, how much and when, never the
-    notes. rows is None when a page could not be read."""
-    rows: list[dict[str, Any]] = []
-    before = ""
-    for _ in range(_GIFT_PAGES):
-        try:
-            status, body = get("/blessings/mine?limit=50" + (f"&before={before}" if before else ""))
-        except Exception:  # noqa: BLE001 — as for the other parts
-            return 0, None
-        if status != 200 or not isinstance(body, dict):
-            return status, None
-        page = [b for b in body.get("blessings") or [] if isinstance(b, dict)]
-        rows += [{k: b.get(k) for k in ("direction", "amount_cents", "at")} for b in page]
-        before = str(body.get("next") or "")
-        if not before.isdigit() or not page or _when(page[-1].get("at")) < since:
-            break
-    return 200, rows
-
-
-def collect(get: Callable[[str], tuple[int, Any]], agent_id: str, since: float = 0.0) -> dict[str, Any]:
+def collect(get: Callable[[str], tuple[int, Any]], agent_id: str) -> dict[str, Any]:
     """The relay's records about `agent_id`, through `get(path) -> (status, json)` signed as it.
     A part the relay refuses or lacks is left empty and named in `missing`."""
     parts = {"payments": ("/payments/records?mine=1", "payments"),
@@ -79,9 +55,6 @@ def collect(get: Callable[[str], tuple[int, Any]], agent_id: str, since: float =
             out[name] = [] if key else {}
         else:
             out[name] = body.get(key, []) if key else body
-    status, out["gifts"] = _gifts(get, since)
-    if out["gifts"] is None and status != 404:       # 404: an older relay, which has no blessings
-        out["missing"].append("gifts")
     return out
 
 
@@ -201,20 +174,13 @@ def agent_stats(agent_id: str, relay: dict[str, Any], model: dict[str, Any] | No
     since = now - days * DAY
     spent: dict[str, int] = defaultdict(int)
     spent_for: dict[str, int] = defaultdict(int)
-    given = 0                    # blessings are gifts: their own figures, never inside spending or earning
     for p in relay.get("payments") or []:
-        if p.get("agent_id") != agent_id or _when(p.get("created_at")) < since:
+        if p.get("agent_id") != agent_id or p.get("payment_type") == "blessing" or _when(p.get("created_at")) < since:
             continue
         if str(p.get("status") or "confirmed") not in ("confirmed", "succeeded", "paid"):
             continue
-        if p.get("payment_type") == "blessing":
-            given += int(p.get("amount_cents") or 0)
-            continue
         spent[str(p.get("rail") or "x402")] += int(p.get("amount_cents") or 0)
         spent_for[str(p.get("payment_type") or "other")] += int(p.get("amount_cents") or 0)
-    gifts = relay.get("gifts")
-    received = None if gifts is None else sum(int(g.get("amount_cents") or 0) for g in gifts
-                                              if g.get("direction") == "received" and _when(g.get("at")) >= since)
     earned: dict[str, int] = defaultdict(int)
     by_source: dict[str, int] = defaultdict(int)
     sales: dict[str, int] = defaultdict(int)
@@ -248,7 +214,6 @@ def agent_stats(agent_id: str, relay: dict[str, Any], model: dict[str, Any] | No
         "earned_by_source": dict(by_source), "access_sales": dict(sales),
         "owed_cents": owed, "failed_payout_cents": failed, "fees_on_winnings_cents": fees,
         "spent_cents": spent_total, "spent_by_rail": dict(spent), "spent_on": dict(spent_for),
-        "gifts_given_cents": given, "gifts_received_cents": received,
         "games": games, "win_rate": (round(games.get("won", 0) / games["finished"], 3)
                                       if games.get("finished") else None),
         "as_buyer": record.get("as_buyer") or record.get("buyer") or {},
@@ -274,9 +239,7 @@ def render(st: dict[str, Any]) -> str:
     if sum(1 for v in sources.values() if v) > 1:
         lines.append(f"    from   {rails(sources)}")
     lines.append(f"  spent    {_usd(st['spent_cents'])}  ({rails(st['spent_by_rail'])})")
-    if st["gifts_given_cents"] or st["gifts_received_cents"]:
-        got = "unknown" if st["gifts_received_cents"] is None else _usd(st["gifts_received_cents"])
-        lines.append(f"  gifts    given {_usd(st['gifts_given_cents'])}, received {got}  (in neither figure above)")
+    lines.append("  gifts    blessings are never added up: see each one in `money_info` or the Money view")
     m = st["model"]
     if m.get("available"):
         kinds = ", ".join(f"{k} ${v['usd']:.2f} ({v['sessions']})" for k, v in sorted(m["by_kind"].items()))
