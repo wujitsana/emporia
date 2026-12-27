@@ -286,7 +286,7 @@ def submit_action(
                 if sends_secret:        # never signed over a head its end check did not read
                     plan = planned(sess)
                     if isinstance(plan, rand_moves.Refusal):
-                        return fail(plan.why)
+                        return fail(signed_end.after_a_send(plan.why))
                     action_payload = plan.payload
                 continue
             break

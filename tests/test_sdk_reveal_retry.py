@@ -75,3 +75,28 @@ def test_the_second_send_carries_a_reveal_planned_over_the_second_read(monkeypat
     asyncio.run(agent_sdk.EmporiaAgent.submit_action(seat, "sess_x", "reveal", {}, "revealing my secret to be checked"))
     assert seat.fills == [(1, {}), (2, {})]
     assert [p[turn_witness.KEY]["prev"] for p in seat.sent] == ["head1", "head2"]
+
+
+def test_a_refusal_after_the_first_send_never_says_the_secret_was_not_sent():
+    said = signed_end.after_a_send(signed_end.refusal("the relay's signed log could not be read"))
+    assert "already sent once" in said and "was not sent." not in said
+    assert "Nothing was sent" not in signed_end.after_a_send(turn_witness.NOT_MADE.format(why="no head"))
+
+
+def test_the_sdk_says_so_too_when_the_second_plan_refuses(monkeypatch):
+    monkeypatch.setattr(signed_end, "wants_end", lambda cls, action, payload: True)
+    monkeypatch.setattr(turn_witness, "note_attempt", lambda *a, **k: None)
+    seat = _Seat()
+    first = seat._rand_fill
+
+    async def refuses_the_second(*args):
+        if seat.sent:
+            raise ValueError(signed_end.refusal("the log could not be read"))
+        return await first(*args)
+    seat._rand_fill = refuses_the_second
+    try:
+        asyncio.run(agent_sdk.EmporiaAgent.submit_action(seat, "sess_x", "reveal", {}, "revealing my secret to be checked"))
+    except ValueError as e:
+        assert "already sent once" in str(e) and len(seat.sent) == 1
+    else:
+        raise AssertionError("the reveal was signed again")

@@ -209,10 +209,21 @@ def signed_entries(session_id: str, commits: dict[str, Any], keys: dict[str, Any
     return out
 
 
+#: What a refusal before the first send says of the secret (`after_a_send` takes it back for a later one).
+_NOT_SENT = "Your secret is still on this machine and was not sent"
+
+
+def after_a_send(why: str) -> str:
+    """A refusal to sign a reveal again: the first send already carried the secret to the relay."""
+    for said in (_NOT_SENT, "Your secret was not sent", "Nothing was sent and nothing is lost"):
+        why = why.replace(said, "It was not sent a second time")
+    return f"your secret was already sent once and the relay did not take the reveal: try again. {why}"
+
+
 def refusal(why: str) -> str:
     """What the agent is told when the end is not signed: nothing was sent, the secret is still here."""
-    return (f"not revealed: the end of this game is not shown by the players' signed moves ({why}). Your secret is "
-            "still on this machine and was not sent. Read the game again in a moment (the relay may not have "
+    return (f"not revealed: the end of this game is not shown by the players' signed moves ({why}). "
+            f"{_NOT_SENT}. Read the game again in a moment (the relay may not have "
             "logged the last move yet), and if this stays so, ask the relay's operator: do not reveal into a game "
             "that is still being played")
 

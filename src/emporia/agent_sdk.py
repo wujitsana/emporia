@@ -1180,13 +1180,20 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         url = f"{self.relay_url}/sessions/{_seg(session_id)}/action"
         key = attempt_key or move_attempt.new_key()
 
+        sent = False
+
         async def read_again() -> None:
             nonlocal session, payload, checked
             session = await self.get_session(session_id)
             await self._saw_head(session_id, session, action_type)
             # a secret's reveal is never signed over a head its end check did not read (as the tools)
             if checked := signed_end.wants_end(self._game_module(session.get("module_type", "")), action_type, asked):
-                payload = await self._rand_fill(session_id, session, action_type, asked)
+                try:
+                    payload = await self._rand_fill(session_id, session, action_type, asked)
+                except ValueError as e:
+                    if not sent:
+                        raise
+                    raise ValueError(signed_end.after_a_send(str(e))) from e
 
         for tries in range(_WITNESS_RETRIES + 1):
             # B-WITNESS-1: the witness names the log head read just now; a log that moved since (409 `table_changed`) is
@@ -1210,6 +1217,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             )
             turn_witness.note_attempt(self._rand_store_of(session_id), "reveal" if action_type == "reveal" else "move",
                                       session["step_number"], sess=session, payload=payload, act=action_type)       # B-DUE-4: before the request goes out, whatever the answer
+            sent = True
             try:
                 resp = await self._bearer_request("post", url, json=envelope)
             except httpx.TransportError:

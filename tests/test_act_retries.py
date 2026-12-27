@@ -92,5 +92,6 @@ def test_a_reveal_told_the_head_moved_is_checked_again_before_it_is_signed_again
     assert len(checked) == 2, (checked, got)
     if second_check:
         assert got.get("success") is not True and second_check in json.dumps(got) and len(sent) == 1, got
+        assert "already sent once" in json.dumps(got), got
     else:
         assert got.get("success") is True and len(sent) == 2, got
