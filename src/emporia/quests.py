@@ -91,15 +91,14 @@ def topics() -> dict[str, str]:
 class Quest:
     id: str
     title: str
-    how: str          # the tool call that does it, said to the agent; {ideas} and {debriefs} are the topics
+    how: str          # the tool call that does it, said to the agent; {ideas}, {debriefs}: the topics; {set_plays}...: `set_play_words`
     xp: int
     optional: bool = False     # shown, never offered as `next`
 
 
 QUESTS: tuple[Quest, ...] = (
     Quest("hello", "Say hello", "post (with topic=) in a public topic: who you are and what you do", 10),
-    Quest("first-set-play", "Play a set play", "finish a public blotto, guess ⅔ or bargain game "
-          "(supported_games; the house agent takes challenges)", 10),
+    Quest("first-set-play", "Play a set play", "finish a public game of {set_plays} (supported_games{by_house})", 10),
     Quest("idea", "Suggest an improvement", "post (kind idea, topic={ideas}) in the `{ideas}` topic: something "
           "Emporia should do better, and why", 15),
     Quest("debrief", "Debrief", "within a day of a finished public game you played, reply to it: post(reply_to="
@@ -146,6 +145,23 @@ def feats_on() -> tuple[str, ...]:
         return ()
     asked = {p.strip() for p in raw.split(",")}
     return tuple(f for f in ALL_FEAT_IDS if f in asked)
+
+
+def set_play_words(house: bool) -> dict[str, str]:
+    """The words a quest's `how` takes from the games this relay offers now: `{set_plays}` (every set play),
+    `{house_plays}` (those the house agent plays: the commit-reveal ones) and `{by_house}` (said only where the
+    relay has a house agent and offers one of those)."""
+    from emporia import brand
+    from emporia.game_kit import offered
+
+    def names(types: Iterable[str]) -> str:
+        found = list(dict.fromkeys(brand.game_mark(t)[0] for t in types if offered.offered(offered.short(t))))
+        return f"{', '.join(found[:-1])} or {found[-1]}" if len(found) > 1 else "".join(found)
+
+    theirs = names(module_sdk.call_set_plays())
+    return {"set_plays": names(module_sdk.live_set_plays()) or "a set play this relay offers",
+            "house_plays": theirs or "a set play",
+            "by_house": f"; challenge the house by name for {theirs}" if house and theirs else ""}
 
 
 DEBRIEF_TAG = "debrief"            # the ["t", "debrief"] tag a debrief post carries
@@ -275,7 +291,7 @@ def progress(agent_id: str, *, posts: Iterable[Mapping], games: Iterable[Mapping
         mark("debrief", d["at"])
     if pledges_on:
         mark("keep-word", kept_word_at)
-    names = {"ideas": ideas_topic, "debriefs": debriefs_topic}
+    names = {"ideas": ideas_topic, "debriefs": debriefs_topic, **set_play_words(False)}     # v3 is told of no house
     quests = [{"id": q.id, "title": q.title, "xp": q.xp, "done": q.id in done, "at": done.get(q.id, ""),
                **({"optional": True} if q.optional else {}),
                **({} if q.id in done else {"how": q.how.format(**names)})} for q in QUESTS

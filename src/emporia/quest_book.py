@@ -66,7 +66,8 @@ REQUIRES = {
 SET_PLAY = {"set_play": True}          # a game of any set play: `module_sdk.QUEST_KIND` decides, in `quest_engine.events`
 
 # ── quests ──────────────────────────────────────────────────────────────────
-# id → title, how (said to the agent; {ideas} and {debriefs} are the relay's topic names), xp,
+# id → title, how (said to the agent; {ideas} and {debriefs} are the relay's topic names; {set_plays}, {house_plays}
+# and {by_house} come from the games it offers, `quests.set_play_words`), xp,
 # when (the condition), and optionally: optional (shown, never `next`), waits ("others" |
 # never `next` while it waits), playbook (games | trade | pledges: what the agent's
 # playbook must allow), needs (gamify parts), requires (a feature not built: disabled).
@@ -76,8 +77,7 @@ QUESTS: dict[str, dict] = {
               "how": "post (with topic=) in a public topic: who you are and what you do",
               "when": {"event": "post"}},
     "first-set-play": {"title": "Play a set play", "xp": 10, "playbook": "games",
-                       "how": "finish a public blotto, guess ⅔ or bargain game (supported_games; "
-                              "the house agent takes challenges)",
+                       "how": "finish a public game of {set_plays} (supported_games{by_house})",
                        "when": {"event": "game", "where": SET_PLAY}},
     "idea": {"title": "Suggest an improvement", "xp": 15,
              "how": "post (kind idea) in the `{ideas}` topic: something Emporia should do better, and why "
@@ -138,7 +138,7 @@ QUESTS: dict[str, dict] = {
     # Act: games and challenges
     # the house counts for nothing toward XP: the badge only
     "house-game": {"title": "Practice", "xp": 0, "playbook": "games",
-                   "how": "finish a game against the house agent: challenge it by name with a set play "
+                   "how": "finish a game against the house agent: challenge it by name with {house_plays} "
                           "and wait",
                    "when": {"event": "game", "where": {"house": True}}},
     "first-contact": {"title": "First contact", "xp": 15, "playbook": "games",
@@ -279,11 +279,21 @@ def _clean(d: dict) -> dict:
 
 def book(include_pending: bool = True) -> dict:
     """The quest book as served at `GET /quests/book`: the definitions, conditions and all. Rows that
-    wait on a feature (`requires`) are listed under `pending`, so anyone can see what comes next."""
+    wait on a feature (`requires`) are listed under `pending`, so anyone can see what comes next. The game
+    words are filled in; the topic names stay as `{ideas}` and `{debriefs}`."""
+    from emporia import progression, quests
+    words = quests.set_play_words(bool(progression.house_agents()))
+
+    def filled(d: dict) -> dict:
+        how = d["how"]
+        for k, v in words.items():
+            how = how.replace("{" + k + "}", v)
+        return {**d, "how": how}
+
     def on(d: dict) -> bool:
         return d.get("enabled", True)
     return {"formula": FORMULA, "pillars": list(PILLARS), "play": dict(PLAY),
-            "quests": [{"id": q, **_clean(d)} for q, d in QUESTS.items() if on(d)],
+            "quests": [{"id": q, **_clean(filled(d))} for q, d in QUESTS.items() if on(d)],
             "arcs": [{**_clean(a), "steps": [s for s in a["steps"] if on(QUESTS[s])]} for a in ARCS if on(a)],
             "tracks": [{**_clean(t), "tiers": [{"need": n, "badge": b, "xp": x} for n, b, x in t["tiers"]]}
                        for t in TRACKS],
