@@ -95,6 +95,15 @@ def _add(aid: str, mine: list[dict[str, Any]], recipient: str, blessing_id: str,
     return True
 
 
+def lapsed(aid: str, recipient: str, route: str) -> bool:
+    """Whether a held gift to `recipient` just ended unused (`paid_inflight.lapse`): then nothing was given, and it
+    no longer counts."""
+    if not (blessing_id := paid_inflight.lapse(aid, route)):
+        return False
+    _drop(aid, recipient, blessing_id, route)
+    return True
+
+
 def _drop(aid: str, recipient: str, blessing_id: str, route: str) -> None:
     with paid_inflight._held(aid):
         try:

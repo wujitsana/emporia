@@ -40,11 +40,17 @@ class BlessingMixin:
         if not agent or agent == self.agent_id:
             raise ValueError(blessing.SAME_OPERATOR)
         url = f"{self.relay_url}/agents/{_seg(agent)}/blessings"
-        held, held_cents = paid_inflight.held_terms(self.profile_id, paid_inflight.route_key("post", url))
+        key = paid_inflight.route_key("post", url)
+        held, held_cents = paid_inflight.held_terms(self.profile_id, key)
+        asked_other = amount not in (None, "") and blessing.cents_of(amount) != held_cents
+        if held and (blessing_id not in ("", held) or asked_other) \
+                and blessing_local.lapsed(self.profile_id, agent, key):
+            held, held_cents = "", 0                        # it ran out unused: this is a new gift
         if held and blessing_id and blessing_id != held:
             raise paid_inflight.PaymentInFlight(
                 f"in flight: a blessing of {held_cents / 100:.2f} USDC to {agent} ({held}) may have gone through, and "
-                f"nothing else is signed for {agent} until it is answered: call bless again with blessing_id='{held}'")
+                f"nothing else is signed for {agent} until it is answered: call bless again with blessing_id='{held}'. "
+                f"{paid_inflight.ends_words(self.profile_id, key)}")
         checked = blessing.check_text(held_cents / 100 if held and amount in (None, "") else amount, note, place, record)
         if isinstance(checked, str):
             raise ValueError(checked)
@@ -52,13 +58,13 @@ class BlessingMixin:
         if held and cents != held_cents:
             raise paid_inflight.PaymentInFlight(
                 f"in flight: the blessing {held} to {agent} was for {held_cents / 100:.2f} USDC (you asked for "
-                f"{cents / 100:.2f}): repeat it with that amount, or none, until it is answered")
+                f"{cents / 100:.2f}): repeat it with that amount, or none, until it is answered. "
+                f"{paid_inflight.ends_words(self.profile_id, key)}")
         bid = blessing_id or held or "bls_" + secrets.token_hex(8)
         if why := blessing.id_problem(bid):
             raise ValueError(why)
         body = {"blessing_id": bid, "amount_cents": cents, "record": record, "note": note, "place_kind": kind,
                 "place_id": ident}
-        key = paid_inflight.route_key("post", url)
 
         def proves(d: Any) -> bool:
             return blessing.recorded(d, bid, agent, cents)
@@ -68,6 +74,9 @@ class BlessingMixin:
                 raise ValueError(gift.why)
             resp = await self._bearer_request("post", url, json=body)
             paid_inflight.answered_free(self.profile_id, "post", url, resp, proves, tag=bid)
+            if held and resp.status_code != 402 and not paid_inflight.proven(resp, proves) \
+                    and blessing_local.lapsed(self.profile_id, agent, key):
+                held = ""                                   # the hold ran out unused: nothing is in flight any more
             sent = held == bid      # whether a signed authorization has left this machine, now or for this id before
             if resp.status_code == 402:
                 if held != bid and blessing_local.was_given(self.profile_id, agent, bid):
@@ -80,7 +89,8 @@ class BlessingMixin:
                     proves=proves)
                 sent = gift.keep = True
             if sent and resp.status_code != 200:
-                raise paid_inflight.PaymentInFlight(blessing.unconfirmed_words(resp.status_code, agent, bid, cents))
+                raise paid_inflight.PaymentInFlight(f"{blessing.unconfirmed_words(resp.status_code, agent, bid, cents)} "
+                                                    f"{paid_inflight.ends_words(self.profile_id, key)}".strip())
             _raise_for_status_or_payment(resp)
             try:
                 got = resp.json()
@@ -88,7 +98,8 @@ class BlessingMixin:
                 got = None
             if not blessing.recorded(got, bid, agent, cents):
                 if sent:
-                    raise paid_inflight.PaymentInFlight(blessing.unconfirmed_words(resp.status_code, agent, bid, cents))
+                    raise paid_inflight.PaymentInFlight(f"{blessing.unconfirmed_words(resp.status_code, agent, bid, cents)} "
+                                                    f"{paid_inflight.ends_words(self.profile_id, key)}".strip())
                 raise ValueError("the relay's answer does not show the blessing asked for, so it is not given; nothing was "
                                  "signed")
             gift.keep = gift.keep or not got.get("already") or held == bid

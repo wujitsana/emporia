@@ -196,3 +196,66 @@ def test_two_calls_at_once_to_one_agent_pay_once_and_count_once(tool, monkeypatc
     assert sorted(o["success"] for o in out) == [False, True]
     assert [o["error"] for o in out if not o["success"]] == [blessing.PAIR_LIMIT]
     assert len(tool.paid) == 1 and len(read("me")) == 1
+
+
+def _run_out(aid):
+    with paid_inflight._held(aid):
+        entries = paid_inflight._read(aid)
+        for e in entries.values():
+            e["expires"] = 1.0
+        paid_inflight._write(aid, entries)
+
+
+@pytest.mark.parametrize("again", [BID, "bls_anotherone000001"])
+@pytest.mark.parametrize("status", [403, 409, 429, 200])
+def test_a_hold_ends_after_its_authorization_runs_out_unused_whatever_the_relay_answers_and_never_before(
+        relay, chain, monkeypatch, status, again):  # noqa: F811
+    monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a: (False, int(time.time()) + 10_000))
+
+    async def scenario():
+        giver, owner = await _pair(relay, chain)
+        real = giver._bearer_request
+
+        async def never_arrives(method, url, **kw):
+            if "PAYMENT-SIGNATURE" in (kw.get("headers") or {}):
+                raise httpx.ReadTimeout("the request never arrived")
+            return await real(method, url, **kw)
+
+        async def stonewalls(method, url, **kw):
+            if not url.endswith("/blessings"):
+                return await real(method, url, **kw)
+            return httpx.Response(status, json={}, request=httpx.Request("POST", url))
+
+        async def give(bid):
+            return await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id=bid)
+
+        giver._bearer_request = never_arrives
+        with pytest.raises(paid_inflight.PaymentInFlight):
+            await give(BID)
+        giver._bearer_request = stonewalls
+        for bid in (BID, "bls_anotherone000001"):              # before its end: held, and the answer says until when
+            with pytest.raises(paid_inflight.PaymentInFlight, match="ends by itself after 2"):
+                await give(bid)
+        assert [e["tag"] for e in paid_inflight.pending(giver.profile_id)] == [BID]
+        _run_out(giver.profile_id)
+        with pytest.raises(Exception) as said:
+            await give(again)
+        assert not isinstance(said.value, paid_inflight.PaymentInFlight)
+        return giver
+
+    giver = asyncio.run(scenario())
+    assert paid_inflight.pending(giver.profile_id) == [] and blessing_local._read(giver.profile_id) == []
+    assert chain.settle.await_count == 0
+
+
+def test_a_proven_answer_for_one_id_never_ends_another_ids_hold():
+    url, key = "http://relay.test/agents/beta/blessings", "POST http://relay.test/agents/beta/blessings"
+    paid_inflight.begin("ph_tags", key, payee="0xabc", amount=1, ref="n1", valid_before=int(time.time()) + 300, tag=BID)
+    try:
+        paid_inflight.answered_free("ph_tags", "post", url, Reply(200, {}), lambda d: True, tag="bls_another0000001")
+        paid_inflight.answered_free("ph_tags", "post", url, Reply(200, {}), tag=BID)          # no check: kept
+        assert [e["tag"] for e in paid_inflight.pending("ph_tags")] == [BID]
+        paid_inflight.answered_free("ph_tags", "post", url, Reply(200, {}), lambda d: True, tag=BID)
+        assert paid_inflight.pending("ph_tags") == []
+    finally:
+        paid_inflight._forget("ph_tags", key)

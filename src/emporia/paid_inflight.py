@@ -169,7 +169,7 @@ def _words(entry: dict[str, Any], check: str) -> str:
         return (f"in flight: the payment for {entry['tag']} may have gone through. A payment of {entry['amount']} (atomic) "
                 f"to {entry['payee'] or 'the payee'} for {entry['route']} was sent and its answer never came back "
                 f"(authorization {entry['ref'] or 'unknown'}). Only {entry['tag']} is paid on this route until it is "
-                f"answered: {check} Nothing else is signed here, however long it takes.{same}")
+                f"answered: {check} {_ends(entry)}{same}")
     after = time.strftime('%H:%M:%S UTC', time.gmtime(entry['expires']))
     ends = (f"or, after {after}, the chain shows the authorization was never used (then calling again pays again)."
             if entry.get("evm") else
@@ -486,6 +486,38 @@ def topic_subscribed(slug: str, agent_id: str) -> Proof:
     """What a relay's answer to a subscription holds: this topic, this agent, and that it is in."""
     return lambda d: d.get("slug") == slug and d.get("agent_id") == agent_id and (
         d.get("ok") is True or d.get("status") == "already_subscribed")
+
+
+def lapse(aid: str, key: str, now: float | None = None) -> str:
+    """End a hold whose authorization can no longer be collected, whatever the relay answers to this route: past its
+    own end (with the margin, `expires`) and one look at the chain showing it unused (a Solana payment: absent).
+    Never before, and never while the chain shows it used or cannot be read. Returns the tag the ended record held,
+    "" when there was none to end."""
+    now = time.time() if now is None else now
+    entry = _read(aid, strict=False).get(key) or {}
+    over = entry.get("svm") or (entry.get("evm") and float(entry.get("expires") or 0) <= now)
+    if not over or entry.get("tempo") or entry.get("hold"):
+        return ""
+    with contextlib.suppress(PaymentInFlight):
+        guard(aid, key, "", now)
+    return "" if key in _read(aid, strict=False) else str(entry.get("tag") or "")
+
+
+def ends_words(aid: str, key: str) -> str:
+    """When the hold on `key` ends, said plainly; "" when nothing is held."""
+    entry = _read(aid, strict=False).get(key)
+    return _ends(entry) if entry else ""
+
+
+def _ends(entry: dict[str, Any]) -> str:
+    if entry.get("evm") and not (entry.get("tempo") or entry.get("hold")):
+        when = "after " + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(entry.get("expires") or 0)))
+    elif entry.get("svm"):
+        when = "once the chain shows that the payment can no longer land"
+    else:
+        return f"The hold does not end by waiting. {_release_words(entry)}"
+    return (f"The hold ends by itself {when} if the chain shows nothing was collected; if it was collected and the "
+            f"relay never shows it: {_release_words(entry)}")
 
 
 def answered_free(aid: str, method: str, url: Any, resp: Any, proves: Proof | None = None, tag: str = "") -> None:

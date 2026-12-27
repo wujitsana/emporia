@@ -533,10 +533,11 @@ def test_an_sdk_payment_that_is_settled_and_then_refused_counts_and_is_never_pai
     assert again["already"] is True and chain.settle.await_count == 1
 
 
-def test_a_held_blessing_whose_hold_has_run_out_is_retried_with_its_own_id_only(relay, chain, monkeypatch):
+@pytest.mark.parametrize("again", ["bls_neverarrived001", "bls_adifferentone01"])
+def test_a_held_blessing_whose_hold_has_run_out_unused_may_be_paid_again(relay, chain, monkeypatch, again):
     """The first payment never settled (the relay refused it after a timeout); the hold has run out and the chain shows
-    its authorization unused (money audit M3: the chain says so, not the clock). The held id may be paid again, and no
-    other id may be paid until it is answered."""
+    its authorization unused (money audit M3: the chain says so, not the clock). Nothing can be collected with it, so
+    the hold is over: the same id or another may be paid, once."""
     import time
     monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a: (False, int(time.time()) + 10_000))
 
@@ -558,12 +559,10 @@ def test_a_held_blessing_whose_hold_has_run_out_is_retried_with_its_own_id_only(
             for e in entries.values():
                 e["expires"] = 1.0
             paid_inflight._write(giver.profile_id, entries)
-        with pytest.raises(paid_inflight.PaymentInFlight):
-            await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id="bls_adifferentone01")
-        return await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id="bls_neverarrived001")
+        return await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id=again)
 
     got = asyncio.run(scenario())
-    assert got["already"] is False and got["blessing_id"] == "bls_neverarrived001" and chain.settle.await_count == 1
+    assert got["already"] is False and got["blessing_id"] == again and chain.settle.await_count == 1
 
 
 def test_a_relay_that_adds_a_fee_leg_to_a_gift_gets_nothing_signed(relay, chain):

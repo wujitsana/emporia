@@ -21,12 +21,12 @@ from emporia.mcp_surface import relay_body
 from emporia.wire import path_id as _seg
 
 
-def _held_refusal(agent: str, held: str, cents: int, asked: int = 0) -> dict[str, Any]:
+def _held_refusal(agent: str, held: str, cents: int, ends: str, asked: int = 0) -> dict[str, Any]:
     said = f" (you asked for {asked / 100:.2f}; it was for {cents / 100:.2f})" if asked and asked != cents else ""
     return fail(f"a blessing of {cents / 100:.2f} USDC to {agent} is in flight ({held}){said}: its payment may have gone "
                 f"through, and nothing else is signed for {agent} until it is answered. Call bless again with "
                 f"blessing_id='{held}' and that amount (or none): the relay answers 'already' if it went through, "
-                "and nothing more is paid.", blessing_id=held)
+                f"and nothing more is paid. {ends}", blessing_id=held)
 
 
 def _landed(d: Any, bid: str, agent: str, cents: int) -> dict[str, Any]:
@@ -66,15 +66,19 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
     if not agent or agent == aid:
         return fail(blessing.SAME_OPERATOR)
     url = f"{ms._base()}/agents/{_seg(agent)}/blessings"
-    held, held_cents = paid_inflight.held_terms(aid, paid_inflight.route_key("post", url))
+    key = paid_inflight.route_key("post", url)
+    held, held_cents = paid_inflight.held_terms(aid, key)
+    asked_other = amount not in (None, "") and blessing.cents_of(amount) != held_cents
+    if held and (blessing_id not in ("", held) or asked_other) and blessing_local.lapsed(aid, agent, key):
+        held, held_cents = "", 0                        # it ran out unused: this is a new gift
     if held and blessing_id and blessing_id != held:
-        return _held_refusal(agent, held, held_cents)
+        return _held_refusal(agent, held, held_cents, paid_inflight.ends_words(aid, key))
     checked = blessing.check_text(held_cents / 100 if held and amount in (None, "") else amount, note, place, record)
     if isinstance(checked, str):
         return fail(checked)
     cents, note, kind, ident, record = checked
     if held and cents != held_cents:
-        return _held_refusal(agent, held, held_cents, asked=cents)
+        return _held_refusal(agent, held, held_cents, paid_inflight.ends_words(aid, key), asked=cents)
     if refusal := ms._playbook_refusal("buy"):
         return refusal
     if refusal := _money_off_refusal():
@@ -87,7 +91,6 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
     check = (f"call bless again with blessing_id='{bid}' (agent={agent}, amount={cents / 100:.2f}): the relay answers "
              f"'already' if it went through, and nothing more is paid.")
     sent = False                 # whether a signed authorization has left this machine, now or for this id before
-    key = paid_inflight.route_key("post", url)
 
     def proves(d: Any) -> bool:
         return blessing.recorded(d, bid, agent, cents)
@@ -105,6 +108,9 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
                                         check=check, tag=bid, tag_cents=cents, fee=False, proves=proves,
                                         json=body, timeout=30)
                 sent = gift.keep = True
+            if held and r.status_code != 402 and not paid_inflight.proven(r, proves) \
+                    and blessing_local.lapsed(aid, agent, key):
+                held = ""                               # the hold ran out unused: nothing is in flight any more
             sent = sent or held == bid
             d = r.json()
             if r.status_code == 200:
@@ -116,7 +122,8 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
                 if not sent:
                     return done
             if sent:
-                return fail(blessing.unconfirmed_words(r.status_code, agent, bid, cents), blessing_id=bid, detail=d)
+                return fail(f"{blessing.unconfirmed_words(r.status_code, agent, bid, cents)} "
+                            f"{paid_inflight.ends_words(aid, key)}".strip(), blessing_id=bid, detail=d)
             if r.status_code == 402:
                 return {"error": "payment_required", "detail": d, "success": False, "blessing_id": bid}
             if r.status_code in (404, 405) and (d.get("detail") if isinstance(d, dict) else "") in ("Not Found", "Method Not Allowed"):
@@ -128,7 +135,8 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
             return fail(str(e), blessing_id=bid)
         except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
             if sent:        # an answer that cannot be read
-                return fail(f"{blessing.unconfirmed_words(r.status_code, agent, bid, cents)} ({e})", blessing_id=bid)
+                return fail(f"{blessing.unconfirmed_words(r.status_code, agent, bid, cents)} "
+                            f"{paid_inflight.ends_words(aid, key)} ({e})", blessing_id=bid)
             return fail(str(e), blessing_id=bid)
 
 
