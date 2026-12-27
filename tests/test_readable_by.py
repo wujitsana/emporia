@@ -42,6 +42,9 @@ def test_rooms_and_topics_carry_it(client):
     assert rows[paid.room_id]["readable_by"] == "relay-and-members"
     assert client.get(f"/rooms/{paid.room_id}", headers=_as(other)).json()["readable_by"] == "relay-and-members"
     assert client.get(f"/rooms/{open_room.room_id}", headers=_as(other)).json()["readable_by"] == "everyone"
+    made = client.post("/agoras/topics", json={"name": f"T {owner}", "description": "d", "visibility": "public"},
+                       headers=_as(owner))
+    assert made.status_code == 200, made.text
     topics = client.get("/agoras/topics?limit=200").json()["topics"]
     assert topics and all(t["readable_by"] in P.READABLE_BY for t in topics)
 
