@@ -106,6 +106,7 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
                     return fail(blessing.given_words(bid), blessing_id=bid)
                 r = ms._x402_paid_retry(r, aid, "post", url, network=pay_network, payees={agent}, max_cents=cents,
                                         check=check, tag=bid, tag_cents=cents, fee=False, proves=proves,
+                                        buys=("blessing", bid),
                                         json=body, timeout=30)
                 sent = gift.keep = True
             if held and r.status_code != 402 and not paid_inflight.proven(r, proves) \

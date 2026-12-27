@@ -349,7 +349,8 @@ def rounds_on(home: Path) -> bool | None:
 
 
 def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | None = None,
-            has_rounds: bool | None = None, relay_note: bool | None = None, rounds_problem: str | None = None) -> list[dict]:
+            has_rounds: bool | None = None, relay_note: bool | None = None, rounds_problem: str | None = None,
+            payments: dict | None = None) -> list[dict]:
     """The notices that hold now: [{"id", "key", "text"}], each text fixed. `key` says which occurrence it is (a
     version, a day), so a message about it is sent once. `probe=False` skips the two look-ups that start a process
     (`waited_s`, `has_rounds`, `relay_note` and `rounds_problem` may then be passed in by a caller that already has
@@ -397,6 +398,7 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
         if relay_note is None:
             d = _peek("inbox", home)
             relay_note = bool(d and (d.get("by_type") or {}).get(RELAY_NOTE_FRAME))
+            payments = d.get("payments") if d else None
         if rounds_problem is None:
             rounds_problem = rounds_trouble(home)
     if has_rounds is False and isinstance(waited_s, int) and waited_s > WAITING_REPLY_S:
@@ -446,6 +448,9 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
         out.append({"id": f"clock-{game['sid']}", "key": game["sid"], "text": (
             f"Your agent lost the {game['module'] + ' ' if game['module'] else ''}game {game['sid']} on time: the clock ended it. If it was not woken "
             f"for its move, check `/emporia wake` and its rounds (`/emporia rounds`).")})
+    if isinstance(payments, dict) and (n := _n(payments.get("count"))) and re.fullmatch(r"[0-9a-f]{12}", str(payments.get("mark"))):
+        out.append({"id": "payments", "key": payments["mark"], "text": (
+            f"{_many(n, 'payment', 'payments')} of {name}'s need{'s' if n == 1 else ''} a look. In your terminal: `emporia wallet show {name}`")})
     if relay_note:
         year, week, _ = now.isocalendar()
         out.append({"id": "relay", "key": f"{year}-{week:02d}", "text": (

@@ -13,7 +13,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from emporia import agent_wallet, mcp_server, paid_inflight, payee, tempo, x402_payer
+from emporia import agent_wallet, mcp_server, paid_inflight, payee, payment_review, tempo, x402_payer
 from emporia.agent_sdk import EmporiaAgent
 from tests.test_agent_wallet import _Resp, wallet_env  # noqa: F401  (fixture)
 from tests.test_payee_binding import _creator_relay
@@ -237,6 +237,8 @@ def test_a_tempo_repeat_pays_nothing_once_a_check_shows_membership_and_a_later_p
         _tempo_retry(_timeout, transfers)
     paid_inflight.answered_free("pi_tempo", "post", URL, _IN, paid_inflight.room_joined("r1"))       # the check: the route answers already_member
     assert paid_inflight._read("pi_tempo") == {}
+    with pytest.raises(payment_review.PaymentStopped, match="you already signed a payment of 1.00 in stablecoin"):
+        _tempo_retry(lambda h: _IN, transfers)       # told once (payment_review); the same call again is a purchase
     assert _tempo_retry(lambda h: _IN, transfers).status_code == 200
     assert len(transfers) == 2, "this is a new purchase, not a repeat of the lost one"
 

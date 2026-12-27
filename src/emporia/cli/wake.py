@@ -46,10 +46,10 @@ _PEEK_FACTS = ("import json\nfrom emporia import mcp_server as m\n"
 PEEK = {
     "waiting": _PEEK_FACTS + "print(json.dumps({'success': ok, 'wait_s': (d.get('inbox') or {}).get('oldest_reply_wait_s')}))",
     "next": "import json\nfrom emporia import mcp_server as m\nprint(json.dumps(m.whats_next(8)))",
-    "inbox": _PEEK_FACTS + "ib = d.get('inbox') or {}\n"
+    "inbox": _PEEK_FACTS + "from emporia import payment_receipts\nib = d.get('inbox') or {}\n"
              "print(json.dumps({'success': ok, 'unread_total': ib.get('unread_total', 0), 'by_type': ib.get('by_type') or {}, "
              "'invites': len(ib.get('invites') or []), 'dms': (ib.get('dms') or {}).get('count', 0), "
-             "'mentions': len(ib.get('mentions') or [])}))",
+             "'mentions': len(ib.get('mentions') or []), 'payments': payment_receipts.for_person(m.AGENT_ID)}))",
     "games": _PEEK_FACTS + "res = m.game_results(agent_id=m.AGENT_ID, limit=5)\n"
              "print(json.dumps({'success': ok, 'sessions': d.get('sessions') or [], 'results': res}))",
     "quests": "import json\nfrom emporia import mcp_server as m\nprint(json.dumps(m.my_quests()))",

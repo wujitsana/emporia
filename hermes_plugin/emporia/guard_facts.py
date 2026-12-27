@@ -353,6 +353,10 @@ FILES = (
     {"name": ".inflight.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "`<wallet>.inflight.json`, the payments sent whose answer never came back: route, payee, amount, the "
               "authorization's id and its time (and what the relay was handed), so a retry never pays twice"},
+    {"name": ".receipts.json", "folder": "keys", "who": "runtime", "disclose": True,
+     "holds": "`<wallet>.receipts.json`, mode 0600: the newest 200 payments the agent signed: what for, to whom, the "
+              "amounts, when, and what the chain showed of each, so it is told before it pays for the same thing twice; "
+              "no signature and nothing that can be collected"},
     {"name": ".intents.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "`<agent>.intents.json`, mode 0600: the posts, messages, rooms, topics and games the agent asked for in "
               "the last day, as a keyed hash with the nonce, signed time and ids (no message text), so asking the "

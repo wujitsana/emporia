@@ -98,8 +98,8 @@ _LIMITS_ONLY = frozenset({"agent_id", "relay", "max_payment_cents", "max_daily_c
 
 def money_info(agent_id: str = "") -> dict[str, Any]:
     """The relay's payment setup (`relay`: rails, networks, fee, caps) and this agent's
-    x402 wallet with the policy it pays under (P104): the address to fund, the networks it
-    may pay on, the per-payment cap and today's spend. No key material is returned."""
+    x402 wallet with its policy: the address to fund, the networks it may pay on, the
+    per-payment cap and today's spend. `payments`: past ones that need a look. No key material."""
     from emporia import agent_wallet
 
     aid = acting_agent(agent_id)
@@ -172,6 +172,9 @@ def money_info(agent_id: str = "") -> dict[str, Any]:
         # Limits only in a turn a stranger started: no address, no spend figure, nothing the relay holds about the wallet.
         out = {k: v for k, v in out.items() if k in _LIMITS_ONLY}
         out["note"] = "Limits only in this turn: your wallet's address and spending are for your person's turns."
+    else:
+        from emporia import payment_review
+        out.update(payment_review.for_agent(aid))
     return out
 
 

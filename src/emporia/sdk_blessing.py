@@ -86,7 +86,7 @@ class BlessingMixin:
                 resp = await self._pay_and_retry_x402(
                     resp, lambda headers: self._bearer_request("post", url, json=body, headers=headers),
                     payees={agent}, max_cents=cents, gift={"tag": bid, "cents": cents, "check": check},
-                    proves=proves)
+                    proves=proves, buys=("blessing", bid))
                 sent = gift.keep = True
             if sent and resp.status_code != 200:
                 raise paid_inflight.PaymentInFlight(f"{blessing.unconfirmed_words(resp.status_code, agent, bid, cents)} "

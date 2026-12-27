@@ -274,16 +274,33 @@ def entry_terms(kind: str, ident: str, relay_url: str, shown: Any, creator_key: 
                        f"if your person knows it was, they can remove the entry \"{key}\" under \"terms\" in "
                        f"{_PINS_FILE_NAME} in this agent's key folder, and the next try checks the new creator"
                        if kind == "topic" else ""))
-            return {"payees": sorted(payees), "fee_cents": fee}     # a changed fee is the creator's to set
+            # a changed fee is the creator's to set; `days`: how long one payment lasts, signed too (None: no end)
+            kept = {"payees": sorted(payees), "fee_cents": fee, "days": shown.get("access_duration_days")}
+            # `seen_cents`: the price as this agent last knew it, until it was told of the change (`price_told`)
+            was = held.get("seen_cents", held.get("fee_cents")) if isinstance(held, dict) else None
+            return {**kept, "seen_cents": was} if isinstance(was, int) and was != fee else kept
         _keep_pin("terms", key, decide)
         return payees, fee
-    held = _pins("terms").get(key)
-    if isinstance(held, dict) and isinstance(held.get("payees"), list) and held["payees"]:
+    held = pinned_terms(kind, ident, relay_url)
+    if isinstance(held.get("payees"), list) and held["payees"]:
         try:
             return {str(p) for p in held["payees"]}, int(held.get("fee_cents") or 0)
         except (TypeError, ValueError):
             pass
     raise PayeeError(_unshown(kind, ident))
+
+
+def pinned_terms(kind: str, ident: str, relay_url: str) -> dict[str, Any]:
+    """The terms of a room or topic this client checked last on this relay (`entry_terms`), {} when it has none."""
+    held = _pins("terms").get(f"{_relay_host(relay_url)}|{kind}:{ident}")
+    return held if isinstance(held, dict) else {}
+
+
+def price_told(kind: str, ident: str, relay_url: str) -> None:
+    """The agent was told of the changed price and called again: it is the price it knows."""
+    def decide(held: Any) -> dict[str, Any] | None:
+        return {k: v for k, v in held.items() if k != "seen_cents"} if isinstance(held, dict) else None
+    _keep_pin("terms", f"{_relay_host(relay_url)}|{kind}:{ident}", decide)
 
 
 def within_signed_fee(amount_atomic: int, max_cents: int | None) -> str:

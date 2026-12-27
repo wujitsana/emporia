@@ -72,7 +72,7 @@ def test_the_record_names_the_memo_the_account_and_the_chain_position_it_was_sig
     found = _begin(signed)
     assert len(found["ref"]) == 32, "the random 16-byte hex memo the payer put in the transaction"
     assert found["svm"] == {"network": DEVNET, "memo": found["ref"], "slot": SLOT, "last_valid": LAST_VALID,
-                            "account": x402_svm.associated_token_account(PAY_TO, USDC)}
+                            "account": x402_svm.associated_token_account(PAY_TO, USDC), "value": "250000"}
     assert found["valid_before"] == 0
 
 

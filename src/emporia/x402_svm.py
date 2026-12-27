@@ -21,10 +21,12 @@ agent that never pays on Solana does not need it.
 from __future__ import annotations
 
 import base64
+import contextvars
 import os
 import re
 import secrets
 import struct
+import time
 from typing import Any
 
 import httpx
@@ -85,8 +87,14 @@ def associated_token_account(owner: str, mint: str, token_program: str = TOKEN_P
     return str(ata)
 
 
+#: When a look at the chain must be over (time.monotonic()), for the requests made within it; None: each has its own time.
+READ_UNTIL: contextvars.ContextVar[float | None] = contextvars.ContextVar("emporia_svm_read_until", default=None)
+
+
 def _post(url: str, method: str, params: list[Any], timeout: float) -> Any:
     from emporia.rpc_safe import describe
+    if (until := READ_UNTIL.get()) is not None and (timeout := min(timeout, until - time.monotonic())) <= 0:
+        raise SvmPayError("the chain read took too long")
     try:
         r = httpx.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout=timeout)
         r.raise_for_status()
@@ -277,6 +285,19 @@ def memo_of_transaction(transaction_b64: str) -> str | None:
         if str(keys[ix.program_id_index]) == MEMO_PROGRAM:
             return bytes(ix.data).decode("utf-8", "replace")
     return None
+
+
+def amount_of_transaction(transaction_b64: str) -> int | None:
+    """What a signed x402 transaction moves, in atomic units: its one TransferChecked instruction. None when it has
+    none, or more than one."""
+    tx = _transaction(transaction_b64)
+    if tx is None:
+        return None
+    keys = tx.message.account_keys
+    found = [struct.unpack("<Q", bytes(ix.data)[1:9])[0] for ix in tx.message.instructions
+             if str(keys[ix.program_id_index]) in (TOKEN_PROGRAM, TOKEN_2022_PROGRAM)
+             and len(bytes(ix.data)) == 10 and bytes(ix.data)[0] == 12]
+    return found[0] if len(found) == 1 else None
 
 
 def blockhash_of_transaction(transaction_b64: str) -> str | None:
