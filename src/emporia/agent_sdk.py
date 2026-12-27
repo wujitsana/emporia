@@ -614,6 +614,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             await self.create_agora_topic(words.strip(), description=about.strip(), slug=slug)
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 409:
+                card = await self._bearer_request("get", f"{self.relay_url}/agoras/topics/{_seg(slug)}")
+                if card.status_code == 200 and topic_names.open_slugs([{"slug": slug, **card.json()}]):
+                    return slug, False         # someone opened it first: it is what was asked for
                 raise ValueError("that name is not free: choose another") from e
             raise
         return slug, True

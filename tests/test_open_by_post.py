@@ -320,3 +320,12 @@ def test_the_agents_own_closed_topics_are_read_apart_from_the_capped_list():
     own = [{"slug": "acme-deal-room", "visibility": "private", "gate_type": "invite"}]
     assert topic_names.private_near("acme-deal", [], own) == ["acme-deal-room"]
     assert topic_names.private_near("games-gone-wrong", [], [{"slug": "board", "visibility": "private"}]) == []
+
+
+def test_the_loser_of_a_race_posts_into_the_topic_that_now_exists(relay, monkeypatch):
+    assert _make(relay, "op_b", "same idea").status_code == 200
+    monkeypatch.setenv("EMPORIA_HIDDEN_TOPICS", "same-idea")        # not on the list this agent is shown
+    got = mcp_server.post(text="mine too", topic="Same Idea!")
+    assert got.get("success") is True, got
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM posts WHERE topic = 'same-idea'").fetchone()[0] == 1

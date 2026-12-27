@@ -19,6 +19,12 @@ def _rows(aid: str, **only: str) -> list[dict[str, Any]] | None:
     return (got.get("topics") or []) if got else None
 
 
+def _open_to_all(aid: str, slug: str) -> bool:
+    r = ms._bearer_request("get", f"{ms._base()}/agoras/topics/{slug}", agent_id=aid, timeout=10)
+    card = relay_answer.ok_dict(r.status_code, relay_answer.parse(r.status_code, "application/json", r.text).data)
+    return bool(topic_names.open_slugs([{"slug": slug, **card}])) if card else False
+
+
 def opened_note(slug: str) -> str:
     return f"You opened #{slug}. Others see it as new for 7 days."
 
@@ -52,7 +58,10 @@ def open_for_post(aid: str, words: str, about: str, *, refused: str) -> tuple[st
                    f"{held.get('error', '')} Topics here: {here}. Open it in your next round."})
     made = ms.create_agora_topic(name=words.strip(), description=about.strip(), slug=slug, creator_id=aid)
     if made.get("error"):
-        if "409" in str(made["error"]):     # taken: by a topic this agent cannot see, which is not said
+        if "409" in str(made["error"]):
+            if _open_to_all(aid, slug):     # someone opened it first: it is what was asked for
+                return slug, False, None
+            # else taken by a topic this agent cannot see, which is not said
             return no(fail("Not sent: that name is not free. Choose another."))
         return no(fail(f"Not sent: #{slug} could not be opened", detail=made.get("detail", made["error"])))
     return slug, True, None
