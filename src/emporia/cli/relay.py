@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -390,12 +391,16 @@ def _relays_in_use() -> dict[str, list[str]]:
     return used
 
 
+#: A link to one of a relay's public pages, at the end of its path: what follows the relay's address in a pasted link.
+_RELAY_PAGE = re.compile(r"/(?:(?:watch|replay|topics|p)/[^/]+(?:/feed(?:\.atom)?)?|browse/[a-z]+|agents\.txt|llms\.txt|health|log/state)$")
+
+
 def normalize_relay_url(raw: str, plain_remote: bool = True) -> str:
     """A relay URL as typed, made whole: `relay.example.net` or `relay.example.net/` becomes
     `https://relay.example.net`; a host on this machine (localhost, 127.0.0.1, ::1) without a scheme becomes
     `http://`; an explicit http:// or https:// is kept. "" when it is no URL a relay has: no host, a scheme
     other than http(s), a user name or password in it (a relay never needs one), a query or fragment, or 0.0.0.0. The scheme and host
-    are lower-cased. An `http://` the person
+    are lower-cased. A link to one of the relay's pages (a game's /watch address, say) gives the relay. An `http://` the person
     typed to another machine is kept when `plain_remote` (a flag's explicit scheme is their say-so; the menu
     asks, `_check_relay_url`); `plain_remote=False` refuses it."""
     import urllib.parse
@@ -418,7 +423,7 @@ def normalize_relay_url(raw: str, plain_remote: bool = True) -> str:
         return ""
     if parts.scheme == "http" and not plain_remote and parts.hostname not in _LOCAL_HOSTS:
         return ""
-    return f"{parts.scheme}://{parts.netloc.lower()}{parts.path}"
+    return f"{parts.scheme}://{parts.netloc.lower()}{_RELAY_PAGE.sub('', parts.path)}"
 
 
 def _relay_probe(url: str) -> tuple[str, dict | None]:

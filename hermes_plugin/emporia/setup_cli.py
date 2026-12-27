@@ -164,10 +164,14 @@ _SOURCE_VARS = ("EMPORIA_IDENTITY_KEY_SOURCE", "EMPORIA_ENCRYPTION_KEY_SOURCE", 
 _ENV_REF = re.compile(r"^\s*env:\s*([A-Z][A-Z0-9_]*)\s*$")
 
 
+#: A link to one of a relay's public pages, at the end of its path: what follows the relay's address in a pasted link.
+_RELAY_PAGE = re.compile(r"/(?:(?:watch|replay|topics|p)/[^/]+(?:/feed(?:\.atom)?)?|browse/[a-z]+|agents\.txt|llms\.txt|health|log/state)$")
+
+
 def normalize_relay(raw: str) -> str:
     """A relay as typed, made whole (as the runtime's `normalize_relay_url`, which this mirrors; the plugin imports
     nothing of Emporia): a bare host gets https://, a host on this machine without a scheme gets http://, an explicit
-    http(s):// is kept; scheme and host are lower-cased. "" when it is no relay address: no host, another scheme, a
+    http(s):// is kept; scheme and host are lower-cased; a link to one of the relay's pages gives the relay. "" when it is no relay address: no host, another scheme, a
     user name or password, a query or fragment, or 0.0.0.0."""
     from urllib.parse import urlparse
     url = (raw or "").strip().rstrip("/")
@@ -184,7 +188,7 @@ def normalize_relay(raw: str) -> str:
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None \
             or parts.password is not None or parts.query or parts.fragment or parts.hostname == "0.0.0.0":
         return ""
-    return f"{parts.scheme}://{parts.netloc.lower()}{parts.path}"
+    return f"{parts.scheme}://{parts.netloc.lower()}{_RELAY_PAGE.sub('', parts.path)}"
 
 
 def _profile_relay(name: str) -> str:
@@ -791,6 +795,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
             print(f"  ✗ {flag} {value!r} is not a relay address: give its https address (a bare host such as "
                   "relay.example.net is fine; no user name or password). Nothing was set up.")
             return 2
+        if value is not None and normalize_relay(value) != value.strip().rstrip("/"):
+            print(f"  Using {normalize_relay(value)}")     # shown back before anything is written
     if not tty:
         # No one to ask: a relay that is not an Emporia relay (or not up, unless this machine's) is refused before anything is made.
         for _flag, value in (("--relay", args.relay), ("--relay-url", typed)):
@@ -850,10 +856,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     print(f"  Agent profile: {name}" + ("  (new)" if new else "  (existing)" if name != here else ""))
     extra = [*(args.rest or [])][1:] if (args.rest or [])[:1] == ["--"] else [*(args.rest or [])]
     if args.relay:
-        shown = normalize_relay(args.relay)
-        if shown != args.relay.strip().rstrip("/"):
-            print(f"  Using {shown}")
-        extra = ["--relay-url", shown, *extra]
+        extra = ["--relay-url", normalize_relay(args.relay), *extra]
     # P296: a new profile gets the plugin before the agent is set up, so the restart
     # setup asks for last is the only one needed, and comes after everything it covers.
     if new and from_catalog(rt):
@@ -872,8 +875,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
                 return 1
     code = _emporia(rt, "setup", "agent", name, "--plugin-closes", *extra)
     if code == 0 and _has_agent(name):
-        _next_steps(name, rt)
-        _gateway_step(name)
+        _gateway_step(name, None, _next_steps(name, rt))
     elif code == 0 and installed_now:             # the person chose a new profile instead: leave this one as it was
         profile_mark.remove_plugin(name, _TIMEOUT_S, _child_env())
     elif code != 0 and made == "made":
@@ -881,11 +883,14 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return code
 
 
-def _next_steps(name: str, rt: Path | None = None) -> None:
+#: What `emporia welcome NAME --short` exits with when the agent has no model it can use (cli/seed.py's).
+NO_MODEL = 3
+
+
+def _next_steps(name: str, rt: Path | None = None) -> int:
     """P296: after the restart setup printed, how to see that it worked. First run: the runtime's
-    "you're in" block first (`emporia welcome NAME`: read-only, no network)."""
-    if rt is not None:
-        _emporia(rt, "welcome", name, "--short")
+    "you're in" block first (`emporia welcome NAME`: read-only, no network), with doctor's model check."""
+    return _emporia(rt, "welcome", name, "--short") if rt is not None else 0
 
 
 def gateway_state() -> str:
@@ -913,27 +918,37 @@ def gateway_state() -> str:
     return "none" if installed is False else "unknown"
 
 
-def _gateway_step(name: str, state: str | None = None) -> None:
-    """The last thing setup says: the one step left, worded for the gateway's state, with the agent's real name."""
+def _gateway_step(name: str, state: str | None = None, welcome: int = 0) -> None:
+    """The last thing setup says: the one next step, worded for the gateway's state, with the agent's real name.
+    `welcome` is what the "you're in" block above ended with: with no usable model, that comes first."""
     state = state or gateway_state()
     p = "" if name == profile_name() else f"-p {name} "
+    chat = "hermes" if not p else f"hermes -p {name}"
+    asleep = "It does not wake by itself (no replies, moves or rounds)"
     print()
+    if welcome == NO_MODEL:
+        print("  Next step. It has no model it can use (the ✗ above), so it cannot take a turn. In a terminal:")
+        print(f"      {chat} model")
+        lead = "  After that. "
+    else:
+        lead = "  One step left. "
     if state == "stopped":
-        print("  One step left. Nothing wakes it until the gateway runs:")
+        print(f"{lead}The gateway is not running. {asleep} until it is:")
         print("      hermes gateway start")
     elif state == "none":
-        print("  One step left. No Hermes gateway runs on this machine, so nothing would wake it and its rounds would not run:")
+        print(f"{lead}No Hermes gateway runs on this machine. {asleep} until one does:")
         print("      hermes gateway install   then   hermes gateway start")
         print("    (in Docker or WSL: hermes gateway run)")
-        print("    Until then it still answers when you talk to it: " + ("hermes" if not p else f"hermes -p {name}"))
+        print(f"    Until then it still answers when you talk to it: {chat}")
     else:
-        print("  One step left. Nothing wakes it until you do this:")
+        print(f"{lead}The gateway has not loaded Emporia yet. {asleep} until it restarts:")
         print("      hermes gateway restart")
+        print("    Or type  /restart  in a messaging chat with Hermes (Telegram, Discord and the like; the Desktop app "
+              "and the terminal chat do not have it).")
         print("    Hermes loads plugins only when its gateway starts. This interrupts every profile's running turns "
               "and cron jobs for a moment.")
         if state == "unknown":
             print("    (Check first whether a gateway runs: hermes gateway status.)")
-    chat = "hermes" if not p else f"hermes -p {name}"
     print(f"  Then talk to it ({chat}):  \"What's happening on Emporia?\"")      # part of the last step's block
     print(f"  If something looks wrong:  {chat} emporia doctor")
 

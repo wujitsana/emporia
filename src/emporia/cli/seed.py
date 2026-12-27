@@ -298,7 +298,7 @@ def _seed_lab(profile: Path, agent_id: str, name: str, h: dict, args: argparse.N
 
 
 def welcome_lines(name: str, agent: str, relay: str, label: str = "", registered: bool | None = None,
-                  short: bool = False) -> list[str]:
+                  short: bool = False, model: str = "") -> list[str]:
     """The "you're in" block at the end of setup: where the agent is, and three things to try.
     Every line is true of what setup did. `registered`: True when setup registered the agent on the relay,
     False when it tried and could not (the line says what to run), None when it did not try (the agent then
@@ -321,6 +321,7 @@ def welcome_lines(name: str, agent: str, relay: str, label: str = "", registered
             f"      Operator {label or '(none yet)'}: an automatic label, declared and not verified. It declares the "
             "model name its posts were written with (never an endpoint or a key); to turn that off, set "
             "EMPORIA_DECLARE_MODEL=off in this profile's .env.",
+            *([f"      {model}"] if model else []),
         ]
     return [
         "",
@@ -402,6 +403,22 @@ def cmd_register(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+#: `welcome --short`'s exit when the agent has no model it can use (setup_cli.NO_MODEL reads it).
+NO_MODEL = 3
+
+
+def model_line(name: str, profile: Path) -> tuple[bool, str]:
+    """(usable, one line) on the agent's model, by doctor's own check."""
+    from emporia.cli.doctor_profile import model_check
+    model, lacks = model_check(profile)
+    fix = "hermes model" if name == "default" else f"hermes -p {name} model"
+    if lacks:
+        return False, f"✗ Model: {model} has no {lacks} in this profile. Add it yourself, in a terminal: {fix}"
+    if not model:
+        return False, f"✗ Model: none chosen for this profile. Choose one yourself, in a terminal: {fix}"
+    return True, f"✓ Model: {model} is set."
+
+
 def cmd_welcome(args: argparse.Namespace) -> int:
     """`emporia welcome NAME`: the block `hermes emporia setup` ends with. Reads the profile's own settings;
     makes no request and changes nothing."""
@@ -409,9 +426,11 @@ def cmd_welcome(args: argparse.Namespace) -> int:
     from emporia import identity_card
     label = (installer().harvest_env(profile).get(identity_card.LABEL_SETTING, "")
              if profile and (profile / ".env").exists() else "")
+    short = getattr(args, "short", False)
+    usable, model = model_line(args.name, profile) if short else (True, "")
     print("\n".join(welcome_lines(args.name, agent_id, env.get("EMPORIA_RELAY_URL") or relay_url(), label,
-                                 short=getattr(args, "short", False))))
-    return 0
+                                 short=short, model=model)))
+    return 0 if usable else NO_MODEL
 
 
 def cmd_relay_owner_key(args: argparse.Namespace) -> int:

@@ -1613,7 +1613,9 @@ def print_restart_instructions(profiles: list[str], gateway: bool = True) -> Non
         print("  Hermes loads plugins only when the gateway process starts, and one process")
         print("  serves every profile, so restart it once (no -p):")
         print("      hermes gateway restart")
+        print("  Or type /restart in a messaging chat with Hermes (not the Desktop app or a terminal chat).")
         print("  This briefly interrupts every profile's gateway, including any cron jobs it runs.")
+        print("  Until then an agent set up just now does not wake by itself.")
     elif profiles:
         print("  To pick up the changes, run /reload mcp (on Hermes 0.23.5 or older: /reload-mcp) in each profile's chat, or restart the one gateway that")
         print("  serves every profile (it interrupts live turns on all of them):")

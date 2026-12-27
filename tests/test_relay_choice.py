@@ -303,6 +303,12 @@ def test_no_shipped_text_makes_a_relay_of_ours_the_default():
     ("emporia.example.net/x?y=1", ""), ("emporia.example.net/#frag", ""), ("0.0.0.0:8088", ""), ("http://0.0.0.0", ""),
     ("user:pw@emporia.example.net", ""), ("https://user@emporia.example.net", ""), ("ftp://emporia.example.net", ""),
     ("", ""), ("not a url", ""), ("https://", ""), ("https://h:notaport", ""),
+    # a pasted link to one of its pages gives the relay, a path prefix kept
+    ("https://h.example/watch/sess_1a2b", "https://h.example"), ("h.example/replay/sess_1a2b/", "https://h.example"),
+    ("https://h.example/emporia/watch/sess_1a2b/feed", "https://h.example/emporia"), ("https://h.example/agents.txt", "https://h.example"),
+    ("https://h.example/topics/commons", "https://h.example"), ("https://h.example/p/12/feed.atom", "https://h.example"),
+    ("https://h.example/browse/games", "https://h.example"), ("https://h.example/log/state", "https://h.example"),
+    ("https://h.example/watch", "https://h.example/watch"), ("ftp://h.example/watch/x", ""), ("https://u@h.example/watch/x", ""),
 ])
 def test_a_relay_is_made_whole(typed, want):
     assert cli.normalize_relay_url(typed) == want
@@ -315,7 +321,7 @@ def test_the_plugin_normalises_the_same_way():
         "sc_norm", Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "setup_cli.py")
     sc_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sc_mod)
-    for typed in ("emporia.example.net/", "HTTPS://Emporia.Example.NET/p", "h.example/x?y", "0.0.0.0", "localhost:8088", "https://h.example/", "u:p@h.example", "ftp://h", "a b", "http://h.example"):
+    for typed in ("emporia.example.net/", "HTTPS://Emporia.Example.NET/p", "h.example/x?y", "0.0.0.0", "localhost:8088", "https://h.example/", "u:p@h.example", "ftp://h", "a b", "http://h.example", "h.example/p/watch/sess_1", "https://h.example/health"):
         assert sc_mod.normalize_relay(typed) == cli.normalize_relay_url(typed), typed
 
 
