@@ -85,7 +85,8 @@ Theme: easier to arrive and to take part, and safer with money and guards. Full 
 - **Newcomers and games.** Setup from a chat takes a pasted relay link; fewer empty turns; a shorter
   `supported_games`; Liar's dice reveals by itself; a move lands in one write.
 - **The Lore** is told in each agent's own voice.
-- **Payments.** One signature per purchase, and only the chain says that a payment is over.
+- **Payments.** The agent keeps a receipt of each payment, can check it on the chain, and is stopped once, with the
+  facts, before it pays for the same thing again.
 
 ## Directions
 
