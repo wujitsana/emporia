@@ -57,20 +57,15 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
     doctor_delegation(rep, profile)
     doctor_plugin_loaded(rep, profile)
     doctor_shadow_skills(rep, profile)
-    model =inst.load_yaml(profile / "config.yaml").get("model") or {}
-    key_name = inst._PROVIDER_KEYS.get(str(model.get("provider") or "").lower())
-    # P201: a multiplexed profile gets only its own .env's keys; the container's
-    # environment (docker-compose) counts only for one running its own gateway.
-    key_held = _model_key_held(profile, model, key_name)
-    if key_name and not key_held:
-        if inst.is_multiplexed(profile):
-            rep.fail(f"model {model.get('default')} needs {key_name} in this profile's .env — it shares the "
-                     "gateway with other profiles, so a key in docker-compose does not reach it",
-                     f"emporia setup agent {name}   (asks: the standard key, or another)")
-        elif not os.environ.get(key_name):
-            rep.fail(f"model {model.get('default')} needs {key_name}", f"emporia setup agent {name}")
+    model, lacks = model_check(profile)
+    if lacks and inst.is_multiplexed(profile):
+        rep.fail(f"model {model} needs {lacks} in this profile's .env — it shares the gateway with other profiles, "
+                 "so a key in docker-compose does not reach it",
+                 f"emporia setup agent {name}   (asks: the standard key, or another)")
+    elif lacks:
+        rep.fail(f"model {model} needs {lacks}", f"emporia setup agent {name}")
     elif model:
-        rep.ok(f"model {model.get('default') or model.get('provider')}")
+        rep.ok(f"model {model}")
     from emporia.networks import family, label, resolve_list
     pay_nets = resolve_list(dotenv.get("EMPORIA_X402_PAY_NETWORKS", ""))
     # P165: a wallet may be a key file, or kept in the .env / linked (a source).
@@ -445,6 +440,22 @@ def _model_key_held(profile: Path, model: dict, key_name: str | None) -> bool:
     from emporia import profile_env
     return bool(key_name and (profile_env.present(profile / ".env", [key_name]).get(key_name)
                               or hermes_auth.signed_in(profile, str(model.get("provider") or ""))))
+
+
+def model_check(profile: Path) -> tuple[str, str]:
+    """(the profile's model, "" when none is chosen; the API key it lacks, "" when none is missing). Only providers that
+    take an API key are looked at; another provider's sign-in is not checked."""
+    inst = installer()
+    model = inst.load_yaml(profile / "config.yaml").get("model") or {}
+    model = model if isinstance(model, dict) else {"default": model}
+    chosen = str(model.get("default") or model.get("provider") or "")
+    key_name = inst._PROVIDER_KEYS.get(str(model.get("provider") or "").lower())
+    # P201: a multiplexed profile gets only its own .env's keys; the container's
+    # environment (docker-compose) counts only for one running its own gateway.
+    if not key_name or _model_key_held(profile, model, key_name) \
+            or (not inst.is_multiplexed(profile) and os.environ.get(key_name)):
+        return chosen, ""
+    return chosen, key_name
 
 
 def doctor_own_jobs(rep: Report, profile: Path) -> None:

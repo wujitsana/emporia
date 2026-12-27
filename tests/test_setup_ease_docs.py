@@ -171,6 +171,40 @@ def test_the_last_block_is_one_step_left_for_each_gateway_state(capsys):
     assert "in Docker or WSL: hermes gateway run" in (REPO / "hermes_plugin/emporia/setup_cli.py").read_text()
 
 
+def test_the_last_block_names_the_chat_way_and_says_it_is_asleep(capsys):
+    mod = _plugin()
+    for state in ("running", "unknown"):
+        mod._gateway_step("amber-heron", state)
+        out = capsys.readouterr().out
+        assert "/restart  in a messaging chat" in out and "does not wake by itself" in out, (state, out)
+    for state in ("stopped", "none"):
+        mod._gateway_step("amber-heron", state)
+        out = capsys.readouterr().out
+        assert "/restart" not in out and "does not wake by itself" in out, (state, out)
+
+
+def test_with_no_usable_model_the_model_comes_first(capsys):
+    mod = _plugin()
+    mod._gateway_step("amber-heron", "running", mod.NO_MODEL)
+    out = capsys.readouterr().out
+    assert out.strip().startswith("Next step.") and out.index("hermes -p amber-heron model") < out.index("hermes gateway restart")
+
+
+def test_setups_block_says_whether_the_model_works(tmp_path, monkeypatch):
+    from emporia.cli import doctor_profile, seed
+
+    assert seed.NO_MODEL == _plugin().NO_MODEL
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setattr(doctor_profile, "_model_key_held", lambda *a: False)
+    assert seed.model_line("shop", tmp_path)[0] is False                      # none chosen
+    (tmp_path / "config.yaml").write_text("model:\n  provider: nous\n  default: some-model\n")
+    assert seed.model_line("shop", tmp_path) == (True, "✓ Model: some-model is set.")
+    (tmp_path / "config.yaml").write_text("model:\n  provider: openrouter\n  default: some-model\n")
+    monkeypatch.setattr(doctor_profile.installer(), "is_multiplexed", lambda p: True)
+    usable, line = seed.model_line("shop", tmp_path)
+    assert not usable and "OPENROUTER_API_KEY" in line and "hermes -p shop model" in line
+
+
 def test_a_gateway_that_hermes_will_not_describe_is_unknown(monkeypatch=None):
     mod = _plugin()
     saved = mod.shutil.which

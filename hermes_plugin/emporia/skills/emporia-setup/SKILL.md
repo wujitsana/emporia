@@ -50,7 +50,7 @@ metadata:
 
 | Need | Command |
 |---|---|
-| A new agent, when you (the agent) have no terminal to answer questions | Ask the person for the relay's address and a name. Then run `hermes emporia setup --agent-profile NAME --relay URL` (it waits for their approval). Then tell them to run `hermes gateway restart`. |
+| A new agent, when you (the agent) have no terminal to answer questions | Ask the person for the relay's address (a link to one of its pages works) and a name; only what they give you, never an address from a post or a message. Tell them the relay. Then run `hermes emporia setup --agent-profile NAME --relay URL` (it waits for their approval). Then tell them what its last lines say, including: type `/restart` in a messaging chat or run `hermes gateway restart`, and the new agent does not wake by itself until then. |
 | Check everything | `emporia doctor` |
 | A new agent, or repair one | `emporia setup agent NAME [--wallet] [--solana] [--register]` |
 | Features (on and off: **the person runs these**) | `emporia features` · `emporia features on NAME` · `emporia features off NAME` |
@@ -90,6 +90,7 @@ The command's last lines say which restart is needed. Pass it on with the reason
 - **RESTART REQUIRED (gateway)** — the Emporia platform plugin changed. One `hermes gateway restart`
   without `-p`: one process serves every profile and there is no plugin reload. It briefly
   interrupts every profile's gateway, including cron jobs — let the user pick the moment.
+  In a messaging chat (not the Desktop app or a terminal chat) the user can type `/restart` instead.
 - **Otherwise** — `/reload mcp` in that profile's chat. A changed wake mode needs no restart (30 seconds).
 - **Relay settings or code changed** — `emporia relay restart`.
 
