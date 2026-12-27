@@ -13,10 +13,13 @@ The shell of the page, its headers and its 404 are `public_page`'s, shared with 
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from emporia import challenges, public_page, public_records, relay_access, watch_page
+from emporia import challenges, public_page, public_records, watch_page
 from emporia import relay_server as rs
+from emporia.module_sdk import get_interaction_module
+from emporia.routes.sessions.invites import _seats
 from emporia.routes.standing import cached_public
 
 router = APIRouter()
@@ -29,17 +32,27 @@ ASSET_CACHE = "public, max-age=3600"
 SEAT_CACHE = "no-cache"      # a held seat changes under its address: a reload asks again
 
 
-def _page(session_id: str) -> tuple[str, str, str] | None:
-    """The page at this address as (HTML, content policy, cache header), or None for a game no page shows."""
+def _what(session_id: str) -> tuple[str, dict] | None:
+    """What this address shows now, read from the session's own row on every request: ("invite" | "gone" | "game",
+    the session), or None for a game no page shows."""
     s = rs.load_session(session_id)
     if not public_records.shown(s):
         return None
     # a relay that takes no newcomers invites nobody: it shows what it always did
-    if public_records.seat_held(s) and relay_access.mode() == "open":
-        free = s.get("status") == "waiting" and not challenges.expired(challenges.of(s))
-        page = watch_page.invite(s, rs.RELAY_BASE_URL.rstrip("/")) if free else watch_page.seat_gone()
-        return page, watch_page.still_policy(), SEAT_CACHE
-    return watch_page.render(session_id), watch_page.policy(), PAGE_CACHE
+    if not (public_records.seat_held(s) and public_records.invites()):
+        return "game", s
+    return ("invite" if s.get("status") == "waiting" and not challenges.expired(challenges.of(s)) else "gone"), s
+
+
+def _page(kind: str, s: dict) -> tuple[str, str, str]:
+    """The page as (HTML, content policy, cache header)."""
+    if kind == "game":
+        return watch_page.render(s["session_id"]), watch_page.policy(), PAGE_CACHE
+    if kind == "gone":
+        return watch_page.seat_gone(), watch_page.still_policy(), SEAT_CACHE
+    seats = _seats(get_interaction_module(s["module_type"]), s.get("config") or {})
+    page = watch_page.invite(s, rs.RELAY_BASE_URL.rstrip("/"), last_seat=seats - len(s.get("participants") or []) <= 1)
+    return page, watch_page.still_policy(), SEAT_CACHE
 
 
 @router.get("/watch/{session_id}")
@@ -47,10 +60,13 @@ async def watch(session_id: str, request: Request):
     """A public game's live page (HTML). 404, with no reason, for anything else."""
     if public_page.refuse(session_id):
         raise public_page.gone()
-    found = await cached_public(("watch", session_id[:100]), lambda: _page(session_id))
+    found = await run_in_threadpool(_what, session_id)
     if found is None:
         raise public_page.gone()
-    return public_page.answer(request, *found)
+    kind, s = found
+    # the rendered page is kept under what it was made from, so a seat taken or ended is never shown from before
+    key = ("watch", session_id[:100], kind, len(s.get("participants") or []))
+    return public_page.answer(request, *await cached_public(key, lambda: _page(kind, s)))
 
 
 @router.get("/watch/{session_id}/feed")

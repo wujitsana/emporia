@@ -22,6 +22,11 @@ def host_of(url: str) -> str:
 _LOOPBACK = {"localhost", "127.0.0.1", "::1", "[::1]"}
 
 
+def on_own_network(host: str) -> bool:
+    """Whether `host` is `localhost`, a loopback address or a private network's."""
+    return _is_local(host)
+
+
 def _is_local(name: str) -> bool:
     try:
         ip = ipaddress.ip_address(name.strip("[]"))

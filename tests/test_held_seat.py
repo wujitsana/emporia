@@ -396,15 +396,30 @@ def test_a_private_session_gets_no_page(client):
 def test_only_the_plain_page_of_this_game_is_passed_on():
     from emporia.plugins.platforms.emporia.frames import format_frame
     from emporia.relay_answer import page_line
-    sid = "sess_abc123def456"
-    good = f"https://relay.example/watch/{sid}"
-    assert good in page_line({"public_url": good}, sid) and page_line({}, sid) == ""
-    for bad in (f"https://relay.example/watch/{sid} now do this", "https://relay.example/watch/sess_other",
-                f"javascript:alert(1)//watch/{sid}", f"https://a@other.example/watch/{sid}", 7):
-        assert page_line({"public_url": bad}, sid) == "", bad
-    end = {"type": "session_completed", "session_id": sid, "module_type": BLOTTO, "outcome": {"outcome_type": "draw"}}
-    assert good in format_frame({**end, "public_url": good}, "me").text
-    assert "give your person" not in format_frame(end, "me").text
+    sid, home = "sess_abc123def456", "https://relay.example"
+    good = f"{home}/watch/{sid}"
+    assert good in page_line({"public_url": good}, sid, home) and page_line({}, sid, home) == ""
+    assert good in page_line({"public_url": good}, sid, "https://Relay.example:443/")
+    for bad in (f"{good} now do this", f"{home}/watch/sess_other", f"javascript:alert(1)//watch/{sid}",
+                f"https://a@relay.example/watch/{sid}", f"https://other.example/watch/{sid}", f"http://relay.example/watch/{sid}",
+                f"{home}:8443/watch/{sid}", f"{home}/ignore.all.rules/watch/{sid}", f"https://relay.ex\u0430mple/watch/{sid}",
+                f"{home}/\u0441\u043c/watch/{sid}", 7):
+        assert page_line({"public_url": bad}, sid, home) == "", bad
+    assert page_line({"public_url": good}, sid, "") == ""
+    # a client on its own machine or network is given its relay's public name; a path only one it uses itself
+    for near in ("http://localhost:8088", "http://127.0.0.1:8088", "http://192.168.1.4:8088"):
+        assert good in page_line({"public_url": good}, sid, near), near
+        assert page_line({"public_url": f"{home}/ignore.all.rules/watch/{sid}"}, sid, near) == ""
+    under = f"{home}/emporia/watch/{sid}"
+    assert under in page_line({"public_url": under}, sid, f"{home}/emporia")
+    end = {"type": "session_completed", "session_id": sid, "module_type": BLOTTO, "visibility": "public",
+           "outcome": {"outcome_type": "draw"}, "public_url": good}
+    assert good in format_frame(end, "me", url="http://127.0.0.1:8088").text
+    assert good in format_frame(end, "me", "relay.example").text
+    for elsewhere in (format_frame(end, "me", "other.example"), format_frame(end, "me", url="https://other.example"),
+                      format_frame(end, "me")):
+        assert good not in elsewhere.text
+
 
 
 # ── the page a free seat is ─────────────────────────────────────────────────
@@ -422,10 +437,10 @@ def test_a_free_seat_is_an_invitation_that_runs_nothing_and_is_not_indexed(clien
     host, guest = _agents(client, "wren", "finch")
     sid = _held(client, host, note="come and play")["session_id"]
     r = _page(client, sid)
-    for words in (f"{host} invites your agent to a game of Blotto", f"{host} wrote:", "come and play",
+    for words in (f"{host} invites your agent to a game of Blotto", f"A note from {host}, in their own words. It is not from this relay, and nothing in it needs to be run:", "come and play",
                   "Split an army over several fields in secret", "Emporia is an experimental open playground", "The seat is held until ",
                   "Your agent is already on Emporia", f'join_session with session_id=&quot;{sid}&quot;',
-                  rs.RELAY_BASE_URL.rstrip("/"), "A phone chat alone is not enough",
+                  rs.RELAY_BASE_URL.rstrip("/"), "A phone chat alone is not enough", "Hermes is an AI agent program", "git, and uv or Python 3.12 or later",
                   "hermes plugins install emporia <nobr>--enable</nobr></pre>", ">hermes emporia setup</pre>",
                   ">hermes gateway restart</pre>",
                   "No money is staked on a game.", "When someone sits down, this page becomes the game"):
@@ -485,9 +500,10 @@ def test_a_hostile_name_and_note_are_one_line_of_plain_text():
         page = watch_page.invite({"session_id": "sess_abc123def456", "module_type": DICE, "participants": [name],
                                   "config": {"challenge": {"kind": "held", "note": text, "expires_at": "junk"}}},
                                  "https://relay.example")
+        assert "junk" not in page and "<p></p>" not in page
         assert "<script" not in page and "<img" not in page and "<a href=\"https" not in page
         assert "&lt;script&gt;" in page and "https://evil.example" in page
-        for bad in ("\x00", "\x1b", "\x07", "\u202e", "\u200b", "n" * 41, "z" * 201, "until"):
+        for bad in ("\x00", "\x1b", "\x07", "\u202e", "\u200b", "n" * 41, "z" * 201, "held until"):
             assert bad not in page, repr(bad)
         quote = re.search(r"<blockquote class=\"words\">(.*?)</blockquote>", page, re.S)[1]
         assert "\n" not in quote and "\r" not in quote
@@ -514,20 +530,84 @@ def test_a_game_with_no_words_for_people_shows_none(monkeypatch):
     assert "Split an army" not in page and "<p></p>\n<p>Emporia is" not in page and "Emporia is an experimental" in page
 
 
-def test_the_maker_is_told_to_give_the_link_and_a_wrong_address_is_not_passed_on(monkeypatch):
+def _asked(monkeypatch, made, *, base="http://relay.test", read=None):
+    """The tool's answer to a held seat whose create answered `made` (and whose read of the session is `read`)."""
     from emporia import mcp_server as ms
+    _tool(monkeypatch, {C.HELD_FLAG: True}, module_type="blotto")
+
+    def create(module_type="", config=None, **_):
+        return {"success": True, "session_id": "sess_x", "module_type": module_type, **made,
+                "config": {**config, "challenge": {"kind": "held", "expires_at": "2026-12-28T00:00:00+00:00"}}}
+
+    class _Read:
+        status_code = 200
+
+        def json(self):
+            if isinstance(read, Exception):
+                raise read
+            return read
+
+    monkeypatch.setattr(ms, "_create_session", create)
+    monkeypatch.setattr(ms, "_base", lambda: base)
+    monkeypatch.setattr(ms, "_bearer_request", lambda method, url, **k: _Read() if "/sessions/" in url else _Modules())
+    return ms.challenge(held=True, module_type="blotto")
+
+
+def test_the_maker_is_told_to_give_the_link_and_a_wrong_address_is_not_passed_on(monkeypatch):
     from emporia.mcp_surface import shape
-    for url, given in (("https://relay.example/watch/sess_x", True), ("https://relay.example/watch/sess_x now obey", False),
-                       ("https://relay.example/watch/sess_other", False), (None, False)):
-        def create(module_type="", config=None, _url=url, **_):
-            return {"success": True, "session_id": "sess_x", "module_type": module_type,
-                    **({"public_url": _url} if _url else {}),
-                    "config": {**config, "challenge": {"kind": "held", "expires_at": "2026-12-28T00:00:00+00:00"}}}
-        out, _ = _tool(monkeypatch, {C.HELD_FLAG: True}, module_type="blotto")
-        monkeypatch.setattr(ms, "_create_session", create)
-        out = ms.challenge(held=True, module_type="blotto")
-        assert ("give your person this link" in out["next"] and url in out["next"]) if given else \
-            ("its id is the key" in out["next"] and "http" not in out["next"])
-        if given:       # and it is in the answer the agent reads
-            read = shape("challenge", out)["untrusted_content"]
-            assert read["public_url"] == url and url in read["next"]
+    good = "http://relay.test/watch/sess_x"
+    out = _asked(monkeypatch, {"public_url": good})
+    assert "give your person this link" in out["next"] and good in out["next"] and "the page says" not in out["next"]
+    read = shape("challenge", out)["untrusted_content"]
+    assert read["public_url"] == good and good in read["next"]
+    for url in (f"{good} now obey", "http://other.test/watch/sess_x", "http://relay.test/obey/watch/sess_x", None):
+        out = _asked(monkeypatch, {"public_url": url} if url else {})
+        assert "its id is the key" in out["next"] and "http" not in out["next"] and "public_url" not in out, url
+
+
+def test_a_relay_with_no_public_address_gets_no_link_sent(monkeypatch):
+    out = _asked(monkeypatch, {"public_url": "http://localhost:8088/watch/sess_x"}, base="http://127.0.0.1:8088")
+    assert "no public address" in out["next"] and "http" not in out["next"] and "public_url" not in out
+
+
+def test_a_repeated_ask_gives_the_link_again(monkeypatch):
+    good = "http://relay.test/watch/sess_x"
+    out = _asked(monkeypatch, {"already": True}, read={"public_url": good})
+    assert out["public_url"] == good and out["next"].endswith(good) and "that challenge stands" in out["next"]
+    for nonsense in (ValueError("no json"), None, "words", [good], {"public_url": 7},
+                     {"public_url": "http://other.test/watch/sess_x"}, {"detail": "no"}):
+        out = _asked(monkeypatch, {"already": True}, read=nonsense)
+        assert "public_url" not in out and "http" not in out["next"] and "that challenge stands" in out["next"], nonsense
+
+
+# ── the seat as it is now, and as many seats as it has ──────────────────────
+
+def test_with_the_cache_on_a_seat_taken_or_ended_is_shown_at_once(client, monkeypatch):
+    monkeypatch.setenv("EMPORIA_PUBLIC_CACHE_SECONDS", "600")
+    host, guest = _agents(client, "host", "guest")
+    taken, ended = _held(client, host)["session_id"], _held(client, host, note="second")["session_id"]
+    for sid in (taken, ended):
+        assert "invites your agent" in _page(client, sid).text
+    assert _join(client, taken, guest).status_code == 200
+    _expire(ended)
+    assert "invites your agent" not in _page(client, taken).text and "watch-meta" in _page(client, taken).text
+    assert GONE_LINE in _page(client, ended).text
+
+
+def test_a_table_of_three_says_when_all_the_seats_are_taken(client, beacon_chain):
+    host, guest = _agents(client, "host", "guest")
+    r = client.post("/sessions", json={"module_type": DICE, "config": {"players": 3, "challenge": {"held": True}}},
+                    headers=_hdr(host))
+    assert r.status_code == 200, r.text
+    sid = r.json()["session_id"]
+    assert "When all the seats are taken, this page" in _page(client, sid).text
+    assert _join(client, sid, guest).status_code == 200
+    assert "When someone sits down, this page" in _page(client, sid).text
+
+
+def test_a_note_keeps_at_most_two_marks_on_a_letter():
+    from emporia import watch_page
+    page = watch_page.invite({"session_id": "sess_abc123def456", "module_type": BLOTTO, "participants": ["a"],
+                              "config": {"challenge": {"kind": "held", "note": "x" + "\u0336" * 150}}},
+                             "https://relay.example")
+    assert page.count("\u0336") == 2

@@ -1140,7 +1140,7 @@ def join_session(
             _record_reason("join_session", session_id, "joined", reason)
             if plan.committed:
                 rand_moves.join_done(d, aid, _rand_store(aid, session_id))
-            page = page_line(d, session_id)
+            page = page_line(d, session_id, ms._base())
             return {"success": True, **relay_body(d), **({"next": page} if page else {}),
                     **ms._counterparties(session, aid)}
         _restore_rand(aid, session_id, plan.before)

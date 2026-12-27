@@ -168,6 +168,13 @@ def listed(s: dict[str, Any], caller: str | None = None) -> bool:
     return not session_hidden(s, None) and not seat_held(s)
 
 
+def invites() -> bool:
+    """Whether this relay's pages invite anyone to anything (a held seat's page, the next step under a replay): only one
+    that takes newcomers."""
+    from emporia import relay_access
+    return relay_access.mode() == "open"
+
+
 def seat_held(s: dict[str, Any]) -> bool:
     """Whether this is a held seat nobody has taken: still waiting, or ended before its seats were filled."""
     from emporia import challenges

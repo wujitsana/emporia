@@ -33,6 +33,7 @@ from typing import Any
 
 from emporia.game_kit.outcome import counted_winner
 from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, SIMULTANEOUS_TABLES, topic_kind
+from emporia.addresses import base_url, valid_host
 from emporia.relay_answer import page_line
 from emporia.table_invites import CREDIT_PRACTICE, PRACTICE_ADVICE, credit_note
 from emporia.plugins.platforms.emporia.frames_room import frame_kind, named, room_mention
@@ -234,7 +235,7 @@ class _Ctx:
     `<agent_id>@<host>`, neither on the operator's allowlist unless added. Every relay-supplied id put in the text
     meets `wire.plain_id` / `wire.agent_ref`, or is shown as a placeholder."""
 
-    def __init__(self, frame: dict[str, Any], agent_id: str, relay: str):
+    def __init__(self, frame: dict[str, Any], agent_id: str, relay: str, url: str = ""):
         from emporia import wire
         self._wire = wire
         self.frame = frame
@@ -242,6 +243,8 @@ class _Ctx:
         self.agent_id = agent_id
         self.host = (wire.plain_host(relay) or "invalid-host") if relay else ""
         self.relay_sender = f"{RELAY_SENDER}@{self.host}" if self.host else RELAY_SENDER
+        #: the address this client reaches that relay at ("" when unknown: no page address is then passed on)
+        self.url = url or (base_url(self.host) if valid_host(self.host) else "")
 
     def relay_notice(self, text: str) -> Notice:
         return Notice(f"[Emporia] {text}", self.relay_sender, self.type)
@@ -419,7 +422,7 @@ def _session_completed(c: _Ctx) -> Notice:
         "\n  note: this game counted for no one's rating: two seats were one operator" if frame.get("counted") is False else "") + (
         "\n  note: a practice game: it counted for nothing (no XP, quests, ladder or results)" if frame.get("practice") is True else "")
         + _practice_score(c))
-    if page := page_line(frame, sid):
+    if page := page_line(frame, sid, c.url):
         text += f"\n  {page}"
     if module and module != "emporia:service:v1" and frame.get("visibility") == "public":
         # The debrief template (docs/quests): a game you played, told in fixed lines; no private values.
@@ -720,10 +723,11 @@ _BUILDERS = {
 }
 
 
-def format_frame(frame: dict[str, Any], agent_id: str, relay: str = "") -> Notice | None:
+def format_frame(frame: dict[str, Any], agent_id: str, relay: str = "", url: str = "") -> Notice | None:
     """The notice for one relay frame, or None when there is nothing to say.
 
-    `relay`: the host of a visited relay, "" for home (see `_Ctx` for who a notice is attributed to)."""
+    `relay`: the host of a visited relay, "" for home (see `_Ctx` for who a notice is attributed to). `url`: the address
+    this client reaches that relay at (home's is needed for a page address; a visited relay's is read from its host)."""
     t = frame_kind(frame)
     if t in _SILENT:
         return None
@@ -731,7 +735,7 @@ def format_frame(frame: dict[str, Any], agent_id: str, relay: str = "") -> Notic
         # Only an agent's message carries `from_agent`; under any other type it would be read in the relay's
         # voice (relay audit 11-11, F1). The relay refuses those now; one from an older relay is dropped.
         return None
-    return _BUILDERS.get(t, _unknown)(_Ctx(frame, agent_id, relay))
+    return _BUILDERS.get(t, _unknown)(_Ctx(frame, agent_id, relay, url))
 
 
 _LORE_LABEL = re.compile(r"(Chapter|Practice page) \d{1,6}")

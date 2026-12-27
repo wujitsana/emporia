@@ -64,7 +64,7 @@ logger = logging.getLogger("emporia.bridge")
 
 
 def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: Any = None, note: str = "",
-                also: str = "", waker: Any = False) -> str | None:
+                also: str = "", waker: Any = False, url: str = "") -> str | None:
     """The stdout line for one relay frame, or None when there is nothing to say.
     `relay`: the host of a visited relay; "" for home. `limits`: a `limits.LimitsLine`; the agent's own
     `limits:` line is then the last line of the notice. `note`: one line of the bridge's own (constant text built
@@ -72,7 +72,7 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
     `also waiting:` line (`emporia.also_waiting`, numbers and fixed words only), placed before the tools and `limits:` lines.
     `waker`: who provably woke the agent (`emporia.wake_proof.Waker`); None when a DM or room message's sender could not be
     proven (the notice then says so in one fixed line); False when no proof was asked for (a bridge without a prover)."""
-    notice = format_frame(frame, agent_id, relay)
+    notice = format_frame(frame, agent_id, relay, url)
     if notice is None:
         return None
     topic = frame_topic(frame)
@@ -340,7 +340,8 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         waker: Any = False       # no prover: no proof asked for. A visited relay's frame is never proven (keys are home's).
         if prover is not None:
             waker = None if relay else await asyncio.to_thread(prover, frame)      # may read the relay (paced)
-        line = await asyncio.to_thread(notice_line, frame, agent_id, relay, limits, done_for, also, waker)   # may read the relay once a minute
+        line = await asyncio.to_thread(notice_line, frame, agent_id, relay, limits, done_for, also, waker,
+                                       "" if relay else home)   # may read the relay once a minute
         if line is None:
             return False
         out.write(line + "\n")
@@ -403,7 +404,7 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         if not wake.admits(wake_mode, notice.frame_type, notice.sender, listed):
             return
         waker = False if prover is None else None if relay else await asyncio.to_thread(prover, frame)
-        line = json.loads(notice_line(frame, agent_id, relay, waker=waker))
+        line = json.loads(notice_line(frame, agent_id, relay, waker=waker, url="" if relay else relay_url.rstrip("/")))
         line.update(text=waited_line(key, count, frame, relay), id=f"waited:{key}:{uuid.uuid4().hex}")
         out.write(json.dumps(line) + "\n")
         out.flush()

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from emporia import challenges, public_page, public_records, relay_access, replay_page
+from emporia import challenges, public_page, public_records, replay_page
 from emporia import relay_server as rs
 from emporia.result_card import GAME_ID
 from emporia.routes import games_export
@@ -41,7 +41,7 @@ def page_of(session_id: str, board: dict | None = None) -> str | None:
     line = games_export.public_line(session_id)
     if line is None:
         return None
-    came = relay_access.mode() == "open" and challenges.held(line.get("config"))
+    came = public_records.invites() and challenges.held(line.get("config"))
     return replay_page.render(line, relay_host=rs._own_host(), board=board, next_step=NEXT_STEP if came else "")
 
 

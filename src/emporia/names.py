@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
+from typing import Any
 
 DISPLAY_NAME_MAX = 64
 # The bidirectional controls (U+061C, U+200E, U+200F, U+202A-202E, U+2066-2069), by code point: the
@@ -81,6 +82,28 @@ def lookalike_problem(agent_id: str, existing: Iterable[str], reserved: Iterable
 _BLANK = {chr(c) for c in (0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0x034F, 0x17B4, 0x17B5, 0x180B, 0x180C,
                            0x180D, 0x180E, *range(0xFE00, 0xFE10), 0x2063, 0x2062, 0x2061, 0x2064)}
 _MAX_MARKS = 2
+
+
+def clean_text(value: Any, cap: int) -> str:
+    """A stranger's text as shown: a string only, NFKC-normalised, no control or format characters (no bidi tricks,
+    no zero-width), whitespace collapsed, cut at `cap` with an ellipsis."""
+    if not isinstance(value, str):
+        return ""
+    text = unicodedata.normalize("NFKC", value)
+    text = "".join(" " if c.isspace() else c for c in text if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn")
+                   or c.isspace())
+    text = re.sub(r" +", " ", text).strip()
+    return text if len(text) <= cap else text[: cap - 1].rstrip() + "\u2026"
+
+
+def cap_marks(text: str) -> str:
+    """`text` with every run of combining marks cut to what a name may hold (`line_problem`)."""
+    out, run = [], 0
+    for c in text:
+        run = run + 1 if unicodedata.category(c) in ("Mn", "Me", "Mc") else 0
+        if run <= _MAX_MARKS:
+            out.append(c)
+    return "".join(out)
 
 
 def _visible(text: str) -> str:

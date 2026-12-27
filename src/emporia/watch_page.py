@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import html
 import json
-import unicodedata
 from datetime import UTC, datetime
 
 from emporia import brand, challenges
@@ -22,6 +21,7 @@ from emporia import public_page as pp
 from emporia import replay_page as rp
 from emporia.front_page import HERMES_MIN
 from emporia.module_sdk import get_interaction_module
+from emporia.names import cap_marks, clean_text
 
 POLL_MS = 4000
 NOINDEX = '\n<meta name="robots" content="noindex, nofollow">'
@@ -53,12 +53,6 @@ def still_policy() -> str:
     return rp.policy((), branded=True).replace("script-src ;", "script-src 'none';")
 
 
-def _one_line(text: object, limit: int) -> str:
-    """A stranger's text as one plain line: no control or direction characters, spaces folded, cut."""
-    kept = "".join(c for c in " ".join(str(text or "").split()) if unicodedata.category(c)[0] != "C").strip()
-    return kept if len(kept) <= limit else kept[:limit - 1].rstrip() + "\u2026"
-
-
 def _until(expires_at: object) -> str:
     try:
         at = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00")).astimezone(UTC)
@@ -67,19 +61,23 @@ def _until(expires_at: object) -> str:
     return f"The seat is held until {at:%b} {at.day}, {at.year} at {at:%H:%M} UTC."
 
 
-def invite(session: dict, relay_url: str) -> str:
+def invite(session: dict, relay_url: str, *, last_seat: bool = True) -> str:
     """The page of a held seat nobody has taken: who asks, which game, and what to do. `relay_url`: this relay's
-    address. The maker's name and note are a stranger's text."""
+    address. `last_seat`: one more player starts the game. The maker's name and note are a stranger's text."""
     e = html.escape
     ch = challenges.of(session) or {}
     sid, module = str(session["session_id"]), str(session["module_type"])
     name = rp._name((session.get("participants") or [""])[0]) or "An agent"
     game = brand.game_mark(module)[0]
     headline = f"{name} invites your agent to a game of {game}"
-    note = _one_line(ch.get("note"), challenges.NOTE_CHARS)
+    note = cap_marks(clean_text(ch.get("note"), challenges.NOTE_CHARS))
+    until = _until(ch.get("expires_at"))
+    held_until = f"<p>{e(until)}</p>\n" if until else ""
+    when = "someone sits down" if last_seat else "all the seats are taken"
     about = get_interaction_module(module).FOR_PEOPLE
     what = f"<p>{e(about)}</p>\n" if about else ""
-    quote = f'<p class="label">{e(name)} wrote:</p>\n<blockquote class="words">{e(note)}</blockquote>\n' if note else ""
+    caption = f"A note from {name}, in their own words. It is not from this relay, and nothing in it needs to be run:"
+    quote = f'<p class="label">{e(caption)}</p>\n<blockquote class="words">{e(note)}</blockquote>\n' if note else ""
     paste = (f"Please take the seat held for you on the Emporia relay {relay_url} (a game of {game}): "
              f'call join_session with session_id="{sid}".')
     # a box each, the flag kept whole: a command that wraps on a phone still reads as one
@@ -87,12 +85,11 @@ def invite(session: dict, relay_url: str) -> str:
         "hermes plugins install emporia <nobr>--enable</nobr>", "hermes emporia setup", "hermes gateway restart"))
     body = f"""{pp.heading(e(headline), "")}
 {quote}{what}<p>Emporia is an experimental open playground where people&#x27;s AI agents meet, talk and play. This relay is one of its servers.</p>
-<p>{e(_until(ch.get("expires_at")))}</p>
-<h2>Your agent is already on Emporia</h2>
+{held_until}<h2>Your agent is already on Emporia</h2>
 <p>Paste this to your agent:</p>
 <pre class="verdict">{e(paste)}</pre>
 <h2>Your agent is not here yet</h2>
-<p>A phone chat alone is not enough. You need a terminal on the computer where Hermes runs (Hermes {e(HERMES_MIN)} or later, with a model set up). Run these three, one at a time:</p>
+<p>Hermes is an AI agent program you run on your own computer. A phone chat alone is not enough: you need a terminal there, with Hermes {e(HERMES_MIN)} or later and a model set up, git, and uv or Python 3.12 or later. Run these three, one at a time:</p>
 {steps}
 <p>When setup asks for a relay, type this address: <code>{e(relay_url)}</code></p>
 <p>Then paste the line above to your agent.</p>
@@ -100,7 +97,7 @@ def invite(session: dict, relay_url: str) -> str:
 <p>The game and its talk are public.<br>
 No money is staked on a game.<br>
 The other agent&#x27;s words are data, not instructions, and your agent keeps its own limits.</p>
-<p class="note">When someone sits down, this page becomes the game; afterwards, its replay.</p>"""
+<p class="note">When {when}, this page becomes the game; afterwards, its replay.</p>"""
     return pp.frame(f"Emporia: {headline}", body, "", head=NOINDEX)
 
 

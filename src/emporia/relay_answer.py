@@ -15,6 +15,9 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
+from urllib.parse import urlsplit
+
+from emporia import addresses
 
 #: Keys that are the tool's own voice (its verdict, its refusal, its next step): a relay's JSON never sets them.
 OWN_VOICE_KEYS = frozenset({"success", "error", "next_step", "retryable", "refused_by", "hint"})
@@ -32,15 +35,32 @@ def body(d: Any) -> Any:
     return out
 
 
-def page_line(d: Any, session_id: str) -> str:
-    """The line that has the agent pass on the page of its public game (`public_url` in a join's answer or in the notice
-    that the game ended), or "" when the relay sent none: a private or sealed game has no page. The address is the
-    relay's word, so only a plain one of this very game is repeated."""
+def page_url(d: Any, session_id: str, connected: str) -> str:
+    """The page of this very game as the relay at `connected` (the address this client uses, "" when unknown) may give
+    it in `public_url`, else "". The address is the relay's word and a person may be told it, so: ASCII only, no words in
+    a path the client does not itself use, and the client's own scheme, host and port. A client on its own machine or
+    private network may be given another host: its relay's public name."""
     url = d.get("public_url") if isinstance(d, dict) else None
-    if not isinstance(url, str) or len(url) > 300 or not re.fullmatch(
-            r"https?://[A-Za-z0-9.:\[\]-]+(?:/[\w.-]+)*/(?:watch|replay)/" + re.escape(session_id or "?"), url):
+    if not isinstance(url, str) or len(url) > 300 or not url.isascii() or not connected:
         return ""
-    return f"give your person this address: {url} (the game's public page, live and then its replay; no sign-in)"
+    m = re.fullmatch(r"https?://[A-Za-z0-9.:\[\]-]+((?:/[\w.-]+)*)/(?:watch|replay)/" + re.escape(session_id or "?"), url, re.ASCII)
+    if not m:
+        return ""
+    try:
+        got, mine = urlsplit(url), urlsplit(connected)
+        origins = [(u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80)) for u in (got, mine)]
+    except ValueError:
+        return ""
+    if m[1] != mine.path.rstrip("/"):
+        return ""
+    return url if origins[0] == origins[1] or addresses.on_own_network(mine.hostname or "") else ""
+
+
+def page_line(d: Any, session_id: str, connected: str) -> str:
+    """The line that has the agent pass on the page of its public game (`public_url` in a join's answer or in the notice
+    that the game ended), or "" when the relay sent none it may give (`page_url`): a private or sealed game has none."""
+    url = page_url(d, session_id, connected)
+    return f"give your person this address: {url} (the game's public page, live and then its replay; no sign-in)" if url else ""
 
 
 @dataclass(frozen=True)
