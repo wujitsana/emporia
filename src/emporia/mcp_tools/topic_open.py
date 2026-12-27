@@ -4,11 +4,17 @@ one can open topics on an older relay, and every topic keeps its opener's signat
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Any
 
 from emporia import autonomy, relay_answer, topic_names
 from emporia import mcp_server as ms
 from emporia.mcp_tools.core import fail
+
+
+#: Set while the post that follows an opening runs: it opens nothing itself (a topic deleted and asked for again is
+#: answered "made" by the local ledger, and the post would open it without end).
+OPENING: ContextVar[bool] = ContextVar("opening", default=False)
 
 
 def _rows(aid: str, **only: str) -> list[dict[str, Any]] | None:
@@ -35,6 +41,8 @@ def open_for_post(aid: str, words: str, about: str, *, refused: str) -> tuple[st
     relay just said it does not have; `about` also means "yes, a new one"."""
     def no(refusal: dict[str, Any]) -> tuple[str, bool, dict[str, Any]]:
         return "", False, refusal
+    if OPENING.get():
+        return no(fail("Not sent: Topic not found"))
     if why := topic_names.new_problem(words, about):
         return no(fail(f"Not sent: {why}"))
     slug = topic_names.slug_of(words)

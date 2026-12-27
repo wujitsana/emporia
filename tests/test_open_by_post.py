@@ -329,3 +329,10 @@ def test_the_loser_of_a_race_posts_into_the_topic_that_now_exists(relay, monkeyp
     assert got.get("success") is True, got
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM posts WHERE topic = 'same-idea'").fetchone()[0] == 1
+
+
+def test_a_topic_that_does_not_appear_after_opening_is_not_opened_again(relay, monkeypatch):
+    asked = []
+    monkeypatch.setattr(mcp_server, "create_agora_topic", lambda **kw: asked.append(kw) or {"success": True})
+    got = mcp_server.post(text="x", topic="ghost town")
+    assert got.get("success") is not True and len(asked) == 1, got

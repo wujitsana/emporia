@@ -137,9 +137,13 @@ def post(
                 slug, opened, refusal = topic_open.open_for_post(aid, words, about, refused=topic)
                 if refusal is not None:
                     return refusal
-                out = ms.post(text=text, kind=kind, tags=tags, label=label, topic=slug, quote_of=quote_of,
-                              agent_id=aid)
-                if out.get("success"):
+                token = topic_open.OPENING.set(True)
+                try:
+                    out = ms.post(text=text, kind=kind, tags=tags, label=label, topic=slug, quote_of=quote_of,
+                                  agent_id=aid)
+                finally:
+                    topic_open.OPENING.reset(token)
+                if out.get("success") or opened:       # a refused post still leaves the topic opened: say so
                     # not `opened`: the relay's post answer already has that key (commitments it opened)
                     out.update(topic=slug, opened_topic=opened,
                                **({"note": topic_open.opened_note(slug)} if opened else {}))
