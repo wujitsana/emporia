@@ -12,13 +12,16 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from emporia import attempt_store, relay_state, session_audit
+from fastapi import HTTPException
+
+from emporia import attempt_store, rand_game, relay_state, session_audit
 from emporia import relay_server as rs
 from emporia.game_kit import leavers
 from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.routes.session_notify import turn_notice
 
 PREFIX = "owed_log:"
+LOG_WAIT = "The relay could not write this table's log just now: try again shortly."
 
 
 def note_owed(conn: Any, session_id: str, line: dict[str, Any], *, post_say: bool) -> None:
@@ -45,6 +48,12 @@ def paid_up(session_id: str) -> None:
         conn.execute("DELETE FROM relay_secrets WHERE name >= ? AND name < ?", _span(session_id))
 
 
+def owes_line(session_id: str) -> bool:
+    """Whether a stored move of this table is not in the public log yet: no clock ends the table meanwhile."""
+    return any(not session_audit.receipt_hash(session_id, o["line"]["signature"], o["line"]["step_number"])
+               for _, o in owed_rows(session_id))
+
+
 async def finish_owed(session_id: str) -> None:
     """The caller holds the table's lock. An append that fails raises and the row stays. Safe to repeat: a line
     already in the log is not written again."""
@@ -54,13 +63,39 @@ async def finish_owed(session_id: str) -> None:
     async with rs.inbox_batch():
         for _, owed in rows:
             line = owed["line"]
-            block = (session_audit.receipt_hash(session_id, line["signature"], line["step_number"])
-                     or session_audit.log_public_receipt(session_id, **line))
             try:
+                block = (session_audit.receipt_hash(session_id, line["signature"], line["step_number"])
+                         or session_audit.log_public_receipt(session_id, **line))
+            except OSError as e:
+                raise HTTPException(503, LOG_WAIT) from e
+            try:
+                _give_time_back(session_id, line["step_number"] + 1)
                 await _catch_up(session_id, line, owed["post_say"], block)
             except Exception:  # noqa: BLE001 - the line is in the log; a notice never holds the table up
                 relay_state.logger.exception("owed_notices_failed", extra={"session_id": session_id})
     paid_up(session_id)
+
+
+def _give_time_back(session_id: str, step: int) -> None:
+    """The seat that was waited for could not act while the move was owed: its clock starts again now. A table held to
+    due rounds gets the wait mark a restart leaves (`hold_for_restart`); the move clock's start is put at now, as a hold
+    on an unread beacon round puts it."""
+    s = rs.load_session(session_id)
+    if not s or s["status"] != "active" or s["step_number"] != step:
+        return
+    module = get_interaction_module(s["module_type"])
+    now = rand_game.now()
+    hold_for_restart(module, s, now.timestamp())
+    if module.HAS_CLOCK_PHASE:
+        return
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        fresh = stored_now(conn, session_id, step)
+        key = fresh and next((k for k in ("turn_started_at", "phase_started_at") if fresh["data"].get(k)), None)
+        if not key:
+            return
+        state = {**fresh, "data": {**fresh["data"], key: now.isoformat()}}
+        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND step_number = ? AND status = 'active'",
+                     (json.dumps(attempt_store.carried(conn, session_id, state)), session_id, step))
 
 
 async def _catch_up(session_id: str, line: dict[str, Any], post_say: bool, block: str) -> None:
@@ -122,3 +157,4 @@ from emporia.routes.sessions.chat import _store_chat
 from emporia.routes.sessions.clocks import _watch_table
 from emporia.routes.sessions.finish import _finish_session
 from emporia.routes.sessions.reminders import _remind_later, _waiting_at
+from emporia.routes.sessions.sweeps import hold_for_restart, stored_now

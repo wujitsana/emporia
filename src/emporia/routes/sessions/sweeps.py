@@ -134,6 +134,8 @@ async def _end_on_time(module, s: dict) -> str:
     round lands (`clocks._end_when_read`, started with its clock timer); for every game the sweep is the lazy twin,
     and the only look for a game with no clock timer."""
     try:
+        if owes_line(s["session_id"]):      # the waiting seat's moves are refused meanwhile: no clock ends the table
+            return GOES_ON
         state = SessionState.from_dict(s["state"])
         state = await _with_beacon(module, s["session_id"], state)   # a result on time needs the round
         now_ts = rand_game.now().timestamp()
@@ -201,15 +203,16 @@ def _spared_for_restart(module, session_id: str, state: SessionState, outcome: A
     return restart_grace.in_grace(session_id, state.data.get("move_time_limit_s"))
 
 
-def hold_for_restart(module, s: dict) -> bool:
+def hold_for_restart(module, s: dict, started: float | None = None) -> bool:
     """A table held to due rounds that was running when the relay started: the relay's own downtime is a hold on it
     (B-HOLD-1). If its due round fell while the relay was down (or falls inside the grace after start), the wait mark
     (`rand_game.note_wait`, the mark a hold on an unread round leaves) is put at the start, so the due round counts from the
     first round after it (`due_rounds.counted_from`) and the seat is not timed out for a move it could not deliver. The
     relay's word: it only moves a due round later, and an end that rests on it reads "unverified" in every reader
     (`due_rounds.held_end`). The start is the release of the downtime (a relay keeps no record of when it went down; the
-    start is the latest honest value, and a later release only moves the deadline further, never earlier). True when it wrote a mark."""
-    started = restart_grace.STARTED_AT
+    start is the latest honest value, and a later release only moves the deadline further, never earlier). True when it wrote a mark.
+    `started`: the release of another wait of the relay's own (a log it could not write, `owed`)."""
+    started = restart_grace.STARTED_AT if started is None else started
     if started is None:
         return False
     state = SessionState.from_dict(s["state"])
@@ -413,6 +416,8 @@ async def sweep_idle_sessions(limit: int = 200) -> dict[str, int]:
     before = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
     capped = (datetime.now(UTC) - timedelta(seconds=rand_game.BEACON_GIVE_UP_S)).isoformat()
     for s in _every_idle(before, limit):
+        if owes_line(s["session_id"]):
+            continue
         if _due_pending(s) and str(s.get("updated_at") or "") > capped:
             continue          # a marked table still inside its due round (a time bank can reach past the idle limit): the deadline sweep ends it
         if s["status"] == "waiting" and (ch := C.of(s)) and ch.get("expires_at") and not C.expired(ch):
@@ -449,5 +454,6 @@ async def _end_unoffered_games(limit: int) -> int:
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.routes.sessions.clocks import _CLOCK_WATCH, _ROUND_WATCH, _announce_clock_phase, _watch_clock, _watch_round, _watch_table
 from emporia.routes.sessions.constants import SERVICE_MODULE
+from emporia.routes.sessions.owed import owes_line
 from emporia.routes.sessions.finish import _abandon, _finish_session, _store_clock_end
 from emporia.routes.sessions.rand_commits import _with_beacon, sweep_unconfirmed

@@ -383,7 +383,10 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         raise HTTPException(409, "This session has already ended.")
 
     # Public audit receipt
-    block_hash = log_public_receipt(session_id, **line)
+    try:
+        block_hash = log_public_receipt(session_id, **line)
+    except OSError as e:       # the move is stored and its line is owed (`owed`): finished before the next act
+        raise HTTPException(503, LOG_WAIT) from e
     # Rooms v2: the line sent with a move is a post replying to the game, tied to the move's number
     said = (_store_chat(s, req.agent_id, req.say.strip(), kind=None if rs.session_sealed(s) else "note",
                         tags=None if rs.session_sealed(s) else (req.say_tags or None),
@@ -545,7 +548,7 @@ def action_receipt(session_id: str, step_number: int, agent_id: str, action_type
 from emporia.routes.sessions.chat import _announce_chat, _check_chat, _require_sealed, _store_chat
 from emporia.routes.sessions.clocks import _CLOCK_TOLD, _watch_table
 from emporia.routes.sessions.finish import _finish_session
-from emporia.routes.sessions.owed import finish_owed, note_owed, paid_up
+from emporia.routes.sessions.owed import LOG_WAIT, finish_owed, note_owed, paid_up
 from emporia.routes.sessions.rand_commits import _with_beacon, end_unconfirmed
 from emporia.routes.sessions.sweeps import ENDED, _end_on_time, _is_move_clock_end
 from emporia.routes.sessions.reminders import (

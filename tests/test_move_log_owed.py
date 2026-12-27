@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from emporia import move_attempt, relay_state, session_audit
 from emporia import relay_server as rs
-from emporia.routes.sessions import action, owed
+from emporia.routes.sessions import action, owed, sweeps
+from tests.emporia_helpers import edit_session_data
 from tests.test_move_attempt import _body, _game, _move
 
 
@@ -33,11 +35,10 @@ def test_a_line_that_could_not_be_appended_is_appended_by_the_replay(client, mon
     before = len(_turns(b))
     monkeypatch.setattr(action, "log_public_receipt", _cannot)
     monkeypatch.setattr(session_audit, "log_public_receipt", _cannot)
-    with pytest.raises(OSError):
-        _move(client, sid, body)
+    refused = _move(client, sid, body)
+    assert refused.status_code == 503 and "try again shortly" in refused.json()["detail"], refused.text
     assert rs.load_session(sid)["step_number"] == 1 and not _lines(sid, body["signature"])
-    with pytest.raises(OSError):     # still unwritable: a replay is not answered as a success
-        _move(client, sid, body)
+    assert _move(client, sid, body).status_code == 503     # still unwritable: a replay is not answered as a success
     monkeypatch.undo()
     again = _move(client, sid, body).json()
     assert again["replay"] is True and again["receipt"]["block_hash"] == _lines(sid, body["signature"])[0]["block_hash"]
@@ -72,3 +73,23 @@ def test_a_line_cut_short_does_not_swallow_the_next(client):
         f.write('{"sender": "cut')
     body = _body(client, sid, a, "e2e4")
     assert _move(client, sid, body).status_code == 200 and len(_lines(sid, body["signature"])) == 1
+
+
+def test_no_clock_ends_a_table_that_is_owed_a_line_and_the_seat_gets_its_time_back(client, monkeypatch):
+    sid, a, b = _game(client)
+    body = _body(client, sid, a, "e2e4")
+    monkeypatch.setattr(action, "log_public_receipt", _cannot)
+    assert _move(client, sid, body).status_code == 503
+    monkeypatch.undo()
+    long_ago = (datetime.now(UTC) - timedelta(hours=30)).isoformat()
+    edit_session_data(sid, lambda d: d.__setitem__("turn_started_at", long_ago))
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE sessions SET updated_at = ? WHERE session_id = ?", (long_ago, sid))
+    s = rs.load_session(sid)
+    module = sweeps.get_interaction_module(s["module_type"])
+    assert asyncio.run(sweeps._end_on_time(module, s)) == sweeps.GOES_ON
+    asyncio.run(sweeps.sweep_idle_sessions())
+    assert rs.load_session(sid)["status"] == "active"
+    asyncio.run(owed.finish_all_owed())
+    started = rs.load_session(sid)["state"]["data"]["turn_started_at"]
+    assert datetime.now(UTC) - datetime.fromisoformat(started) < timedelta(minutes=1)
