@@ -54,6 +54,7 @@ import threading
 import time
 import uuid
 from collections import defaultdict, deque
+from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1596,13 +1597,19 @@ def save_session(
     updated_at: str,
     *,
     attempt: tuple[str, dict[str, Any]] | None = None,
-) -> None:
+    expect: tuple[str, int] | None = None,
+    then: Callable[[sqlite3.Connection], Any] | None = None,
+) -> bool:
     """Store the session. The attempt records the row holds (`attempt_store`) stay with it, whatever `state` was
-    built from; `attempt` (mover, record) is the one a move made with a key adds, in the same write as the move."""
+    built from; `attempt` (mover, record) is the one a move made with a key adds, in the same write as the move.
+
+    `expect` (status, step): a stored row is written only while it still has both; False, and nothing is written,
+    when it does not. `then(conn)` runs after the write in the same transaction, so it and the session land
+    together or not at all."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stored_state = attempt_store.carried(conn, session_id, state.to_dict(), attempt)
         # an upsert, not INSERT OR REPLACE: a move saves the session again and must keep `agreed_json`
-        conn.execute(
+        cur = conn.execute(
             "INSERT INTO sessions "
             "(session_id, module_type, config_json, payment_rules_json, state_json, "
             "current_agent, step_number, status, participants_json, created_at, updated_at, kind) "
@@ -1612,11 +1619,17 @@ def save_session(
             "state_json = excluded.state_json, current_agent = excluded.current_agent, "
             "step_number = excluded.step_number, status = excluded.status, "
             "participants_json = excluded.participants_json, created_at = excluded.created_at, "
-            "updated_at = excluded.updated_at, kind = excluded.kind",
+            "updated_at = excluded.updated_at, kind = excluded.kind"
+            + (" WHERE sessions.status = ? AND sessions.step_number = ?" if expect else ""),
             (session_id, module_type, json.dumps(config), json.dumps(payment_rules),
              json.dumps(stored_state), current_agent, step_number, status,
-             json.dumps(participants), created_at, updated_at, session_kind(module_type)),
+             json.dumps(participants), created_at, updated_at, session_kind(module_type), *(expect or ())),
         )
+        if cur.rowcount != 1:
+            return False
+        if then:
+            then(conn)
+    return True
 
 
 def load_session(session_id: str) -> dict[str, Any] | None:
@@ -1651,10 +1664,14 @@ def record_action(
     action_type: str,
     payload: dict[str, Any],
     result: dict[str, Any] | None = None,
+    *,
+    conn: sqlite3.Connection | None = None,
 ) -> str:
+    """Store one action row; with `conn`, inside the caller's transaction."""
     action_id = f"act_{uuid.uuid4().hex[:12]}"
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        conn.execute(
+
+    def write(c: sqlite3.Connection) -> None:
+        c.execute(
             "INSERT INTO actions "
             "(action_id, session_id, agent_id, action_type, payload_json, result_json, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -1662,6 +1679,11 @@ def record_action(
              json.dumps(payload), json.dumps(result) if result else None,
              datetime.now(UTC).isoformat()),
         )
+    if conn is not None:
+        write(conn)
+    else:
+        with relay_state.DB_LOCK, relay_state.get_db() as own:
+            write(own)
     return action_id
 
 

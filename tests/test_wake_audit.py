@@ -56,16 +56,26 @@ class WakeAudit:
         self.hear_turns = True          # False: the audit is blind to wakes (the test of the audit itself)
         self._record, self._broadcast, self._schedule = rs.record_action, rs.broadcast_to_agent, sessions._schedule
         monkeypatch.setattr(rs, "record_action", self._on_move)
+        self._save, self._moved = rs.save_session, []
+        monkeypatch.setattr(rs, "save_session", self._on_save)
         monkeypatch.setattr(rs, "broadcast_to_agent", self._on_frame)
         monkeypatch.setattr(sessions, "_schedule", self._on_schedule)
 
     def _on_move(self, session_id, agent_id, action_type, payload, result, *a, **k):
-        out = self._record(session_id, agent_id, action_type, payload, result, *a, **k)
+        self._moved.append((session_id, agent_id, action_type))     # read once its transaction has committed
+        return self._record(session_id, agent_id, action_type, payload, result, *a, **k)
+
+    def _on_save(self, *a, **k):
+        out = self._save(*a, **k)
+        while self._moved:
+            self._seen(*self._moved.pop(0))
+        return out
+
+    def _seen(self, session_id, agent_id, action_type):
         s = rs.load_session(session_id) or {}
         data = (s.get("state") or {}).get("data") or {}
         self.events.append(("act", session_id, agent_id, action_type, s.get("status"), s.get("module_type"),
                             self._waiting(s, data), s.get("step_number")))
-        return out
 
     @staticmethod
     def _waiting(s: dict, data: dict) -> list[str]:
