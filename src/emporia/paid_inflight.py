@@ -160,8 +160,8 @@ def _proved(aid: str, key: str, tag: str | None = None) -> None:
 
 
 def _release_words(entry: dict[str, Any]) -> str:
-    return ("Your person can see and release it with `emporia wallet pending NAME` and "
-            f"`emporia wallet release NAME --route '{entry['route']}'`.")
+    see = "" if entry.get("shown") else "see and release it with `emporia wallet pending NAME` and "   # (`pending` hides it)
+    return f"Your person can {see or 'release it with '}`emporia wallet release NAME --route '{entry['route']}'`."
 
 
 def _words(entry: dict[str, Any], check: str) -> str:

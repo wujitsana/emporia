@@ -238,7 +238,9 @@ def test_past_this_hosts_clock_the_chain_says_whether_a_shown_payment_is_over(wa
     assert join()["success"] is True
     _end(payer)
     paid_inflight.begin(payer, "POST http://relay/rooms/r9/join", payee="", amount=1)       # another route prunes nothing
-    assert join()["success"] is renewed
+    out = join()
+    assert out["success"] is renewed
+    assert renewed or ("emporia wallet release" in out["error"] and "wallet pending" not in out["error"])
     assert len(set(_signatures(relay))) == (2 if renewed else 1)
 
 
