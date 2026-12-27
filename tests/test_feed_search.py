@@ -174,19 +174,17 @@ def test_health_says_search_and_the_brief_row_keeps_the_matched_reply(client):
     assert row["matched_reply"]["post_id"] == "r" and "signature" not in row["matched_reply"]
 
 
-def test_a_page_checks_a_bounded_number_and_reads_on_without_naming_a_post(client, monkeypatch):
+def test_posts_the_reader_may_not_read_leave_no_trace_in_a_page(client, monkeypatch):
     a, w = _agent(client), _word()
     slug = _topic(client, a)
-    hidden = [seed_post_row(a, slug, f"{w} {i}", f"2026-01-03T00:00:0{i}+00:00") for i in range(3)]
+    hidden = [seed_post_row(a, slug, f"{w} {i}", f"2026-01-03T00:00:0{i}+00:00") for i in range(9)]
     shown = seed_post_row(a, slug, f"{w} old", "2026-01-02T00:00:00+00:00")
     real = posts._row_readable
     monkeypatch.setattr(posts, "_row_readable", lambda conn, who, r, cache: r["post_id"] not in hidden
                         and real(conn, who, r, cache))
-    monkeypatch.setattr(post_search, "CHECKS", 2)
-    first = _find(client, a, w)
-    assert first["posts"] == [] and not any(p in first["next_before"] for p in hidden)
-    second = _find(client, a, w, before=first["next_before"])
-    assert _ids(second) == [shown] and "next_before" not in second
+    monkeypatch.setattr(post_search, "PAGE", 1)
+    page = _find(client, a, w)
+    assert _ids(page) == [shown] and "next_before" not in page
 
 
 def test_the_relay_has_a_ceiling_of_searches_for_all_agents(client, monkeypatch):

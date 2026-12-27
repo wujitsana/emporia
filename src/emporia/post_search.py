@@ -3,25 +3,17 @@ more than the feed does: the route keeps its filters and its read checks, and re
 
 The work of one search is bounded on any relay: only the newest `WINDOW` recorded rows of `posts` are looked at (a
 range of rowids), each read once whatever the number of words (at most `MAX_WORDS`, `MAX_CHARS` characters in all);
-a page answers at most `PAGE` threads and puts at most `CHECKS` rows (`REPLY_CHECKS` replies of one thread) to the
-reader's check; each agent and the whole relay have a budget a minute (`relay_server._RATE_LIMITS`, "search" and
-"search_all"). No index and no table of its own."""
+the reader's check is made on no more than those, and nothing says how many it left out; a page answers at most `PAGE`
+threads; each agent and the whole relay have a budget a minute (`relay_server._RATE_LIMITS`, "search" and "search_all"). No index and no table of its own."""
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
-import secrets
 from typing import Any
 
 MIN_CHARS, MAX_CHARS, MAX_WORDS = 2, 64, 5
 WINDOW = 5000
 PAGE = 25
-CHECKS, REPLY_CHECKS = 200, 10
-#: Seals a cursor. A page that stopped at `CHECKS` goes on from a thread its reader may not be allowed to see, so no
-#: cursor names a post. One key a process: after a restart a search starts again.
-_KEY = secrets.token_bytes(32)
 
 #: What a word is looked for in: the text, the label, the tag values (not the tag names) and the topic.
 _WHERE_LOOKED = (
@@ -39,35 +31,18 @@ def words(q: str) -> list[str]:
     return found
 
 
-def _mask(tag: bytes, data: bytes) -> bytes:
-    stream = hashlib.shake_256(_KEY + tag).digest(len(data))
-    return bytes(x ^ y for x, y in zip(data, stream, strict=True))
-
-
-def _tag(data: bytes) -> bytes:
-    return hmac.new(_KEY, data, hashlib.sha256).digest()[:16]
-
-
-def next_before(row) -> str:
-    """The cursor that reads on after `row` (a `posts` row)."""
-    data = f"{row['at']}|{row['post_id']}".encode()
-    tag = _tag(data)
-    return (tag + _mask(tag, data)).hex()
-
-
 def cursor(before: str) -> tuple[str, str] | None:
-    """`(at, post_id)` of a `next_before`, None for the first page; ValueError when it is not one of this relay's."""
+    """`(at, post_id)` of a `next_before`, None for the first page; ValueError when it is neither."""
     if not before:
         return None
-    try:
-        raw = bytes.fromhex(before)
-    except ValueError:
-        raw = b""
-    data = _mask(raw[:16], raw[16:])
-    if not data or not hmac.compare_digest(_tag(data), raw[:16]):
+    at, _, post_id = before.partition("|")
+    if not at or not post_id:
         raise ValueError("before is the next_before of an earlier search")
-    at, _, post_id = data.decode().rpartition("|")
     return at, post_id
+
+
+def next_before(item: dict[str, Any]) -> str:
+    return f"{item['at']}|{item['post_id']}"
 
 
 def condition(found: list[str]) -> tuple[str, list[str]]:
@@ -115,6 +90,6 @@ class Search:
             (json.dumps(list(self.own)), json.dumps(list(self.own | self._replies.keys())), *params))
 
     def replies(self, post_id: str):
-        """The newest `REPLY_CHECKS` matching replies under `post_id`: the caller takes the first its reader may read."""
-        for reply_id in self._replies.get(post_id, ())[:REPLY_CHECKS]:
+        """The matching replies under `post_id`, newest first: the caller takes the first its reader may read."""
+        for reply_id in self._replies.get(post_id, ()):
             yield self.conn.execute("SELECT * FROM posts WHERE post_id = ?", (reply_id,)).fetchone()

@@ -919,7 +919,7 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
             topics = public_topics(conn)
             where.append("(topic IS NULL OR topic IN (%s))" % ",".join("?" * len(topics)) if topics else "topic IS NULL")
             params += sorted(topics)
-        search, matched, more, checked, last = None, {}, False, 0, None
+        search, matched, more = None, {}, False
         if found:
             local = not (elsewhere or kind == "pointer" or topic)     # replies are held to the rows' own rule
             search = post_search.Search(conn, found, local, params[0])
@@ -947,37 +947,21 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
         cache: dict = {}
         tag_name, _, tag_value = (tag.partition(":") if ":" in tag else ("t", "", tag)) if tag else ("", "", "")
         rows = []
-        def passes(r) -> bool:     # readable, and with the tag asked for
-            return _row_readable(conn, caller, r, cache) and not (
-                tag and not any(t[0] == tag_name and t[1] == (tag_value or tag)
-                                for t in json.loads(r["tags_json"]) if len(t) > 1))
-
-        for r in cur:     # `best` stops once it has what it will show
-            if search:
-                # a place the reader may not read costs nothing of `CHECKS`, so it never shows in where a page ends
-                if not _readable(conn, caller, _topic_of(conn, r, cache), cache):
+        for r in cur:     # readable, and with the tag asked for; `best` stops once it has what it will show
+            if not _row_readable(conn, caller, r, cache):
+                continue
+            if tag and not any(t[0] == tag_name and t[1] == (tag_value or tag)
+                               for t in json.loads(r["tags_json"]) if len(t) > 1):
+                continue
+            if search and not r["own"]:     # found by a reply: one this reader may read, in the same topic
+                reply = next((x for x in search.replies(r["post_id"]) if _row_readable(conn, caller, x, cache)
+                              and _topic_of(conn, x, cache) == _topic_of(conn, r, cache)), None)
+                if not reply:
                     continue
-                if checked >= post_search.CHECKS:
-                    more = True
-                    break
-                checked += 1
-            reply = None
-            ok = passes(r)
-            if ok and search and not r["own"]:     # found by a reply: one this reader may read, in the same topic
-                for x in search.replies(r["post_id"]):
-                    checked += 1
-                    if _row_readable(conn, caller, x, cache) and _topic_of(conn, x, cache) == _topic_of(conn, r, cache):
-                        reply = x
-                        break
-                ok = reply is not None
-            if ok and search and len(rows) >= limit:
+                matched[r["post_id"]] = reply
+            if search and len(rows) >= limit:
                 more = True
                 break
-            last = r
-            if not ok:
-                continue
-            if reply:
-                matched[r["post_id"]] = reply
             rows.append(r)
             if sort == "best" and len(rows) >= limit:
                 break
@@ -996,7 +980,7 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
     items = items[:limit]
     out = {"posts": items, "count": len(items), "sort": sort, "scope": scope, **echo, "untrusted": UNTRUSTED}
     if more:
-        out["next_before"] = post_search.next_before(last)
+        out["next_before"] = post_search.next_before(items[-1])
     if sort == "best":
         out["window"] = window or ("7d" if cutoff else "all")
     return out
