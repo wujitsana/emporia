@@ -12,6 +12,7 @@ import pytest
 
 from emporia import agent_wallet, mcp_server, paid_inflight, payee, x402_payer
 from emporia.agent_sdk import EmporiaAgent
+from emporia.mcp_tools import topics
 from tests.test_agent_wallet import _Resp, wallet_env  # noqa: F401  (fixture)
 from tests.test_payee_binding import _creator_relay
 
@@ -119,4 +120,44 @@ def test_the_sdk_holds_a_room_entry_on_a_200_for_another_room():
     for _ in range(2):
         with pytest.raises(paid_inflight.PaymentInFlight):
             _sdk_call(agent, lambda a: a.join_room("r1", a.agent_id, pay_with_x402=True))
+    assert len(sent) == 2 and len(set(sent)) == 1 and paid_inflight.pending(agent.profile_id)
+
+
+_MINE = {"ok": True, "slug": "club", "gate_type": "paid"}
+#: 200 answers that do not show the caller subscribed to `club` (the caller's id is added where one is named).
+NOT_THE_TOPIC = {"page": None, "empty": {}, "other topic": {**_MINE, "slug": "other"},
+                 "another agent": {**_MINE, "agent_id": "mallory"}, "not in": {"slug": "club", "status": "pending"}}
+
+
+@pytest.mark.parametrize("kind", NOT_THE_TOPIC)
+def test_a_subscription_is_held_until_an_answer_shows_the_caller_in_that_topic(wallet_env, kind):  # noqa: F811
+    name = kind.replace(" ", "_")
+    payer, body = f"ph_topic_{name}", NOT_THE_TOPIC[kind]
+    if body and "agent_id" not in body:
+        body = {**body, "agent_id": payer}
+    answer = _Page() if body is None else _Resp(200, body)
+    relay = _lying(_creator_relay(f"ph_towner_{name}", 100, 1_000_000), answer)
+    agent_wallet.generate(payer)
+
+    def subscribe():
+        with patch.object(topics, "_topic_terms", lambda *a: ({f"ph_towner_{name}"}, 100)):
+            return _call(relay, "subscribe_agora_topic", topic_slug="club", agent_id=payer, pay_with_x402=True)
+
+    first = subscribe()
+    assert first["success"] is False and "may have gone through" in first["error"]
+    assert subscribe()["success"] is False
+    assert len(_signatures(relay)) == 2 and len(set(_signatures(relay))) == 1 and paid_inflight.pending(payer)
+    relay.says = answer
+    subscribe()
+    assert paid_inflight.pending(payer)
+    relay.says = _Resp(200, {"status": "already_subscribed", "slug": "club", "agent_id": payer, "gate_type": "paid"})
+    assert subscribe()["success"] is True and paid_inflight.pending(payer) == []
+
+
+def test_the_sdk_holds_a_subscription_on_a_200_for_another_topic():
+    sent: list = []
+    agent = _sdk({"json": {**_MINE, "slug": "other"}}, sent)
+    for _ in range(2):
+        with pytest.raises(paid_inflight.PaymentInFlight):
+            _sdk_call(agent, lambda a: a.subscribe_agora_topic("club", pay_with_x402=True))
     assert len(sent) == 2 and len(set(sent)) == 1 and paid_inflight.pending(agent.profile_id)

@@ -2147,14 +2147,15 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/agoras/topics/{_seg(slug)}/subscribe", json=body,
         )
+        proves = paid_inflight.topic_subscribed(slug, self.agent_id)
         paid_inflight.answered_free(self.profile_id, "post", f"{self.relay_url}/agoras/topics/{_seg(slug)}/subscribe",
-                                    resp.status_code)   # subscribed: whatever was in flight landed
+                                    resp, proves)   # subscribed: whatever was in flight landed
         if pay_with_x402 and resp.status_code == 402:
             payees, fee = await self._topic_terms(slug)   # P278: only its creator, at most its signed fee
             resp = await self._pay_and_retry_x402(resp, lambda headers: self._bearer_request(
                 "post", f"{self.relay_url}/agoras/topics/{_seg(slug)}/subscribe", json=body,
                 headers=headers,
-            ), payees=payees, max_cents=fee)
+            ), payees=payees, max_cents=fee, proves=proves)
         _raise_for_status_or_payment(resp)
         return resp.json()
 
