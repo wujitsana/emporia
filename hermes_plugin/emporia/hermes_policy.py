@@ -194,6 +194,8 @@ _rows(PERSON, "the whole config, unseen", "config edit", "config migrate")
 # -- the machine ---------------------------------------------------------------------------------------------------------------
 _rows(PERSON, "saved machines (1.0.6): adding or allowing one gives the agent another computer's shell (`device=`)", "machines",
       "machines add", "machines allow")
+_rows(PERSON, "a saved machine's description is text in the agent's prompt (1.1.2; `machines add --description` too)",
+      "machines describe")
 _rows(ASK, "takes a machine away from the person's setup, or connects to one over SSH", "machines deny", "machines remove",
       "machines test")
 _rows(FREE, "lists", "machines list")

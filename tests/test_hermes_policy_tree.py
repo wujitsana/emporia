@@ -202,3 +202,39 @@ def test_reading_a_command_is_dictionary_lookups(tree, policy):
     for _ in range(3000):
         policy.classify(tree.read(["-p", "alpha", "secrets", "bw", "sync", "--apply"], root))
     assert time.time() - started < 2.0
+
+
+def test_a_saved_machine_s_description_is_the_person_s_to_change(tree, policy):
+    """1.1.2: `machines describe` and `machines add --description` put text in the agent's prompt."""
+    for text in ("machines describe box builds", "machines add box me@host --description builds"):
+        call = tree.read(text.split(), tree.recorded())
+        assert call.known and not call.unknown and call.path[1] in ("describe", "add")
+        assert policy.classify(call).cls == policy.PERSON
+    assert tree.read("machines add box me@host --description builds".split(), tree.recorded()).exact == {"--description"}
+    assert ("machines", "describe") in policy.ROWS
+
+
+@pytest.mark.parametrize("resolved, written", [("7.8.9", "7.8.9"), ("unknown", None)])
+def test_the_recorder_names_the_version_hermes_works_out(tmp_path, resolved, written):
+    """A source checkout has no install stamp, so its `__version__` is the placeholder "0.0.0": the recorder asks Hermes's
+    own resolver instead, and records nothing when that cannot tell either."""
+    checkout = tmp_path / "hermes"
+    (checkout / "hermes_cli").mkdir(parents=True)
+    (checkout / "hermes_cli" / "__init__.py").write_text('__version__ = "0.0.0"\n')
+    (checkout / "hermes_cli" / "version_info.py").write_text(
+        f"import types\ndef get_version_info():\n    return types.SimpleNamespace(base_version={resolved!r})\n")
+    (checkout / "hermes_cli" / "main.py").write_text(
+        "import argparse\ndef _build_cli_parser():\n    p = argparse.ArgumentParser()\n    s = p.add_subparsers()\n"
+        "    for n in ['config', 'cron', 'skills', 'gateway', 'plugins'] + [f'c{i}' for i in range(30)]:\n"
+        "        s.add_parser(n)\n    return p, s\n")
+    script = Path(__file__).resolve().parents[1] / "scripts" / "record_hermes_tree.py"
+    code = ("import importlib.util, sys\n"
+            "spec = importlib.util.spec_from_file_location('rec', sys.argv[1])\n"
+            "rec = importlib.util.module_from_spec(spec); spec.loader.exec_module(rec)\n"
+            "print(rec.build(sys.argv[2])['hermes'])\n")
+    out = subprocess.run([sys.executable, "-I", "-c", code, str(script), str(checkout)], capture_output=True, text=True,
+                         timeout=60, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+    if written:
+        assert out.returncode == 0 and out.stdout.strip() == written, out.stdout + out.stderr
+    else:
+        assert out.returncode != 0 and "does not say its version" in out.stderr, out.stdout + out.stderr

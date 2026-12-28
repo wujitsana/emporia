@@ -37,16 +37,32 @@ def _tree_module():
     return mod
 
 
+def hermes_version() -> str:
+    """The version of the Hermes on `sys.path`, as Hermes works it out: the install stamp (a packaged build), else its git
+    release tags (a source checkout). Its `__version__` reads the stamp alone and says "0.0.0" without one. A version nobody
+    can tell stops the recording."""
+    try:
+        from hermes_cli.version_info import get_version_info
+    except ImportError:                                  # an older Hermes: `__version__` is all it has
+        import hermes_cli
+        version = str(getattr(hermes_cli, "__version__", ""))
+    else:
+        version = str(get_version_info().base_version)
+    if version in ("", "unknown", "0.0.0"):
+        raise SystemExit("this Hermes does not say its version (no install stamp, no release tag in its git history): "
+                         "fetch its tags, or record from an installed Hermes")
+    return version
+
+
 def build(checkout: str) -> dict:
     sys.path.insert(0, checkout)
-    import hermes_cli
     from hermes_cli.main import _build_cli_parser
     tree = _tree_module()
     parser, _subparsers = _build_cli_parser()
     root = tree.from_parser(parser)
     if not tree.plausible(root):
         raise SystemExit("the tree built here is not a Hermes command tree")
-    return {"hermes": str(getattr(hermes_cli, "__version__", "")), "tree": root}
+    return {"hermes": hermes_version(), "tree": root}
 
 
 def _nodes(root: dict) -> dict:
