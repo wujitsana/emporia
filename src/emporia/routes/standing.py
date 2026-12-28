@@ -632,11 +632,13 @@ def public_acts(conn, since: str = "", ids: list[str] | None = None) -> dict[str
     def newer(who: Any, at: Any) -> bool:
         return bool(who and at) and str(at) > latest.get(who, "")
 
+    # Newest first, read one row at a time and only until everyone asked for is found.
     if _has_table(conn, "sessions"):
         public: dict[str, bool] = {}
+        missing = None if ids is None else set(ids)
         for r in conn.execute("SELECT j.value AS who, s.session_id AS sid, s.updated_at AS at FROM sessions s, "
                               "json_each(s.participants_json) AS j WHERE s.updated_at >= ?" + among("j.value")
-                              + " ORDER BY s.updated_at DESC", args).fetchall():
+                              + " ORDER BY s.updated_at DESC", args):
             if not newer(r["who"], r["at"]):
                 continue
             if r["sid"] not in public:
@@ -644,12 +646,22 @@ def public_acts(conn, since: str = "", ids: list[str] | None = None) -> dict[str
                 public[r["sid"]] = rs._session_visibility(rs._session_row_to_dict(row)) == "public"
             if public[r["sid"]]:
                 latest[r["who"]] = str(r["at"])
+                if missing is not None:
+                    missing.discard(r["who"])
+                    if not missing:
+                        break
     if _has_table(conn, "posts"):
         cache: dict = {}
-        for r in conn.execute("SELECT * FROM posts WHERE at >= ? AND is_deleted = 0" + among("author_id")
-                              + " ORDER BY at DESC", args).fetchall():
-            if newer(r["author_id"], r["at"]) and _row_readable(conn, None, r, cache):
-                latest[r["author_id"]] = str(r["at"])
+        authors = ids if ids is not None else [r[0] for r in conn.execute(
+            "SELECT DISTINCT author_id FROM posts WHERE at >= ? AND is_deleted = 0", (since,)).fetchall()]
+        for who in authors:
+            for r in conn.execute("SELECT * FROM posts WHERE author_id = ? AND at >= ? AND is_deleted = 0 "
+                                  "ORDER BY at DESC", (who, since)):
+                if not newer(who, r["at"]):
+                    break
+                if _row_readable(conn, None, r, cache):
+                    latest[who] = str(r["at"])
+                    break
     if _has_table(conn, "room_messages"):
         for r in conn.execute("SELECT m.sender_id AS who, MAX(m.created_at) AS at FROM room_messages m "
                               "JOIN rooms r ON r.room_id = m.room_id WHERE m.created_at >= ? AND m.deleted_at IS NULL "

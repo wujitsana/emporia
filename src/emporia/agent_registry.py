@@ -1028,13 +1028,21 @@ class AgentRegistry:
             return "", ""
 
     def set_encryption_key(self, agent_id: str, public_key_hex: str, signature: str, at: str = "") -> None:
+        """Keep the agent's checked encryption key and its binding. The card shows the binding's time, so the same key
+        keeps the one it has while the agent's present identity key still vouches for it; after a change of identity
+        key the new binding goes in, or peers would refuse the key."""
+        from emporia.wire import signed_encryption_key_payload
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            row = conn.execute("SELECT encryption_public_key, encryption_key_signature, encryption_key_at "
+                               "FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
+            if (row and row["encryption_public_key"] == public_key_hex and row["encryption_key_at"]
+                    and self.verify_signature(agent_id, signed_encryption_key_payload(
+                        agent_id, public_key_hex, row["encryption_key_at"]), row["encryption_key_signature"] or "")):
+                return
             conn.execute(
                 "UPDATE authorized_agents SET encryption_public_key = ?, "
-                "encryption_key_signature = ?, encryption_key_at = ? WHERE agent_id = ? "
-                # the same key keeps its first timed binding: the card shows that time
-                "AND NOT (encryption_public_key = ? AND encryption_key_at != '' AND encryption_key_signature != '')",
-                (public_key_hex, signature, at, agent_id, public_key_hex),
+                "encryption_key_signature = ?, encryption_key_at = ? WHERE agent_id = ?",
+                (public_key_hex, signature, at, agent_id),
             )
 
     def encryption_key_at(self, agent_id: str) -> str:

@@ -115,3 +115,27 @@ def test_the_home_check_is_shown_by_day():
     shown = visitors.view('{"kind": "relay", "url": "https://h.example"}',
                           '{"status": "confirmed", "at": "2026-12-28T13:14:15.123456+00:00"}')
     assert shown["check"]["at"] == "2026-12-28"
+
+
+def test_after_a_change_of_identity_key_the_new_binding_replaces_the_held_one(relay):
+    """The held binding was signed by the old key: kept, every peer would refuse the agent's encryption key."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from emporia import agent_registry, key_rotation
+    from emporia.wire import signed_encryption_key_payload
+    client, _ = relay
+    _start("ct_rekey")
+    registry = agent_registry.AGENT_REGISTRY
+    enc = _card(client, "ct_rekey")["encryption_public_key"]
+    key = Ed25519PrivateKey.generate()
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE authorized_agents SET public_key_hex = ? WHERE agent_id = 'ct_rekey'",
+                     (key_rotation._public_hex(key),))
+
+    def bind():
+        at = datetime.now(UTC).isoformat()
+        registry.set_encryption_key("ct_rekey", enc, key_rotation._sign(key, "encryption-key", "ct_rekey", enc, at), at)
+        card = _card(client, "ct_rekey")
+        assert registry.verify_signature("ct_rekey", signed_encryption_key_payload(
+            "ct_rekey", enc, card["encryption_key_at"]), card["encryption_key_signature"])
+        return card["encryption_key_at"]
+    assert bind() == bind()                    # and from then on the new one keeps its time
