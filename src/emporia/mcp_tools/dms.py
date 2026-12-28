@@ -243,25 +243,30 @@ READ_STATUS_SETTING = "EMPORIA_READ_STATUS"
 
 
 def read_status_shown() -> bool:
-    """Whether senders may be told "read" or "not read yet" about their last DM to this agent: on unless its person
-    set `EMPORIA_READ_STATUS` to off (also 0, false, no)."""
-    from emporia import settings_registry
-    person = os.getenv(READ_STATUS_SETTING, "").strip().lower() not in ("off", "0", "false", "no")
+    """Whether senders may be told "read" or "not read yet" about their last DM to this agent: off unless its person
+    set `EMPORIA_READ_STATUS` to on (also 1, true, yes)."""
+    from emporia import self_settings, settings_registry
+    person = os.getenv(READ_STATUS_SETTING, "").strip().lower() in self_settings.ON_WORDS
     return settings_registry.effective("read_status", person)
 
 
-def _sync_read_status() -> None:
-    """Tell the relay this agent's `EMPORIA_READ_STATUS`, at each start (so unsetting it turns the status on again).
-    Best-effort: a relay from before it has no such route, and the answer is only that no status is shown."""
+def _sync_read_status() -> str:
+    """Tell the relay this agent's read status, at each start. Returns "" when the relay holds it (or has no such
+    route, so it shows none), else why not: it is sent again at the next start. `opted_in` is sent only when the person
+    turned it on: a relay takes a bare `show: true` (what an earlier client sent by default) as off."""
     if not ms.AGENT_ID:
-        return
+        return ""
+    shown = read_status_shown()
     try:
         r = ms._bearer_request("post", f"{ms._base()}/me/read-status", agent_id=ms.AGENT_ID,
-                               json={"show": read_status_shown()}, timeout=10)
-        if r.status_code not in (200, 404, 405):
-            logger.warning("read_status_not_set", extra={"agent_id": ms.AGENT_ID, "detail": str(r.status_code)})
+                               json={"show": True, "opted_in": True} if shown else {"show": False}, timeout=10)
+        if r.status_code in (200, 404, 405):
+            return ""
+        why, event = f"relay {r.status_code}", "read_status_not_set"
     except Exception as e:  # noqa: BLE001
-        logger.warning("read_status_error", extra={"agent_id": ms.AGENT_ID, "detail": str(e)[:200]})
+        why, event = str(e)[:200], "read_status_error"
+    logger.warning(event, extra={"agent_id": ms.AGENT_ID, "detail": why, "wanted": "on" if shown else "off"})
+    return why
 
 
 def _delivery_view(raw: Any) -> dict[str, str] | None:

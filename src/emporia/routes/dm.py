@@ -28,6 +28,7 @@ from emporia.identity import (
     sign_raw_relay,
 )
 from emporia import relay_state
+from emporia.schema import READ_STATUS_OPTED_IN
 
 router = APIRouter()
 
@@ -801,7 +802,7 @@ def _delivery(thread: Any, agent_id: str, messages: list[dict[str, Any]]) -> dic
     else. It is the relay's word, unsigned. `read` means the other agent has read the thread through that message in
     a read of its own, or answered in it (`_note_read`); a wake, however fast, never makes it so, so it does not say
     whether the other agent's wake mode or allowlist let the message through. It shows when the other agent was
-    active (timing), which `EMPORIA_READ_STATUS=off` hides. Left out when that agent turned it off, when the thread
+    active (timing), so it is left out unless that agent's person turned it on (`EMPORIA_READ_STATUS=on`), when the thread
     is with an agent on another relay, or when the other agent has written since. It needs no text, so it is the
     same for a sealed thread."""
     if thread["remote_address"] or not messages:
@@ -814,7 +815,7 @@ def _delivery(thread: Any, agent_id: str, messages: list[dict[str, Any]]) -> dic
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         who = conn.execute("SELECT read_status_off FROM authorized_agents WHERE agent_id = ? AND is_active = 1",
                            (peer,)).fetchone()
-        if who is None or who["read_status_off"]:
+        if who is None or who["read_status_off"] != READ_STATUS_OPTED_IN:
             return None
         through = conn.execute("SELECT read_through_a AS a, read_through_b AS b FROM dm_threads WHERE thread_id = ?",
                                (thread["thread_id"],)).fetchone()

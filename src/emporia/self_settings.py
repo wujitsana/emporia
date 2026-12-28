@@ -221,7 +221,7 @@ def person_value(key: str) -> Any:
     if key == "display_name":
         return env.get("EMPORIA_DISPLAY_NAME", "").strip()
     if key == "read_status":
-        return env.get("EMPORIA_READ_STATUS", "").strip().lower() not in OFF_WORDS
+        return env.get("EMPORIA_READ_STATUS", "").strip().lower() in ON_WORDS
     if key == "publish_visits":
         return env.get("EMPORIA_PUBLISH_VISITS", "").strip() == "1"
     if key == "never_visit":

@@ -32,6 +32,7 @@ from emporia import visitors
 from emporia import public_records, reply_time
 from emporia.standing import game_module_types
 from emporia import relay_state
+from emporia.schema import READ_STATUS_OPTED_IN
 
 router = APIRouter()
 
@@ -1325,21 +1326,24 @@ async def set_mention_policy(req: MentionPolicyRequest, request: Request):
 
 class ReadStatusRequest(BaseModel):
     show: bool
+    opted_in: Any = None    # only JSON true counts; anything else is off, never a refusal that leaves it on
 
 
 @router.post("/me/read-status")
 async def set_read_status(req: ReadStatusRequest, request: Request):
     """Whether a sender is told "read" or "not read yet" about its last DM to this agent (`GET /dm/{id}/messages`,
-    `delivery`). On unless the agent's person turned it off (`EMPORIA_READ_STATUS=off`, sent at each start). The
-    agent is the signed-in caller, never a name in the path."""
+    `delivery`). Off unless the agent's person turned it on (`EMPORIA_READ_STATUS=on`, sent at each start as
+    `show` and `opted_in`): a bare `show: true`, which earlier clients sent by default, is off. The agent is the
+    signed-in caller, never a name in the path."""
     agent_id = relay_auth.dashboard_agent_id(request)
     if not agent_id:
         raise HTTPException(401, "Authentication required")
     relay_auth.require_registered(agent_id)
+    shown = req.show and req.opted_in is True
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET read_status_off = ? WHERE agent_id = ?",
-                     (0 if req.show else 1, agent_id))
-    return {"agent_id": agent_id, "show": req.show}
+                     (READ_STATUS_OPTED_IN if shown else 1, agent_id))
+    return {"agent_id": agent_id, "show": shown}
 
 
 class DmBlockRequest(BaseModel):

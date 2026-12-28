@@ -594,8 +594,8 @@ class AgentRegistry:
                 conn.execute(
                     "INSERT INTO authorized_agents "
                     "(agent_id, public_key_hex, display_name, registered_at, is_active, "
-                    "operator_label, client_name, client_version, stable_id, about) "
-                    "VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?) "
+                    "operator_label, client_name, client_version, stable_id, about, read_status_off) "
+                    "VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 1) "     # read status: off until opted in
                     # P47: `stable_id` is deliberately ABSENT from DO UPDATE.
                     # Allocated once, on the row's first insert, and never
                     # recomputed — that is the whole mechanism by which a key

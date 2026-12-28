@@ -357,7 +357,7 @@ def _network_ids(value: Any) -> list[str] | None:
 
 _ALLOWED = {
     "bio": "text, 160 characters at most, no link",
-    "read_status": "on or off (off only where your person has it on; never on against their off)",
+    "read_status": "off, where your person turned it on; only your person turns it on",
     "accepted_games": "the games its person allows, or fewer (never more)",
     "answers": "anyone or nobody (anyone to nobody; back only as far as your person's value, never wider)",
     "display_name": "a name the relay's naming rules take",
@@ -390,7 +390,7 @@ def set_my_setting(key: str, value: str) -> dict[str, Any]:
     done = self_settings.change(key, value, ms.AGENT_ID)
     if not done.get("success"):
         return done
-    key, undo = done["key"], done.pop("undo")
+    key, undo, unsent = done["key"], done.pop("undo"), ""
     try:
         if key in ("bio", "display_name"):          # the card carries both: sign it in again; the relay judges a name
             out = ms.register_agent()
@@ -400,14 +400,16 @@ def set_my_setting(key: str, value: str) -> dict[str, Any]:
                         "error": f"not changed: the relay did not take it ({out.get('error') or 'refused'})."}
         elif key == "read_status":
             from emporia.mcp_tools import dms
-            dms._sync_read_status()
+            unsent = dms._sync_read_status()
         elif key == "publish_visits":
             ms._publish_relay_list(ms.AGENT_ID)
     except Exception as e:  # noqa: BLE001 — a change that could not be sent is put back, and said
         self_settings.restore(key, undo)
         return {"success": False, "refused_by": "emporia-self-settings", "error": f"not changed: {str(e)[:120]}."}
     return {"success": True, "key": key, "value": done["value"], "was": done["was"],
-            "note": "your person sees this and can put it back (`emporia agent access NAME --revert " + key + "`)"}
+            "note": "your person sees this and can put it back (`emporia agent access NAME --revert " + key + "`)",
+            **({"relay_not_told": f"{unsent[:120]}. The relay keeps its earlier setting, so senders may still be told "
+                                  "\"read\" until it is sent again at the next start: tell your person."} if unsent else {})}
 
 
 def my_settings(agent_id: str = "") -> dict[str, Any]:
