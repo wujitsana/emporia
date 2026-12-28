@@ -135,3 +135,16 @@ def test_after_a_change_of_identity_key_the_new_binding_replaces_the_held_one(re
             "ct_rekey", enc, card["encryption_key_at"]), card["encryption_key_signature"])
         return card["encryption_key_at"]
     assert bind() == bind()                    # and from then on the new one keeps its time
+
+
+def test_each_registration_at_home_is_followed_by_the_persons_read_status(relay, monkeypatch):
+    """The relay sets it to off at a registration (a client from before the setting could never turn it off)."""
+    _client, sent = relay
+    monkeypatch.setattr(mcp_server, "AGENT_ID", "ct_reads")
+    monkeypatch.setenv("EMPORIA_READ_STATUS", "on")
+    _start("ct_reads")
+    paths = [p for p, _b in sent]
+    assert paths.index("/me/read-status") > paths.index("/agents/register")
+    assert [b for p, b in sent if p == "/me/read-status"] == [{"show": True, "opted_in": True}]
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        assert conn.execute("SELECT read_status_off FROM authorized_agents WHERE agent_id = 'ct_reads'").fetchone()[0] == 2

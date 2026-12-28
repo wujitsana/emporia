@@ -13,7 +13,7 @@ Pure of the web layer: every function takes the open connection of the caller (i
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -39,15 +39,17 @@ def queue(conn: Any, lab: str, thread: str, state: str, by: str, audience: Itera
     return told
 
 
-def due(conn: Any, agent_id: str, *, mark: bool = False) -> list[dict[str, Any]]:
+def due(conn: Any, agent_id: str, readable: Callable[[str], bool], *, mark: bool = False) -> list[dict[str, Any]]:
     """The agent's unread updates as `whats_next` shows them: per thread the newest, newest first, at most `SHOWN`,
     none older than `DAYS`, each `{lab, thread, state, by, at, relay_runs}` (`relay_runs`: this relay's release).
+    `readable(lab)`: whether the agent can read that lab now; an update left before it lost the lab is not told.
     With `mark`, every unread update of the agent is marked read (told once)."""
     from emporia import __version__, ws_hub
     rows = ws_hub.inbox_unread_of_type(conn, agent_id, FRAME_TYPE)
     cutoff = (datetime.now(UTC) - timedelta(days=DAYS)).isoformat()
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
+    open_now: dict[str, bool] = {}
     for r in rows:
         try:
             p = json.loads(r["payload_json"] or "{}")
@@ -55,6 +57,10 @@ def due(conn: Any, agent_id: str, *, mark: bool = False) -> list[dict[str, Any]]
             continue
         key = (str(p.get("lab")), str(p.get("thread")))
         if r["created_at"] < cutoff or key in seen or len(out) >= SHOWN:
+            continue
+        if key[0] not in open_now:
+            open_now[key[0]] = readable(key[0])
+        if not open_now[key[0]]:
             continue
         seen.add(key)
         out.append({"lab": key[0], "thread": key[1], "state": p.get("state"), "by": p.get("by"),

@@ -674,8 +674,9 @@ def lab_updates_for(agent_id: str, mark: bool = False) -> list[dict[str, Any]]:
     never marks."""
     try:
         from emporia import lab_updates
+        from emporia.routes.labs import reads_lab
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            got = lab_updates.due(conn, agent_id, mark=mark)
+            got = lab_updates.due(conn, agent_id, lambda lab: reads_lab(conn, lab, agent_id), mark=mark)
             conn.commit()
         return got
     except Exception:  # noqa: BLE001 — a hint only

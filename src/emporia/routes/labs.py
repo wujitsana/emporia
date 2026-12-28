@@ -244,6 +244,12 @@ def _can_read(conn, caller: str | None, room_id: str) -> bool:
     return bool(caller) and rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH)
 
 
+def reads_lab(conn, slug: str, agent_id: str) -> bool:
+    """Whether this agent can read this lab's discussion now."""
+    lab = conn.execute("SELECT room_id FROM labs WHERE slug = ?", (slug,)).fetchone()
+    return lab is not None and _can_read(conn, agent_id, lab["room_id"])
+
+
 def _reports_readable(conn, lab, caller: str | None) -> bool:
     """Whether `caller` reads this lab's reports: anyone for a lab on a room that is not private; for a private one its
     room's members, its creator and the maintainers it names. The one test `/reports` and `/overview` both ask."""

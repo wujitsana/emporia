@@ -396,28 +396,37 @@ def _evm_read(network: str, asset: str, authorizer: str, nonce: str, until: floa
     return any(used for used, _ in seen), min(at for _, at in seen)
 
 
-def _evm_verdict(entry: dict[str, Any]) -> str:
-    """An EVM x402 record, from the chain: "used" (a leg's nonce is spent: the money moved), "unused" (no leg's nonce
-    is spent, and the chain's own time is past every leg's `validBefore` and a margin, so none can be:
-    `transferWithAuthorization` refuses a late one), "open" (it could still be used) or "unknown" (the chain, or the
-    record, could not be read): held, never dropped."""
+def _evm_verdict(entry: dict[str, Any]) -> tuple[str, str]:
+    """(state, detail) of an EVM x402 record, from the chain; every leg is asked about, as for Solana (`_svm_verdict`).
+    used: every leg's nonce is spent. partial: some leg's is, and the others cannot be spent any more (detail: which one
+    moved). unused: none is, and none can be: the chain's own time is past every leg's `validBefore` and a margin
+    (`transferWithAuthorization` refuses a late one). open: some leg could still be collected, whatever the others did.
+    unknown: the chain, or the record, could not be read: held, never dropped."""
     if entry.get("landed"):
-        return "used"
+        return "used", ""
     try:
         evm = entry["evm"]
-        times, until = [], time.monotonic() + _READ_DEADLINE_S          # one deadline for every leg's read
-        for leg in evm["legs"]:
-            used, at = _evm_read(evm["network"], leg["asset"], leg["from"], leg["nonce"], until)
-            if used:
-                return "used"
-            times.append(at)
+        until = time.monotonic() + _READ_DEADLINE_S          # one deadline for every leg's read
+        read = [_evm_read(evm["network"], leg["asset"], leg["from"], leg["nonce"], until) for leg in evm["legs"]]
+        spent = [used for used, _at in read]
+        if spent and all(spent):
+            return "used", ""
         latest = max([int(evm["valid_before"]), *(int(leg.get("valid_before") or 0) for leg in evm["legs"])])
-        return "unused" if times and min(times) > latest + _GRACE_S else "open"
+        if not read or min(at for _used, at in read) <= latest + _GRACE_S:
+            return "open", ""
+        if any(spent):
+            return "partial", ("the payment to the payee was collected, the relay's fee was not" if spent[0]
+                               else "the relay's fee was collected, but the payment to the payee was not")
+        return "unused", ""
     except Exception:  # noqa: BLE001 - whatever is unclear about the chain or the record: held, never dropped
-        return "unknown"
+        return "unknown", ""
 
 
-def _evm_words(entry: dict[str, Any], state: str, check: str) -> str:
+#: Nothing of the payment can be collected any more (with "unused", the only words that end a record).
+_COLLECTED = ("used", "partial")
+
+
+def _evm_words(entry: dict[str, Any], state: str, detail: str, check: str) -> str:
     """What a held EVM payment past its authorization's deadline says, by what the chain showed."""
     what = (f"a payment of {entry['amount']} (atomic) to {entry['payee'] or 'the payee'} for {entry['route']} "
             f"(authorization {entry['ref'] or 'unknown'})")
@@ -426,6 +435,9 @@ def _evm_words(entry: dict[str, Any], state: str, check: str) -> str:
         return (f"in flight: {what} went through on chain, but the route has not shown you in. Nothing more is "
                 f"signed for this route, so you do not pay twice. Check: {check} If it never shows you in, ask the "
                 f"payee. {release}")
+    if state == "partial":
+        return (f"in flight: only part of {what} went through on chain: {detail}, and its time to be collected has "
+                f"passed. Nothing more is signed for this route. Check: {check} {release}")
     if state == "unknown":
         return (f"in flight, unresolved: {what} may have gone through, and the chain could not be read just now to "
                 f"see whether its authorization was used. It is held, not paid again; calling again later reads the "
@@ -436,25 +448,26 @@ def _evm_words(entry: dict[str, Any], state: str, check: str) -> str:
 
 def _guard_evm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     """An EVM x402 record past its deadline: dropped only when the chain shows no leg's nonce used and the deadline
-    passed on the chain's own clock (the route may then be paid again). Used, open and unknown all refuse; a used one is
-    marked `landed` and kept until the route shows the purchase or its person releases it, unless the relay had shown
-    it done (`shown`): then it is over, and the route asks for a new one. The chain is read outside the file
-    lock; the record is changed only if it is still the one read (same time, same nonce)."""
-    state = _evm_verdict(entry)
+    passed on the chain's own clock (the route may then be paid again). Used, partial, open and unknown all refuse; a used
+    one is marked `landed` and kept until the route shows the purchase or its person releases it, unless the relay had
+    shown it done (`shown`) and nothing of it can be collected any more: then it is over, and the route asks for a new
+    one. The chain is read outside the file lock; the record is changed only if it is still the one read (same time,
+    same nonce)."""
+    state, detail = _evm_verdict(entry)
     with _held(aid):
         entries = _read(aid)
         current = entries.get(key)
         if not current:
             return
         same = current.get("at") == entry.get("at") and current.get("ref") == entry.get("ref")
-        if same and (state == "unused" or (state == "used" and current.get("shown"))):
+        if same and (state == "unused" or (state in _COLLECTED and current.get("shown"))):
             del entries[key]
             _write(aid, entries)
             return
         if same and state == "used" and not current.get("landed"):
             current["landed"] = True
             _write(aid, entries)
-    raise PaymentInFlight(_evm_words(current, state, check) if same else _words(current, check))
+    raise PaymentInFlight(_evm_words(current, state, detail, check) if same else _words(current, check))
 
 
 def held_x402(aid: str, key: str, tag: str = "", now: float | None = None) -> dict[str, str]:
@@ -750,7 +763,7 @@ class sending:
         if resp.status_code == 200:
             return
         entry = _read(self.aid, strict=False).get(self.key) or {}
-        if entry.get("shown") and _evm_verdict(entry) == "used":        # collected: it can never be collected again
+        if entry.get("shown") and _evm_verdict(entry)[0] in _COLLECTED:      # no leg can be collected again
             _forget(self.aid, self.key)
             raise PaymentInFlight(f"not paid: the relay answered {resp.status_code} to the payment already made for "
                                   f"{self.key}, which the chain shows collected. Nothing is held now: call again to pay "

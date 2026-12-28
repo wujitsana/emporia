@@ -99,7 +99,10 @@ def _auto_register() -> None:
     """
     if not ms.AGENT_ID:
         return
-    if ms._register_once() == "busy":
+    done = ms._register_once()
+    if done != "ok":        # the relay may know this agent from before: its person's word on read status does not wait
+        ms._tell_read_status()
+    if done == "busy":
         # The relay's per-IP sign-in budget is shared by every agent behind one address, and a gateway starts
         # them all at once: try again in the background, spaced out, so the server still starts on time.
         import threading
@@ -143,7 +146,6 @@ def _register_once() -> str:
             "operator_label_set": bool(r.get("operator_label"))})
         ms._heal_x402_pay_to()
         ms._sync_mention_policy()
-        ms._tell_read_status()
     else:
         logger.error("auto_register_failed", extra={
             "agent_id": ms.AGENT_ID, "relay_url": ms.RELAY_URL,

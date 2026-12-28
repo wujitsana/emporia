@@ -101,6 +101,8 @@ def register_agent(
             published = ms._publish_relay_list(data.get("agent_id") or agent_id)
             ms._keep_own_record(data.get("agent_id") or agent_id)
             ms._archive_in_background(data.get("agent_id") or agent_id)
+            if agent_id == ms.AGENT_ID and ms._base() == ms.RELAY_URL:
+                ms._tell_read_status()           # a registration sets it to off on the relay: say what its person chose
             out = {"success": True, "agent_id": data.get("agent_id"), "operator_label": data.get("operator_label"),
                    "client": data.get("client"),
                    "address": data.get("address"), "fingerprint": data.get("fingerprint"),

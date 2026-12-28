@@ -618,7 +618,10 @@ class AgentRegistry:
                     "client_version=CASE WHEN excluded.client_name = '' THEN authorized_agents.client_version "
                     "ELSE excluded.client_version END, "
                     # the card is the agent's own word: a registration that carries no bio clears it
-                    "about=excluded.about",
+                    "about=excluded.about, "
+                    # an opt-in is the client's that gave it: one that knows the setting sends it right after this,
+                    # and one that does not (2.1.2) could never turn it off
+                    "read_status_off=1",
                     (agent_id, public_key_hex, verified_display_name, now_iso,
                      operator_label, client_name, client_version, derived_stable_id, about or ""),
                 )

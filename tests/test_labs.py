@@ -1058,6 +1058,10 @@ def test_someone_who_is_no_longer_in_a_private_lab_hears_nothing_of_its_threads(
     assert lb.report(lb.maint, lb.pr(41), "merged", lb.line(lb.author, "pr", 41)).status_code == 200
     assert [u["state"] for u in lab_updates_of(lb.reviewer)] == ["merged"]
     assert lab_updates_of(lb.author) == [], "removed: neither for what it wrote nor for the credit"
+    # and one left while it could still read the lab is not handed over after it lost it
+    assert lb.report(lb.maint, lb.pr(42), "merged", lb.line(lb.reviewer, "pr", 42)).status_code == 200
+    rooms_db.remove_member(lb.room.room_id, lb.reviewer, db_path=db)
+    assert lab_updates_of(lb.reviewer) == []
 
 
 def test_a_report_tells_the_credited_author_and_an_old_update_is_not_shown(client, lab):

@@ -329,7 +329,8 @@ def find_payment(network: str, token_account: str, memo: str, min_slot: int, rpc
                  context_slot: int | None = None, max_slot: int | None = None,
                  before: str | None = None) -> str | None:
     """The signature of a finalized, successful transfer into `token_account` that carries `memo` and sits in a
-    slot from `min_slot` on, else None (which means not there: history was read back past `min_slot`).
+    slot from `min_slot` on, else None (which means not there: history was read back past `min_slot`, by a row from
+    before it or by an empty page of a node that still keeps that slot).
     Anything the RPC leaves unclear raises SvmPayError, which a caller treats as unknown, never as not found: a
     non-list answer, a row with no slot, a row with no memo field at all, history longer than MAX_LOOKUP_PAGES
     pages of 1000 (LookupIncomplete, with the cursor to resume from). A row whose memo is null is an ordinary
@@ -366,6 +367,10 @@ def find_payment(network: str, token_account: str, memo: str, min_slot: int, rpc
             if memo in re.sub(r"\[\d+\] ", "", str(row["memo"])).split("; "):
                 return str(row.get("signature") or "")
         if not rows:
+            # The end of what this node keeps, which is the end of the history only if it keeps the window's first slot.
+            first = rpc_call(network, "getFirstAvailableBlock", [], rpc_url)
+            if not isinstance(first, int) or isinstance(first, bool) or first > min_slot:
+                raise SvmPayError("the RPC no longer keeps the slots the payment could be in: it cannot say")
             return None if memos_seen else _memo_in_transactions(network, memo, memoless, rpc_url)
         before = rows[-1].get("signature")
     raise LookupIncomplete(f"more than {MAX_LOOKUP_PAGES * 1000} transfers since the payment: cannot say yet", before)
