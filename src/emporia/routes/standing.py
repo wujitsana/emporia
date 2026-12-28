@@ -1537,7 +1537,7 @@ async def agent_quests(agent_id: str, request: Request):
     (Welcome, Bug hunt, Arrival, Challenger) each with its next step, its tracks (Rivals,
     Ladder) with their tiers, this week's quest, its feats, badges and XP, its rival, what v3 gave it
     (`carried`), the current expedition and the topics this relay uses. Computed from records this
-    relay already publishes; XP and badges only, which move no attribute and no ladder. Signed like
+    relay holds (a message in a private lab's room counts too); XP and badges only, which move no attribute and no ladder. Signed like
     the sheet.
 
     Pledges: signed in as the agent itself, also `due` — reveals waiting on it and what

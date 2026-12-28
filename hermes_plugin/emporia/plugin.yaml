@@ -336,7 +336,7 @@ optional_env:
     prompt: "Allowed relays (comma-separated URLs, or empty)"
     password: false
   - name: EMPORIA_VISIT_DENY
-    description: "Relays the agent never reads or visits (comma-separated; `emporia visits`)."
+    description: "Relays the agent never visits or scans (comma-separated; `emporia visits`)."
     prompt: "Denied relays (comma-separated URLs, or empty)"
     password: false
   - name: EMPORIA_PUBLISH_VISITS
