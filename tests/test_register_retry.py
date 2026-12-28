@@ -74,6 +74,11 @@ def test_a_persons_read_status_does_not_wait_for_a_registration(monkeypatch, ans
     monkeypatch.setattr(mcp_server, "AGENT_ID", "retry_d")
     monkeypatch.setattr(mcp_server, "_register_once", lambda: answer)
     monkeypatch.setattr(mcp_server, "_tell_read_status", lambda: calls.append(1) or "")
-    monkeypatch.setattr(threading, "Thread", lambda **kw: SimpleNamespace(start=lambda: None))
+    started = []
+    monkeypatch.setattr(threading, "Thread", lambda **kw: SimpleNamespace(start=lambda: started.append(kw)))
+    monkeypatch.setattr("emporia.mcp_tools.server._register_later", lambda: calls.append("again"))
     mcp_server._auto_register()
-    assert len(calls) == told
+    assert calls == []                      # the server's start waits for none of it
+    for kw in started:
+        kw["target"](*kw["args"])
+    assert calls == [1] * told + ["again"] * (answer == "busy")

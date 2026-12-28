@@ -1060,7 +1060,15 @@ def test_someone_who_is_no_longer_in_a_private_lab_hears_nothing_of_its_threads(
     assert lab_updates_of(lb.author) == [], "removed: neither for what it wrote nor for the credit"
     # and one left while it could still read the lab is not handed over after it lost it
     assert lb.report(lb.maint, lb.pr(42), "merged", lb.line(lb.reviewer, "pr", 42)).status_code == 200
+    def inbox():
+        got = [client.get(f"/agents/{lb.reviewer}/inbox", params={"unread_only": u}, headers=as_(lb.reviewer)).json()
+               for u in ("true", "false")]
+        return got[0]["unread_total"], [e["payload"] for e in got[1]["events"] if e["event_type"] == "lab_thread_update"]
+    before, held = inbox()
+    assert [p["thread"] for p in held] == [lb.pr(42), lb.pr(41)]
     rooms_db.remove_member(lb.room.room_id, lb.reviewer, db_path=db)
+    after, left = inbox()                            # the plain inbox first: it takes them back by itself
+    assert left == [{"type": "lab_thread_update", "removed": True}] * 2 and after == before - 2
     assert lab_updates_of(lb.reviewer) == []
 
 

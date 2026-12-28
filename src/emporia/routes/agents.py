@@ -688,7 +688,10 @@ async def get_agent_inbox(
     relay_auth.require_caller_is(agent_id, request)
     limit = rs._clamp_limit(limit)
     newest = order == "new"
+    from emporia import lab_updates
+    from emporia.routes.labs import reads_lab
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        lab_updates.withdraw(conn, agent_id, lambda lab: reads_lab(conn, lab, agent_id))
         if newest:
             rows = conn.execute(
                 "SELECT * FROM agent_inbox WHERE agent_id = ?" + (" AND is_read = 0 " if unread_only else " ")

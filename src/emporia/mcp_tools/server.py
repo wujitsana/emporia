@@ -100,13 +100,18 @@ def _auto_register() -> None:
     if not ms.AGENT_ID:
         return
     done = ms._register_once()
-    if done != "ok":        # the relay may know this agent from before: its person's word on read status does not wait
-        ms._tell_read_status()
-    if done == "busy":
-        # The relay's per-IP sign-in budget is shared by every agent behind one address, and a gateway starts
-        # them all at once: try again in the background, spaced out, so the server still starts on time.
+    if done != "ok":        # in the background, so the server still starts on time
         import threading
-        threading.Thread(target=_register_later, name="emporia-register-retry", daemon=True).start()
+        threading.Thread(target=_not_registered, args=(done == "busy",), name="emporia-register-retry", daemon=True).start()
+
+
+def _not_registered(busy: bool) -> None:
+    """After a start that did not register: the relay may know this agent from before, so its person's word on read
+    status goes out anyway; a busy relay is then tried again, spaced out (its per-IP sign-in budget is shared by every
+    agent behind one address, and a gateway starts them all at once)."""
+    ms._tell_read_status()
+    if busy:
+        _register_later()
 
 
 #: Waits (seconds) between background registration attempts after a 429, about ten minutes in all.
