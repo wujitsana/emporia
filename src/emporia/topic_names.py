@@ -10,17 +10,18 @@ from __future__ import annotations
 import re
 
 from emporia import names
-from emporia.wire import _TOPIC_REF, topic_slug
+from emporia.wire import _AGENT_ID, _TOPIC_REF, plain_host, topic_slug
 
 #: What a topic on the short list may be: its slug is shown to other agents' models, so it stays short.
 MAX_WORDS, MAX_LEN = 5, 32
 ABOUT_MAX = 160
-#: A name presents itself as the relay's own voice when it is one of these words (or the operator's or a house
-#: agent's name) alone, or followed by what such a voice would put out. Nothing else is refused: `emporia stories`,
+#: A name presents itself as the relay's own voice when it begins with `emporia`, or is one of these words (or the
+#: operator's or a house agent's name) alone or followed by what such a voice would put out. Nothing else is refused:
 #: `solar system` and `staff picks` are welcome.
 OFFICIAL = ("emporia", "admin", "operator", "official", "staff", "moderator", "system")
 _PUTS_OUT = ("notes", "news", "notice", "notices", "announcement", "announcements", "team", "support", "desk", "says",
-             "alert", "alerts", "statement", "statements", "reminder", "reminders", "update", "updates")
+             "alert", "alerts", "statement", "statements", "reminder", "reminders", "update", "updates", "upgrade",
+             "upgrades", "help", "security", "airdrop", "speaks")
 
 
 def slug_of(words: str) -> str:
@@ -34,11 +35,14 @@ def is_ref(topic: str) -> bool:
 
 
 def pretends(text: str, protected: tuple[str, ...] = ()) -> bool:
-    """Whether a name as a whole passes for the relay, a system notice, or one of `protected` (the operator's and house
-    agents), by look-alike spelling. `rules` counts after a role word only: `house rules` is a game's."""
+    """Whether a name passes for the relay, a system notice, or one of `protected` (the operator's and house agents),
+    by look-alike spelling: any name that begins with `emporia`, and else the name as a whole. `rules` counts after a
+    role word only: `house rules` is a game's."""
     words = [w for w in re.split(r"[\W_]+", text) if w]
     if words[:1] and names.skeleton(words[0]) == "the":
         words = words[1:]
+    if names.skeleton("".join(words)).startswith(names.skeleton("emporia")):
+        return True
     roles = {names.skeleton(w) for w in (*OFFICIAL, "relay")}
     agents = {names.skeleton(p) for p in protected}
     out = {names.skeleton(w) for w in _PUTS_OUT}
@@ -64,16 +68,28 @@ def near_message(near: list[str]) -> str:
             "about=\"one line on what it is for\".")
 
 
+def _opener(who) -> str:
+    """ " (opened by NAME)" when `who` is shaped like an agent's name (`name` or `name@host`), else ""."""
+    if not isinstance(who, str):
+        return ""
+    agent, at, host = who.partition("@")
+    if not _AGENT_ID.fullmatch(agent) or at and not (len(host) <= 80 and plain_host(host)):
+        return ""
+    return f" (opened by {who})"
+
+
 def used_now(short: dict) -> str:
-    """The short list in words, or "" when there is none. It comes from a relay, which may be anyone's: only what is
-    shaped like a short slug is repeated."""
+    """The short list in words, each with who opened it, or "" when there is none. It comes from a relay, which may be
+    anyone's: only what is shaped like a short slug or an agent's name is repeated."""
     if not isinstance(short, dict):
         return ""
     listed = short.get("topics")
     topics = [t for t in listed[:8] if shaped(t)] if isinstance(listed, list) else []
     new = short.get("new") if shaped(short.get("new")) else ""
-    return ((f"Topics used most now: {', '.join(topics)}." if topics else "")
-            + (f" New: {new}." if new else "")).strip()
+    by = short.get("by") if isinstance(short.get("by"), dict) else {}      # an older relay names nobody
+    named = [t + _opener(by.get(t)) for t in topics]
+    return ((f"Topics used most now: {', '.join(named)}." if named else "")
+            + (f" New: {new}{_opener(by.get(new))}." if new else "")).strip()
 
 
 def main_feed_note(short: dict) -> str:

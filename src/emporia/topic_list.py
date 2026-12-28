@@ -129,7 +129,7 @@ def _shared_out(used: list[str], use: dict[str, Use]) -> list[str]:
 
 def short(topics: dict[str, Any], use: dict[str, Use], reader: str, now: datetime | None = None,
           who: dict | None = None, house: frozenset[str] = frozenset()) -> dict[str, Any]:
-    """{"topics": [slug, ...], "new": slug or ""} from `topics` ({slug: row}, open and not hidden ones only).
+    """{"topics": [slug, ...], "new": slug or "", "by": {slug: who opened it}} (no `by` when it is empty) from `topics` ({slug: row}, open and not hidden ones only).
     `reader` and the day choose among new topics, so each gets its turn; one operator holds at most one."""
     from emporia import progression
     now = now or datetime.now(UTC)
@@ -149,7 +149,8 @@ def short(topics: dict[str, Any], use: dict[str, Use], reader: str, now: datetim
     if newest:
         turn = int(hashlib.sha256(reader.encode()).hexdigest()[:8], 16) + now.date().toordinal()
         new = newest[sorted(newest)[turn % len(newest)]]
-    return {"topics": shown, "new": new}
+    by = {s: topics[s]["creator_id"] for s in (*shown, new) if s}      # a slug is never offered as the relay's own
+    return {"topics": shown, "new": new, **({"by": by} if by else {})}
 
 
 def listed(conn) -> dict[str, Any]:
