@@ -282,13 +282,17 @@ def test_a_late_beacon_is_waited_for_and_then_tells_each_seat_once(relay, timers
 def test_a_spillway_game_at_120_s_wakes_the_mover_once_a_turn(relay, timers):
     t = _table(relay, SPILLWAY)
     chain, moves = relay.chain, 0
-    chain_next = rand.round_time(t.round()) + 41
+    chain_next, since = rand.round_time(t.round()) + 41, 0
     while True:
-        heard = timers.until(chain_next)
+        timers.until(chain_next)
+        heard = timers.heard[since:]              # since the last move: on a slow machine the turn opens while it is still landing
         d = BC.data_of(t.state())
         if d.get("ended"):
             break
-        assert _who(heard) == {(d["to_move"], False): 1}, (moves, heard)      # it takes about 40 s to choose
+        first, again = [n for n in heard if not n.reminder], [n for n in heard if n.reminder]
+        assert [n.agent for n in first] == [d["to_move"]], (moves, heard)     # it takes about 40 s to choose
+        assert not again or (_who(again) == {(d["to_move"], True): 1} and again[0].at - first[0].at >= 50), (moves, heard)
+        since = len(timers.heard)
         assert t.step() is True, t.last
         moves += 1
         if BC.data_of(rs.load_session(t.sid)).get("ended"):                   # the last move: both seats owe their reveal now

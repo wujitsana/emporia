@@ -373,14 +373,16 @@ def join_refused(status_code: int, answer: Any, session_id: str = "", now: float
 
 # ── a move ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-def gate_step(session: dict[str, Any], waited_s: float, now: float, ready: bool | None = None) -> Wait | str:
+def gate_step(session: dict[str, Any], waited_s: float, now: float, ready: bool | None = None,
+              opens_in: float = 0.0) -> Wait | str:
     """A move right after another's can land before the drand round its turn stands on is stored. One step of the
     wait every client makes: `GO`, `GIVE_UP`, or `Wait(seconds)` (sleep, read the session again, ask again with
     the time waited so far).
 
     `ready` is the caller's own reading of the served state (Tesseract's board); None reads the gate the state
     serves (`gate_ready`, `gate_at`: `rand_game.gate_wait_s`), where a gate further off than the whole wait is
-    not waited for (`GO`: the plain refusal speaks). The wait ends after `rand_game.GATE_WAIT_MAX_S` in all."""
+    not waited for (`GO`: the plain refusal speaks). `opens_in`: with `ready` False, the seconds the caller reads until
+    the phase opens; further off than the whole wait is `GIVE_UP` at once. The wait ends after `rand_game.GATE_WAIT_MAX_S` in all."""
     left = 0.0
     if ready is None:
         due = rand_game.gate_wait_s((session.get("state") or {}).get("data") or {}, now)
@@ -388,7 +390,7 @@ def gate_step(session: dict[str, Any], waited_s: float, now: float, ready: bool 
     if ready:
         return GO
     budget = rand_game.GATE_WAIT_MAX_S - waited_s
-    if budget <= 0:
+    if budget <= 0 or opens_in > rand_game.GATE_WAIT_MAX_S:
         return GIVE_UP
     return Wait(min(max(left, rand_game.GATE_POLL_S), budget))
 

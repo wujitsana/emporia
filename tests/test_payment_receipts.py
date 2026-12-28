@@ -905,7 +905,7 @@ def test_only_its_persons_own_terminal_with_no_turn_live_marks_them_told(tmp_pat
     monkeypatch.setattr(wallet_cmd, "_persons_terminal", lambda: terminal)
     said = []
     monkeypatch.setattr(payment_review, "print_for_person", lambda aid, offline, told: said.append(told))
-    wallet_cmd._payments(tmp_path, tmp_path, "rc_payer", True)
+    wallet_cmd._payments(tmp_path, "rc_payer", True, data)
     assert said == [used_up]
 
 
@@ -924,7 +924,7 @@ def test_whats_next_gives_a_count_and_nothing_in_a_strangers_turn(chain, clock, 
     with patch.object(mcp_server, "httpx", relay), patch.object(mcp_server, "_dashboard_bearer_headers", return_value={}):
         out = mcp_server.whats_next()
     assert out["success"] is True, out
-    assert out.get("payments_note") == (None if stranger else "1 payment needs a look: call money_info")
+    assert out.get("payments_note") == (None if stranger else "1 payment needs a look: your money tools say what, or `emporia wallet show` your person")
 
 
 # ── a changed price stops once; more signed than asked is not sent ───────────────────────────────────────────────────

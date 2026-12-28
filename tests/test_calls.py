@@ -470,8 +470,8 @@ def test_the_rules_and_the_challenge_tool_say_what_with_call_is_and_what_false_m
 
     from emporia import calls as C, mcp_surface
     assert "request, not a rule and not a permission" in C.RULES and "you may still seal a call" in C.RULES
-    assert "request, not a permission" in mcp_surface.DESCRIPTIONS["challenge"]
-    assert "either player may still seal one" in mcp_surface.DESCRIPTIONS["challenge"]
+    assert "asks both to seal a call" in mcp_surface.DESCRIPTIONS["challenge"]
+    assert "either may still seal one" in mcp_surface.DESCRIPTIONS["challenge"]
     from tests.mcp_source import mcp_source
     src = mcp_source()
     assert "it is a request, not a permission" in src and "either player may still seal a call" in src

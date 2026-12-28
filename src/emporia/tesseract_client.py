@@ -24,7 +24,7 @@ from typing import Any
 
 from emporia import beacon_clock, commit_reveal, game_settings, rand_client, rand_moves, signed_end
 from emporia.game_kit import leavers
-from emporia.rand_game import GATE_WAIT_MAX_S, session_data
+from emporia.rand_game import session_data
 from emporia.modules import tesseract as T
 from emporia.modules import tesseract_core as core
 
@@ -394,11 +394,11 @@ class Table:
                 asked = True
                 if refused := rand_client.may_move(T.TesseractModule, "seal", lambda s=sess: self._private(s), wait=False):
                     return None, refused
-            step = rand_moves.gate_step(sess, self._now() - started, self._now(), ready=ready)
+            left, words = (0.0, "") if ready else _opening(board, self._now())
+            step = rand_moves.gate_step(sess, self._now() - started, self._now(), ready=ready, opens_in=left)
             if step == rand_moves.GO:
                 return sess, ""
-            left, words = _opening(board, self._now())
-            if step == rand_moves.GIVE_UP or left > GATE_WAIT_MAX_S:      # further off than the wait: said at once
+            if step == rand_moves.GIVE_UP:
                 return sess, f"nothing to do yet: {words}. Nothing was sent; end this turn"
             self._sleep(step.seconds)
 

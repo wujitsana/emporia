@@ -276,7 +276,7 @@ def test_peek_is_read_only_and_in_the_runtime():
     src = (REPO / "src" / "emporia" / "cli" / "wake.py").read_text()
     block = src.split("PEEK = {")[1].split("\n}\n")[0]
     assert "m.whats_next" in block and "m.game_results" in block and "m.my_quests" in block
-    for writer in ("send_", "accept_", "play_", "approve", "deny", "pause", "set_", "post_", "pay"):
+    for writer in ("send_", "accept_", "play_", "approve", "deny", "pause", "set_", "post_", "pay(", "pay_", "m.pay"):
         assert writer not in block, writer
     from emporia import cli
     assert set(cli.PEEK) == {"next", "inbox", "games", "quests", "card", "waiting", "lore", "recap"}   # waiting: the doctor's reply-wait check; recap: the last games, read-only

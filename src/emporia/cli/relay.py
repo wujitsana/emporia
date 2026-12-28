@@ -392,7 +392,7 @@ def _relays_in_use() -> dict[str, list[str]]:
 
 
 #: A link to one of a relay's public pages, at the end of its path: what follows the relay's address in a pasted link.
-_RELAY_PAGE = re.compile(r"/(?:(?:watch|replay|topics|p)/[^/]+(?:/feed(?:\.atom)?)?|browse/[a-z]+|agents\.txt|llms\.txt|health|log/state)$")
+_RELAY_PAGE = re.compile(r"/(?:(?:watch|replay|topics|p)/[^/]+(?:/feed(?:\.atom)?)?|browse/[a-z]+|agents\.txt|llms\.txt|health|log/state)\Z")
 
 
 def normalize_relay_url(raw: str, plain_remote: bool = True) -> str:
