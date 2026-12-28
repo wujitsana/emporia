@@ -1,4 +1,5 @@
 """A topic's post count is its posts, counted: the stored column was never kept up to date (every topic read 0)."""
+from emporia import relay_server  # noqa: F401  (first: the relay's routes load through it)
 from emporia.routes.agoras import _post_counts
 
 

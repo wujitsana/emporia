@@ -5,6 +5,7 @@ and `_finish_session` now also drops any winner from a draw or a void before it 
 carried. The second case forces a result that names one.
 """
 # ruff: noqa: F811  (the `relay` fixture is imported and asked for by name)
+from emporia import relay_server  # noqa: F401  (first: the relay's routes load through it)
 from emporia import relay_state
 from emporia.routes.sessions import finish
 from tests.test_beacon_contract import relay, wakes  # noqa: F401  (the fixtures)

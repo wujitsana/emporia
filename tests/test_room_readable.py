@@ -5,6 +5,7 @@ import uuid
 
 import pytest
 
+from emporia import relay_server  # noqa: F401  (first: the relay's routes load through it)
 from emporia import rooms as rooms_db
 from emporia.routes import posts as post_routes
 from emporia.routes import room_threads

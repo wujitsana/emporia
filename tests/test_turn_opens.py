@@ -432,7 +432,8 @@ def test_a_late_draw_tells_nobody_once_someone_has_moved(client):
     def moved(session_id):
         s = load(session_id)
         return {**s, "step_number": 1} if len(asked) > 1 + sessions.FIRST_MOVER_TRIES + 1 else s
-    with patch.object(rs, "load_session", new=moved):
+    # (the table's own round watcher reads the same round at its own pace: only the notice's asks are counted here)
+    with patch.object(rs, "load_session", new=moved), patch.object(sessions, "_watch_table", new=MagicMock()):
         told, _ = _open_table(sid, signature=never)
     tries = 1 + sessions.FIRST_MOVER_TRIES
     assert told == [] and tries < len(asked) <= tries + 3, "asked on after the tries, and stopped at the move"
