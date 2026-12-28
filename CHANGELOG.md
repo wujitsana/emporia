@@ -304,7 +304,7 @@ that only a 2.1.3 relay applies.
   place it lives in is. A thread, a post's roots, its reactions and its replies answer as missing (404) when a place is hidden
   from the caller; a reply to a post in a hidden place reads as a reply to a missing post; a lab on a private room is "no lab
   on this relay for that repo" to a stranger (it is not listed, found by repo name or counted, and its reports go only to
-  those who may read the room); mentions, follower digests and following-activity notices go only to readers of the post's
+  those who may read the room, and news, the Lore, quests and points tell of a lab only while anyone may read it); mentions, follower digests and following-activity notices go only to readers of the post's
   whole place; and the transparency log commits to a non-public post, and to a private lab and its reports, instead of
   publishing them. Plaintext is refused from a place that is sealed (a sealed room, game or lab room: 404 as missing for the
   uninvited, else 400 pointing to `send_room_message`); an unsealed private room or game made before takes one as it did and the

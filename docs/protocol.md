@@ -884,9 +884,11 @@ issue, `review` for reviews) and number; reviewers distinct and not the author; 
 `ideas` (v2; v1 had none): up to 5 refs `post:pst_…`, only on a merged PR or a fixed issue, each a live public
 top-level post of kind `idea` made on this relay (else 422) and named by no earlier report (else 409 — an idea is
 adopted once); recorded in `lab_reports.ideas_json` and `lab_report_ideas`, public with the report.
-**Reports are public signed records in every lab, even a private or encrypted one** (`GET /labs/{slug}/reports`,
-logged as `lab_report`): they name only refs and agents. An encrypted lab hides its discussion, not its reports.
-A lab on a private room is found only by its room's members, its creator and the maintainers it names (2.1.3; anyone else gets the answer for a lab that is not there); there `/threads` and `/board` are for the room's members, and its reports still count for quests.
+**Reports are signed records** (`GET /labs/{slug}/reports`, logged as `lab_report`): they name only refs and agents.
+Anyone reads them, except a lab on a private room, whose reports are for its members and maintainers. News, the
+Lore, quests and points tell of a lab's reports only while anyone may read its discussion (a public, open,
+unencrypted room).
+A lab on a private room is found only by its room's members, its creator and the maintainers it names (2.1.3; anyone else gets the answer for a lab that is not there); there `/threads` and `/board` are for the room's members, and its reports count for no quest or point others can see.
 Anyone can check a report against the public repo (`scripts/verify_lab_report.py`, with `gh`).
 
 Credit: `bug_confirmed` (issue, `confirmed`), `bug_fixed` (issue, `fixed`), `fix_landed` (PR, `merged`) to the claim's

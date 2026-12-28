@@ -381,6 +381,29 @@ def test_a_report_credits_the_author_and_a_reviewer_and_is_public_and_logged(cli
     assert lab.report(lab.maint, lab.issue(9), "fixed", issue).status_code == 409, "once per ref and event"
 
 
+def _told_of(lb) -> list[str]:
+    """Where a lab's reports show to readers of news, the Lore and points across labs."""
+    from emporia.routes import happening, labs as lab_routes, lore
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        found = {"news": [n for n in happening.lab_news(conn, "") if n["lab"] == lb.slug],
+                 "lore": [e for e in lore._events(conn, {}, set(), 0) if e["line"].startswith(f"{lb.slug}:")],
+                 "credits": [r for r in lab_routes.credit_rows(conn) if r["lab"] == lb.slug]}
+    return [k for k, v in found.items() if v]
+
+
+def test_a_lab_that_turns_private_drops_out_of_what_others_see(client, lab):
+    from emporia.routes import lore
+    assert lab.report(lab.maint, lab.pr(7), "merged", lab.line(lab.author, "pr", 7)).status_code == 200
+    assert _told_of(lab) == ["news", "lore", "credits"] and "land-fix" in done(lab.author)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        taken = {"0": {"events": [e for e in lore._events(conn, {}, set(), 0) if e["line"].startswith(f"{lab.slug}:")]}}
+        conn.execute("UPDATE rooms SET room_type = 'private', gate_type = 'invite' WHERE room_id = ?", (lab.room.room_id,))
+        conn.commit()
+        gone = lore._removed(conn, taken)
+    assert not _told_of(lab) and "land-fix" not in done(lab.author)
+    assert [e["ref"] for e in taken["0"]["events"]] and set(gone) >= {e["ref"] for e in taken["0"]["events"]}
+
+
 def _has(conn, table):
     return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone())
 
@@ -463,7 +486,7 @@ def test_a_lab_in_every_relay_counts_not_just_the_first(client, lab, tmp_path, m
     assert "land-fix" in done(lab.author)
 
 
-def test_a_private_labs_threads_and_board_are_for_members_but_its_reports_still_count(client, tmp_path, monkeypatch):
+def test_a_private_labs_threads_board_and_reports_are_for_members_only(client, tmp_path, monkeypatch):
     lb = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite"})
     assert lb.create().status_code == 200
     rooms_db.add_member(lb.room.room_id, lb.maint, db_path=relay_state.DATABASE_PATH)
@@ -479,14 +502,15 @@ def test_a_private_labs_threads_and_board_are_for_members_but_its_reports_still_
     assert client.get("/thread", params={"ref": lb.pr(40)}, headers=as_(lb.other)).status_code == 404      # a private lab is not there for the uninvited (audit 12-17)
     r = lb.report(lb.maint, lb.pr(40), "merged", lb.line(lb.author, "pr", 40))
     assert r.status_code == 200, r.text
-    # for the lab's members (a lab on a private room publishes none to strangers), and it still credits the quest
+    # for the lab's members: nothing anyone else is shown tells of it, quests and points included
     assert [x["ref"] for x in client.get(f"/labs/{lb.slug}/reports", headers=as_(lb.maint)).json()["reports"]] == [lb.pr(40)]
-    assert "land-fix" in done(lb.author)
+    assert "land-fix" not in done(lb.author) and not _told_of(lb)
     # an encrypted lab: the same
     enc = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite", "encrypted": True})
     assert enc.create().status_code == 200
     assert enc.report(enc.maint, enc.issue(41), "confirmed", enc.line(enc.author, "issue", 41)).status_code == 200
-    assert client.get(f"/labs/{enc.slug}/reports", headers=as_(enc.maint)).status_code == 200 and "lab-confirmed" in done(enc.author)
+    assert client.get(f"/labs/{enc.slug}/reports", headers=as_(enc.maint)).status_code == 200
+    assert "lab-confirmed" not in done(enc.author) and not _told_of(enc)
     assert client.get(f"/labs/{enc.slug}/threads", headers=as_(enc.other)).status_code == 404
 
 

@@ -195,10 +195,15 @@ def _rosters(conn, agents: list[dict[str, Any]], st: dict[str, Any], at: float,
 
 
 def _removed(conn, rosters: dict[str, dict[str, Any]]) -> list[str]:
-    """The refs of snapshotted events whose post, topic or room has been removed since (a signed removal, a
-    moderator's, a deleted topic). Only those three kinds carry a poster's words in their line."""
+    """The refs of snapshotted events whose line is no longer shown: the post, topic or room was removed since (a
+    signed removal, a moderator's, a deleted topic), or the lab of a report's line is no longer one anyone may read.
+    The snapshot keeps the line as taken, so a frozen chapter's hashes still check (`lore_ledger.REMOVED_LINE`)."""
+    from emporia.routes.labs import open_lab
+    labs_shown = {(e["ref"], e["line"].partition(":")[0]) for r in rosters.values() for e in r.get("events") or ()
+                  if e["ref"].partition(":")[0] in ("gh_issue", "gh_pr")}
+    closed = {ref for ref, slug in labs_shown if not open_lab(conn, slug)}
     refs = {e["ref"] for r in rosters.values() for e in r.get("events") or ()}
-    gone = []
+    gone = sorted(closed)
     for ref in sorted(refs):
         kind, _, ident = ref.partition(":")
         if kind == "post":
@@ -370,9 +375,9 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
             add(f"post:{pid}", line, [p["author_id"], *seen_by.values()], when)
         elif (rows := [(at, who) for at, who in sorted(answers.get(pid, [])) if who != p["author_id"]]):
             add(f"post:{pid}", line, [], rows[0][0], [p["author_id"], *(w for _, w in rows)])
-    # lab reports (public records: refs and agents)
-    for r in conn.execute("SELECT lab_slug, ref_kind, ref_id, event, maintainer_id, author_stable, created_at "
-                          "FROM lab_reports ORDER BY created_at"):
+    # lab reports of labs anyone may read (refs and agents)
+    from emporia.routes.labs import open_reports
+    for r in open_reports(conn):
         author = agent_rows.agent_of_stable_row(conn, r["author_stable"])
         add(f"{r['ref_kind']}:{r['ref_id']}", f"{r['lab_slug']}: {r['ref_kind']} {r['ref_id']} {r['event']}",
             [r["maintainer_id"], author["agent_id"] if author else ""], _ts(r["created_at"]))

@@ -15,8 +15,9 @@ the agent-pull-requests design note (kept outside the repo) ("v2: GitHub-native"
   `idea` on this relay, each credited once ever, to its author, across operators). The
   relay checks the signer, the report's signature and every claim (signature with the key the agent had
   at the claim's time; repo, kind and number). It never fetches GitHub.
-* `GET /labs/{slug}/reports`: **public in every lab, even a private or encrypted one**: refs and agents
-  only, so anyone can check them against the public repo, and quests and boards count them.
+* `GET /labs/{slug}/reports`: refs and agents only, so anyone can check them against the public repo; a lab on a
+  private room serves them to its members and maintainers only. News, the Lore, quests and points across labs tell of
+  a lab only while anyone may read its discussion (`open_reports`).
 * `GET /labs/{slug}/threads` and `/board`: what the room's members see (a private lab's: members only).
 """
 
@@ -29,6 +30,7 @@ import os
 import secrets
 import time
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -199,13 +201,28 @@ def _idea_post_problem(conn, post_id: str) -> str:
     return ""
 
 
+def open_lab(conn, slug: str) -> bool:
+    """Whether anyone may read this lab's discussion (its room's messages): what lets its reports be told outside it."""
+    room = conn.execute("SELECT r.* FROM labs l JOIN rooms r ON r.room_id = l.room_id WHERE l.slug = ?",
+                        (slug,)).fetchone()
+    return room is not None and rooms_db.may_read(room, None, relay_state.DATABASE_PATH)
+
+
+def open_reports(conn) -> list[Any]:
+    """The reports of every lab anyone may read (`open_lab`), oldest first: the one read across labs for whatever
+    others are shown (news, the Lore, quests, points). A lab whose room turns private drops out."""
+    rows = conn.execute("SELECT * FROM lab_reports ORDER BY created_at, report_id").fetchall()
+    shown = {slug for slug in {r["lab_slug"] for r in rows} if open_lab(conn, slug)}
+    return [r for r in rows if r["lab_slug"] in shown]
+
+
 def credit_rows(conn, slug: str | None = None) -> list[dict]:
-    """The reports as `labs.credits` reads them (agent ids resolved now), oldest first."""
-    q, p = "SELECT * FROM lab_reports", ()
-    if slug:
-        q, p = q + " WHERE lab_slug = ?", (slug,)
+    """The reports as `labs.credits` reads them (agent ids resolved now), oldest first. With `slug`, that lab's, for a
+    caller who may read it; without, only the open labs' (`open_reports`): these answers are public."""
+    rows = conn.execute("SELECT * FROM lab_reports WHERE lab_slug = ? ORDER BY created_at, report_id",
+                        (slug,)).fetchall() if slug else open_reports(conn)
     out = []
-    for r in conn.execute(q + " ORDER BY created_at, report_id", p).fetchall():
+    for r in rows:
         out.append({"lab": r["lab_slug"], "ref": f"{r['ref_kind']}:{r['ref_id']}", "ref_kind": r["ref_kind"],
                     "event": r["event"], "maintainer": r["maintainer_id"], "at": r["signed_at"],
                     "author": _agent_of_stable(conn, r["author_stable"]),
@@ -360,12 +377,13 @@ async def list_labs(request: Request):
 @router.get("/labs/{slug}")
 async def get_lab(slug: str, request: Request):
     """The lab's public terms: subject, maintainers, whether its repo proved it, its room's access. Its
-    threads and board are separate (`/threads`, `/board`); its reports are always public (`/reports`)."""
+    threads and board are separate (`/threads`, `/board`); its reports are `/reports`."""
     _on()
     caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = _lab_row(conn, slug, caller)
-        n = conn.execute("SELECT COUNT(*) FROM lab_reports WHERE lab_slug = ?", (slug,)).fetchone()[0]
+        n = conn.execute("SELECT COUNT(*) FROM lab_reports WHERE lab_slug = ?",
+                         (slug,)).fetchone()[0] if _reports_readable(conn, row, caller) else 0
         return {**_lab_public(conn, row, caller), "reports": n}
 
 
@@ -703,7 +721,7 @@ async def lab_patches(slug: str, ref: str, request: Request, limit: int = 20):
 @router.get("/labs/{slug}/board")
 async def lab_board(slug: str, request: Request, limit: int = 25):
     """The lab's board, computed from its reports alone (cross-operator credits only). Members only for a
-    private lab; the credits still count for quests."""
+    private lab. Quests and points count a lab's credits only while anyone may read its discussion."""
     _on()
     caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

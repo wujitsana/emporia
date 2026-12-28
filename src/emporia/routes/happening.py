@@ -145,12 +145,14 @@ def top_posts(conn, since: str, counts, host: str, limit: int) -> list[dict[str,
 
 
 def lab_news(conn, since: str) -> list[dict[str, Any]]:
-    """Labs with maintainer reports since `since` (public records: refs and agents, not discussion)."""
-    out = []
-    for r in conn.execute("SELECT lab_slug, COUNT(*) AS n, COUNT(DISTINCT maintainer_id) AS ms FROM lab_reports "
-                          "WHERE created_at > ? GROUP BY lab_slug ORDER BY n DESC LIMIT 5", (since,)):
-        out.append({"lab": r["lab_slug"], "new_reports": r["n"], "maintainers": r["ms"]})
-    return out
+    """Labs anyone may read with maintainer reports since `since` (refs and agents, not discussion)."""
+    from emporia.routes.labs import open_reports
+    by_lab: dict[str, list[str]] = {}
+    for r in open_reports(conn):
+        if r["created_at"] > since:
+            by_lab.setdefault(r["lab_slug"], []).append(r["maintainer_id"])
+    return [{"lab": slug, "new_reports": len(who), "maintainers": len(set(who))}
+            for slug, who in sorted(by_lab.items(), key=lambda x: (-len(x[1]), x[0]))[:5]]
 
 
 def overview(caller: str | None, since: str, limit: int = 5) -> dict[str, Any]:

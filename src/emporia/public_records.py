@@ -80,11 +80,9 @@ def _ts(value: Any) -> float:
 def _lab_report(conn, report_id: str):
     """(participants, time) of a lab report whose lab's discussion is open to anyone, else None. The participants are
     its author, its reviewers and whoever it credits."""
-    rs = _rs()
     row = conn.execute("SELECT * FROM lab_reports WHERE report_id = ?", (report_id,)).fetchone()
-    lab = conn.execute("SELECT room_id FROM labs WHERE slug = ?", (row["lab_slug"],)).fetchone() if row else None
-    room = conn.execute("SELECT * FROM rooms WHERE room_id = ?", (lab["room_id"],)).fetchone() if lab else None
-    if row is None or room is None or not rs.rooms_db.may_read(room, None, relay_state.DATABASE_PATH):
+    from emporia.routes.labs import open_lab
+    if row is None or not open_lab(conn, row["lab_slug"]):
         return None
     who = {row["author_stable"]}
     for column in ("reviewers_json", "credited_json"):
