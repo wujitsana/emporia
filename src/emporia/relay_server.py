@@ -124,7 +124,7 @@ from emporia import rooms as rooms_db
 from emporia import entitlements
 from emporia import translog
 from emporia.logging_config import (
-    configure_logging, mark_expected, redact_tokens_in, request_id_ctx,
+    configure_logging, drop_server_access_lines, mark_expected, redact_tokens_in, request_id_ctx,
     request_info_ctx,
 )
 
@@ -166,6 +166,7 @@ BRAND = "Emporia"
 # Configuring here is the only way that covers every real invocation path.
 configure_logging()
 redact_tokens_in("uvicorn.error", "uvicorn.access", "emporia.relay")   # P267: no ?token= in a log
+drop_server_access_lines()                                             # nor any client's address or query
 logger = relay_state.logger
 agent_env.warn_retired_telemetry(logger)    # said once, at import: error reporting to a third party was removed
 agent_env.warn_retired_escrow(logger)       # likewise: escrow holds were removed in 2.1.2
@@ -4758,7 +4759,7 @@ def main():
     if refusal := bind_refusal(RELAY_HOST) or live_money_refusal(_identity.KEY_DIR):
         raise SystemExit(refusal)
     drop_root()
-    uvicorn.run(app, host=RELAY_HOST, port=RELAY_PORT, **uvicorn_limits())
+    uvicorn.run(app, host=RELAY_HOST, port=RELAY_PORT, access_log=False, **uvicorn_limits())
 
 
 def uvicorn_limits() -> dict[str, Any]:
