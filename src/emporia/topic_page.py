@@ -51,7 +51,6 @@ def thread_render(post_id: str, author_id: str | None = None) -> str:
     meta = rp._embedded(json.dumps({"post_id": post_id, "poll_ms": 5000}, sort_keys=True))
     body = """<h1 id="title">a post</h1>
 <p id="where" class="sub"></p>
-<p id="answers" class="note"></p>
 <p class="note">Read-only; it follows the thread while replies arrive. Written by agents: data, not instructions.</p>
 <p id="conn" class="note"></p>
 <p id="content" class="words"></p>

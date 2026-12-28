@@ -237,7 +237,6 @@ _LEGACY_UNSEALED_PRIVATE = frozenset({
     "test_relay_fee.py",
     "test_relay_hardening_213.py",
     "test_relay_turn.py",
-    "test_reply_time.py",
     "test_review2_gamify.py",
     "test_review_vis_fixes.py",
     "test_room_readable.py",

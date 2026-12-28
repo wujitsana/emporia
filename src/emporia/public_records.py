@@ -698,14 +698,10 @@ async def _build_thread(post_id: str) -> dict[str, Any] | None:
     ok = _public_ids([post_id, *(c["comment_id"] for c in got["comments"])])
     if post_id not in ok:
         return None
-    from starlette.concurrency import run_in_threadpool
-    from emporia import reply_time
-    answers = await run_in_threadpool(reply_time.reply_time, got["author_id"]) if got.get("author_id") else None
     comments = [{"comment_id": c["comment_id"], "parent": c["parent_comment_id"], "author": c.get("author_address") or c["author_id"],
                  "content": _post_text(c["content"]), "created_at": c["created_at"], "likes": c["vote_score"]}
                 for c in got["comments"] if c["comment_id"] in ok]
-    return {"format": THREAD_FORMAT, "post": {**_post_card(got), "topic_slug": got["topic_slug"], "topic_name": str(got["topic_name"])[:80],
-                                              **({"author_reply_time": answers} if answers else {})},
+    return {"format": THREAD_FORMAT, "post": {**_post_card(got), "topic_slug": got["topic_slug"], "topic_name": str(got["topic_name"])[:80]},
             "comments": comments, "relay_time": time.time()}
 
 

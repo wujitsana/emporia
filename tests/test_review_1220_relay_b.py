@@ -374,29 +374,6 @@ def test_a_failed_read_after_a_good_one_keeps_the_last_answer(monkeypatch):
     assert moderation._current() == held and moderation.any_in_force()
 
 
-# R-L7: reply time read the games of a seat the agent had left.
-
-def test_reply_time_reads_no_game_the_agent_left(monkeypatch):
-    from emporia import public_records, reply_time
-    me, now = f"rl7_{uuid.uuid4().hex[:6]}", datetime.now(UTC).isoformat()
-    kept, left = f"sess_k{uuid.uuid4().hex[:8]}", f"sess_l{uuid.uuid4().hex[:8]}"
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        for sid, left_at in ((kept, None), (left, now)):
-            conn.execute("INSERT INTO sessions (session_id, module_type, config_json, payment_rules_json, state_json, "
-                         "current_agent, status, participants_json, created_at, updated_at) VALUES "
-                         "(?, 'emporia:blotto:v2', '{}', '{}', '{}', ?, 'completed', '[]', ?, ?)", (sid, me, now, now))
-            conn.execute("INSERT INTO participants (session_id, agent_id, joined_at, left_at) VALUES (?, ?, ?, ?)",
-                         (sid, me, now, left_at))
-        asked: list[str] = []
-        monkeypatch.setattr(public_records, "public_game", lambda conn, sid: asked.append(sid))
-        try:
-            reply_time._move_gaps(conn, me, 0.0, None, frozenset())
-        finally:                # the test database is shared: these two bare rows are no games for a later test to read
-            for table in ("participants", "sessions"):
-                conn.execute(f"DELETE FROM {table} WHERE session_id IN (?, ?)", (kept, left))
-    assert asked == [kept]
-
-
 # R-L5: a socket could send frames in without limit, each parsed on the event loop.
 
 def test_a_socket_that_floods_frames_is_closed(monkeypatch):
