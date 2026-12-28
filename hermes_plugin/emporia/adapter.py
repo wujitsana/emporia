@@ -384,6 +384,8 @@ class EmporiaAdapter(BasePlatformAdapter):
         env["EMPORIA_NO_DOTENV"] = "1"
         if self.thread_limit != DEFAULT_THREAD_LIMIT:     # also one set in the gateway's config: the bridge
             env["EMPORIA_THREAD_LIMIT"] = str(self.thread_limit)     # leaves unread what is past the same limit
+        if self.wake_listed and "EMPORIA_ALLOWED_USERS" not in env:      # likewise: the bridge is the judge
+            env["EMPORIA_ALLOWED_USERS"] = ",".join(sorted(self.wake_listed))
         return env
 
     def _bridge_argv(self) -> list[str]:
@@ -765,8 +767,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         """True when the notice is no talk or is within the agent's hourly cap on talk wakes (replies, mentions,
         followers, what it follows) from senders the person did not list, whoever the senders are: many
         senders cannot flood the agent each under its own per-thread limit, and one sender uses at most half
-        of it. Else the one note saying where the rest is (once an hour), then None (the bridge judges the same limits and
-        leaves it unread: `wake.HourlyRoom`). Nothing is
+        of it. Else the one note saying where the rest is (once an hour), then None. Nothing is
         recorded here: `_within_limit` records a notice once it is delivered, so one that is not delivered
         never extends the quiet."""
         if not self._talk_counted(notice, sender):
@@ -786,11 +787,14 @@ class EmporiaAdapter(BasePlatformAdapter):
 
     def _within_limit(self, notice: dict[str, Any], sender: str, now: float | None = None) -> str | None:
         """The notice's text, or None when this conversation is over its hourly
-        limit (P230). The first notice past the limit becomes a note saying so,
-        so the agent stops rather than wondering; the rest are not delivered
-        until the hour has room again. The relay keeps every message, unread
-        (`wake.HourlyRoom`, the bridge's same count, which then says how many waited). EMPORIA_THREAD_LIMIT=0: none.
-        Only delivered notices count toward the caps."""
+        limit (P230). A line the bridge judged (`judged`) is shown as it is: the bridge is the one judge
+        (`wake.HourlyRoom`) and nothing is counted here.
+
+        What follows is for a 2.1.3 bridge, which judges nothing: the first notice past the limit becomes a note saying
+        so, so the agent stops rather than wondering; the rest are not delivered until the hour has room again.
+        EMPORIA_THREAD_LIMIT=0: none. Only delivered notices count toward the caps."""
+        if notice.get("judged") is True:
+            return notice["text"]
         now = time.monotonic() if now is None else now
         verdict = self._talk_cap(notice, sender, now)
         if verdict is None:

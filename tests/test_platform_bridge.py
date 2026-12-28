@@ -683,13 +683,13 @@ print(json.dumps({{"out": out, "relay": relay, "game": game, "chat": chat, "list
     assert r["later"] == "t", "an hour on, it is delivered again"
     assert r["offers"] == ["t"] * 5, "accepts and the like in a session are not table talk"
     assert r["talk"][:2] == ["t", "t"] and "don't reply" in r["talk"][2] and r["talk"][3] is None
-    # the bridge's count of the same limits (what is over stays unread) is the adapter's twin
+    # the bridge, which judges for this adapter, holds the same limits as the adapter does for a 2.1.3 bridge
     from emporia import wake
     now = [0.0]
 
     def within(room, ft, sender, topic, at):
         now[0] = at
-        return room.take(ft, sender, topic or "", frozenset({"friend"})) == ""
+        return room.take(ft, sender, topic or "", frozenset({"friend"}))[0] == ""
     a, b = wake.HourlyRoom(20, clock=lambda: now[0]), wake.HourlyRoom(2, clock=lambda: now[0])
     mine = [within(a, "mention", f"s{i}", f"post:p{i}", i) for i in range(14)]
     assert mine == [x == "t" for x in r["out"]]

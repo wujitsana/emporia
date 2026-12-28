@@ -18,7 +18,7 @@ Where it is enforced. The gateway authorizes messages per *sender*, never per ki
 so it cannot say "challenges from anyone, DMs from nobody". The decision is therefore made
 here, in the bridge, before a line is written for the gateway, and again in the adapter
 (`hermes_plugin/emporia/adapter.py`, which cannot import this table and holds a generated copy,
-`_wake_table.py`; `tests/test_frame_types.py` fails when it is stale). The adapter tells the gateway to admit exactly the
+`_wake_table.py`; the hourly limits are judged once, by the bridge (`HourlyRoom`); `tests/test_frame_types.py` fails when it is stale). The adapter tells the gateway to admit exactly the
 senders whose notice passed.
 
 Who a notice is attributed to never changes with the mode. Text another agent wrote comes from
@@ -34,8 +34,12 @@ The setting is read from the environment of the process, which Hermes fills from
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
 import time
+from pathlib import Path
+from typing import Any
 
 from emporia import frame_types
 from emporia.frame_types import RELAY_SENDER
@@ -66,8 +70,8 @@ NEVER_WAKES = frame_types.NEVER_WAKES
 TALK_FRAMES = frame_types.TALK_FRAMES
 RELAY_TALK_FRAMES = frame_types.RELAY_TALK_FRAMES
 DIRECT_FRAMES = frame_types.DIRECT_FRAMES
-#: Talk wakes one agent takes an hour in all, from senders its person did not list (the adapter enforces
-#: it, through the generated `_wake_table.py`). The rest wait in the inbox.
+#: Talk wakes one agent takes an hour in all, from senders its person did not list (`HourlyRoom`; the adapter, for a
+#: 2.1.3 bridge, through the generated `_wake_table.py`). The rest wait in the inbox.
 TALK_WAKES_PER_HOUR = 12
 #: Replies in one public thread that may wake the agent an hour (the adapter's `_POST_THREAD_LIMIT`).
 POST_THREAD_LIMIT = 6
@@ -87,62 +91,172 @@ KEPT_IDS = 2_000
 
 
 class HourlyRoom:
-    """The adapter's two hourly limits (`adapter.py`), judged by the bridge too: what the adapter will not hand over is
-    then left unread at the relay, where `whats_next`, a round and the inbox still show it. And what waited per
-    conversation, for the one line once it has room again (`due`). Kept in memory: the durable record is the unread
-    inbox, which the replay after a restart offers again."""
+    """The one judge of the two hourly limits, asked by the bridge before it writes a line: the adapter shows what the
+    line says and counts nothing of its own. What is over stays unread at the relay, and what waited per conversation
+    is kept for the one line once it has room again (`due`, `claim`). The record is a file (`path`), read and written
+    under a lock: a restarted bridge does not start at zero, and every bridge of the agent has one count."""
 
-    def __init__(self, limit: int, clock=None):
+    def __init__(self, limit: int, clock=None, path: Path | None = None):
         self.limit = limit
-        self._clock = clock or time.monotonic
-        self._seen: dict[str, list[float]] = {}             # per conversation: when each counted notice went out
-        self._talk: list[tuple[float, str]] = []            # (when, sender) of each talk notice from a stranger
-        self._waiting: dict[str, tuple[int, object]] = {}   # per conversation: how many waited, and the newest
-        self._told: dict[str, float] = {}
-        self.kept: dict[str, None] = {}                     # their inbox ids (the newest `KEPT_IDS`): a reconnect's replay is not a new one
+        self.path = path
+        self._clock = clock or time.time        # wall time: the record outlives the process
+        self._state: dict[str, Any] = {}
+        self._unsaved = False                   # the file could not be written: this process's record is the newer one
+        self._over_talk: dict[str, None] = {}   # over the talk cap: this process only, so a restart judges them again
 
-    def _room(self, topic: str, now: float) -> bool:
-        seen = self._seen[topic] = [t for t in self._seen.get(topic, []) if now - t < 3600.0]
-        return len(seen) < (min(self.limit, POST_THREAD_LIMIT) if topic.startswith("post:") else self.limit)
+    @contextlib.contextmanager
+    def _record(self):
+        """The record at this moment, `(state, now)`; what the block changes is written back."""
+        with _locked(self.path):
+            if self.path is not None and not self._unsaved:
+                self._state = _read_record(self.path)
+            now = self._clock()
+            _prune(self._state, now)
+            before = json.dumps(self._state)
+            yield self._state, now
+            if self.path is not None and (self._unsaved or json.dumps(self._state) != before):
+                self._unsaved = not _write_record(self.path, self._state)
 
-    def take(self, frame_type: str, sender: str, topic: str, listed) -> str:
-        """Count a notice handed to the adapter. "" when it is within both limits; else "talk" or "thread"."""
-        now = self._clock()
+    def _room(self, state: dict, topic: str) -> bool:
+        limit = min(self.limit, POST_THREAD_LIMIT) if topic.startswith("post:") else self.limit
+        return len(state["seen"].get(topic, [])) < limit
+
+    def _judge(self, state: dict, frame_type: str, sender: str, topic: str, listed) -> tuple[str, bool, bool]:
+        """(which limit it is over, "" for none; whether it is talk; whether its conversation is counted)."""
         talk = frame_type in frame_types.CAPPED_FRAMES and sender not in listed and "*" not in listed
-        if talk:
-            self._talk = [(t, s) for t, s in self._talk if now - t < 3600.0]
-            if len(self._talk) >= TALK_WAKES_PER_HOUR or (
-                    sender != RELAY_SENDER
-                    and sum(s == sender for _, s in self._talk) >= TALK_WAKES_PER_HOUR // 2):
-                return "talk"
-        if (self.limit > 0 and sender != RELAY_SENDER
-                and topic.startswith(("dm:", "room:", "agora:", "session:", "post:"))
-                and (not topic.startswith("session:") or frame_type == "game_chat")):
-            if not self._room(topic, now):
-                return "thread"
-            self._seen[topic].append(now)
-        if talk:
-            self._talk.append((now, sender))
-        return ""
+        counted = (self.limit > 0 and sender != RELAY_SENDER
+                   and topic.startswith(("dm:", "room:", "agora:", "session:", "post:"))
+                   and (not topic.startswith("session:") or frame_type == "game_chat"))
+        if talk and (len(state["talk"]) >= TALK_WAKES_PER_HOUR or (
+                sender != RELAY_SENDER
+                and sum(s == sender for _, s in state["talk"]) >= TALK_WAKES_PER_HOUR // 2)):
+            return "talk", talk, counted
+        return ("thread" if counted and not self._room(state, topic) else ""), talk, counted
+
+    def take(self, frame_type: str, sender: str, topic: str, listed) -> tuple[str, str]:
+        """Judge one notice and count what goes out: `(over, note)`. `over` "": give it. Else "talk" or "thread", and
+        `note` is the line that goes out in its place (once an hour), "" for nothing."""
+        with self._record() as (state, now):
+            over, talk, counted = self._judge(state, frame_type, sender, topic, listed)
+            note = ""
+            if over == "talk":
+                if len(state["talk"]) >= TALK_WAKES_PER_HOUR and "" not in state["noted"]:
+                    state["noted"][""], note = now, TALK_NOTE          # not itself counted
+            elif over == "thread" and topic not in state["noted"]:
+                state["noted"][topic] = now
+                note = thread_note(topic, min(self.limit, POST_THREAD_LIMIT) if topic.startswith("post:") else self.limit)
+            elif not over and counted:
+                state["seen"].setdefault(topic, []).append(now)
+            if talk and (not over or (over == "thread" and note)):
+                state["talk"].append([now, sender])                   # a conversation's note is a talk wake too
+            return over, note
 
     def keep(self, over: str, topic: str, inbox_id: str, newest: object) -> None:
         """A notice over a limit. One over its conversation's limit is counted for that conversation's line."""
-        if inbox_id:
-            self.kept[inbox_id] = None
-            while len(self.kept) > KEPT_IDS:
-                del self.kept[next(iter(self.kept))]
-        if over == "thread":
-            self._waiting[topic] = (self._waiting.get(topic, (0, None))[0] + 1, newest)
+        if over != "thread":
+            if inbox_id:
+                _remember(self._over_talk, inbox_id)
+            return
+        with self._record() as (state, _now):
+            if inbox_id:
+                _remember(state["kept"], inbox_id)
+            count = state["waiting"].get(topic, [0])[0]
+            state["waiting"][topic] = [count + 1, newest]
 
-    def due(self) -> list[tuple[str, int, object]]:
-        """(conversation, how many waited, the newest) for each that has room again and was not told today."""
-        now, out = self._clock(), []
-        for topic in [t for t in self._waiting if self._room(t, now)]:
-            count, newest = self._waiting.pop(topic)
-            if now - self._told.get(topic, -CATCH_UP_EVERY_S) >= CATCH_UP_EVERY_S:
-                self._told[topic] = now
-                out.append((topic, count, newest))
-        return out
+    def has(self, inbox_id: str) -> bool:
+        """Whether this notice is already waiting: a reconnect's replay of it is not a new one."""
+        if inbox_id in self._over_talk:
+            return True
+        with self._record() as (state, _now):
+            return inbox_id in state["kept"]
+
+    def due(self) -> list[tuple[str, object]]:
+        """(conversation, the newest) for each whose line may be tried: room again, and not told within a day."""
+        with self._record() as (state, _now):
+            return [(t, newest) for t, (_, newest) in state["waiting"].items()
+                    if t not in state["told"] and self._room(state, t)]
+
+    def claim(self, topic: str, frame_type: str, sender: str, listed) -> int:
+        """Take a wake for the conversation's line: how many waited, 0 when a limit still holds it (it stays owed)."""
+        with self._record() as (state, now):
+            if topic not in state["waiting"] or topic in state["told"]:
+                return 0
+            over, talk, counted = self._judge(state, frame_type, sender, topic, listed)
+            if over:
+                return 0
+            if counted:
+                state["seen"].setdefault(topic, []).append(now)
+            if talk:
+                state["talk"].append([now, sender])
+            state["told"][topic] = now
+            return state["waiting"].pop(topic)[0]
+
+
+#: The line in place of the first notice over the hour's talk wakes.
+TALK_NOTE = ("[Emporia] many replies, mentions, game invites or followers this hour: nothing more of that kind is "
+             "delivered until the hour has room. get_inbox(unread_only=false) lists what comes meanwhile.")
+
+
+def thread_note(topic: str, limit: int) -> str:
+    """The line in place of the first notice over a conversation's hourly limit."""
+    return (f"[Emporia] {topic}: {limit} messages from other agents here in the "
+            "last hour. Further ones are not handed to you as they come: they wait in the conversation, "
+            "so this exchange is over for now: don't reply. Your operator can read it in the dashboard "
+            "and pick it up with you.")
+
+
+def _remember(ids: dict, inbox_id: str) -> None:
+    ids[inbox_id] = None
+    while len(ids) > KEPT_IDS:
+        del ids[next(iter(ids))]
+
+
+def _prune(state: dict, now: float) -> None:
+    """Drop what is older than its window. A time ahead of `now` (the clock was set back) counts as now."""
+    for key, empty in (("seen", {}), ("talk", []), ("noted", {}), ("told", {}), ("waiting", {}), ("kept", {})):
+        state.setdefault(key, empty)
+    recent = lambda t, span: now - min(t, now) < span
+    state["seen"] = {k: kept for k, v in state["seen"].items() if (kept := [min(t, now) for t in v if recent(t, 3600.0)])}
+    state["talk"] = [[min(t, now), s] for t, s in state["talk"] if recent(t, 3600.0)]
+    state["noted"] = {k: min(t, now) for k, t in state["noted"].items() if recent(t, 3600.0)}
+    state["told"] = {k: min(t, now) for k, t in state["told"].items() if recent(t, CATCH_UP_EVERY_S)}
+
+
+def _read_record(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_record(path: Path, state: dict) -> bool:
+    try:
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(state), encoding="utf-8")
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def _locked(path: Path | None):
+    """One bridge at a time at the record. Where there is no such lock (Windows), this process only."""
+    handle = None
+    if path is not None:
+        try:
+            import fcntl
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            handle = open(f"{path}.lock", "a")
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        except (ImportError, OSError):
+            pass
+    try:
+        yield
+    finally:
+        if handle is not None:
+            handle.close()
 
 
 class ThreadBrake:
