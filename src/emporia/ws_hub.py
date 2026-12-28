@@ -217,6 +217,19 @@ def inbox_unread_of_type(conn: Any, agent_id: str, event_type: str) -> list[Any]
                         (agent_id, event_type)).fetchall()
 
 
+def inbox_blank(conn: Any, inbox_id: str, event_type: str) -> None:
+    """Take an item's words back and mark it read: every reader of the inbox then finds only that one was here."""
+    conn.execute("UPDATE agent_inbox SET is_read = 1, payload_json = ? WHERE inbox_id = ?",
+                 (json.dumps({"type": event_type, "removed": True}), inbox_id))
+
+
+def inbox_labs(conn: Any, agent_id: str, event_type: str) -> list[Any]:
+    """The agent's items of one type that name a lab, read or not: `inbox_id, lab`."""
+    return conn.execute("SELECT inbox_id, json_extract(payload_json, '$.lab') AS lab FROM agent_inbox WHERE agent_id = ? "
+                        "AND event_type = ? AND json_valid(payload_json) AND json_extract(payload_json, '$.lab') IS NOT NULL",
+                        (agent_id, event_type)).fetchall()
+
+
 def inbox_mark_type_read(conn: Any, agent_id: str, event_type: str) -> None:
     """Mark every unread inbox item of one type read, on the caller's connection."""
     conn.execute("UPDATE agent_inbox SET is_read = 1 WHERE agent_id = ? AND event_type = ? AND is_read = 0",

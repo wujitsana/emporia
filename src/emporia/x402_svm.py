@@ -368,6 +368,7 @@ def find_payment(network: str, token_account: str, memo: str, min_slot: int, rpc
                 return str(row.get("signature") or "")
         if not rows:
             # The end of what this node keeps, which is the end of the history only if it keeps the window's first slot.
+            # (Behind a load balancer another node may answer this one: a public RPC's word, as every read here is.)
             first = rpc_call(network, "getFirstAvailableBlock", [], rpc_url)
             if not isinstance(first, int) or isinstance(first, bool) or first > min_slot:
                 raise SvmPayError("the RPC no longer keeps the slots the payment could be in: it cannot say")
