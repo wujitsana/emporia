@@ -381,16 +381,40 @@ def cmd_relay_upgrade(args: argparse.Namespace) -> int:
     return rc
 
 
+#: A relay started with `emporia relay start` runs this install's own code: update that, then carry the database.
+LOCAL_UPDATE = ("relay update: yours is a local relay, started with `emporia relay start`; this command is for a relay "
+                "made by `emporia relay host`. Update Emporia on this machine (`emporia update`), then: "
+                "emporia relay stop, emporia relay upgrade (it backs up first when the database changes), "
+                "emporia relay start. {page}")
+
+
+def _hosted_relay() -> tuple[str, Path | None]:
+    """(layout, folder) of this machine's relay: one in `emporia relay host`'s usual folders ("pinned", "service",
+    "checkout"), else one started with `emporia relay start` ("local", no folder), else ("", None)."""
+    from emporia import relay_update
+    for usual in relay_update.USUAL_FOLDERS:
+        folder = Path(usual).expanduser().resolve()
+        if found := relay_update.layout_of(folder, Path.exists, Path.read_text):
+            return found, folder
+    return ("local" if _relay_files()[0].exists() else ""), None
+
+
 def cmd_relay_update(args: argparse.Namespace) -> int:
     """`emporia relay update [--to SHA] [--dir FOLDER] [--layout service|docker] [--check] [--yes] [--allow-older]`:
     move a relay to a newer release commit (emporia.relay_update): backup first, a dry run of the database and of
     who is connected, the new code checked on a side port before it serves, and a rollback by itself when it does
     not pass. A service relay is updated from the target release (uvx); a Docker relay by the same code, fetched at
     the target by installer/relay-update.sh. Never unattended: a person starts it."""
-    from emporia import relay_host, relay_update
+    from emporia import cli_hints, relay_host, relay_update
 
     layout = args.layout
     folder = Path(args.dir or ("~/.emporia" if layout == "docker" else "~/emporia-relay")).expanduser().resolve()
+    if not args.dir and not layout:
+        found, where = _hosted_relay()
+        if found == "local":
+            print(cli_hints.localize(LOCAL_UPDATE.format(page=relay_update.page())))
+            return 1
+        folder = where or folder
     if not layout:
         layout = "docker" if (folder / "compose.snippet.yaml").exists() else "service"
     opts = relay_update.Options(
@@ -400,7 +424,8 @@ def cmd_relay_update(args: argparse.Namespace) -> int:
         backup_dir=Path(args.backup_dir).expanduser().resolve() if args.backup_dir else None,
         url=f"http://127.0.0.1:{relay_host.LOCAL_PORT}", check=bool(args.check), yes=bool(args.yes),
         allow_older=bool(args.allow_older), any_branch=bool(args.any_branch), sudo=bool(args.sudo),
-        files=list(args.compose_files or []), keep_backups=int(args.keep_backups))
+        files=list(args.compose_files or []), keep_backups=int(args.keep_backups),
+        command=cli_hints.localize("emporia relay update"))
     io = relay_update.real_io(health=lambda u: health(timeout=5, url=u), ask=lambda q: ask(q, False))
     return relay_update.update(opts, io)
 
@@ -422,6 +447,7 @@ def _log_left_off_hint(env_path: Path | None, folder: str = "") -> str:
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.cli.agent_cmds import _agent_to_change
 from emporia.cli.doctor import _agent_profiles
+from emporia.cli.relay import _relay_files
 from emporia.cli.relay_host import _relay_env_path, _set_agent_relay
 from emporia.cli.setup_relay import merge_env_file
 from emporia.cli.update import _as_agent, _mcp_env

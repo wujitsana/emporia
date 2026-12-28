@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 from emporia import profile_paths
+from emporia.cli_hints import command
 from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, health, installer, previous_release_line, profiles_root, relay_url, this_profile
 
 
@@ -39,6 +40,36 @@ Moderate: remove suspend unsuspend
 Keys: owner-key rotate-key rotate-sign-in-secret
 Links: link unlink links
 (emporia relay ACTION --help says more.)"""
+
+
+def _newer_release_line(running: str) -> str:
+    """For the relay's operator: a release newer than the version `/health` gave. Reads the public release list, only
+    because a person just ran `relay status`; nothing about the relay is sent."""
+    from emporia import release_source, update_managed
+    if not running:
+        return ""
+    try:
+        latest = release_source.latest(lambda url: release_source.fetch_text(url, 5.0))["version"]
+    except release_source.NoRelease:
+        return "release list not read, so a newer release was not checked"
+    if update_managed.relation(running, latest) != "newer":
+        return ""
+    return f"release {latest} is newer than this relay's {running}; {_how_to_update()}"
+
+
+def _how_to_update() -> str:
+    """The command for the layout found on this machine; a relay elsewhere is read like any other: its operator's."""
+    from urllib.parse import urlsplit
+
+    from emporia import relay_update
+    from emporia.cli.relay_lifecycle import _hosted_relay
+    local = (urlsplit(relay_url()).hostname or "") in _LOCAL_HOSTS
+    found = _hosted_relay()[0] if local else ""
+    how = {"pinned": "update: sh relay-update.sh --check",
+           "service": "update: sh relay-update.sh --layout service --check",
+           "checkout": "update by hand: it is built from a local checkout",
+           "local": f"update Emporia ({command('update')}), then stop, upgrade and start the relay"}.get(found, "its operator")
+    return f"{how}: {relay_update.page()}"
 
 
 def cmd_relay(args: argparse.Namespace) -> int:
@@ -102,6 +133,8 @@ def cmd_relay(args: argparse.Namespace) -> int:
               f"x402 {'on ' + ','.join(h.get('x402_networks') or []) if h.get('x402_enabled') else 'off'}, "
               f"fee {h.get('fee_bps', 0) / 100:.1f}%")
         if line := previous_release_line():
+            print(line)
+        if _persons_terminal() and (line := _newer_release_line(str(h.get("version") or ""))):
             print(line)
         _say_problems(h)
         return 0

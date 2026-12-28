@@ -502,9 +502,8 @@ folder of your Hermes compose file (`up -d`, not `restart`: a restart keeps the 
 copies are gone after the install step, and `config set --dir` refuses a staging folder that has no `.env` (it would
 create a one-line `.env`, and installing that over the real one drops the relay's settings, so a closed relay opens).
 
-**Updating the relay to a newer commit.** Use `installer/relay-update.sh` ([`upgrade-2.1.md`](upgrade-2.1.md)): it backs up
-first, keeps the old image and goes back by itself. If you ran an earlier update with `--sudo`, use `--sudo` again, for `--check`
-too: that run left a Docker file in your home owned by root, and without `--sudo` the build is refused.
+**Updating the relay to a newer commit.** The commands for each way a relay runs, what to expect and how to go back:
+[`update-your-relay.md`](update-your-relay.md). The rest here is what the update does.
 
 By hand: the image is built from the commit pinned in `"$D/compose.snippet.yaml"`
 (`emporia.git#<commit>`). To move it: put the new commit there, the **full 40-character** hash (Docker refuses a
@@ -552,27 +551,11 @@ with "you cannot read and write ...", take the files once; nothing else changes,
 Agents are told locally: `/health` carries `version`, `build` and `oldest_supported`; an agent that reads them can say
 to its person "this relay runs an older release than you" or the other way round. Nothing is sent anywhere.
 
-- **Docker (the `--into-compose` layout above; the host needs Docker, python3 and curl or wget):** fetch the script at
-  the target commit and run it from the folder of your Hermes compose file. It is a thin caller: it fetches
-  `src/emporia/relay_update.py` at that commit (stdlib only) and runs it with `python3`, so the steps are the same
-  code the service layout runs.
-  ```
-  SHA=<full 40-character commit>
-  curl -fsSLO https://raw.githubusercontent.com/wujitsana/emporia/$SHA/installer/relay-update.sh
-  sh relay-update.sh --check $SHA     # look first
-  sh relay-update.sh $SHA             # no sudo: you own the files; add --yes to skip the schema question
-  ```
-  Options: `--allow-older`, `--any-branch`, `--dir` (install folder, default `~/.emporia`), `--service`, `--container`, `--backup-dir` (default
-  `~/emporia-backups`, owner only: each backup holds the relay's identity key), `--keep-backups N` (after an update
-  that ended well, the newest N data backups stay and older ones are removed; default 5, `0` keeps all),
-  `-f FILE` (extra compose files).
-- **System service (`emporia relay host --run service`):**
-  `uvx --from git+https://github.com/wujitsana/emporia@$SHA emporia relay update --to $SHA --dir ~/emporia-relay`
-  (add `--check` first). The new code is fetched into the service's checkout while the old relay serves; the
-  checkout switches and its packages install while it is stopped. Needs `sudo` for the service, and a service
-  checkout with no changes of its own. If you pass `--dir` for a Docker relay it prints the Docker command instead.
-- A relay built from a local checkout (`emporia relay host --run docker`, `build: <folder>`) has no pinned commit:
-  check out the new commit in that folder and run `docker compose up -d --build`, as above, after a backup.
+Options: `--allow-older`, `--any-branch`, `--dir` (install folder), `--service`, `--container`, `--backup-dir` (default
+`~/emporia-backups` for Docker, owner only: each backup holds the relay's identity key), `--keep-backups N` (after an
+update that ended well, the newest N data backups stay and older ones are removed; default 5, `0` keeps all),
+`-f FILE` (extra compose files).
+
 After a release with a newer database schema, run `emporia relay upgrade` too (section 5, and docs/upgrade-2.1.md): stop the relay, then run it in its container, as in section 5 but with this stack's service name, `emporia-relay`, and `sudo`.
 
 **Front door, pick one** (asked as "Front door"):

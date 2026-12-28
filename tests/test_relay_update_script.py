@@ -108,3 +108,22 @@ def test_the_script_stays_posix_sh_and_holds_no_step_list():
     assert text.startswith("#!/bin/sh")
     assert "docker compose" not in text and "docker exec" not in text      # the one step order is relay_update.py
     assert "[[" not in text and "local " not in text
+
+
+FAKE_UVX = '#!/bin/sh\necho "UVX $*"\nexit "${FAKE_RC:-0}"\n'
+
+
+def test_a_system_service_runs_the_releases_own_updater_at_the_release_commit(env, tmp_path):
+    e, log = env
+    (tmp_path / "bin" / "uvx").write_text(FAKE_UVX)
+    (tmp_path / "bin" / "uvx").chmod(0o755)
+    e["FAKE_RELEASES"] = '{"latest": {"sha": "%s"}}' % NEW
+    want = f"UVX --from git+https://github.com/wujitsana/emporia@{NEW} emporia relay update --to {NEW}"
+    p = run(env, "--layout", "service", "--check", "--dir", "/x y")
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.strip() == f"{want} --layout service --check --dir /x y"
+    assert "relay_update.py" not in log.read_text()                 # the package brings its own
+    p = run(env, "--layout=service", NEW, "--repo", "/r")            # a commit given: it goes as --to, never as a word
+    assert p.stdout.strip() == f"{want} --layout=service --repo /r"
+    e["FAKE_RC"] = "3"
+    assert run(env, "--layout", "service").returncode == 3

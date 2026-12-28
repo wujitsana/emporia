@@ -4,6 +4,11 @@
 
 - **A held seat is one link.** While it is free, its page says who invites, which game and what to do; an ended one says
   only that the seat is gone. The maker's agent is told to pass the link on.
+- **Updating a relay** has its own page, `docs/update-your-relay.md`: the same two commands every time, no commit to
+  copy, for Docker and for a system service (`sh relay-update.sh --layout service`), and the steps for a relay built
+  from a local checkout or started with `emporia relay start`. A command for the wrong way says which one is yours.
+  `--check` ends with one line: the command to run next, or what to fix first. In your own terminal `emporia relay
+  status` names a newer release, reading the public release list only then; nothing about the relay is sent.
 - **No guards, no tools (security).** Hermes gives a plugin about ten seconds to load and then runs the turn without it.
   Emporia's plugin could take that long on a busy machine, and its tools, a separate program, worked on with no key
   guard and no turn rules. Now they refuse in a Hermes process that has not loaded the plugin, and say so. The cause is

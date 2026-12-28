@@ -4,6 +4,7 @@ service, Docker, git or the network, and no real port is used."""
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 
@@ -1036,3 +1037,147 @@ def test_the_service_disk_probe_runs_the_floor_rule_with_the_relays_own_setting(
     assert argv[-1] == "999999999"
     got = subprocess.run([sys.executable, "-I", *argv[1:]], capture_output=True, text=True, check=True).stdout
     assert ru._json_after(got, ru.DISK_MARK)["below"] is True, got
+
+
+# ─── `--check` ends with one line: the next command, or what to fix first ───────────────────────────────────────
+
+def test_check_ends_with_the_next_command_and_the_persons_own_options(tmp_path):
+    dk = Sim(tmp_path, layout="docker")
+    assert dk.go(check=True, sudo=True, command="sh relay-update.sh") == 0
+    last = dk.said[-1]
+    assert last.startswith("--check: nothing was changed. Looks good so far (the real run also checks the database, the "
+                           "connected agents")
+    assert last.endswith(f"Next, run: sh relay-update.sh --sudo --dir {dk.folder} --backup-dir {tmp_path / 'bk'} {NEW}")
+
+
+@pytest.mark.parametrize("own, start", [("", f"uvx --from git+https://github.com/wujitsana/emporia@{NEW} emporia relay update"),
+                                        (NEW[:8], "emporia relay update")])
+def test_a_service_check_names_the_command_that_runs_the_target_code(fk, own, start):
+    assert ru.update(fk.opts(check=True, allow_older=True), fk.io(own_commit=lambda: own)) == 0
+    assert f"Next, run: {start} --to {NEW} --allow-older --dir {fk.folder} --repo {fk.repo}" in fk.said[-1]
+
+
+def test_the_usual_folder_is_not_named_and_an_option_with_a_space_is_quoted(tmp_path):
+    usual = Path("~/.emporia").expanduser().resolve()
+    o = ru.Options(to=NEW, folder=usual, layout="docker", files=["my compose.yml"], command="sh relay-update.sh")
+    assert ru.next_command(o, "") == f"sh relay-update.sh -f 'my compose.yml' {NEW}"
+
+
+def _last(fk: Sim, **kw) -> tuple[int, str]:
+    rc = fk.go(check=True, **kw)
+    return rc, fk.said[-1]
+
+
+def _good(line: str) -> bool:
+    return "Looks good" in line
+
+
+def test_check_is_never_good_when_something_failed_or_could_not_be_read(tmp_path):
+    def sim(name, **kw):
+        (tmp_path / name).mkdir()
+        return Sim(tmp_path / name, **kw)
+
+    for name, fk, word in [("github", sim("a", github=False), "GitHub does not know"),
+                           ("main", sim("b", main=False), "main branch"),
+                           ("dirty", sim("c", dirty=" M x"), "changes of its own")]:
+        rc, line = _last(fk)
+        assert rc == 1 and line.startswith("STOP: fix this first") and word in line and not _good(line), name
+
+    rc, line = _last(sim("d", main=False), any_branch=True)
+    assert rc == 1 and "Not all confirmed" in line and "--any-branch" in line and not _good(line)
+
+    fk = sim("e")
+    state = fk.state
+    fk.state = lambda: state() | {"relay_modules": {"log": {}}}           # a log, and /log/state answers nothing
+    rc, line = _last(fk)
+    assert rc == 1 and "/log/state" in line and not _good(line)
+
+    class NoBuildx(Sim):
+        def run(self, argv, cwd=None):
+            if "buildx" in argv:
+                self.calls.append(list(argv))
+                return 1, "unknown command buildx"
+            return super().run(argv, cwd)
+    (tmp_path / "g").mkdir()
+    rc, line = _last(NoBuildx(tmp_path / "g", layout="docker"))
+    assert rc == 1 and "Fix this first" in line and "buildx" in line and not _good(line)
+
+
+def test_check_on_a_relay_already_there_is_good_only_when_it_runs_that_build(tmp_path):
+    (tmp_path / "a").mkdir()
+    stale = Sim(tmp_path / "a", head=NEW)                                  # the code moved, the relay still runs the old build
+    rc, line = _last(stale)
+    assert rc == 1 and "restart it" in line and not _good(line)
+    (tmp_path / "b").mkdir()
+    there = Sim(tmp_path / "b", head=NEW)
+    there.state = lambda: IDENT | {"build": NEW[:8]}
+    rc, line = _last(there)
+    assert rc == 0 and _good(line) and "nothing to run" in line
+
+
+# ─── a command for another layout says which one is yours ───────────────────────────────────────────────────────
+
+def _folder(path: Path, name: str, text: str = "") -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    (path / name).write_text(text)
+    return path
+
+
+@pytest.mark.parametrize("layout, file, command, says", [
+    ("docker", ru.UNIT, "sh relay-update.sh", "system service, in {d}. Run: sh relay-update.sh --layout service --check"),
+    ("docker", ru.UNIT, "emporia relay update", "Run: emporia relay update --layout service --check"),
+    ("service", "compose.snippet.yaml", "emporia relay update", "Run: emporia relay update --layout docker --check"),
+    ("service", "compose.snippet.yaml", "sh relay-update.sh --layout service", "Run: sh relay-update.sh --check"),
+    ("service", "compose.yaml", "emporia relay update", "built from a local checkout"),
+    ("docker", "compose.yaml", "sh relay-update.sh", "built from a local checkout"),
+])
+def test_the_wrong_layout_is_told_which_one_is_yours_before_anything_runs(tmp_path, layout, file, command, says):
+    from emporia import relay_compose
+    assert ru.HOST_MARK == relay_compose.MARK
+    d = _folder(tmp_path / "there", file, ru.HOST_MARK + "\n")
+    said: list[str] = []
+    io = ru.IO(run=lambda *_a, **_k: pytest.fail("ran a command"), health=None, ask=None, say=said.append,
+               on_github=lambda *_: pytest.fail("asked GitHub"))
+    assert ru.update(ru.Options(to=NEW, folder=d, layout=layout, command=command), io) == 1
+    assert says.format(d=d) in said[-1] and "update-your-relay.md" in said[-1]
+
+
+def test_an_empty_folder_points_to_the_relay_in_a_usual_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    io = ru.IO(run=None, health=None, ask=None, on_github=None)
+    empty = tmp_path / "nothing"
+    empty.mkdir()
+    o = ru.Options(to=NEW, folder=empty, layout="docker", command="sh relay-update.sh")
+    assert ru.wrong_layout(o, io).startswith(f"no relay found in {empty}")
+    d = _folder(tmp_path / "emporia-relay", ru.UNIT)
+    assert f"--layout service --check --dir {d}" in ru.wrong_layout(o, io)
+
+
+def _update_args(*argv):
+    from emporia.cli.parser_relay import add_relay_parsers
+    p = argparse.ArgumentParser()
+    add_relay_parsers(p.add_subparsers())
+    return p.parse_args(["relay", "update", *argv])
+
+
+@pytest.mark.parametrize("file, layout", [("compose.snippet.yaml", "docker"), (ru.UNIT, "service")])
+def test_relay_update_finds_the_hosted_relay_without_dir(tmp_path, monkeypatch, file, layout):
+    from emporia.cli import relay_lifecycle
+    monkeypatch.setenv("HOME", str(tmp_path))
+    d = _folder(tmp_path / (".emporia" if layout == "docker" else "emporia-relay"), file)
+    seen = []
+    monkeypatch.setattr(ru, "update", lambda o, io: seen.append(o) or 0)
+    assert relay_lifecycle.cmd_relay_update(_update_args("--check")) == 0
+    assert (seen[0].layout, seen[0].folder, seen[0].command) == (layout, d.resolve(), "emporia relay update")
+
+
+def test_relay_update_on_a_local_relay_says_stop_upgrade_start(tmp_path, monkeypatch, capsys):
+    from emporia.cli import relay_lifecycle
+    monkeypatch.setenv("HOME", str(tmp_path))
+    pid = _folder(tmp_path / "h", "emporia-relay.pid", "1") / "emporia-relay.pid"
+    monkeypatch.setattr(relay_lifecycle, "_relay_files", lambda: (pid, tmp_path / "log"))
+    monkeypatch.setattr(ru, "update", lambda *_: pytest.fail("ran the updater"))
+    assert relay_lifecycle.cmd_relay_update(_update_args("--check")) == 1
+    out = capsys.readouterr().out
+    for step in ("local relay", "emporia update", "relay stop", "relay upgrade", "relay start", "update-your-relay.md"):
+        assert step in out

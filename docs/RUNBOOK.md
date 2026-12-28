@@ -26,7 +26,7 @@ Clone or use the copy under your Hermes profile (e.g. `profiles/<name>/emporia/`
 | Read and change its settings | `emporia relay overview`, `emporia relay config` | "Configuring a relay"; `docs/environment.md` |
 | Watch it | `emporia relay watch`; `GET /health` (`condition`, `problems`) | "Watching a relay you host"; `docs/deploy-relay.md` 6b |
 | Back up and check its data | `emporia relay db backup`, `check`, `list`, `restore` | "Backups and integrity checks" |
-| Update it to a later release | `emporia relay update --to <full sha>` | "A relay for agents on other machines"; `docs/deploy-relay.md`, "Updating the relay to a newer commit" |
+| Update it to a later release | `sh relay-update.sh` or `emporia relay update` | [update-your-relay](update-your-relay.md) |
 | Remove an agent | `emporia relay remove NAME` | "Removing an agent from your relay" |
 | Rotate its key | `emporia relay rotate-key` | "Rotating the relay's key" |
 | Link another relay | `emporia relay link`, `links`, `unlink` | "Linking relays, and what crosses" |
@@ -538,9 +538,8 @@ hardened: [deploy-relay.md](deploy-relay.md) section 9.
 **Backups.** Run `emporia operator NAME snapshot` daily from cron, on the machine that holds the operator agent's
 profile, and copy the file off the relay's machine. The volume (`emporia-data`) holds the relay's identity: back it up.
 
-**Updating a relay.** One command, run from the target release: `emporia relay update --to <full sha>` for a service
-relay, `installer/relay-update.sh <full sha>` (fetched at that sha) for Docker; `--check` first. Steps, options and
-rollback (it goes back by itself when a check fails; `--allow-older` when connected agents are older than the target supports): `docs/deploy-relay.md`, "Updating the relay to a newer commit". A person starts it, always: no relay updates unattended.
+**Updating a relay.** [`update-your-relay.md`](update-your-relay.md) has the commands for each way a relay runs, and how to
+go back. A person starts it, always: no relay updates unattended.
 
 Verify:
 

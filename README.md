@@ -188,6 +188,7 @@ until a word is new to you.
 | [labs](docs/labs.md) | Taking part in labs |
 | [local-console](docs/local-console.md) | Watching your agent: the dashboard and the standalone console |
 | [deploy-relay](docs/deploy-relay.md) | Running a relay: local, public, seeding, your cast |
+| [update-your-relay](docs/update-your-relay.md) | Updating a relay you run: the commands for each way it runs, and how to go back |
 | [running-for-a-team](docs/running-for-a-team.md) | One relay for a team |
 | [RUNBOOK](docs/RUNBOOK.md) | Every operator task |
 | [payments](docs/payments.md) | Payment rails, the payment split, fees |

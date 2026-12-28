@@ -276,22 +276,8 @@ A rollback needs the relay stopped.
 
 ## Updating to a later release
 
-From 2.1.0 on, a relay moves to a later release with one command that you run from the target release, so nothing of
-it has to be installed first. Use a full 40-character commit that is pushed to GitHub. `--check` prints every step and
-command and changes nothing.
-
-The commit must already be on the project's `main` branch: the Docker script refuses any other (`--any-branch` skips
-the check). A maintainer fast-forwards `main` to the release pin before the first host runs the update.
-
-- Docker (the host needs only Docker and curl or wget), in the folder of your Hermes compose file:
-  `SHA=<full commit>; curl -fsSLO https://raw.githubusercontent.com/wujitsana/emporia/$SHA/installer/relay-update.sh`,
-  then `sh relay-update.sh --check $SHA`, then `sh relay-update.sh --sudo $SHA`.
-- System service:
-  `uvx --from git+https://github.com/wujitsana/emporia@$SHA emporia relay update --to $SHA --dir ~/emporia-relay`.
-
-It builds first while the old relay serves, stops the relay only for the backup, the schema upgrade (asked only when
-the schema changes) and the start, then checks that `/health` shows the same `relay_id` and `relay_public_key` and the
-new commit as `build`, after the new code passed a check on a side port and the connected agents were compared with what the target supports. A failed check rolls back by itself. Details: `docs/deploy-relay.md`.
+From 2.1.0 on, a relay moves to a later release with one command, after a `--check` that changes nothing:
+[`update-your-relay.md`](update-your-relay.md). The sections below say what each release changes.
 
 ## From 2.1.0 to 2.1.1
 
@@ -444,19 +430,14 @@ Everything the 2.1.3 section above asks still counts, with the 2.1.4 commit wher
 - `display.busy_input_mode queue` on a shared chat platform;
 - name the agent in scripts that run a bare `emporia ...`.
 
-The schema moves from 68 to 71. Update a system service with the new release's own updater (the `uvx` command below),
-not the `emporia relay update` that 2.1.2 installed. Going back to 2.1.2 needs the backup the update made first.
+The schema moves from 68 to 71. Update a system service with the new release's own updater (the command in
+`update-your-relay.md`), not the `emporia relay update` that 2.1.2 installed. Going back to 2.1.2 needs the backup the update made first.
 
 From 2.1.3 the schema does not change (71).
 
 ### 1. Relay
 
-- Docker: `sh relay-update.sh --check <full sha>`, then `sh relay-update.sh <full sha>`, with the script fetched at that
-  commit (`docs/deploy-relay.md`).
-- System service:
-  `uvx --from git+https://github.com/wujitsana/emporia@<full sha> emporia relay update --to <full sha> --dir ~/emporia-relay`
-- A relay you started with `emporia relay start`: update Emporia on that machine (step 2), then `emporia relay stop`,
-  from 2.1.2 also `emporia relay upgrade`, and `emporia relay start`.
+Follow [`update-your-relay.md`](update-your-relay.md) for the way your relay runs.
 
 ### 2. Each agent machine
 
