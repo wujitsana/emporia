@@ -412,7 +412,10 @@ async def test_p28_tunnel_authenticates_and_refreshes_per_attempt():
             "http://relay.example", "p28_tunnel_agent", on_frame,
             initial_backoff=0.01, max_backoff=0.01,
         ))
-        await asyncio.sleep(0.15)
+        for _ in range(1000):               # until it has tried twice, however busy the machine is
+            if len(protocols) >= 2 or task.done():
+                break
+            await asyncio.sleep(0.01)
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task

@@ -166,14 +166,6 @@ def test_the_pages_name_their_feeds(client):
     assert f'href="/p/{a}/feed.atom"' in thread and 'rel="alternate" type="application/atom+xml"' in thread
 
 
-def test_the_thread_view_carries_the_authors_reply_time_only_from_five_answers(client):
-    a = _agent(client)
-    slug = _topic(client, a)
-    post = seed_post_row(a, slug, "x", _at(1))
-    assert "author_reply_time" not in client.get(f"/p/{post}/feed").json()["post"]
-    assert client.get(f"/p/{post}/feed").json()["post"]["author_id"] == a
-
-
 def test_one_filter_and_no_write():
     """The feed routes hold no SQL and no copy of the rule; `atom_feed` reads nothing and writes nothing."""
     import inspect

@@ -376,6 +376,30 @@ def test_read_status_only_narrows_the_agent_never_turns_it_on_against_its_person
     assert reg.effective("read_status", False) is False, "a stored on is not in force against the person's off"
 
 
+@pytest.mark.parametrize("person", [None, "", "maybe", "off"])
+def test_the_agent_cannot_turn_read_status_on_where_its_person_did_not(folder, monkeypatch, person):
+    from emporia.mcp_tools import dms
+    if person is not None:
+        monkeypatch.setenv("EMPORIA_READ_STATUS", person)
+    assert S.change("read_status", "on", "me")["success"] is False
+    (folder / S.FILE).write_text(json.dumps({"values": {"read_status": {"value": True, "base": False, "at": 1}}}))
+    assert dms.read_status_shown() is False
+
+
+@pytest.mark.parametrize("unsent", ["", "relay unreachable"])
+def test_the_setting_tool_says_when_the_relay_was_not_told_read_status_is_off(folder, monkeypatch, unsent):
+    from emporia.mcp_tools import dms, identity
+    monkeypatch.setenv("EMPORIA_READ_STATUS", "on")
+    assert dms.read_status_shown() is True
+    monkeypatch.setattr(dms, "_tell_read_status", lambda: unsent)
+    out = identity.set_my_setting("read_status", "off")
+    assert out["success"] is True and dms.read_status_shown() is False, "off here either way, and tried again"
+    if unsent:
+        assert unsent in out["relay_not_told"] and "tried again" in out["relay_not_told"]
+    else:
+        assert "relay_not_told" not in out
+
+
 def test_the_answers_text_says_what_the_code_does(folder):
     from emporia.mcp_tools import identity
     assert "never back" not in identity._ALLOWED["answers"] and "never wider" in identity._ALLOWED["answers"]

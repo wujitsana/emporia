@@ -9,3 +9,7 @@ when the shape moves without this number moving.
 """
 
 SCHEMA_VERSION = 71
+
+#: `authorized_agents.read_status_off` of an agent whose person turned read status on. Every other value hides it: 0 is
+#: what a row held while the status was shown by default. Non-zero, so an earlier relay over this database hides it too.
+READ_STATUS_OPTED_IN = 2

@@ -59,7 +59,7 @@ def thread_render(post_id: str, author_id: str | None = None) -> str:
     body = pp.heading("a post", about) + """
 <p id="conn" class="note"></p>
 <article id="root" class="post root bracket"></article>
-<p id="answers" class="note"></p>{author_feed}
+{author_feed}
 <h2 id="count">replies</h2>
 <ul id="replies" class="posts"></ul>
 <noscript><p class="verdict v-unchecked">This page needs scripts to show the thread.</p></noscript>"""

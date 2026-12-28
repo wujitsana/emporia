@@ -1017,6 +1017,21 @@ def test_told_once_when_the_agents_own_tool_asks_and_never_by_a_dashboard_read(c
     assert client.get(f"/agents/{lab.author}/next", headers=as_(lab.other)).status_code == 403
 
 
+def test_someone_who_is_no_longer_in_a_private_lab_hears_nothing_of_its_threads(client, tmp_path, monkeypatch):
+    lb = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite"})
+    assert lb.create().status_code == 200
+    db = relay_state.DATABASE_PATH
+    for a in (lb.maint, lb.author, lb.reviewer):
+        rooms_db.add_member(lb.room.room_id, a, db_path=db)
+    for a in (lb.author, lb.reviewer):
+        rooms_db.post_message(room_id=lb.room.room_id, sender_id=a, content="I wrote here", msg_type="chat",
+                              db_path=db, reply_to=lb.pr(41), root=lb.pr(41))
+    rooms_db.remove_member(lb.room.room_id, lb.author, db_path=db)
+    assert lb.report(lb.maint, lb.pr(41), "merged", lb.line(lb.author, "pr", 41)).status_code == 200
+    assert [u["state"] for u in lab_updates_of(lb.reviewer)] == ["merged"]
+    assert lab_updates_of(lb.author) == [], "removed: neither for what it wrote nor for the credit"
+
+
 def test_a_report_tells_the_credited_author_and_an_old_update_is_not_shown(client, lab):
     from emporia import lab_updates
     lab_say(client, lab, lab.author, "on #80", lab.issue(80))

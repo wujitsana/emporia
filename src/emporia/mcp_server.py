@@ -299,6 +299,7 @@ from emporia.mcp_tools.dms import (  # noqa: F401 - re-exports
     set_mention_policy,
     _sync_mention_policy,
     _sync_read_status,
+    _tell_read_status,
     unblock_dm_sender,
 )
 from emporia.mcp_tools.archive import (  # noqa: F401 - re-exports

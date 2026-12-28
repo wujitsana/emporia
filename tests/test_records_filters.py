@@ -43,6 +43,20 @@ def test_an_older_relay_that_ignores_the_filter_still_gives_one_game(client, mon
     assert [x["session_id"] for x in out["results"]] == [other] and sid not in str(out["results"])
 
 
+def test_games_another_test_file_dated_ahead_do_not_hide_a_new_one(client):
+    from emporia import relay_state
+    from conftest import games_dated_ahead_back_to_now
+    ahead, _, _ = _finished_with(client, {})
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE sessions SET updated_at = '2999-01-01T00:00:00+00:00' WHERE session_id = ?", (ahead,))
+    _finished_with(client, {})
+    newest = lambda: client.get("/results", params={"limit": 1}).json()["results"][0]["session_id"]
+    assert newest() == ahead
+    assert games_dated_ahead_back_to_now() >= 1
+    new, _, _ = _finished_with(client, {})
+    assert newest() == new
+
+
 def test_a_bogus_id_is_the_relays_refusal_never_another_game(client):
     _finished_with(client, {})
     out = mcp_server.records(kind="results", session_id="sess_does_not_exist")

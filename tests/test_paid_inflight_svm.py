@@ -102,6 +102,50 @@ def test_a_payment_found_by_its_memo_is_paid_and_stays_so(wallet_env, signed, ch
     paid_inflight.guard(AID, KEY, "check")      # the route answered: nothing in flight
 
 
+def _shown(route="r1"):
+    paid_inflight.answered_free(AID, "post", "http://relay/rooms/r1/join",
+                                httpx.Response(200, json={"status": "joined", "room_id": route}),
+                                paid_inflight.room_joined("r1"))
+
+
+def test_a_payment_the_relay_showed_as_done_and_did_not_collect_is_never_signed_twice(wallet_env, signed, chain):  # noqa: F811
+    """A relay says "joined", keeps the signed payment uncollected and asks again: while that payment can still land,
+    nothing new is signed for the route, whatever this host's clock says."""
+    _begin(signed)
+    _shown()
+    assert paid_inflight.pending(AID) == [], "nothing the person has to look at"
+    for now in (1001.0, 1000.0 + 10 * paid_inflight.WINDOW_S):
+        with pytest.raises(PaymentInFlight, match="the relay showed it done, but it can still land"):
+            paid_inflight.guard(AID, KEY, "check", now=now)
+    with pytest.raises(PaymentInFlight, match="not paid again"):
+        paid_inflight.begin(AID, KEY, now=1002.0, **paid_inflight.x402_authorization(
+            {"PAYMENT-SIGNATURE": _header(_requirement(PAY_TO))}))
+    chain["down"] = True
+    with pytest.raises(PaymentInFlight, match="no clear answer"):
+        paid_inflight.guard(AID, KEY, "check", now=1003.0)
+    chain.update(down=False, over=True)             # its window passed and it is not there: it never can be collected
+    paid_inflight.guard(AID, KEY, "check", now=1004.0)
+    _begin({"PAYMENT-SIGNATURE": _header(_requirement(PAY_TO))}, now=1005.0)
+
+
+def test_a_payment_the_relay_showed_and_collected_lets_the_route_be_paid_for_a_new_thing(wallet_env, signed, chain):  # noqa: F811
+    found = _begin(signed)
+    _shown()
+    chain["found"][(found["svm"]["account"], found["ref"])] = "5igSignature"
+    paid_inflight.guard(AID, KEY, "check", now=1001.0)      # landed: spent, and no one can collect it again
+    _begin({"PAYMENT-SIGNATURE": _header(_requirement(PAY_TO))}, now=1002.0)
+
+
+def test_a_split_payment_shown_as_done_of_which_one_part_landed_stays_held(wallet_env, chain):  # noqa: F811
+    svm = _split()
+    _shown()
+    chain["found"][(svm["account"], svm["memo"])] = "5igCreator"
+    chain["over"] = True
+    with pytest.raises(PaymentInFlight, match="only part of it went through") as e:
+        paid_inflight.guard(AID, KEY, "check", now=1001.0)
+    assert "emporia wallet release NAME" in str(e.value)
+
+
 def test_an_rpc_that_cannot_answer_never_drops_the_record(wallet_env, signed, chain):  # noqa: F811
     _begin(signed)
     chain["down"] = True

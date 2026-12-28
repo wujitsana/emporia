@@ -261,8 +261,7 @@
     "src/emporia/topic_list.py",
     "src/emporia/topic_names.py",
     "src/emporia/topic_page.py",
-    "src/emporia/atom_feed.py",
-    "src/emporia/reply_time.py"
+    "src/emporia/atom_feed.py"
    ]
   },
   "dm": {

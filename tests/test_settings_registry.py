@@ -237,7 +237,9 @@ def test_settings_read_parses_by_the_rows_kind_and_keeps_each_sites_parse():
     assert reg.read("EMPORIA_ACCEPT_COPIES", {"EMPORIA_ACCEPT_COPIES": "true"}) is False   # only "1", as the route reads it
     assert reg.read("EMPORIA_ACCEPT_COPIES", {"EMPORIA_ACCEPT_COPIES": "1"}) is True
     assert reg.read("EMPORIA_PLEDGES_TRUST", {"EMPORIA_PLEDGES_TRUST": "Yes"}) is True
-    assert reg.read("EMPORIA_READ_STATUS", {}) is True and reg.read("EMPORIA_READ_STATUS", {"EMPORIA_READ_STATUS": "No"}) is False
+    for env, shown in (({}, False), ({"EMPORIA_READ_STATUS": "nonsense"}, False), ({"EMPORIA_READ_STATUS": "No"}, False),
+                       ({"EMPORIA_READ_STATUS": "On"}, True)):
+        assert reg.read("EMPORIA_READ_STATUS", env) is shown
     assert reg.read("EMPORIA_LOG_WITNESS", {"EMPORIA_LOG_WITNESS": "never"}) is False
     assert reg.read("EMPORIA_VISIT_RELAYS", {"EMPORIA_VISIT_RELAYS": "a, b,"}) == ["a", "b"]
     assert reg.read("EMPORIA_VISIT_POLICY", {}) == "ask"

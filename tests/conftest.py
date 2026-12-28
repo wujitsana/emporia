@@ -237,7 +237,6 @@ _LEGACY_UNSEALED_PRIVATE = frozenset({
     "test_relay_fee.py",
     "test_relay_hardening_213.py",
     "test_relay_turn.py",
-    "test_reply_time.py",
     "test_review2_gamify.py",
     "test_review_vis_fixes.py",
     "test_room_readable.py",
@@ -379,6 +378,14 @@ def pytest_configure(config):
 # This is the same lesson this file already records for environment pinning: it
 # used to live in test_emporia.py too, and test_installer.py silently never got
 # it. Shared setup in a test module is shared with nobody.
+@pytest.fixture(autouse=True)
+def _no_read_status_retry_outlives_its_test(monkeypatch):
+    """After a failed read-status sync the agent's server tries again in the background, first after 30 seconds: that
+    would be in some later test. `tests/test_delivery_status.py` tests the loop itself."""
+    if dms := sys.modules.get("emporia.mcp_tools.dms"):
+        monkeypatch.setattr(dms, "_read_status_until_told", lambda: 0)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _guard_logs_its_matches():
     """The relay's content guard logs which rule and span matched a credential (a flake shows its cause in CI)."""
@@ -427,6 +434,22 @@ def fresh_relay_db(tmp_path):
         relay_server.init_db()
         yield path
     relay_server.init_db()
+
+
+def games_dated_ahead_back_to_now() -> int:
+    """Give every game of the shared database dated later than now the present time. Returns how many there were."""
+    from datetime import UTC, datetime
+    now = datetime.now(UTC).isoformat()
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        return conn.execute("UPDATE sessions SET updated_at = ? WHERE updated_at > ?", (now, now)).rowcount
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _no_test_file_leaves_games_dated_ahead():
+    """The run is one process with one database, and tests that move the clock on finish games in the future: about a
+    hundred of them filled the newest results, so a later file no longer found the game it had just played (CI 12-28)."""
+    yield
+    games_dated_ahead_back_to_now()
 
 
 @pytest.fixture(autouse=True)

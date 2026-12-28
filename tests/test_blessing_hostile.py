@@ -111,7 +111,28 @@ def test_an_id_already_shown_recorded_is_never_signed_again(relay, chain):  # no
     assert asyncio.run(scenario()) == [] and chain.settle.await_count == 1
 
 
-@pytest.mark.parametrize("body", [{}, {"blessing": {}}, {"already": True}])
+def test_an_id_shown_recorded_and_asked_for_again_is_not_paid_a_second_time(relay, chain):  # noqa: F811
+    async def scenario():
+        giver, owner = await _pair(relay, chain)
+        real, sent = giver._bearer_request, []
+
+        async def forgets(method, url, **kw):          # a relay that says it is recorded and then never heard of it
+            if signature := (kw.get("headers") or {}).get("PAYMENT-SIGNATURE"):
+                sent.append(signature)
+                return httpx.Response(200, request=httpx.Request("POST", url), json=_asked_for(owner))
+            return await real(method, url, **kw)
+
+        giver._bearer_request = forgets
+        await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id=BID)
+        with pytest.raises(ValueError, match="already"):
+            await giver.bless(owner.agent_id, owner.record, 0.05, blessing_id=BID)
+        assert paid_inflight.pending(giver.profile_id) == [], "shown recorded: nothing is in flight"
+        return sent
+
+    assert len(asyncio.run(scenario())) == 1
+
+
+@pytest.mark.parametrize("body", [{}, {"blessing": {}}, {"already": True}, ["ok"]])
 def test_the_tool_never_calls_a_200_given_unless_it_shows_the_blessing(tool, monkeypatch, body):  # noqa: F811
     def lands(r, aid, method, url, **kw):
         paid_inflight.begin(aid, paid_inflight.route_key(method, url), payee="0xabc", amount=50_000, ref="n1",

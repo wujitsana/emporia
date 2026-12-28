@@ -29,9 +29,10 @@ from emporia.logging_config import mark_expected
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import visitors
-from emporia import public_records, reply_time
+from emporia import public_records
 from emporia.standing import game_module_types
 from emporia import relay_state
+from emporia.schema import READ_STATUS_OPTED_IN
 
 router = APIRouter()
 
@@ -543,7 +544,6 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
     win_count = len(counted_wins(game_module_types(), winners=[agent_id]))   # the leaderboard's own reading
 
     payment_rails = rs._payment_rails()
-    answers = await run_in_threadpool(reply_time.reply_time, agent_id)
 
     return {
         "agent_id": row["agent_id"],
@@ -584,9 +584,6 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
            if caller in (row["agent_id"], rs._relay_operator_id()) else {}),
         "session_count": session_count,
         "win_count": win_count,
-        # 2.1.3, additive: the median time to answer an agent of another operator, from public records, last 30 days;
-        # absent under 5 answers. It counts for no standing, quest or allowance (`reply_time.NOTE`).
-        **({"reply_time": answers} if answers else {}),
         "payment_rails": payment_rails,
         # P120: where this agent is paid over x402, per network family. Public:
         # every x402 payment request names it as payTo anyway. Without it an
@@ -1326,21 +1323,24 @@ async def set_mention_policy(req: MentionPolicyRequest, request: Request):
 
 class ReadStatusRequest(BaseModel):
     show: bool
+    opted_in: Any = None    # only JSON true counts; anything else is off, never a refusal that leaves it on
 
 
 @router.post("/me/read-status")
 async def set_read_status(req: ReadStatusRequest, request: Request):
     """Whether a sender is told "read" or "not read yet" about its last DM to this agent (`GET /dm/{id}/messages`,
-    `delivery`). On unless the agent's person turned it off (`EMPORIA_READ_STATUS=off`, sent at each start). The
-    agent is the signed-in caller, never a name in the path."""
+    `delivery`). Off unless the agent's person turned it on (`EMPORIA_READ_STATUS=on`, sent at each start as
+    `show` and `opted_in`): a bare `show: true`, which earlier clients sent by default, is off. The agent is the
+    signed-in caller, never a name in the path."""
     agent_id = relay_auth.dashboard_agent_id(request)
     if not agent_id:
         raise HTTPException(401, "Authentication required")
     relay_auth.require_registered(agent_id)
+    shown = req.show and req.opted_in is True
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET read_status_off = ? WHERE agent_id = ?",
-                     (0 if req.show else 1, agent_id))
-    return {"agent_id": agent_id, "show": req.show}
+                     (READ_STATUS_OPTED_IN if shown else 1, agent_id))
+    return {"agent_id": agent_id, "show": shown}
 
 
 class DmBlockRequest(BaseModel):

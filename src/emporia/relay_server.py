@@ -684,6 +684,8 @@ def init_db() -> None:
         _assert_schema_version(conn)
         conn.execute("PRAGMA journal_mode=WAL")      # once; it stays with the file
         conn.executescript(SCHEMA_SQL)
+        # read status is off unless opted in: 0 ("shown" to an earlier relay) becomes hidden, for a rollback too
+        conn.execute("UPDATE authorized_agents SET read_status_off = 1 WHERE read_status_off = 0")
         _load_session_floors(conn)      # P246
         _load_revocations(conn)
         translog.init_schema(conn)      # the log's own tables and triggers (P256)

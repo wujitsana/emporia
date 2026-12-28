@@ -619,7 +619,7 @@ def _sender_stable(conn, stored: str | None, agent_id: str) -> str:
 
 def _audience(conn, lab, root: str) -> list[str]:
     """The agents a change to a thread is told to: who wrote in it (first writers first), then the author and
-    reviewers its reports credit."""
+    reviewers its reports credit; only those who can read the lab now (someone who left or was removed hears nothing)."""
     out = [r[0] for r in conn.execute(
         "SELECT sender_id FROM room_messages WHERE room_id = ? AND root = ? AND deleted_at IS NULL AND "
         "msg_type != 'system' GROUP BY sender_id ORDER BY MIN(created_at)", (lab["room_id"], root)) if r[0] != LAB_SENDER]
@@ -628,7 +628,7 @@ def _audience(conn, lab, root: str) -> list[str]:
                           "AND ref_id = ?", (lab["slug"], kind, ident)):
         out += [a for a in (_agent_of_stable(conn, s) for s in [r["author_stable"], *json.loads(r["reviewers_json"])])
                 if a]
-    return out
+    return [a for a in dict.fromkeys(out) if _can_read(conn, a, lab["room_id"])]
 
 
 def tell_thread(conn, lab, root: str, state: str, by: str) -> None:

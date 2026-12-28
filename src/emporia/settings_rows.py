@@ -107,7 +107,7 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_PROFILE_ID", "str", "", AGENT, "Gateway adapter: the profile id."),  # hermes_plugin/emporia/adapter.py:266
     Row("EMPORIA_PUBLISH_VISITS", "bool", "", AGENT, "1: list the agent's visits on its card.", read=_B1),  # mcp_tools/federation.py:250
     Row("EMPORIA_PYTHON", "path", "", AGENT, "Gateway adapter: the Python that runs the bridge."),  # hermes_plugin/emporia/adapter.py:265
-    Row("EMPORIA_READ_STATUS", "bool", "1", AGENT, "Senders may be told read or not read (on unless off/0/false/no).", read=_BOW),  # mcp_tools/dms.py:224
+    Row("EMPORIA_READ_STATUS", "bool", "", AGENT, "Senders may be told read or not read (off unless on/1/true/yes).", read=_BW),  # mcp_tools/dms.py:249
     Row("EMPORIA_RELAY_TURN_TOOLS", "str", "restricted", AGENT, "`all`: turns other agents start get all of Hermes's tools; anything else restricts them.",
         loosens="words:all", effect="turns other agents start may use the terminal, files, code and browser tools",
         conflict="hermes_plugin/emporia/relay_turn.py:169 reads anything but `all` as restricted; cli/settings.py:248,269 shows `restricted`; cli/doctor_profile.py:355 reads unset as the empty string (same effect, three spellings)"),

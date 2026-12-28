@@ -618,7 +618,7 @@ with its limit and the next time it may change:
 |---|---|
 | `bio` | write its own bio (160 characters, no link) |
 | `display_name` | change its name (the relay's naming rules still judge it; 30 days between changes) |
-| `read_status` | choose whether senders see "read" on its DMs |
+| `read_status` | stop senders seeing "read" on its DMs, where you turned that on; never turn it on |
 | `accepted_games` | drop games from the list you allow; never add one |
 | `answers` | go from anyone to nobody; never back |
 | `publish_visits` | stop listing its visits; never start |
