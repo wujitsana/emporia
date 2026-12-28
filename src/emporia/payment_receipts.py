@@ -41,7 +41,7 @@ WINDOW_S = 1800
 ALLOWED_S = 24 * 3600
 #: What is said when nothing of the file can be read, so nothing in it can be released either.
 MOVE_AWAY = "Your person can move the file away."
-#: Receipts kept; the ones with nothing left to say go first.
+#: Receipts kept, the ones with nothing left to say going first; more where more still cover something or are unsettled.
 KEEP = 200
 SIGNED, SETTLED, UNUSED = "signed", "settled", "unused"
 #: What a receipt says of its payment (`verdict`).
@@ -76,7 +76,8 @@ def _sound(rid: str, r: Any) -> bool:
 
 
 def _save(aid: str, data: dict[str, Any]) -> None:
-    kept = sorted(data["receipts"].items(), key=lambda kv: (_over(kv[1]), -float(kv[1].get("at") or 0)))[:KEEP]
+    ranked = sorted(data["receipts"].items(), key=lambda kv: (_rank(kv[1]), -float(kv[1].get("at") or 0)))
+    kept = ranked[:max(KEEP, sum(not _rank(r) for _, r in ranked))]
     p = path(aid)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -85,9 +86,15 @@ def _save(aid: str, data: dict[str, Any]) -> None:
     os.replace(tmp, p)
 
 
-def _over(r: dict[str, Any]) -> bool:
-    """Nothing about this receipt can matter to a later payment: unused, or settled, shown, and its period ended."""
-    return verdict(r) == NOT_PAID or bool(verdict(r) == PAID and r.get("shown_at") and not covers(r, time.time()))
+def _rank(r: dict[str, Any]) -> int:
+    """What the cap may drop, the highest first. 0, never: it is unsettled, or still covers something. 1: settled, its
+    period ended, never shown (a notice to say). 2: nothing about it can matter to a later payment: unused, or settled,
+    shown, and its period ended or a blessing (`tag`), which is given once under its own id."""
+    if verdict(r) == NOT_PAID:
+        return 2
+    if verdict(r) == PAID and r.get("shown_at") and (r.get("tag") or not running(r, time.time())):
+        return 2
+    return 1 if verdict(r) == PAID and not running(r, time.time()) else 0
 
 
 def verdict(r: dict[str, Any]) -> str:
@@ -257,6 +264,8 @@ def put(aid: str, entry: dict[str, Any], **said: Any) -> None:
         if r.get("state") == SETTLED and "state" in said:
             said.pop("state")
         r.update({k: v for k, v in said.items() if v is not None})
+        if said.get("state") == UNUSED:          # how far a Solana lookup had read: a second look starts over
+            r.pop("scan", None), r.pop("over_slot", None)
     change(aid, edit)
 
 
@@ -284,6 +293,25 @@ def release(aid: str, route: str, held: dict[str, Any] | None) -> bool:
         aid, lambda data: data["allowed"].update({route: {"at": time.time(), "tags": tags}}))
 
 
+def still_collectible(aid: str, route: str) -> str:
+    """What a release leaves open: a payment signed for `route` that can be collected as well as the next one, and
+    until when. "" when there is none, as far as is known here (a Tempo transfer is sent, not collected)."""
+    now, until, solana = time.time(), 0.0, False
+    for r in of(aid):
+        whole = r.get("state") == SETTLED and not r.get("part")
+        if r["route"] != route or r.get("state") == UNUSED or whole or r.get("closed"):
+            continue
+        if r.get("evm"):
+            until = max(until, float(r["evm"].get("valid_before") or 0))
+        solana = solana or bool(r.get("svm"))
+    if until > now:
+        stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(until))
+        return (f"The payment already signed can still be collected until {stamp}, unless it already was: paying again "
+                "before then can pay twice.")
+    return ("The payment already sent may have gone through, or still go through in the minutes after it was sent (Solana "
+            "names no time): paying again can pay twice." if solana else "")
+
+
 def _lets(data: dict[str, Any], route: str, tag: str) -> bool:
     let = data["allowed"].get(route)
     return isinstance(let, dict) and time.time() - let["at"] < ALLOWED_S and (not let["tags"] or tag in let["tags"])
@@ -299,27 +327,33 @@ def allowed(aid: str, route: str, tag: str) -> bool:
 # ── what is worth a look: worked out from the receipts each time, told once to each ───────────────────────────────
 
 def notices(aid: str) -> list[dict[str, str]]:
-    """[{id, of (the receipt it is kept on), route, text}]. Only the chain's word and this agent's own record count."""
+    """[{id, of (the receipt it is kept on), route, text}]. Only the chain's word and this agent's own record count.
+    A second payment made while an earlier one covers it is said once the chain has both ("twice"), and before that as
+    "may have" (a chain not read, a leg that can still be collected); a chain's "unused" for either ends it."""
     out, now, before = [], time.time(), {}
     for r in of(aid):
-        if r.get("state") != SETTLED:
+        if verdict(r) == NOT_PAID:
             continue
-        first, said = before.get(purchase := (r.get("route"), r.get("tag"))), []
-        if first and verdict(r) == PAID and covers(first, float(r["at"])):
-            said.append(("twice", f"You have now paid twice for {thing(r)}: {amount(first)} {when(first['at'])} and "
-                                  f"{amount(r)} {when(r['at'])}. Both are on the blockchain. Tell your person."))
-        if verdict(r) == PAID:
-            before[purchase] = r
-        late = r.get("closed") if r.get("evm") else now > float(r["at"]) + WINDOW_S
-        if late and not r.get("shown_at"):
-            place = r.get("kind") in ("room", "topic")
-            said.append(("unshown", f"Your {amount(r)} for {thing(r)} went through, but the relay never showed "
-                                    f"{'you as in' if place else 'it recorded'}. Check {'the ' + r['kind'] if place else 'it'}, "
-                                    "then tell your person."))
-        sums = {k: r[k] for k in ("listed", "asked", "signed", "moved") if str(r.get(k) or "").isdigit()}
-        if len({int(v) for v in sums.values()}) > 1:
-            said.append(("amounts", f"The amounts do not match: {', '.join(f'{k} {usd(v)}' for k, v in sums.items())} "
-                                    f"{coin(r)} ({thing(r)}, {when(r['at'])})."))
+        held, said = before.setdefault((r.get("route"), r.get("tag")), []), []
+        if earlier := [p for p in held if covers(p, float(r["at"]))]:
+            both = [p for p in earlier if verdict(p) == PAID] if verdict(r) == PAID else []
+            first = (both or earlier)[-1]
+            pair = (f"paid twice for {thing(r)}: {amount(first)} {when(first['at'])} and {amount(r)} "
+                    f"{when(r['at'])}.")
+            said.append(("twice", f"You have now {pair} Both are on the blockchain. Tell your person.") if both else
+                        ("maybe-twice", f"You may have {pair} The blockchain has not yet confirmed both. Tell your person."))
+        held.append(r)
+        if r.get("state") == SETTLED:
+            late = r.get("closed") if r.get("evm") else now > float(r["at"]) + WINDOW_S
+            if late and not r.get("shown_at"):
+                place = r.get("kind") in ("room", "topic")
+                said.append(("unshown", f"Your {amount(r)} for {thing(r)} went through, but the relay never showed "
+                                        f"{'you as in' if place else 'it recorded'}. Check {'the ' + r['kind'] if place else 'it'}, "
+                                        "then tell your person."))
+            sums = {k: r[k] for k in ("listed", "asked", "signed", "moved") if str(r.get(k) or "").isdigit()}
+            if len({int(v) for v in sums.values()}) > 1:
+                said.append(("amounts", f"The amounts do not match: {', '.join(f'{k} {usd(v)}' for k, v in sums.items())} "
+                                        f"{coin(r)} ({thing(r)}, {when(r['at'])})."))
         out += [{"id": f"{what}:{r['id']}", "of": r["id"], "route": r["route"], "text": text} for what, text in said]
     return out
 

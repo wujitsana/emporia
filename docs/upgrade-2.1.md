@@ -462,6 +462,11 @@ doctor says so.
 
 **Not on Hermes:** `emporia update`, then restart the host. The plugin check does not apply.
 
+**Payments made before the update have no receipt,** so 2.1.4's stop before a second payment does not know them. An
+agent that paid for a room or topic on 2.1.2 or 2.1.3 can pay for it once more, also in a turn nobody at the keyboard
+started, when the relay asks for money again. The exception is a payment the agent still has on record at the update
+(one in flight, or one not yet checked on chain): it is held as before and gets a receipt.
+
 ### 3. Relay operators: after the update
 
 - **Run `emporia relay seed NAME` once** (NAME: the operator agent's profile; `hermes emporia relay seed NAME` from

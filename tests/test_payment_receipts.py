@@ -1132,3 +1132,79 @@ def test_unused_stands_when_the_chain_cannot_be_read_and_is_final_after_the_seco
     reads, clock.ahead = chain.reads, 4 * LATER
     _review()
     assert only()["again"] is True and chain.reads == reads
+
+
+# ── a possible second payment that could not be checked; the cap; what a release says ────────────────────────────────
+
+@pytest.mark.parametrize("then", ["both landed", "the second never did"])
+def test_a_second_payment_that_cannot_be_checked_is_said_at_once_and_counted(chain, clock, then):
+    """The chain stops answering right after the second payment is sent."""
+    def answer(n):
+        chain.down = n == 2
+        return "in"
+    relay = Relay(chain, days=30, answer=answer)
+    join(relay)
+    clock.ahead = LATER
+    _review()
+    assert only()["state"] == "settled"
+    assert _stops(join(relay))
+    relay.settles = then == "both landed"
+    out = join(relay)
+    a, b = receipts.of("rc_payer")
+    assert b["state"] == "signed", "the chain was not read"
+    assert out["payment_notice"] == (
+        f"You may have paid twice for the room r1: 0.50 USDC {receipts.when(a['at'])} and 0.50 USDC "
+        f"{receipts.when(b['at'])}. The blockchain has not yet confirmed both. Tell your person.")
+    assert receipts.for_person("rc_payer")["count"] == 1
+    chain.down, clock.ahead = False, 2 * LATER
+    _review()
+    said = [n["text"] for n in receipts.notices("rc_payer")]
+    if then == "both landed":
+        assert len(said) == 1 and said[0].startswith("You have now paid twice")
+        assert receipts.for_person("rc_payer")["count"] == 1
+    else:
+        assert said == [] and receipts.for_person("rc_payer")["count"] == 0
+
+
+def _receipt(aid, ref, at, **said):
+    route = f"POST http://relay/{ref}"
+    with paid_inflight._held(aid):
+        receipts.put(aid, {"route": route, "ref": ref, "at": at, "tag": said.pop("tag", "")}, **said)
+
+
+def test_the_cap_never_drops_what_still_covers_or_is_unsettled(monkeypatch):
+    monkeypatch.setattr(receipts, "KEEP", 3)
+    now = time.time()
+    _receipt("rc_cap", "room", now - 100, state="settled", shown_at=1, until=None)
+    _receipt("rc_cap", "open", now - 99, until=now - 1)
+    _receipt("rc_cap", "running", now - 98, state="settled", until=now + DAY)
+    _receipt("rc_cap", "month", now - 97, state="settled", shown_at=1, until=now + DAY)
+    for n in range(6):
+        _receipt("rc_cap", f"bls_{n}", now - 50 + n, state="settled", shown_at=1, tag=f"bls_{n}", until=None)
+    kept = [r["ref"] for r in receipts.of("rc_cap")]
+    assert kept == ["room", "open", "running", "month"], "more than the cap, and no blessing that is over"
+    _receipt("rc_cap", "ended", now, state="settled", shown_at=1, until=now - 1)
+    assert [r["ref"] for r in receipts.of("rc_cap")] == kept
+
+
+@pytest.mark.parametrize("released,said", [("before its end", True), ("after its end", False), ("unused", False)])
+def test_a_release_says_until_when_the_released_payment_can_be_collected(chain, clock, monkeypatch, capsys, released, said):
+    from argparse import Namespace
+
+    from emporia.cli import wallet_import
+    relay = Relay(chain, answer=lambda n: 500, settles=False)
+    join(relay)
+    until = int(decode(relay.got[0])["payload"]["authorization"]["validBefore"])
+    if released != "before its end":
+        clock.ahead = LATER
+    if released == "unused":
+        _review()
+    keys = paid_inflight.inflight_path("rc_payer").parent
+    monkeypatch.setattr(wallet_import, "_key_file", lambda *a: keys / "identity")
+    monkeypatch.setattr(wallet_import, "_persons_terminal", lambda: True)
+    monkeypatch.setattr(wallet_import, "ask", lambda *a: True)
+    ran = wallet_import._wallet_pending(None, "rc_payer", Namespace(action="release", route=ROUTE, name="p"))
+    assert ran == (1 if released == "unused" else 0), "with nothing left that covers it, there is nothing to release"
+    out = capsys.readouterr().out
+    line = f"can still be collected until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(until))}"
+    assert (line in out) is said, out

@@ -36,11 +36,12 @@ class PaymentStopped(AgentWalletError):
 
 def _open(r: dict[str, Any]) -> bool:
     """Whether the chain may still say something new: not settled or unused yet, or settled in a window still running
-    without the relay having shown it. One the chain called unused is looked at once more, `_GRACE_S` or longer after
-    that, before the same thing is paid again: a lagging or reorganized chain may have changed its word. When it cannot
-    be read then, unused stands, and the next look tries again."""
+    without the relay having shown it. One the chain called unused (EVM, Solana) is looked at once more, `_GRACE_S` or
+    longer after that, before the same thing is paid again: a lagging or reorganized chain may have changed its word.
+    When it cannot be read then (a Solana node that dropped those slots included), unused stands, and the next look tries
+    again."""
     if r.get("state") == receipts.UNUSED:
-        return bool(r.get("evm")) and not r.get("again") and time.time() - float(r.get("checked_at") or 0) > paid_inflight._GRACE_S
+        return bool(r.get("evm") or r.get("svm")) and not r.get("again") and time.time() - float(r.get("checked_at") or 0) > paid_inflight._GRACE_S
     return r.get("state") == receipts.SIGNED or bool(
         r.get("state") == receipts.SETTLED and r.get("evm") and not r.get("closed") and not r.get("shown_at"))
 
@@ -68,20 +69,15 @@ def _tempo_look(r: dict[str, Any], until: float) -> tuple[str, dict[str, Any]]:
 
 def _look(aid: str, r: dict[str, Any], until: float) -> str:
     """One receipt against the chain; what it found is written to it (and to the in-flight record it still has)."""
-    over = used = False
-    kept: dict[str, Any] = {}
     if r.get("evm"):
         return paid_inflight._evm_settle(aid, r["route"], r, until)[0]
     if r.get("svm"):
-        state, detail, updates = paid_inflight._svm_verdict(r, until)
-        facts = {**updates, **paid_inflight._svm_facts(r, state, detail, updates)}
-        over, used = state == "absent", state == "landed"
-        kept = {"landed": detail} if used else {}
-    elif r.get("tx"):
+        return paid_inflight._svm_settle(aid, r["route"], r, until)[0]
+    if r.get("tx"):
         state, facts = _tempo_look(r, until)      # its record ends with the route's 200 or its person, not here
     else:
         state, facts = "by hand", {}
-    paid_inflight._over(aid, r["route"], r, over, used, {**facts, "checked_at": time.time()}, kept)
+    paid_inflight._over(aid, r["route"], r, False, False, {**facts, "checked_at": time.time()}, {})
     return state
 
 
@@ -137,7 +133,8 @@ def tell(aid: str, who: str, route: str = "") -> list[str]:
 
 def after_paying(aid: str, route: str) -> dict[str, str]:
     """A paid tool's `payment_notice`, {} for an ordinary purchase (which reads no chain): a payment made while an earlier
-    one still ran is looked up now, so both are said as the chain has them. The entry is paid: nothing here fails it."""
+    one still ran is looked up now, so both are said as the chain has them; what cannot be checked now is still said, as
+    "may have" (`payment_receipts.notices`). The entry is paid: nothing here fails it."""
     try:
         mine = [r for r in receipts.of(aid) if r["route"] == route]
         if any(receipts.covers(r, float(mine[-1]["at"])) for r in mine[:-1]):

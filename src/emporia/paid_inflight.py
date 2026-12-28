@@ -359,15 +359,25 @@ def _svm_verdict(entry: dict[str, Any], until: float | None = None) -> tuple[str
     return ("absent" if over else "open"), None, updates
 
 
+def _svm_settle(aid: str, key: str, entry: dict[str, Any], until: float | None = None
+                ) -> tuple[str, str | None, dict[str, Any] | None, bool, bool]:
+    """One look at a Solana payment, kept (`_over`), as `_evm_settle` does for EVM: (state, detail, the record held now,
+    whether it is this one, whether it went). Absent: the record goes. Landed: it goes only when the relay had shown it
+    done. `entry` may be a receipt already called unused, looked at once more (`payment_review._open`)."""
+    state, detail, updates = _svm_verdict(entry, until)
+    facts = {**{k: v for k, v in updates.items() if k != "part"}, **_svm_facts(entry, state, detail, updates),
+             "checked_at": time.time(), "again": True if state == "absent" and entry.get("state") == receipts.UNUSED else None}
+    return state, detail, *_over(aid, key, entry, state == "absent", state == "landed", facts,
+                                 {**updates, **({"landed": detail} if state == "landed" else {})})
+
+
 def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     """A Solana payment is held until the chain says it did not settle (absent: the record goes and the route may
     be paid again). Landed, partial, open and unknown all refuse, and a landed one is kept, fail closed, until the
     route shows the purchase (`proven`) or its person releases it, unless the relay had shown it done (`shown`): then
     it is over, and the route asks for a new one. The lookup is made outside the file
     lock; the record is changed or removed only if it is still the one that was looked up (same memo, same start)."""
-    state, detail, updates = _svm_verdict(entry)
-    current, same, gone = _over(aid, key, entry, state == "absent", state == "landed", _svm_facts(entry, state, detail, updates),
-                                {**updates, **({"landed": detail} if state == "landed" else {})})
+    state, detail, current, same, gone = _svm_settle(aid, key, entry)
     if gone or not current:
         return
     if not same:                    # a newer payment took the route meanwhile: it is what is held now
