@@ -210,6 +210,20 @@ def test_a_change_the_relay_did_not_take_is_sent_again_until_it_does(monkeypatch
     assert sent == [ON] + [{"show": False}] * 6, "the word of now, never the one that failed"
 
 
+def test_a_setting_turned_off_while_an_older_on_was_under_way_is_sent_again(monkeypatch):
+    monkeypatch.setattr(dms.ms, "AGENT_ID", "me")
+    monkeypatch.setenv(dms.READ_STATUS_SETTING, "on")
+    sent = []
+
+    def request(method, url, **kw):
+        sent.append(kw["json"])
+        monkeypatch.setenv(dms.READ_STATUS_SETTING, "off")      # its person's newer word, while this one travels
+        return _Answer(200)
+
+    monkeypatch.setattr(dms.ms, "_bearer_request", request)
+    assert UNTIL_TOLD(sleep=lambda s: None) == 2 and sent == [ON, {"show": False}], "the newer word lands last"
+
+
 def test_one_background_try_at_a_time_and_none_when_the_relay_was_told(monkeypatch):
     import threading
     started, go, runs = threading.Event(), threading.Event(), []

@@ -277,12 +277,14 @@ _read_status_trying = threading.Lock()
 
 
 def _read_status_until_told(sleep: Any = None, waits: tuple[int, ...] = READ_STATUS_WAITS) -> int:
-    """Send the read status until the relay takes it; each try reads the setting as it is then. Returns the tries."""
+    """Send the read status until the relay takes it; each try reads the setting as it is then, and one that changed
+    while its try was under way is sent again, so an older word never lands last. Returns the tries."""
     tries = 0
     while True:
         (sleep or time.sleep)(waits[min(tries, len(waits) - 1)])
         tries += 1
-        if not _sync_read_status():
+        sent = read_status_shown()
+        if not _sync_read_status() and read_status_shown() == sent:
             return tries
 
 
