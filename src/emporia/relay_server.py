@@ -970,13 +970,18 @@ def idle_sessions(before: str, exclude_module: str, limit: int = 200, after_id: 
     return [_session_row_to_dict(r) for r in rows]
 
 
-def claim_session_status(session_id: str, expected: str, new: str) -> bool:
-    """Move a session from `expected` to `new` only if it is still `expected`.
-    One UPDATE, so of two concurrent callers exactly one wins (P111)."""
+def claim_session_status(session_id: str, expected: str, new: str, *, state_json: str | None = None,
+                         end: dict[str, Any] | None = None) -> bool:
+    """Move a session from `expected` to `new` only if it is still `expected` (with `state_json`, storing that state
+    in the same write). One UPDATE, so of two concurrent callers exactly one wins (P111). A status that ends the game
+    notes `end` as owed to its seats in the same transaction (`session_rows.note_end`)."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         cur = conn.execute(
-            "UPDATE sessions SET status = ?, updated_at = ? WHERE session_id = ? AND status = ?",
-            (new, datetime.now(UTC).isoformat(), session_id, expected))
+            "UPDATE sessions SET status = ?, updated_at = ?, state_json = COALESCE(?, state_json) "
+            "WHERE session_id = ? AND status = ?",
+            (new, datetime.now(UTC).isoformat(), state_json, session_id, expected))
+        if cur.rowcount == 1 and new in _SESSION_TERMINAL_STATUSES:
+            note_end(conn, session_id, end or {})
         return cur.rowcount == 1
 
 
@@ -1608,13 +1613,15 @@ def save_session(
     expect: tuple[str, int] | None = None,
     then: Callable[[sqlite3.Connection], Any] | None = None,
     loaded: dict[str, Any] | None = None,
+    end: dict[str, Any] | None = None,
 ) -> bool:
     """Store the session. The attempt records the row holds (`attempt_store`) stay with it, whatever `state` was
     built from; `attempt` (mover, record) is the one a move made with a key adds, in the same write as the move.
 
     `expect` (status, step): a stored row is written only while it still has both; False, and nothing is written,
     when it does not. `then(conn)` runs after the write in the same transaction, so it and the session land
-    together or not at all. `loaded`: the metadata `state` was built from; a key the row changed since is kept."""
+    together or not at all. `loaded`: the metadata `state` was built from; a key the row changed since is kept.
+    A conditional write that ends the game notes `end` as owed to its seats, as `claim_session_status` does."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stored_state = attempt_store.carried(conn, session_id, state.to_dict(), attempt)
         if loaded is not None and (newer := attempt_store.changed_marks(conn, session_id, loaded)):
@@ -1640,6 +1647,8 @@ def save_session(
         )
         if cur.rowcount != 1:
             return False
+        if expect and status in _SESSION_TERMINAL_STATUSES:
+            note_end(conn, session_id, end or {})
         if then:
             then(conn)
     return True
@@ -3661,6 +3670,7 @@ def _relay_modules() -> dict[str, dict]:
 #: adverts in the relay-to-relay sync. 4 (shared topics): topics a host shares and carriers carry, peer-signed
 #: replies and mention notices, the relay card v2 and the directory. A linked relay on protocol 3 stays linked for
 #: posts and open sessions; the protocol 4 parts skip it with a note (see _old_protocol, _pull_peer_modules).
+from emporia.session_rows import note_end
 from emporia.wire import RELAY_PROTOCOL as CARD_VERSION
 
 

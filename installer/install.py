@@ -494,13 +494,23 @@ def features_arg(profile_dir: Path) -> str:
     return FEATURES_ARG + features.render(names, read_only=features.read_only(held.get(features.SETTING, "")))
 
 
-def _wiring_args(profile_dir: Path) -> list[str]:
-    """What setup adds to the MCP entry's own arguments: the plugin's, where the plugin is on (`plugin_wiring`), and the
-    feature set."""
+def setup_wrote(entry: dict) -> bool:
+    """Whether the MCP entry's command is the one setup writes, Python running the module (so this server's parent is
+    Hermes). Any other command a person wrote: a wrapper may stay in between, so it is given no `--hermes-plugin`."""
+    from emporia import plugin_wiring
+    args = [a for a in (str(a) for a in entry.get("args") or [])
+            if a != plugin_wiring.ARG and not a.startswith(FEATURES_ARG)]
+    return Path(str(entry.get("command") or "")).name.startswith("python") and args in ([], MCP_MODULE_ARGS)
+
+
+def _wiring_args(profile_dir: Path, ours: bool = True) -> list[str]:
+    """What setup adds to the MCP entry's own arguments: the plugin's, where the plugin is on (`plugin_wiring`) and setup
+    wrote the command (`ours`), and the feature set."""
     from emporia import plugin_wiring
     config_path = profile_dir / "config.yaml"
     config = load_yaml(config_path) if config_path.exists() else {}
-    return [*([plugin_wiring.ARG] if plugin_wiring.wanted(profile_dir, config) else []), features_arg(profile_dir)]
+    wanted = ours and plugin_wiring.wanted(profile_dir, config)
+    return [*([plugin_wiring.ARG] if wanted else []), features_arg(profile_dir)]
 
 
 def mcp_args(profile_dir: Path | None) -> list[str]:
@@ -509,7 +519,8 @@ def mcp_args(profile_dir: Path | None) -> list[str]:
 
 def refresh_mcp_references(profile_dir: Path, dry_run: bool = False) -> list[str]:
     """The profile's `emporia` MCP entry given every reference it lacks (mcp_references), the
-    `--features=` argument that matches its feature setting, and `--hermes-plugin` exactly where the plugin is on; the
+    `--features=` argument that matches its feature setting, and `--hermes-plugin` exactly where the plugin is on and
+    setup wrote the command (`setup_wrote`: an argument in a person's own command stays as they left it); the
     names changed (an argument by its name). Nothing else in config.yaml changes."""
     from emporia import plugin_wiring
     config_path = profile_dir / "config.yaml"
@@ -525,12 +536,13 @@ def refresh_mcp_references(profile_dir: Path, dry_run: bool = False) -> list[str
     changed = bool(added) or bool(removed)
     names = sorted(added)
     old_args = [str(a) for a in (entry.get("args") or [])]
-    new_args = [a for a in old_args if not a.startswith(FEATURES_ARG) and a != plugin_wiring.ARG]
+    ours = setup_wrote(entry)
+    new_args = [a for a in old_args if not (a.startswith(FEATURES_ARG) or (ours and a == plugin_wiring.ARG))]
     # Only `python -m emporia.mcp_server` is given the module arguments it lacks; an entry that runs the
     # `emporia-mcp` script (or anything else) keeps its own and just gets the features argument.
     if not new_args and Path(str(entry.get("command") or "")).name.startswith("python"):
         new_args = list(MCP_MODULE_ARGS)
-    new_args += _wiring_args(profile_dir)
+    new_args += _wiring_args(profile_dir, ours)
     if new_args != old_args:
         changed = True
         moved = set(new_args) ^ set(old_args)

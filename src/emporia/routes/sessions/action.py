@@ -54,10 +54,10 @@ def _one_move_at_a_time(fn):
         lock = _MOVE_LOCKS.setdefault(session_id, asyncio.Lock())
         try:
             async with lock:
-                await finish_owed(session_id)      # an earlier move's log line comes before anything this act logs
+                kept = await finish_owed(session_id)      # an earlier move's log line comes before anything this act logs
                 async with rs.inbox_batch():
                     done = await fn(session_id, *args, **kwargs)
-                paid_up(session_id)                # its line is logged and its notices are stored
+                paid_up(session_id, keep=kept)     # its line is logged and its notices are stored
                 return done
         finally:
             if not lock.locked() and not getattr(lock, "_waiters", None):
@@ -382,6 +382,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
              **({"by_clock": True} if clocks_end else {}), **say_flags}))} if req.attempt_key else {}),
         expect=("active", s["step_number"]),
         then=with_the_move,
+        end={"outcome": outcome},
         loaded=loaded,       # a hold the sweep noted at this step while the move awaited a round stays
     ):
         _require_step_still(session_id, s["step_number"])

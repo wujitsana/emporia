@@ -193,7 +193,7 @@ async def _end_on_time(module, s: dict) -> str:
         if ended is None:
             return GOES_ON
         s = {**s, "state": ended}
-    elif not rs.claim_session_status(s["session_id"], "active", "completed"):
+    elif not rs.claim_session_status(s["session_id"], "active", "completed", end={"outcome": outcome}):
         return GOES_ON
     await _finish_session(s["session_id"], s, module, outcome)
     return ENDED

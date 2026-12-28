@@ -323,3 +323,60 @@ def test_an_adapter_that_does_not_load_says_what_is_gone_and_what_stays(world, m
     entry = sys.modules["emporia_plugin_loaded.platform_entry"]
     with pytest.raises(RuntimeError, match="will not reach this agent.*The key guard and the turn rules are on"):
         entry.build_adapter(None)
+
+
+# ── a setting under which the plugin can never show that it runs, and an entry setup did not write ──
+
+@pytest.mark.parametrize("config, says, fix", [
+    ({"plugins": {"isolation": "host"}}, "plugins.isolation is `host`", "config set plugins.isolation in_process"),
+    ({"model": {"openai_runtime": "codex_app_server"}}, "Codex runtime", "config set model.openai_runtime auto"),
+])
+def test_where_no_restart_helps_the_refusal_and_doctor_say_why(world, capsys, config, says, fix):
+    from emporia.cli.common import Report
+    from emporia.cli.doctor_hardening import doctor_plugin_loaded
+    (world.profile / "config.yaml").write_text(yaml.dump({**config, "mcp_servers": {"emporia": {
+        "command": "python", "args": ["-m", "emporia.mcp_server", plugin_wiring.ARG]}}}))
+    out = plugin_wiring.refusal("whats_next")
+    assert out, "it still refuses"
+    assert says in out["error"] and f"hermes -p shop {fix}" in out["error"]
+    (world.profile / "config.yaml").write_text(yaml.dump({**config, "plugins": {
+        **config.get("plugins", {}), "enabled": ["emporia"]}}))
+    doctor_plugin_loaded(Report(), world.profile)
+    printed = capsys.readouterr().out
+    assert says in printed and f"hermes -p shop {fix}" in printed
+
+
+@pytest.mark.parametrize("command, args", [
+    ("uv", ["run", "python", "-m", "emporia.mcp_server"]),
+    ("/usr/local/bin/my-wrapper", []),
+    ("python", ["-X", "utf8", "-m", "emporia.mcp_server"]),
+])
+def test_a_launch_command_a_person_wrote_is_not_given_the_argument(tmp_path, capsys, command, args):
+    from emporia.cli.common import Report
+    from emporia.cli.doctor_hardening import doctor_plugin_loaded
+    inst = cli.installer()
+    profile = _profile(tmp_path, {"enabled": ["emporia"]}, args=args)
+    config = _config(profile)
+    config["mcp_servers"]["emporia"]["command"] = command
+    (profile / "config.yaml").write_text(yaml.dump(config))
+    assert plugin_wiring.ARG not in inst.refresh_mcp_references(profile)
+    assert plugin_wiring.ARG not in _config(profile)["mcp_servers"]["emporia"]["args"]
+    doctor_plugin_loaded(Report(), profile)
+    printed = capsys.readouterr().out
+    assert "written by hand" in printed and "agent refresh" not in printed
+
+
+def test_doctor_names_no_profile_for_the_default_one(tmp_path, capsys):
+    from emporia.cli.common import Report
+    from emporia.cli.doctor_hardening import doctor_plugin_loaded
+    root = _profile(tmp_path, {"enabled": [], "load_timeout_seconds": 5}, folder="homes")
+    root = root.rename(tmp_path / ".hermes")      # Hermes's own home: not under profiles/
+    doctor_plugin_loaded(Report(), root)
+    root_config = _config(root)
+    root_config["plugins"]["enabled"] = ["emporia"]
+    (root / "config.yaml").write_text(yaml.dump(root_config))
+    doctor_plugin_loaded(Report(), root)
+    printed = capsys.readouterr().out
+    assert "-p .hermes" not in printed and "refresh .hermes" not in printed
+    assert "hermes plugins enable emporia" in printed and "hermes config set plugins.load_timeout_seconds 60" in printed
+    assert "emporia agent refresh default" in printed

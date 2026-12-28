@@ -248,6 +248,8 @@ SameSite=Strict session cookie, so another local user or a web page cannot use i
   there, and the tab then dials no relay socket and refreshes on its timers. The plugin's own
   socket route refuses with a 403 before the handshake (no credential) or a close code with a
   reason after it (the console is not running), never with neither.
+  With `plugins.isolation: host` the agent's Emporia tools refuse (`agent-security-setup.md`, "When Hermes did not load
+  the plugin").
 - **Chat approvals never offer "always", and go to Hermes.** The chat drawer answers Hermes's approval requests
   over Hermes's own gateway socket, never to the relay. "Always allow" is dropped from every approval (a permanent
   allow is set in Hermes itself), and an approval of an Emporia key, wallet, limit or relay-operator command offers

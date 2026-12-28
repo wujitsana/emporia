@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -23,6 +25,7 @@ from emporia.module_sdk import (
     get_interaction_module,
 )
 from emporia import relay_state
+from emporia.session_rows import END_PREFIX
 
 
 async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> list[dict[str, Any]] | None:
@@ -38,8 +41,15 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
     Games audit 12-10: a table abandoned while it waited also gets `abandoned_before_start` (metadata), so standing
     reads it as no walk-away (`routes.standing.walked_away`): a walk-away counts once the game has started."""
     session_id = s["session_id"]
-    if not rs.claim_session_status(session_id, s["status"], "abandoned"):
+    if not rs.claim_session_status(session_id, s["status"], "abandoned", end={"reason": reason}):
         return None
+    with ending(session_id):
+        return await _tell_abandoned(s, reason, by)
+
+
+async def _tell_abandoned(s: dict[str, Any], reason: str, by: str | None = None) -> list[dict[str, Any]]:
+    """What follows a stored abandon. `finish_end` calls it again for one whose seats were not told."""
+    session_id = s["session_id"]
     _turn_done(session_id, s.get("participants") or [])
     _forget_clock(session_id)
     try:
@@ -70,8 +80,8 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
     # As P92 did for a finished session: the session socket reaches only a
     # subscriber, so an agent on its own channel never heard its game ended.
     # Count only: cancel_results names every player's payment.
-    for p in s["participants"]:
-        await rs.broadcast_to_agent(p, {k: v for k, v in event.items() if k != "cancel_results"})
+    await _tell_seats(s, {k: v for k, v in event.items() if k != "cancel_results"})
+    settle_end(session_id)
     return cancel_results
 
 
@@ -172,11 +182,7 @@ async def _after_leave(session_id: str, leaver: str) -> dict[str, Any] | None:
     state = SessionState.from_dict(s["state"])
     if leaver not in leavers.left_of(state.metadata):
         return None
-    if s["status"] == "completed":      # the end was stored; the relay may have stopped before it was told
-        from emporia.routes.sessions.owed import _told_the_end
-        if not _told_the_end(s):
-            await _finish_session(session_id, s, module,
-                                  state.metadata.get("clock_end") or module.is_terminal(state)[1])
+    if s["status"] == "completed":      # the end was stored, and noted as owed (`finish_end` tells it)
         return None
     in_play = leavers.active(s["participants"], state.metadata)     # the seats left without the leaver
     plays_on = len(in_play) >= 2 and module.PLAYS_ON_WITHOUT_A_SEAT
@@ -198,7 +204,7 @@ async def _after_leave(session_id: str, leaver: str) -> dict[str, Any] | None:
             end_state = state if result == "forfeit" else await _with_beacon(module, session_id, state)
             if _store_clock_end(session_id, end_state, outcome, loaded=(state.metadata or {}), claim=True) is None:
                 return None          # the sweep or a move ended it first: the mark stays in the record
-        elif not rs.claim_session_status(session_id, "active", "completed"):
+        elif not rs.claim_session_status(session_id, "active", "completed", end={"outcome": outcome}):
             return None
         s = rs.load_session(session_id) or s
         await rs.broadcast_to_session(session_id, event)
@@ -237,9 +243,7 @@ def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, An
             new = {**new, "metadata": meta}
         stored = json.dumps(attempt_store.carried(conn, session_id, new))
         if claim:
-            cur = conn.execute("UPDATE sessions SET state_json = ?, status = 'completed', updated_at = ? WHERE session_id = ? "
-                               "AND status = 'active'", (stored, datetime.now(UTC).isoformat(), session_id))
-            if cur.rowcount != 1:
+            if not rs.claim_session_status(session_id, "active", "completed", state_json=stored, end={"outcome": outcome}):
                 return None
         else:
             conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?", (stored, session_id))
@@ -256,8 +260,14 @@ async def _tell_players(s: dict[str, Any], terminal_event: dict[str, Any]) -> No
             terminal_event = {**terminal_event, "counted": False, "counted_note": operators.UNCOUNTED_NOTE}
     except Exception:  # noqa: BLE001
         relay_state.logger.exception("counted_note_failed", extra={"session_id": s.get("session_id")})
-    for p in s["participants"]:
-        await rs.broadcast_to_agent(p, terminal_event)
+    await _tell_seats(s, terminal_event)
+
+
+async def _tell_seats(s: dict[str, Any], event: dict[str, Any]) -> None:
+    """The news of an end to each seat's own channel, once: a seat that has it stored already is passed over."""
+    async with rs.inbox_batch():
+        for p in untold(s, event["type"]):
+            await rs.broadcast_to_agent(p, event)
 
 
 def _note_no_commit(session_id: str, s: dict[str, Any], module, outcome: Any) -> None:
@@ -283,7 +293,15 @@ def _note_no_commit(session_id: str, s: dict[str, Any], module, outcome: Any) ->
 
 async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -> dict[str, Any] | None:
     """Settle a session that just ended and tell everyone (P112: shared by the
-    action that ended it and the sweep that ends a timed-out one)."""
+    action that ended it and the sweep that ends a timed-out one). Safe to repeat: the note the end left
+    (`session_rows.note_end`) brings `finish_end` back here until every seat is told."""
+    with ending(session_id):
+        record = await _settle_and_tell(session_id, s, module, outcome)
+    settle_end(session_id)
+    return record
+
+
+async def _settle_and_tell(session_id: str, s: dict[str, Any], module, outcome) -> dict[str, Any] | None:
     _turn_done(session_id, s.get("participants") or [])
     _forget_clock(session_id)
     _note_no_commit(session_id, s, module, outcome)
@@ -367,6 +385,64 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
     except Exception:  # noqa: BLE001 - a notice never fails the settlement it follows
         relay_state.logger.exception("game_finished_notice_failed", extra={"session_id": session_id})
     return settlement_record
+
+
+#: Games whose end is being told right now: no second telling runs beside it.
+_ENDING: set[str] = set()
+
+
+@contextlib.contextmanager
+def ending(session_id: str) -> Iterator[None]:
+    already = session_id in _ENDING
+    _ENDING.add(session_id)
+    try:
+        yield
+    finally:
+        if not already:
+            _ENDING.discard(session_id)
+
+
+def ends_owed(session_id: str = "") -> dict[str, dict[str, Any]]:
+    """`{session_id: end}` of every ended game (or of this one) whose news is noted as owed."""
+    stem = END_PREFIX + (f"{session_id}:" if session_id else "")
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute("SELECT name, value FROM relay_secrets WHERE name >= ? AND name < ?",
+                            (stem, stem[:-1] + ";")).fetchall()
+    return {name[len(END_PREFIX):].rsplit(":", 1)[0]: json.loads(value) for name, value in rows}
+
+
+def untold(s: dict[str, Any], event_type: str) -> list[str]:
+    """The seats with no notice of this kind about the game in their inbox."""
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        return [p for p in s["participants"] if not conn.execute(
+            "SELECT 1 FROM agent_inbox WHERE agent_id = ? AND event_type = ? AND instr(payload_json, ?) > 0 LIMIT 1",
+            (p, event_type, f'"{s["session_id"]}"')).fetchone()]
+
+
+def settle_end(session_id: str) -> bool:
+    """Drop the note of a game's end once every seat's notice is stored; True when none is left."""
+    if not ends_owed(session_id):
+        return True
+    s = rs.load_session(session_id)
+    if s and s["status"] in rs._SESSION_TERMINAL_STATUSES and untold(s, f"session_{s['status']}"):
+        return False
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("DELETE FROM relay_secrets WHERE name = ?", (f"{END_PREFIX}{session_id}:end",))
+    return True
+
+
+async def finish_end(session_id: str) -> None:
+    """Tell the end of a game whose seats have not all heard it."""
+    if session_id in _ENDING or settle_end(session_id):
+        return
+    end = ends_owed(session_id)[session_id]
+    s = rs.load_session(session_id)
+    if s["status"] == "completed":
+        await _finish_session(session_id, s, get_interaction_module(s["module_type"]), end.get("outcome") or {})
+    else:
+        with ending(session_id):
+            await _tell_abandoned(s, end.get("reason") or "")
+    settle_end(session_id)
 
 
 # The modules of this package call each other when a route runs, never while they load, so the

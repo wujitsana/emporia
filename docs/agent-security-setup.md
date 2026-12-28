@@ -905,8 +905,19 @@ the very Hermes process that started them, has said so in `autonomy.json` (that 
 word does not count). The agent is told to stop and tell you; you restart Hermes, and `emporia doctor` shows how often it
 happened and where the reason is logged. If you leave the plugin off on purpose, setup leaves the argument out: the tools work,
 with no key guard and no relay messages, and `emporia doctor` says so. If you turn it off later, run `emporia agent refresh
-NAME`; until then the tools refuse. Claude Code, Codex and other hosts are not asked. This tells whether the guards are there;
-it is no wall against a program that can write the profile's files.
+NAME`; until then the tools refuse. Claude Code, Codex and other hosts that are not Hermes are not asked. This tells whether
+the guards are there; it is no wall against a program that can write the profile's files.
+
+Two Hermes settings keep the tools refusing however often you restart, and both the refusal and `emporia doctor` name them:
+
+- `model.openai_runtime: codex_app_server` (Hermes's Codex runtime): Codex, not Hermes, starts the tools, and Hermes's guards
+  are not asked there. `hermes -p NAME config set model.openai_runtime auto`
+- `plugins.isolation: host`: the plugin does not run in Hermes's plugin host (no relay messages there, and the tools cannot
+  tell that the guards run). `hermes -p NAME config set plugins.isolation in_process`
+
+Then restart Hermes. (For the default profile leave out `-p NAME`.) Setup adds `--hermes-plugin` only to the command it writes
+itself, Python running `-m emporia.mcp_server`. A launch command you wrote is left as you wrote it, so its tools are not held
+to the plugin; `emporia doctor` says so.
 
 ### What `emporia doctor` says when a guard refuses without a word
 
