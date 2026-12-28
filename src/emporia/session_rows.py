@@ -11,6 +11,7 @@ agents: it stays too, and a room linked to the session keeps its link.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import Any
 
@@ -32,9 +33,10 @@ DELETED_TABLES: tuple[tuple[str, str], ...] = (
     ("model_reveals", "session_id"),
     ("sessions", "session_id"),
 )
-#: Names in `relay_secrets` that carry a session's id (`routes.sessions.owed`): what a stored act still owes its log, and
-#: a row of it set aside as unreadable.
-OWED_PREFIXES = ("owed_log:", "owed_bad:")
+#: Names in `relay_secrets` that carry a session's id (`routes.sessions.owed`): what a stored act still owes its log, a
+#: row of it set aside as unreadable, and the news of a game's end its seats are still owed.
+OWED_PREFIXES = ("owed_log:", "owed_bad:", "owed_end:")
+END_PREFIX = OWED_PREFIXES[2]
 #: Where real money moved or was held: never deleted; the prune skips a session that has any.
 MONEY_TABLES: tuple[tuple[str, str], ...] = (
     ("payments", "session_id"),
@@ -79,6 +81,13 @@ def delete_session_rows(conn: sqlite3.Connection, session_id: str) -> None:
     for prefix in OWED_PREFIXES:
         conn.execute("DELETE FROM relay_secrets WHERE name >= ? AND name < ?",
                      (f"{prefix}{session_id}:", f"{prefix}{session_id};"))
+
+
+def note_end(conn: sqlite3.Connection, session_id: str, end: dict[str, Any]) -> None:
+    """On the connection of the write that ends a game: its seats are owed the news (`routes.sessions.owed`).
+    `end`: `{"outcome": ...}` of a completed game, `{"reason": ...}` of an abandoned one."""
+    conn.execute("INSERT OR REPLACE INTO relay_secrets (name, value) VALUES (?, ?)",
+                 (f"{END_PREFIX}{session_id}:end", json.dumps(end, default=str)))
 
 
 def frozen_windows(conn: sqlite3.Connection) -> list[tuple[float, float]]:

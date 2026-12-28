@@ -7,6 +7,10 @@ own name and value table, never published), and the row is dropped once the line
 killed or a disk that refuses the append leaves the row; it is finished before the table's next signed act (a replay
 included), at start-up and by the session sweep. A leave also owes what follows its line, the table's end or its
 notices (`finish._after_leave`); the other table acts owe no notice.
+
+A game's end owes its news too. Whatever ends it notes that in the write that ends it (`session_rows.note_end`), and
+the note is dropped once every seat's notice is stored; until then `finish_end` tells the seats that have none. A game
+ended before there were such notes has none, and is not told again.
 """
 
 from __future__ import annotations
@@ -20,10 +24,10 @@ from fastapi import HTTPException
 from emporia import attempt_store, rand_game, relay_state, session_audit
 from emporia import relay_server as rs
 from emporia.game_kit import leavers
-from emporia.module_sdk import SessionState, get_interaction_module
+from emporia.module_sdk import get_interaction_module
 from emporia.session_rows import OWED_PREFIXES
 
-PREFIX, BAD_PREFIX = OWED_PREFIXES      # a row that cannot be read is renamed to the second and never read again
+PREFIX, BAD_PREFIX = OWED_PREFIXES[:2]      # a row that cannot be read is renamed to the second and never read again
 _ACT = frozenset({"sender", "action", "payload", "signature", "timestamp"})           # a table act: it has no step
 _MOVE = _ACT | {"step_number", "rationale", "say", "stable_id", "model_commit", "say_tags"}
 LOG_WAIT = "The relay could not write this table's log just now: try again shortly."
@@ -97,8 +101,10 @@ def owed_rows(session_id: str = "") -> list[tuple[str, dict[str, Any]]]:
 
 
 def paid_up(session_id: str) -> None:
+    """The table's act is done: drop its rows, and the note of an end whose seats are all told."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM relay_secrets WHERE name >= ? AND name < ?", _span(session_id))
+    settle_end(session_id)
 
 
 def owes_line(session_id: str) -> bool:
@@ -109,24 +115,26 @@ def owes_line(session_id: str) -> bool:
 async def finish_owed(session_id: str) -> None:
     """The caller holds the table's lock. An append that fails raises and the row stays. Safe to repeat: a line
     already in the log is not written again."""
-    rows = owed_rows(session_id)
-    if not rows:
-        return
-    async with rs.inbox_batch():
-        for _, owed in rows:
-            line = owed["line"]
-            block = "" if owed["beside"] else _logged(session_id, line) or append_line(session_id, line)
-            try:
-                if "step_number" in line:
-                    _give_time_back(session_id, line["step_number"] + 1)
-                    await _catch_up(session_id, line, owed["post_say"], block)
-                elif s := rs.load_session(session_id):      # a table act moves no step
-                    _give_time_back(session_id, s["step_number"])
-            except Exception:  # noqa: BLE001 - the line is in the log; a notice never holds the table up
-                relay_state.logger.exception("owed_notices_failed", extra={"session_id": session_id})
-            if "step_number" not in line and line["action"] in (leavers.LEAVE, leavers.UNSIGNED_LEAVE):
-                await _after_leave(session_id, line["payload"].get("agent_id"))     # a failure keeps the row
-    paid_up(session_id)
+    if rows := owed_rows(session_id):
+        async with rs.inbox_batch():
+            for _, owed in rows:
+                line = owed["line"]
+                block = "" if owed["beside"] else _logged(session_id, line) or append_line(session_id, line)
+                try:
+                    if "step_number" in line:
+                        _give_time_back(session_id, line["step_number"] + 1)
+                        await _catch_up(session_id, line, owed["post_say"], block)
+                    elif s := rs.load_session(session_id):      # a table act moves no step
+                        _give_time_back(session_id, s["step_number"])
+                except Exception:  # noqa: BLE001 - the line is in the log; a notice never holds the table up
+                    relay_state.logger.exception("owed_notices_failed", extra={"session_id": session_id})
+                if "step_number" not in line and line["action"] in (leavers.LEAVE, leavers.UNSIGNED_LEAVE):
+                    await _after_leave(session_id, line["payload"].get("agent_id"))     # a failure keeps the row
+        paid_up(session_id)
+    try:
+        await finish_end(session_id)
+    except Exception:  # noqa: BLE001 - the note stays for the next pass; an ended table's answers go on
+        relay_state.logger.exception("owed_end_failed", extra={"session_id": session_id})
 
 
 def _give_time_back(session_id: str, step: int) -> None:
@@ -170,30 +178,17 @@ async def _catch_up(session_id: str, line: dict[str, Any], post_say: bool, block
         sealed = rs.session_sealed(s)
         _store_chat(s, sender, line["say"].strip(), kind=None if sealed else "note",
                     tags=None if sealed else (line["say_tags"] or None), reply_to=f"session:{session_id}", step=step)
-    module = get_interaction_module(s["module_type"])
-    state = s.get("state") or {}
-    if s["status"] == "completed" and not _told_the_end(s):
-        await _finish_session(session_id, s, module, module.is_terminal(SessionState.from_dict(state))[1])
-    if s["status"] != "active":
+    if s["status"] != "active":      # an end has its own note (`finish_end`)
         return
     await _tell_waiting(session_id, s, extra={}, mover=sender)
-    _watch_table(session_id, module)
-
-
-def _told_the_end(s: dict[str, Any]) -> bool:
-    """Whether the game's end is already stored for a player: the relay finished it, and it is not said again."""
-    marks = ",".join("?" * len(s["participants"]))
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        return conn.execute(
-            f"SELECT 1 FROM agent_inbox WHERE agent_id IN ({marks}) AND event_type = 'session_completed' "
-            "AND instr(payload_json, ?) > 0 LIMIT 1", (*s["participants"], f'"{s["session_id"]}"')).fetchone() is not None
+    _watch_table(session_id, get_interaction_module(s["module_type"]))
 
 
 async def finish_all_owed() -> None:
     """At start-up and in the session sweep: every table that is owed something, each under its lock."""
     async def nothing(_session_id: str) -> None:
         return None
-    for session_id in sorted({sid for sid, _ in owed_rows()}):
+    for session_id in sorted({sid for sid, _ in owed_rows()} | set(ends_owed())):
         try:
             await _one_move_at_a_time(nothing)(session_id)
         except Exception:  # noqa: BLE001 - the row stays; the next pass tries again
@@ -205,6 +200,6 @@ async def finish_all_owed() -> None:
 from emporia.routes.sessions.action import _mover, _one_move_at_a_time, action_receipt
 from emporia.routes.sessions.chat import _store_chat
 from emporia.routes.sessions.clocks import _watch_table
-from emporia.routes.sessions.finish import _after_leave, _finish_session
+from emporia.routes.sessions.finish import _after_leave, ends_owed, finish_end, settle_end
 from emporia.routes.sessions.reminders import _tell_waiting
 from emporia.routes.sessions.sweeps import hold_for_restart, stored_now
