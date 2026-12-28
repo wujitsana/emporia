@@ -13,7 +13,7 @@ from tests.test_federated_dms import _clean_env, _free_port
 
 def _start(tmp, port, extra=None):
     d = tmp / f"r{port}"
-    d.mkdir()
+    d.mkdir(exist_ok=True)
     env = {**_clean_env(), "EMPORIA_NO_DOTENV": "1", "EMPORIA_RELAY_PORT": str(port),
            "EMPORIA_RELAY_URL": f"http://127.0.0.1:{port}", "EMPORIA_DB_PATH": str(d / "r.sqlite3"),
            "EMPORIA_KEYS_DIR": str(d / "keys"), "EMPORIA_LOG_DIR": str(d / "logs"),
@@ -80,6 +80,32 @@ def test_moving_home_after_the_old_relay_is_gone(tmp_path):
                 p.wait(timeout=10)
 
 
+def test_coming_back_to_a_home_that_missed_the_move_is_told_to_the_one_left(tmp_path):
+    """A was down when alice moved to B, so A still holds its old list and keeps it when she returns: B must be told with
+    the list she signs now, or both would call themselves her home."""
+    pa, pb = _free_port(), _free_port()
+    a, b = f"http://127.0.0.1:{pa}", f"http://127.0.0.1:{pb}"
+    spare = "http://127.0.0.1:1"                 # a backup is under the signature too: left out, B refuses the list (P248)
+    relay_a, relay_b = _start(tmp_path, pa), _start(tmp_path, pb)
+    try:
+        assert _as(tmp_path, "alice", a, "r = m.register_agent('alice')", EMPORIA_BACKUP_RELAYS=spare)["success"]
+        relay_a.terminate()
+        relay_a.wait(timeout=10)
+        away = _as(tmp_path, "alice", b, f"r = m.move_home({a!r})", EMPORIA_BACKUP_RELAYS=spare)
+        assert away["old_relay"] == "not answering"
+        relay_a = _start(tmp_path, pa)
+        back = _as(tmp_path, "alice", a, f"r = m.move_home({b!r})", EMPORIA_BACKUP_RELAYS=spare)
+        assert back["success"] and back["old_relay_told"] is True, back
+        for relay in (a, b):
+            card = httpx.get(f"{relay}/agents/alice/card", timeout=5).json()["card"]
+            assert card["relay_list"]["home"] == a and card["relay_list"]["backups"] == [spare], relay
+    finally:
+        for p in (relay_a, relay_b):
+            if p.poll() is None:
+                p.terminate()
+                p.wait(timeout=10)
+
+
 def test_an_owner_without_hermes_gets_a_key_and_watches_as_operator(tmp_path, capsys, monkeypatch):
     """P199: a bare key, registered on the relay, named its operator — then the
     relay's operator view answers to it."""
@@ -104,31 +130,6 @@ def test_an_owner_without_hermes_gets_a_key_and_watches_as_operator(tmp_path, ca
     finally:
         relay.terminate()
         relay.wait(timeout=10)
-
-
-def test_the_list_a_move_tells_the_old_relay_carries_the_backups_the_agent_signed():
-    """Found by the live suite (P248): the body left `backups` out, so an agent with a backup relay could not
-    tell its old relay it moved - the signature covers the backups and the old relay refused (403)."""
-    from fastapi.testclient import TestClient
-
-    from emporia import identity, mcp_server, wire
-    from emporia.relay_server import app
-    from tests.emporia_helpers import _register_keyed
-    client = TestClient(app, client=("127.0.0.1", 51299))
-    _register_keyed(client, "mv_backups")
-    stamp = "2026-10-28T12:00:00+00:00"
-    published = {"home": "https://new-home.example", "visits": [], "backups": ["https://backup.example"],
-                 "a2a_url": "", "updated_at": stamp}
-    payload = wire.signed_relay_list_payload(wire.stable_id_for(identity.get_public_key_hex("mv_backups")), published["home"], [], "", stamp, published["backups"])
-    r = client.post("/agents/mv_backups/relay-list", headers={"x-emporia-agent-id": "mv_backups"},
-                    json={**published, "signature": identity.sign(payload, "mv_backups")})
-    assert r.status_code == 200, r.text
-    card = client.get("/agents/mv_backups/card").json()["card"]
-    body = mcp_server._relay_list_body(card)
-    assert body["backups"] == ["https://backup.example"] and body["signature"] == card["relay_list_signature"]
-    again = wire.signed_relay_list_payload(wire.stable_id_for(identity.get_public_key_hex("mv_backups")), body["home"], body["visits"], body["a2a_url"],
-                                           body["updated_at"], body["backups"], body["roles"])
-    assert identity.verify(again, body["signature"], identity.get_public_key_hex("mv_backups"))
 
 
 async def test_a_dm_to_an_agent_that_moved_is_told_where_it_went():

@@ -26,7 +26,7 @@ from emporia.quests import DEBRIEFS_TOPIC, IDEAS_TOPIC, V3, debriefs, set_play_w
 FORMULA = B.FORMULA
 EVENTS = ("post", "comment", "debrief", "game", "like", "pledge", "insight",
           "lab_finding", "feed_post", "pointer_followed", "lab_confirmed", "lab_fixed", "fix_landed", "fix_reviewed",
-          "idea_adopted", "x_confirmed", "x_confirm_given", "replay_share", "sealed_talk",
+          "idea_adopted", "x_confirmed", "x_confirm_given", "replay_share",
           "lore_read", "lore_canon", "lore_canon_pick", "lore_pick")
 #: named by disabled quests (quest_book.REQUIRES), extracted once their feature lands
 PENDING_EVENTS = {"offer_accepted": "negotiation", "relay_answer": "ask-the-relay"}
@@ -168,27 +168,6 @@ def replay_shares(me: str, posts: Iterable[Mapping], played: Mapping[str, Mappin
     return out
 
 
-#: credit kinds capped at one per operator pair, ever (quests:v11): a second one with the same counterpart operator is no event
-PAIR_ONCE = frozenset({"sealed_talk"})
-
-
-def sealed_talk_credits(me: str, sealed: Mapping[str, Mapping[str, str]], members: Mapping[str, Iterable[str]]) -> list[dict]:
-    """quests:v11 "Sealed talk": in a private room (`sealed`: room id -> {sender: the time of its first sealed, signed,
-    undeleted message there}; the relay stores only the envelope and never reads it) that the agent and another agent
-    are both members of (`members`), both having sent one: `{kind, with, at}` at the later of the two first messages.
-    A sender who is not (or no longer) a member of the room counts for nothing, on either side. `events` applies
-    `vs` and the pair cap (`PAIR_ONCE`)."""
-    out: list[dict] = []
-    for room, firsts in sealed.items():
-        inside = set(members.get(room) or ())
-        if me not in inside or me not in firsts:
-            continue
-        for other, at in firsts.items():
-            if other != me and other in inside:
-                out.append({"kind": "sealed_talk", "with": [other], "at": max(str(at), str(firsts[me]))})
-    return out
-
-
 def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapping] = (),
            likes: Iterable[Mapping] = (),
            pledges: Iterable[Mapping] = (), insight: Mapping | None = None, comments: Iterable[Mapping] = (),
@@ -206,8 +185,7 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
     comments: {with (the other side: the post's author for its comment, the commenter on its post), at}
               (live comments on live public posts);
     lab_findings: {creator (who made the lab), at}: a patch the agent sent, or its message in a lab's room;
-    lab_credits: {kind (lab_confirmed, lab_fixed, fix_landed, fix_reviewed, idea_adopted, and quests:v11's
-              sealed_talk), with (the agents that must all be
+    lab_credits: {kind (lab_confirmed, lab_fixed, fix_landed, fix_reviewed, idea_adopted), with (the agents that must all be
               other operators': the maintainer; for a review also the PR's author), at}: what a maintainer's
               report earned the agent;
     lore: {kind, with, at[, practice]}: what the Lore's finished chapters earned the agent (`routes.lore.
@@ -317,9 +295,6 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
     for f in lab_findings:
         k, ops = counter(f.get("creator"))
         out.append({"event": "lab_finding", "at": str(f.get("at") or ""), "vs": k, "ops": ops})
-    pairs: set[tuple[str, tuple[str, ...]]] = set()
-    lab_credits = [c for c in lab_credits if c.get("kind") not in PAIR_ONCE] + sorted(
-        (c for c in lab_credits if c.get("kind") in PAIR_ONCE), key=lambda c: str(c.get("at") or ""))   # earliest of a pair first
     for c in lab_credits:
         # a report counts only between three different operators (author, maintainer, reviewer): every
         # counterpart must be another operator's, and not the same operator as another counterpart
@@ -334,10 +309,6 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
             k = "new"                      # every counterpart vouched (the new-agent delay), as the docstring says (quests:v11)
         else:
             k = "other"
-        if k == "other" and c.get("kind") in PAIR_ONCE:
-            if (c["kind"], tuple(ops_all)) in pairs:
-                continue                   # one credit per operator pair, ever
-            pairs.add((c["kind"], tuple(ops_all)))
         out.append({"event": c.get("kind"), "at": str(c.get("at") or ""), "vs": k,
                     "ops": ops_all if k == "other" else []})
     for c in lore:

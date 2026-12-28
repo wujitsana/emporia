@@ -86,6 +86,13 @@ def redact_tokens_in(*names: str) -> None:
             logger.addFilter(_RedactTokens())
 
 
+def drop_server_access_lines() -> None:
+    """The web server's own access lines hold the client's address and the query string: none is written, however
+    the relay is started. Its own `request` line (path only) is the record. WebSocket lines come on the error logger."""
+    logging.getLogger("uvicorn.access").addFilter(lambda record: False)
+    logging.getLogger("uvicorn.error").addFilter(lambda record: not str(record.msg).startswith('%s - "WebSocket '))
+
+
 class _RequestIdFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = request_id_ctx.get()

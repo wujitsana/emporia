@@ -375,6 +375,43 @@ def test_a_fee_leg_with_a_longer_window_keeps_the_record_until_its_own_deadline(
 
 
 @pytest.mark.usefixtures("wallet_env")
+@pytest.mark.parametrize("moved", ["12", "34"])          # the payee's part, or the relay's fee
+@pytest.mark.parametrize("shown", [True, False])
+def test_one_leg_collected_never_ends_a_payment_whose_other_leg_still_can_be(monkeypatch, moved, shown):
+    """A relay collects one leg, answers "joined", then asks for money again: were the record dropped, the agent would
+    sign a second pair while the first pair's other leg can still be collected (Duet's review, 12-28)."""
+    aid, end = f"mh_leg_{moved}_{shown}".lower(), 1_500_000_000
+    paid_inflight.begin(aid, ROUTE, **paid_inflight.x402_authorization(
+        {"PAYMENT-SIGNATURE": _signed(end, "12"), "PAYMENT-SIGNATURE-FEE": _signed(end, "34")}))
+    paid = paid_inflight.sending(aid, ROUTE, "c", lambda d: True)
+    if shown:
+        paid.answered(_Resp(200, {}))
+    _run_out(aid)
+
+    def chain(at, spent=(moved,)):
+        monkeypatch.setattr(paid_inflight, "_evm_read", lambda net, asset, who, nonce, until=None: (nonce[2:4] in spent, at))
+
+    def refused(match):
+        with pytest.raises(paid_inflight.PaymentInFlight, match=match):
+            paid_inflight.guard(aid, ROUTE, "c")
+        assert not paid_inflight._read(aid)[ROUTE].get("landed")
+    chain(end - 60)
+    with pytest.raises(paid_inflight.PaymentInFlight) as said:        # handed in again, and the relay asks for money
+        paid.handed_in(_Resp(402, {}))
+    assert "Nothing is held now" not in str(said.value)
+    refused("not yet on the chain's")
+    chain(end + 600)                                                  # its time is over: nothing more can be collected
+    if shown:
+        paid_inflight.guard(aid, ROUTE, "c")
+        assert paid_inflight._read(aid) == {}
+    else:
+        refused("the relay's fee was not" if moved == "12" else "the payment to the payee was not")
+        chain(end - 60, ("12", "34"))
+        with pytest.raises(paid_inflight.PaymentInFlight, match="went through on chain, but"):
+            paid_inflight.guard(aid, ROUTE, "c")
+
+
+@pytest.mark.usefixtures("wallet_env")
 def test_a_refusal_keeps_an_x402_record_and_closes_any_other_and_a_proven_200_ends_the_hold():
     _evm_record("mh_refused", valid_before=int(time.time()) + 300)
     paid_inflight.sending("mh_refused", ROUTE, "c").answered(_Resp(403, {}))

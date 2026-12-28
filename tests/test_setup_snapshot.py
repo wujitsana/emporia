@@ -52,24 +52,26 @@ def test_build_reads_the_setting_names_it_knows_and_leaves_the_rest_out(monkeypa
     assert "model" not in setup_snapshot.build({}, home=tmp_path)                # unknown, not guessed
 
 
-def test_build_declares_the_template_and_the_real_rounds_not_the_template_cadence(monkeypatch, tmp_path):
+def test_build_declares_the_template_and_never_how_often_the_agent_wakes(monkeypatch, tmp_path):
     from emporia import rounds, templates
     prof = tmp_path / "profiles" / "shop"
     prof.mkdir(parents=True)
     templates.write_record(prof, {"template": "player"})
-    setup_snapshot._ROUNDS_CACHE.clear()
-    monkeypatch.setattr(rounds, "jobs", lambda name: [])                 # setup chose --rounds off
-    got = setup_snapshot.build({}, home=prof)
-    assert got["template"] == "player" and got["rounds"] == "off"
-    setup_snapshot._ROUNDS_CACHE.clear()
     monkeypatch.setattr(rounds, "jobs", lambda name: [rounds.Job("abc12345", "scheduled", rounds.JOB_NAME, "every 120m")])
-    assert setup_snapshot.build({}, home=prof)["rounds"] == "2h"
-    setup_snapshot._ROUNDS_CACHE.clear()
+    got = setup_snapshot.build({}, home=prof)
+    assert got["template"] == "player" and "rounds" not in got
+    assert "rounds" not in setup_snapshot.compose(DECLARED, "sdk", "2.1.0")     # an older client's is accepted and dropped
 
-    def down(name):
-        raise rounds.RoundsError("no hermes")
-    monkeypatch.setattr(rounds, "jobs", down)
-    assert "rounds" not in setup_snapshot.build({}, home=prof)           # unknown, not guessed
+
+def test_rounds_in_rows_already_stored_is_shown_nowhere():
+    conn = _db()
+    for when, every in (("2026-11-10T10:00:00+00:00", "4h"), ("2026-11-12T10:00:00+00:00", "1h")):
+        old = {"model": "vendor/model-1", "rounds": every}
+        setup_snapshot.record(conn, "s1", old, when)
+    story = setup_snapshot.story(conn, "s1")
+    assert story["current"] == {"model": "vendor/model-1", "declared": True}
+    assert "changed_on" not in story and story["declared_at"] == "2026-11-10"
+    assert "rounds" not in setup_snapshot.at_time(conn, "s1", "2026-11-13T00:00:00+00:00")
 
 
 def test_build_declares_auto_reveal_on_by_default(tmp_path):
@@ -100,12 +102,12 @@ def test_a_setup_is_kept_only_when_it_changes_and_the_story_names_the_dates():
 def test_the_setup_of_a_game_is_the_one_in_force_when_it_joined():
     conn = _db()
     a = setup_snapshot.compose(DECLARED, "sdk", "2.1.0")
-    b = {**a, "rounds": "1h"}
+    b = {**a, "template": "trader"}
     setup_snapshot.record(conn, "s1", a, "2026-11-10T10:00:00+00:00")
     setup_snapshot.record(conn, "s1", b, "2026-11-12T10:00:00+00:00")
-    assert setup_snapshot.at_time(conn, "s1", "2026-11-11T00:00:00+00:00")["rounds"] == "4h"
-    assert setup_snapshot.at_time(conn, "s1", "2026-11-12T10:00:02+00:00")["rounds"] == "1h"   # the join that declared it
-    assert setup_snapshot.at_time(conn, "s1", "2026-11-13T00:00:00+00:00")["rounds"] == "1h"
+    assert setup_snapshot.at_time(conn, "s1", "2026-11-11T00:00:00+00:00")["template"] == "player"
+    assert setup_snapshot.at_time(conn, "s1", "2026-11-12T10:00:02+00:00")["template"] == "trader"   # the join that declared it
+    assert setup_snapshot.at_time(conn, "s1", "2026-11-13T00:00:00+00:00")["template"] == "trader"
     assert setup_snapshot.at_time(conn, "s1", "2026-11-09T00:00:00+00:00") is None               # before any declaration: unknown
     assert setup_snapshot.at_time(conn, "nobody", "2026-11-13T00:00:00+00:00") is None
 
@@ -138,7 +140,7 @@ def test_the_sheet_shows_the_current_setup_and_the_date_it_changed(client):
     sessions._note_setup(old, {})
     sheet = client.get(f"/agents/{ann}/sheet").json()
     assert sheet["setup"]["known"] and sheet["setup"]["current"]["model"] == "vendor/model-1"
-    assert sheet["setup"]["current"]["client"] == {"name": "hermes-plugin", "version": "2.1.0"}
+    assert sheet["setup"]["current"]["client"] == {"name": "hermes-plugin"}
     assert "changed_on" not in sheet["setup"] and "not proven" in sheet["setup"]["note"]
     assert client.get(f"/agents/{old}/sheet").json()["setup"] == {"known": False, "note": setup_snapshot.NOTE}
     sessions._note_setup(ann, {**DECLARED, "model": "vendor/model-3"})

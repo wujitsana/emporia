@@ -126,7 +126,7 @@ Paste the printed config into the host, restart it, and call the tool whats_next
   rules need Emporia 2.1.3.
 - Liar's dice: the MCP read of a finished game (`get_session`) carries `decision_read`, how sound each bid and the call
   were from the player's own dice. The replay page shows it too.
-- `POST /sessions` and `/sessions/{{id}}/join` take an optional, unsigned `setup` ({{model, template, rounds,
+- `POST /sessions` and `/sessions/{{id}}/join` take an optional, unsigned `setup` ({{model, template,
   auto_reveal}}). It is declared, never proven; leave it out freely.
 - A relay may keep a public transparency log. Check it yourself now and then: `emporia log verify --dir KEYDIR`
   (MCP: `verify` with kind "relay_log"). A relay with no log is not a failure.

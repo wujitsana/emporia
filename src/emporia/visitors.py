@@ -521,7 +521,7 @@ def view(home_json: str | None, check_json: str | None) -> dict[str, Any]:
     if kind == "relay":
         status = check.get("status") or "unchecked"
         out["check"] = {"status": status if status in ("confirmed", "unconfirmed") else "unchecked",
-                        "reason": str(check.get("reason", ""))[:200], "at": check.get("at", "")}
+                        "reason": str(check.get("reason", ""))[:200], "at": ""}   # its time follows each start: told to nobody
     words = label({"kind": kind, "url": home.get("url", "")})
     if words:
         out["label"] = words + ("" if kind != "relay" or out["check"]["status"] == "confirmed"

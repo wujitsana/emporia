@@ -771,7 +771,6 @@ MCP_SERVER_USED = [
     "_rand_file",
     "_read_directory",
     "_register_later",
-    "_relay_list_body",
     "_relay_ok",
     "_runner_only_refusal",
     "_seg",

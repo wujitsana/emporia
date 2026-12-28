@@ -16,9 +16,11 @@ a 2.1.2 verifier rebuilds the signed bytes from a fixed list of fields with `pay
   otherwise: the client reads again and signs again by itself); a verifier reads `prev` as the entry just before the
   act. The log's first act names none of the log's entries (there is none): it names `start_hash`, a hash of the
   table (its id, its settings and its closed set of commitments), so the whole chain is tied to this table.
-* `seen`: the newest drand round the signer had read when it FIRST read that head (`latest_round`, the one definition;
+* `seen`: the newest drand round the signer had read when it FIRST read that head, or, in a game where no check reads
+  that (`_sight_read`: Blotto), when it signed (`latest_round`, the one definition;
   `MARGIN_ROUNDS`, the one margin: an act's `seen` covers a round R when `seen + MARGIN_ROUNDS < R`).
-* `sights`: the heads the signer noted since its last act, each with the round it first read it at, so an act that
+* `sights`: only in a game whose acts name a round (Tesseract, Spillway v1): the newest heads the signer noted (at most
+  `SIGHTS_MAX`), each with the round it first read it at, so an act that
   lands after a move (a round proof, a leave) does not throw an early sight away.
 
 Four rules read it (the spec rows B-WITNESS-1 to 7):
@@ -492,10 +494,28 @@ def note(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[
         note_play(rec, sess, now_round)
 
 
+def _sight_read(sess: Any) -> tuple[bool, bool]:
+    """`(first sight, earlier sights)`: which of them any check of this game reads. When a machine first read a move is
+    its person's business, so it is signed only for a check that needs it:
+    * both, where an act names a round someone could have waited for (`witness_named`: another seat's sight covers it);
+    * the first sight alone, where it answers for a deadline (`CLOCK_ROUNDS`) or a closed table (`Draws.commits`);
+    * neither in any other game (Blotto): its acts say the round they were signed at, which their own time shows too.
+    A game this release does not know is signed with both."""
+    from emporia.beacon_game import BeaconGame
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    load_bundled_modules()
+    cls = MODULE_REGISTRY.get(str(sess.get("module_type") or "")) if isinstance(sess, Mapping) else None
+    if cls is None or not issubclass(cls, BeaconGame):
+        return True, True
+    named = cls.DRAWS.turn is not None or cls.witness_named is not BeaconGame.witness_named
+    return named or bool(cls.CLOCK_ROUNDS or cls.DRAWS.commits), named
+
+
 def witness_for(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[], int] | None = None,
                 head: str = "") -> dict[str, Any] | None:
     """`{"prev", "seen"[, "sights"]}` for an act made on `sess` (the head just read, or `head`: the head of a log this
-    client checked, which a reveal names), or None when this machine cannot say (no head shown)."""
+    client checked, which a reveal names), or None when this machine cannot say (no head shown). Only what a check of
+    this game reads is told (`_sight_read`)."""
     if rec is None:
         return None
     if head:
@@ -507,6 +527,11 @@ def witness_for(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Cal
     seen = kept.get(head) if rand.is_hex(head, 32) else None
     if not is_round(seen):
         return None
+    first, earlier = _sight_read(sess)
+    if not first:
+        seen = max(seen, int((now_round or newest)()))
+    if not earlier:
+        return {"prev": head, "seen": seen}
     sights = {h: r for h, r in list(kept.items())[-(SIGHTS_MAX + 1):] if h != head and is_round(r)}
     sights = dict(list(sights.items())[-SIGHTS_MAX:])
     return {"prev": head, "seen": seen, **({"sights": sights} if sights else {})}

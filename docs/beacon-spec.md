@@ -1361,12 +1361,15 @@ change a verdict, never a draw or a result.
   and a clock more than the relay's tolerance and at most `rand.MAX_RELAY_AHEAD_ROUNDS` ahead of drand's answer reads
   as that answer plus the tolerance, `round_gate.WITNESS_SLACK_ROUNDS`, so a machine whose clock runs ahead is not
   refused on every act), `sights` the earlier heads it read since its last act
-  with the round of each. One margin: `seen` covers a round R when `seen + MARGIN_ROUNDS < R` (1). A move that names R
+  with the round of each (the newest 8). A client signs
+  only what a check of the game reads: `sights` only where an act names a round, and where no check reads a first sight
+  (Blotto: no named round, no deadline in rounds, no closed table) `seen` is the newest round at signing; a verifier reads
+  both alike. One margin: `seen` covers a round R when `seen + MARGIN_ROUNDS < R` (1). A move that names R
   (a drop's or a seal's `round`; Tesseract v2's seals and opens: their round of play's draw round) is covered when a
   later act by ANOTHER seat has a head at or after it and a `seen` that covers R; otherwise the record reads
   "unverified", never ok.
 - **Enforced by:** client, verifier.
-- **Code:** `turn_witness.py` (`latest_round`, `covers`, `read`), `beacon_game.py` (`witness_named`),
+- **Code:** `turn_witness.py` (`latest_round`, `covers`, `read`, `_sight_read`), `beacon_game.py` (`witness_named`),
   `modules/tesseract.py` (`TesseractModuleV2.witness_named`).
 - **Status:** holds. Residual: a seat that never looks between a move and its round covers nothing. Residual (2.1.3):
   a drand host that serves THIS seat a stale newest round (up to two minutes old, a true round) lowers its `seen` by

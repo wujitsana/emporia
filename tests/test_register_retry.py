@@ -3,6 +3,8 @@ went over it). Startup registration retries after a 429 instead of giving up, an
 instead of re-signing-in every few seconds."""
 from types import SimpleNamespace
 
+import pytest
+
 from emporia import mcp_server
 from emporia.plugins.platforms.emporia import tunnel
 
@@ -36,6 +38,7 @@ def test_a_busy_relay_is_tried_again_and_a_real_failure_is_not(monkeypatch):
 def test_startup_does_not_block_on_a_busy_relay(monkeypatch):
     started = []
     monkeypatch.setattr(mcp_server, "AGENT_ID", "retry_b")
+    monkeypatch.setattr(mcp_server, "_tell_read_status", lambda: "")
     monkeypatch.setattr(mcp_server, "_register_once", lambda: "busy")
     import threading
     monkeypatch.setattr(threading, "Thread", lambda **kw: SimpleNamespace(start=lambda: started.append(kw["name"])))
@@ -60,3 +63,17 @@ def test_a_restarting_relay_is_tried_again(monkeypatch):
     assert mcp_server._register_once() == "busy"
     monkeypatch.setattr(mcp_server, "register_agent", lambda **kw: {"success": False, "error": "409 taken"})
     assert mcp_server._register_once() == "failed"
+
+
+@pytest.mark.parametrize("answer, told", [("busy", 1), ("failed", 1), ("ok", 0)])
+def test_a_persons_read_status_does_not_wait_for_a_registration(monkeypatch, answer, told):
+    """A relay that knows this agent from before may still hold "on": it is told whatever the registration did (one
+    that succeeds tells it by itself)."""
+    import threading
+    calls = []
+    monkeypatch.setattr(mcp_server, "AGENT_ID", "retry_d")
+    monkeypatch.setattr(mcp_server, "_register_once", lambda: answer)
+    monkeypatch.setattr(mcp_server, "_tell_read_status", lambda: calls.append(1) or "")
+    monkeypatch.setattr(threading, "Thread", lambda **kw: SimpleNamespace(start=lambda: None))
+    mcp_server._auto_register()
+    assert len(calls) == told

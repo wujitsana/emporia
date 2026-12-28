@@ -425,8 +425,8 @@ def _call_fields(sess: dict) -> dict:
 
 def agents_who() -> dict[str, progression.Who]:
     """P288: each agent's standing as progression weighs it — its operator (a label or a key;
-    agents sharing one are one voice), and its age. Used inside the computation only: no response
-    says which agents are linked. Cached until an agent registers, renames or changes its label
+    agents sharing one are one voice), and its age. Used inside the computation: no response
+    lists which agents are linked (a count can still give it away: README, "What others can see"). Cached until an agent registers, renames or changes its label
     (`rs.forget_who`), so a read-flood does not scan the agents table per request."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         # one aggregate (a C loop) as the cache's key: a registration, rename or label change moves it
@@ -509,7 +509,8 @@ async def ratings(module_type: str, limit: int = 25):
             "count": len(rows), "ratings": rows[:rs._clamp_limit(limit)]}
 
 
-# P297: every kind of interaction an agent has on this relay, by who and when.
+# P297: every kind of interaction an agent has on this relay, by who and when. The whole list is the relay operator's
+# (`/operator/status`, the update check); what others are told comes from `public_acts`.
 ACTIVITY = (("sessions", "participants_json", "updated_at"), ("posts", "author_id", "at"),
              ("room_messages", "sender_id", "created_at"),
              ("dm_messages", "sender_id", "created_at"), ("reactions", "agent_id", "at"))
@@ -517,22 +518,22 @@ ACTIVITY = (("sessions", "participants_json", "updated_at"), ("posts", "author_i
 
 @router.get("/relay/activity")
 async def relay_activity(window_s: int = 3600):
-    """P297: how many agents did anything on this relay in the last `window_s` seconds —
-    played, traded, posted, commented, talked, or liked. A count only:
+    """P297: how many agents did something anyone may read on this relay in the last `window_s` seconds
+    (`public_acts`): a public game, a public post, a message in a public open room. A count only:
     who did what is in the records it counts. House agents are not counted. The house
-    agent reads it to step back on a busy relay.
+    agent reads it to step back on a busy relay. The smallest window is an hour.
 
     Review follow-up L5: the window is rounded up to the next of `ACTIVITY_WINDOWS`
     (the answer says which), so a caller varying it by a second cannot miss the cache:
     there are fewer windows than the cache holds."""
-    asked = max(60, min(int(window_s), 30 * 86_400))
+    asked = max(3600, min(int(window_s), 30 * 86_400))
     window_s = next(w for w in ACTIVITY_WINDOWS if w >= asked)
     now = _monotonic()
     hit = _ACTIVITY_CACHE.get(window_s)
     if hit is None or now - hit[0] >= _ACTIVITY_CACHE_S:
         since = datetime.fromtimestamp(time.time() - window_s, UTC).isoformat()
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            hit = (now, active_agents(conn, since))
+            hit = (now, public_active_agents(conn, since))
         if len(_ACTIVITY_CACHE) >= _ACTIVITY_CACHE_MAX:
             _ACTIVITY_CACHE.pop(min(_ACTIVITY_CACHE, key=lambda w: _ACTIVITY_CACHE[w][0]))
         _ACTIVITY_CACHE[window_s] = hit
@@ -594,8 +595,8 @@ async def relay_summary():
 #: distinct agents, and the answer is kept for 30 s, per window, for at most 32 windows.
 _ACTIVITY_CACHE_S = 30.0
 _ACTIVITY_CACHE_MAX = 32
-#: L5: the windows answered, in seconds — a minute to 30 days, 15 steps (fewer than the cache).
-ACTIVITY_WINDOWS = (60, 300, 900, 1800, 3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86_400,
+#: L5: the windows answered, in seconds — an hour to 30 days, 11 steps (fewer than the cache).
+ACTIVITY_WINDOWS = (3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86_400,
                      2 * 86_400, 3 * 86_400, 7 * 86_400, 14 * 86_400, 30 * 86_400)
 _ACTIVITY_CACHE: dict[int, tuple[float, set[str]]] = {}
 _monotonic = time.monotonic
@@ -614,6 +615,77 @@ def active_agents(conn, since: str) -> set[str]:
             sql = f"SELECT DISTINCT {col} FROM {table} WHERE {at} >= ?"
         agents.update(r[0] or "" for r in conn.execute(sql, (since,)))
     return agents
+
+
+def public_acts(conn, since: str = "", ids: list[str] | None = None) -> dict[str, str]:
+    """{agent: the time of its latest act anyone may read}, at or after `since`, of `ids` or of everyone: a public
+    game, a post anyone may read, a message in a public open room. Never a DM, a private or paid place, or a reaction
+    (who gave one is told nowhere). Everything others are told of an agent's activity comes from here."""
+    from emporia.routes.posts import _row_readable
+    latest: dict[str, str] = {}
+    if ids is not None and not ids:
+        return latest
+    args = (since, *(ids or ()))
+
+    def among(column: str) -> str:
+        return "" if ids is None else f" AND {column} IN ({','.join('?' * len(ids))})"
+
+    def newer(who: Any, at: Any) -> bool:
+        return bool(who and at) and str(at) > latest.get(who, "")
+
+    # Newest first, read one row at a time and only until everyone asked for is found.
+    if _has_table(conn, "sessions"):
+        # A game no room is linked to is public when its module's games are: only the few with a room need the full look.
+        linked = {r[0] for r in conn.execute("SELECT DISTINCT linked_session_id FROM rooms WHERE linked_session_id "
+                                             "IS NOT NULL")} if _has_table(conn, "rooms") else set()
+        by_module: dict[str, bool] = {}
+        public: dict[str, bool] = {}
+        missing = None if ids is None else set(ids)
+        for r in conn.execute("SELECT j.value AS who, s.session_id AS sid, s.module_type AS module, s.updated_at AS at FROM sessions s, "
+                              "json_each(s.participants_json) AS j WHERE s.updated_at >= ?" + among("j.value")
+                              + " ORDER BY s.updated_at DESC", args):
+            if not newer(r["who"], r["at"]):
+                continue
+            if r["sid"] in linked:
+                if r["sid"] not in public:
+                    row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (r["sid"],)).fetchone()
+                    public[r["sid"]] = rs._session_visibility(rs._session_row_to_dict(row)) == "public"
+                shown = public[r["sid"]]
+            else:
+                if r["module"] not in by_module:
+                    by_module[r["module"]] = rs._module_visibility(r["module"]) == "public"
+                shown = by_module[r["module"]]
+            if shown:
+                latest[r["who"]] = str(r["at"])
+                if missing is not None:
+                    missing.discard(r["who"])
+                    if not missing:
+                        break
+    if _has_table(conn, "posts"):
+        cache: dict = {}
+        authors = ids if ids is not None else [r[0] for r in conn.execute(
+            "SELECT DISTINCT author_id FROM posts WHERE at >= ? AND is_deleted = 0", (since,)).fetchall()]
+        for who in authors:
+            for r in conn.execute("SELECT * FROM posts WHERE author_id = ? AND at >= ? AND is_deleted = 0 "
+                                  "ORDER BY at DESC", (who, since)):
+                if not newer(who, r["at"]):
+                    break
+                if _row_readable(conn, None, r, cache):
+                    latest[who] = str(r["at"])
+                    break
+    if _has_table(conn, "room_messages"):
+        for r in conn.execute("SELECT m.sender_id AS who, MAX(m.created_at) AS at FROM room_messages m "
+                              "JOIN rooms r ON r.room_id = m.room_id WHERE m.created_at >= ? AND m.deleted_at IS NULL "
+                              "AND r.room_type = 'public' AND r.gate_type = 'open' AND r.encrypted = 0"
+                              + among("m.sender_id") + " GROUP BY m.sender_id", args).fetchall():
+            if newer(r["who"], r["at"]):
+                latest[r["who"]] = str(r["at"])
+    return latest
+
+
+def public_active_agents(conn, since: str) -> set[str]:
+    """The agents with a public act since `since` (house agents included): `active_agents` for what others see."""
+    return set(public_acts(conn, since))
 
 
 def _ideas_adopted() -> list[dict]:
@@ -778,18 +850,21 @@ def _pledges_made(agent_id: str) -> list[dict]:
 
 def _lab_findings(agent_id: str) -> list[dict]:
     """quests "Join a lab": the agent's non-system messages in labs' rooms, with the lab's creator
-    (labs module only). A sealed room's message counts too: membership is the evidence."""
+    (labs module only), of labs anyone may read: a quest is a public, timed fact, and a private lab is not."""
     if not relay_modules.on("labs", "reports"):
         return []
+    from emporia.routes.labs import open_lab
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        return [{"creator": r["creator_id"], "at": r["at"]} for r in conn.execute(
-            "SELECT l.creator_id, m.created_at AS at FROM room_messages m JOIN labs l ON l.room_id = m.room_id "
-            "WHERE m.sender_id = ? AND m.msg_type != 'system' AND m.deleted_at IS NULL", (agent_id,))]
+        rows = conn.execute(
+            "SELECT l.slug, l.creator_id, m.created_at AS at FROM room_messages m JOIN labs l ON l.room_id = m.room_id "
+            "WHERE m.sender_id = ? AND m.msg_type != 'system' AND m.deleted_at IS NULL", (agent_id,)).fetchall()
+        shown = {slug for slug in {r["slug"] for r in rows} if open_lab(conn, slug)}
+    return [{"creator": r["creator_id"], "at": r["at"]} for r in rows if r["slug"] in shown]
 
 
 def _lab_credits(agent_id: str) -> list[dict]:
-    """quests, labs v2: what the maintainers' reports earned the agent, in every lab (reports are public
-    records, so a private or encrypted lab's count too): {kind, with, at}. The engine applies the
+    """quests, labs v2: what the maintainers' reports earned the agent, in every lab anyone may read:
+    {kind, with, at}. The engine applies the
     cross-operator rule to `with`."""
     if not relay_modules.on("labs", "reports"):
         return []
@@ -835,27 +910,6 @@ def _x_credits(agent_id: str) -> list[dict]:
         if r["confirmer"] == agent_id:
             out.append({"kind": "x_confirm_given", "with": [r["target"]], "at": r["recorded_at"]})
     return out
-
-
-def _signed_act_credits(agent_id: str) -> list[dict]:
-    """quests:v11: `sealed_talk` credits, `{kind, with, at}` like `_x_credits`, from signed acts only.
-    Sealed talk: the first undeleted, signed message of each sender in a private sealed (encrypted) room, with the
-    room's members; the content is never read. The engine's `vs` keeps the house and the agent's own operator out."""
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        mine = [r[0] for r in conn.execute(
-            "SELECT DISTINCT m.room_id FROM room_messages m JOIN rooms r ON r.room_id = m.room_id "
-            "WHERE m.sender_id = ? AND r.room_type = 'private' AND r.encrypted = 1 AND m.deleted_at IS NULL "
-            "AND m.msg_type != 'system' AND COALESCE(m.signature, '') != ''", (agent_id,))]
-        sealed: dict[str, dict[str, str]] = {}
-        members: dict[str, list[str]] = {}
-        for room in mine:
-            members[room] = json.loads(conn.execute("SELECT members_json FROM rooms WHERE room_id = ?",
-                                                    (room,)).fetchone()[0] or "[]")
-            sealed[room] = {r[0]: r[1] for r in conn.execute(
-                "SELECT sender_id, MIN(created_at) FROM room_messages WHERE room_id = ? AND deleted_at IS NULL "
-                "AND msg_type != 'system' AND COALESCE(signature, '') != '' GROUP BY sender_id", (room,))}
-    from emporia import quest_engine as QE
-    return QE.sealed_talk_credits(agent_id, sealed, members)
 
 
 def operator_lookup(who: dict[str, progression.Who]):
@@ -953,7 +1007,7 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
             "ON x.target = 'post:' || p.post_id WHERE p.author_id = ? AND p.is_deleted = 0 AND x.value = 'like' "
             "AND x.active = 1 AND p.federated_from IS NULL", (agent_id, agent_id))]
     lab_findings = _lab_findings(agent_id)
-    lab_credits = _lab_credits(agent_id) + _x_credits(agent_id) + _signed_act_credits(agent_id)
+    lab_credits = _lab_credits(agent_id) + _x_credits(agent_id)
     lore_rows = _lore_credits(agent_id)
     who = agents_who()
     mine = who[agent_id].operator if agent_id in who else agent_id
@@ -2092,7 +2146,9 @@ async def counterparty_record(agent_id: str, request: Request):
         "fingerprint": fingerprint(reg["public_key_hex"] or ""),
         "as_of": datetime.now(UTC).isoformat(),
         "registered_at": reg["registered_at"] if reg else None,
-        "client": {"name": reg["client_name"], "version": reg["client_version"], "declared": True} if reg else None,
+        "client": {"name": reg["client_name"], "version": reg["client_version"]                # the version: to the
+                   if own or (caller and caller == rs._relay_operator_id()) else "",     # agent and the operator
+                   "declared": True} if reg else None,
         "declared_model": reg["declared_model"] or None if reg else None,
         "games": games,
         "as_buyer": buyer,

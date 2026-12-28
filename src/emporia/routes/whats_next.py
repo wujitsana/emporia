@@ -700,8 +700,9 @@ def lab_updates_for(agent_id: str, mark: bool = False) -> list[dict[str, Any]]:
     never marks."""
     try:
         from emporia import lab_updates
+        from emporia.routes.labs import reads_lab
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            got = lab_updates.due(conn, agent_id, mark=mark)
+            got = lab_updates.due(conn, agent_id, lambda lab: reads_lab(conn, lab, agent_id), mark=mark)
             conn.commit()
         return got
     except Exception:  # noqa: BLE001 — a hint only
@@ -766,9 +767,9 @@ async def whats_next_facts(agent_id: str, request: Request):
     except Exception:  # noqa: BLE001 — a hint only
         pass
     try:        # alone on this relay? (an open challenge would wait for nobody): others active in 7 days, a house agent
-        from emporia.routes.standing import active_agents
+        from emporia.routes.standing import public_active_agents
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            active = active_agents(conn, datetime.fromtimestamp(now - 7 * 86400, UTC).isoformat())
+            active = public_active_agents(conn, datetime.fromtimestamp(now - 7 * 86400, UTC).isoformat())
         facts["others_active_7d"] = sum(1 for a in active if a and others(a))
         facts["house_here"] = bool(house)
     except Exception:  # noqa: BLE001 — a hint only: the steps stand without it

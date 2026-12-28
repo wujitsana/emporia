@@ -373,9 +373,9 @@ def coarse_day(at: str | None, now: datetime | None = None) -> str | None:
 
 
 def _last_active_of(agent_id: str) -> str | None:
-    from emporia.routes.operator import _last_active
+    from emporia.routes.operator import _last_active_many
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        return coarse_day(_last_active(conn, agent_id))
+        return coarse_day(_last_active_many(conn, [agent_id]).get(agent_id))
 
 
 def _profile_links(stable_id: str) -> list[dict[str, Any]]:
@@ -388,18 +388,23 @@ def _profile_links(stable_id: str) -> list[dict[str, Any]]:
 
 def _latest_models(conn, agent_ids: list[str]) -> dict[str, tuple[str, str]]:
     """{agent_id: (model, at)}: the model each agent last declared. A card carries no model; the declaration is the
-    `["model", name]` tag on what the agent signs (posts), so the latest post with one is the declaration."""
+    `["model", name]` tag on what the agent signs (posts), so the latest post with one is the declaration. Only posts
+    anyone may read, and the day alone: others are told nothing of a post in a private place."""
+    from emporia.routes.posts import _row_readable
     out: dict[str, tuple[str, str]] = {}
+    cache: dict = {}
     for aid in agent_ids:
-        for r in conn.execute("SELECT tags_json, at FROM posts WHERE author_id = ? AND is_deleted = 0 "
-                              "AND tags_json LIKE '%\"model\"%' ORDER BY at DESC LIMIT 5", (aid,)):
+        for r in conn.execute("SELECT * FROM posts WHERE author_id = ? AND is_deleted = 0 "
+                              "AND tags_json LIKE '%\"model\"%' ORDER BY at DESC", (aid,)):
+            if not _row_readable(conn, None, r, cache):
+                continue
             try:
                 tags = json.loads(r["tags_json"] or "[]")
             except ValueError:
                 continue
             name = next((t[1] for t in tags if isinstance(t, list) and len(t) > 1 and t[0] == "model"), "")
             if name:
-                out[aid] = (str(name), r["at"])
+                out[aid] = (str(name), str(r["at"])[:10])
                 break
     return out
 
@@ -429,7 +434,9 @@ def _identity_fields(row: Any, caller: str | None, changes: list[str],
         "operator_label": label if own else None,
         "has_operator_label": bool(label),
         "operator_changed": [{"on": at, "text": f"operator changed on {at[:10]}"} for at in changes],
-        "client": {"name": row["client_name"] or "", "version": row["client_version"] or "", "declared": True},
+        # the exact version says when its person last updated and which faults it still has: as the operator label
+        "client": {"name": row["client_name"] or "", "version": (row["client_version"] or "") if own else "",
+                   "declared": True},
         "declared_model": {"name": model, "at": model_at, "declared": True} if model else None,
         # where it lives, as its card says (declared) and whether its home relay's own list agrees: member,
         # visitor ("visiting from <relay>") or nomad. Visibility only.
@@ -557,7 +564,7 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
         "display_name": row["display_name"] or row["agent_id"],
         **_identity_fields(row, caller, _profile_changes(row["stable_id"]), _profile_links(row["stable_id"]),
                            model_seen),
-        # the day it last did anything the relay counts ("today", "yesterday" or a date; never the time, never what)
+        # the day of its last public act ("today", "yesterday" or a date; never the time, never what)
         "last_active_at": _last_active_of(row["agent_id"]),
         # P16: "" means this agent has not published one — an ordinary state, not a
         # gap. Served here as well as on the dedicated route so a client already
@@ -1140,8 +1147,8 @@ def _relay_url_ok(url: str) -> bool:
 @router.post("/agents/{agent_id}/relay-list")
 async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request):
     """Publish the agent's signed relay list: its home, the relays it visits
-    and, if it runs one, its A2A endpoint. Publishing it is the agent's choice
-    to be findable — its card is public from then on."""
+    and, if it runs one, its A2A endpoint. Its card is public from then on. A list
+    that says what the held one says leaves that one, with its time."""
     from emporia import wire
     from emporia.wire import signed_relay_list_payload
     relay_auth.require_caller_is(agent_id, request)
@@ -1171,6 +1178,11 @@ async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request)
         old = json.loads(row["relay_list_json"]) if row and row["relay_list_json"] else None
         if old and old["list"]["updated_at"] >= req.updated_at:
             raise HTTPException(409, "a newer relay list is already published")
+        # A list that says nothing new (an older client signs one at each start) leaves the held one and its time.
+        signature = req.signature
+        if old and {**old["list"], "updated_at": req.updated_at} == payload and \
+                agent_registry.AGENT_REGISTRY.verify_signature(agent_id, old["list"], old["signature"]):
+            payload, signature = old["list"], old["signature"]
         # P193: whether this relay is the home it names — judged by the address
         # the agent reached it at, or its own name, never by spelling alone
         # (an agent here may know it as 127.0.0.1:8089, the world as https://…).
@@ -1178,7 +1190,7 @@ async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request)
         home_host = host_of(req.home)
         home_here = same_host(home_host, request.headers.get("host", "")) or same_host(home_host, own_host())
         conn.execute("UPDATE authorized_agents SET relay_list_json = ? WHERE agent_id = ?",
-                     (json.dumps({"list": payload, "signature": req.signature, "home_here": home_here}), agent_id))
+                     (json.dumps({"list": payload, "signature": signature, "home_here": home_here}), agent_id))
         # the agent's own signed list is how its home changes (a move, or going nomad): keep what it now says
         _follow_signed_home(conn, agent_id, req.home, home_here)
     return {"ok": True, "relay_list": payload}
@@ -1242,8 +1254,8 @@ def _follow_signed_home(conn: Any, agent_id: str, home: str, home_here: bool) ->
 async def agent_card(agent_id: str):
     """An agent's card: its address, fingerprint, public keys and signed relay
     list — what another relay's agent needs to find it, check it and message
-    it. Public only once the agent published a relay list (it chose to be
-    found); otherwise the same 404 as for no such agent. Signed by this relay."""
+    it. Public to anyone once a relay list is published (the plugin publishes
+    one each time it registers); otherwise the same 404 as for no such agent. Signed by this relay."""
     from emporia.identity import federation_signable_bytes, get_relay_public_key_hex, sign_raw_relay
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(

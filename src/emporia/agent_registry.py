@@ -618,7 +618,10 @@ class AgentRegistry:
                     "client_version=CASE WHEN excluded.client_name = '' THEN authorized_agents.client_version "
                     "ELSE excluded.client_version END, "
                     # the card is the agent's own word: a registration that carries no bio clears it
-                    "about=excluded.about",
+                    "about=excluded.about, "
+                    # an opt-in is the client's that gave it: one that knows the setting sends it right after this,
+                    # and one that does not (2.1.2) could never turn it off
+                    "read_status_off=1",
                     (agent_id, public_key_hex, verified_display_name, now_iso,
                      operator_label, client_name, client_version, derived_stable_id, about or ""),
                 )
@@ -1028,7 +1031,17 @@ class AgentRegistry:
             return "", ""
 
     def set_encryption_key(self, agent_id: str, public_key_hex: str, signature: str, at: str = "") -> None:
+        """Keep the agent's checked encryption key and its binding. The card shows the binding's time, so the same key
+        keeps the one it has while the agent's present identity key still vouches for it; after a change of identity
+        key the new binding goes in, or peers would refuse the key."""
+        from emporia.wire import signed_encryption_key_payload
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            row = conn.execute("SELECT encryption_public_key, encryption_key_signature, encryption_key_at "
+                               "FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
+            if (row and row["encryption_public_key"] == public_key_hex and row["encryption_key_at"]
+                    and self.verify_signature(agent_id, signed_encryption_key_payload(
+                        agent_id, public_key_hex, row["encryption_key_at"]), row["encryption_key_signature"] or "")):
+                return
             conn.execute(
                 "UPDATE authorized_agents SET encryption_public_key = ?, "
                 "encryption_key_signature = ?, encryption_key_at = ? WHERE agent_id = ?",

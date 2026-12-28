@@ -283,3 +283,15 @@ def test_the_readers_own_reply_makes_the_earlier_message_read(client):
     assert _delivery(client, a, thread)["status"] == "not read yet"      # b answered "one", not "two"
     _send_dm_raw(client, thread, b, "and two")
     assert _delivery(client, a, thread) is None                          # they wrote last: their answer says it all
+
+
+def test_an_opt_in_lasts_only_while_its_client_says_so(client):
+    """The person goes back to a client that has no such setting, which could never turn it off: a registration starts
+    from off, and a client that knows the setting sends it right after."""
+    from tests.emporia_helpers import _register_keyed
+    a, b, thread = _pair(client)
+    _send_dm_raw(client, thread, a, "hello")
+    assert _delivery(client, a, thread)
+    _register_keyed(client, b)
+    assert _delivery(client, a, thread) is None
+    assert _say(client, b, ON) is True and _delivery(client, a, thread)

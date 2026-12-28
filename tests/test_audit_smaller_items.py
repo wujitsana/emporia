@@ -24,6 +24,6 @@ def test_a_websocket_token_never_reaches_a_log(caplog):
     from emporia.logging_config import redact_tokens_in
     redact_tokens_in("uvicorn.error")
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
-        logging.getLogger("uvicorn.error").info('%s - "WebSocket %s" [accepted]', "127.0.0.1:5",
+        logging.getLogger("uvicorn.error").info("upgrade from %s: %s", "127.0.0.1:5",
                                                 "/ws/agent/a?token=eyJhbGci.secret.part&x=1")
     assert "secret" not in caplog.text and "token=[redacted]&x=1" in caplog.text

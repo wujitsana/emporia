@@ -19,6 +19,7 @@ class Rpc:
     def __init__(self, **answers):
         self.answers, self.calls = {k: list(v) if isinstance(v, list) else [v] for k, v in answers.items()}, []
         self.answers.setdefault("getGenesisHash", [GENESIS])
+        self.answers.setdefault("getFirstAvailableBlock", [0])
 
     def __call__(self, url, method, params, timeout):
         self.calls.append((method, params))
@@ -108,6 +109,16 @@ def test_ordinary_transfers_without_a_memo_do_not_hide_the_payment(rpc):
     assert x402_svm.find_payment(DEVNET, "acct", "mine", 2000, context_slot=3500) == "s3"
     method, params = fake.calls[-1]
     assert params[1]["commitment"] == "finalized" and params[1]["minContextSlot"] == 3500
+
+
+@pytest.mark.parametrize("first", [2001, None, "0", True])
+def test_a_node_that_dropped_the_payments_slots_cannot_say_it_is_not_there(rpc, first):
+    """A node that keeps only recent slots answers with the same empty page as one that keeps them all."""
+    rpc(getSignaturesForAddress=[[]], getFirstAvailableBlock=first)
+    with pytest.raises(x402_svm.SvmPayError):
+        x402_svm.find_payment(DEVNET, "acct", "mine", 2000)
+    rpc(getSignaturesForAddress=[[]], getFirstAvailableBlock=2000)
+    assert x402_svm.find_payment(DEVNET, "acct", "mine", 2000) is None
 
 
 def test_a_payment_that_is_not_there_is_not_found_only_after_the_whole_history(rpc):

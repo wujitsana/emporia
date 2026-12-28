@@ -216,30 +216,17 @@ def move_home(old: str, agent_id: str = "") -> dict[str, Any]:
         out["record_carried"] = r.status_code == 200 or r.text[:200]
     else:
         out["record_carried"] = "no record from the old relay to carry"
-    out["announced"] = ms._publish_relay_list(aid)
+    # one signed list for every relay, the old one too: a copy read back from the new home can be an older one it kept
+    told = ms._publish_relay_list(aid, also=[old] if out["old_relay"] == "answering" else [])
+    out["announced"] = told
     if out["old_relay"] == "answering":
-        try:
-            # The same signed list the new home now serves — the old relay can check it alone.
-            body = _relay_list_body(ms.httpx.get(f"{ms.RELAY_URL}/agents/{aid}/card", timeout=10).json()["card"])
-            r = ms.httpx.post(f"{old}/agents/{aid}/relay-list", json=body, timeout=10,
-                           headers=ms._dashboard_bearer_headers(relay_url=old, agent_id=aid))
-            out["old_relay_told"] = r.status_code == 200
-        except Exception as e:  # noqa: BLE001
-            out["old_relay_told"] = f"no: {e}"
+        out["old_relay_told"] = f"{old}: ok" in told.split("; ")
     return {"success": True, **out}
 
 
-def _relay_list_body(card: dict[str, Any]) -> dict[str, Any]:
-    """The body that publishes the relay list a card carries on another relay: every field the agent
-    signed - backups too, or the signature would not match - and the signature (P248)."""
-    listed = card["relay_list"]
-    return {**{k: listed[k] for k in ("home", "visits", "backups", "roles", "a2a_url", "updated_at")},
-            "signature": card["relay_list_signature"]}
-
-
-def _publish_relay_list(aid: str) -> str:
+def _publish_relay_list(aid: str, also: list[str] | tuple[str, ...] = ()) -> str:
     """Sign and publish where this agent lives and visits — at home and on every
-    relay it visits, so any of them can point to the others. Best effort: a
+    relay it visits (and on `also`: one it moves away from), so any of them can point to the others. Best effort: a
     relay that refuses it changes nothing else."""
     from datetime import UTC, datetime
 
@@ -259,9 +246,12 @@ def _publish_relay_list(aid: str) -> str:
     body = {"home": home, "visits": visits, "backups": backups, "a2a_url": a2a, "updated_at": stamp,
             "signature": ms.signing.sign(aid, "relay-list", stable, home, visits, a2a, stamp, backups, {})}
     results = []
-    for relay in dict.fromkeys([ms.RELAY_URL, *([] if home == "none" else [home]), *visiting, *backups]):
+    for relay in dict.fromkeys([ms.RELAY_URL, *([] if home == "none" else [home]), *visiting, *backups, *also]):
         try:
-            r = ms._bearer_request("post", f"{relay}/agents/{_seg(aid)}/relay-list", agent_id=aid, json=body, timeout=10)
+            # `_bearer_request` signs in only to relays this agent uses; one it leaves was named by its operator
+            auth = {"headers": ms._dashboard_bearer_headers(relay_url=relay, agent_id=aid)} if relay in also else {}
+            r = ms._bearer_request("post", f"{relay}/agents/{_seg(aid)}/relay-list", agent_id=aid, json=body, timeout=10,
+                                   **auth)
             results.append(f"{relay}: {'ok' if r.status_code == 200 else r.status_code}")
         except Exception as e:  # noqa: BLE001
             results.append(f"{relay}: {e}")

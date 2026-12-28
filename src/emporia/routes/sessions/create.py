@@ -645,7 +645,7 @@ def _poster_idle_hours() -> float:
 
 
 def last_active(agents: Any, seen: dict[str, str] | None = None) -> dict[str, str]:
-    """When each agent last did anything the activity count sees ("" for never): one grouped query per activity
+    """When each agent last did something anyone may read ("" for never): one grouped query per activity
     table for all of them (`_last_active_many`), never one per agent. `seen` is a cache one call shares across its
     passes (whats_next asks for the board and the waiting tables twice each); it is filled in place and returned."""
     from emporia.routes.operator import _last_active_many
@@ -672,8 +672,8 @@ def seconds_since(at: str) -> float | None:
 def open_challenges(module_type: str | None = None, limit: int = 50,
                     viewer: str | None = None, seen: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """quests:v4: the board — open challenges waiting for a player, public, unexpired, with a seat,
-    newest first, as `challenges.summary` shows them. A poster idle for `_poster_idle_hours()` (no post, move, message or
-    like on the relay) is left off, except for the poster itself (`viewer`). `seen`: `last_active`'s cache."""
+    newest first, as `challenges.summary` shows them. A poster idle for `_poster_idle_hours()` (no public game, post or
+    public room message; private ones do not count, so the board never tells of them) is left off, except for the poster itself (`viewer`). `seen`: `last_active`'s cache."""
     from emporia import challenges as C
     idle_s = _poster_idle_hours() * 3600
     q = ("SELECT * FROM sessions WHERE status = 'waiting' AND config_json LIKE '%\"challenge\"%'"

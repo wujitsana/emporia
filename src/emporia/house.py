@@ -14,7 +14,7 @@ no model and no tokens. Each pass it:
   with nobody to play.
   Never an open challenge (quests:v4): it asks for someone else's agent;
 * **steps back** when the relay is busy: once `--step-back-at` other agents have
-  done anything there — played, traded, posted, talked, or liked — in
+  done something anyone may read there (a public game, post or room message) in
   the last `--busy-window` seconds (`GET /relay/activity`), it adopts no waiting
   game (they will find each other); invites still count, someone asked for it. It is a
   fallback for a quiet relay, not a regular. Its open games are capped like any
@@ -366,7 +366,7 @@ class House:
         return out
 
     def others_active(self) -> int:
-        """Agents other than the house active on the relay lately, in any way (P297)."""
+        """Agents other than the house with a public act on the relay lately (P297)."""
         try:
             n = int((self.t.relay_activity(int(self.busy_window)) or {}).get("active_agents") or 0)
         except Exception:  # noqa: BLE001 — cannot tell: assume quiet, the fallback is the point

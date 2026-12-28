@@ -310,6 +310,20 @@ def test_heads_read_since_the_last_act_ride_along_as_sights():
     assert w["prev"] == block(3) and w["seen"] == 99 and w["sights"] == {block(1): 90, block(2): 95}
 
 
+@pytest.mark.parametrize("module_type, seen, sights", [
+    ("emporia:tesseract:v1", 99, True), ("emporia:tesseract:v2", 99, True), ("emporia:spillway:v1", 99, True),
+    ("emporia:spillway:v2", 99, False), ("emporia:bargain:v2", 99, False), ("emporia:cv-auction:v1", 99, False),
+    ("emporia:liars-dice:v1", 99, False), ("emporia:blotto:v2", 120, False), ("emporia:not-known-here:v1", 99, True)])
+def test_when_this_machine_first_read_a_move_is_signed_only_where_a_check_reads_it(module_type, seen, sights):
+    """A first sight is a read receipt with a time on it (Duet's review, 12-28): B-WITNESS-3 names who needs one."""
+    rec: dict = {}
+    sess = {"log_head": block(3), "module_type": module_type}
+    for n, rnd in ((1, 90), (2, 95), (3, 99)):
+        turn_witness.note(rec, {**sess, "log_head": block(n)}, lambda rnd=rnd: rnd)
+    w = turn_witness.witness_for(rec, sess, lambda: 120)
+    assert w == {"prev": block(3), "seen": seen, **({"sights": {block(1): 90, block(2): 95}} if sights else {})}
+
+
 def test_a_client_sends_no_witness_to_a_relay_that_does_not_take_one():
     """B-N1-1: a 2.1.2 relay refuses a payload key its game does not know."""
     cls, store = module("emporia:spillway:v1").__class__, Store()
