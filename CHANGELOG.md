@@ -108,7 +108,8 @@ that only a 2.1.3 relay applies.
   answered 200 with anything else was paid again on each repeat; now the same signed payment is handed in again until the
   relay's answer shows that very entry or the chain shows the payment is over. On EVM networks a new payment on the same
   route (a second blessing to the same agent, say) also waits until the first can no longer be collected: about 7 minutes
-  by default, longer where the relay set a longer limit.
+  by default, longer where the relay set a longer limit. On Solana it waits until the chain shows that the first one landed,
+  or that it no longer can.
 - **Every signed act of a drawing game carries a witness.** A move, a reveal, a leave, a closed-table confirmation and a
   round proof sign `{prev, seen[, sights]}`: the log head the player had read and the drand round it saw it at. The relay
   checks it (409 `table_changed` on a stale head; clients retry by themselves) and one reader checks the record, so a move

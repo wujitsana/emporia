@@ -144,15 +144,16 @@ def _forget(aid: str, key: str) -> None:
 
 def _proved(aid: str, key: str, tag: str | None = None) -> None:
     """A proven answer (of `tag`'s record only, when given). "Proven" is the relay's word: it may not have collected,
-    and a signed EVM entry can be collected until its own end. So that record is marked `shown` and kept, out of sight
-    (`pending`): a relay that asks again for the same purchase is handed the same authorization, never a second one,
-    until the chain shows it used or over (`_guard_evm`). Every other record goes."""
+    and a signed x402 entry can be collected until its own end. So that record is marked `shown` and kept, out of sight
+    (`pending`), until the chain, never this host's clock, says it was collected or no longer can be (`_guard_evm`,
+    `_guard_svm`): until then a relay that asks again for the same purchase is handed the same EVM authorization, and
+    nothing new is signed on either chain. Every other record goes."""
     with _held(aid):
         entries = _read(aid)
         entry = entries.get(key)
         if not entry or (tag is not None and str(entry.get("tag") or "") != tag):
             return
-        if entry.get("evm") and not any(entry.get(k) for k in ("tempo", "hold", "landed")):
+        if (entry.get("evm") or entry.get("svm")) and not any(entry.get(k) for k in ("tempo", "hold", "landed")):
             entry["shown"] = True
         else:
             del entries[key]
@@ -165,7 +166,7 @@ def _release_words(entry: dict[str, Any]) -> str:
 
 
 def _words(entry: dict[str, Any], check: str) -> str:
-    if entry.get("shown"):
+    if entry.get("shown") and not entry.get("svm"):
         until = time.strftime("%H:%M:%S UTC", time.gmtime(float(entry.get("expires") or 0)))
         return (f"not paid again: you already signed a payment for {entry['route']} (authorization "
                 f"{entry['ref'] or 'unknown'}) and the relay showed it done. It can be collected until {until}, so until "
@@ -210,6 +211,12 @@ def _svm_words(entry: dict[str, Any], state: str, detail: str | None, check: str
     head = (f"in flight: a payment of {entry['amount']} (atomic) to {entry['payee'] or 'the payee'} for "
             f"{entry['route']} was sent and its answer never came back (memo {entry['ref'] or 'unknown'}). ")
     release = _release_words(entry)
+    if entry.get("shown"):
+        why = {"partial": f"only part of it went through: {detail}",
+               "unknown": "the Solana RPC gave no clear answer about it just now"}.get(state, "it can still land")
+        return (f"not paid again: you already signed a payment for {entry['route']} (memo {entry['ref'] or 'unknown'}) "
+                f"and the relay showed it done, but {why}. Nothing more is signed for this route until the chain shows "
+                f"that it landed or no longer can: try again later. {release}")
     if state == "landed":
         return (f"in flight: the payment for {entry['route']} went through (transaction {detail}), but the route has "
                 f"not shown you in. Nothing more is signed for this route, so you do not pay twice. Check: {check} "
@@ -320,8 +327,8 @@ def _svm_verdict(entry: dict[str, Any]) -> tuple[str, str | None, dict[str, Any]
 def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     """A Solana payment is held until the chain says it did not settle (absent: the record goes and the route may
     be paid again). Landed, partial, open and unknown all refuse, and a landed one is kept, fail closed, until the
-    route shows the purchase (`proven`) or its person releases it. The lookup is made outside the file
-    lock; the record is changed or removed only if it is still the one that was looked up (same memo, same start)."""
+    route shows the purchase (`proven`) or its person releases it, unless the relay had shown it done (`shown`): then
+    it is over, and the route asks for a new one. The lookup is made outside the file lock; the record is changed or removed only if it is still the one that was looked up (same memo, same start)."""
     state, detail, updates = _svm_verdict(entry)
     with _held(aid):
         entries = _read(aid)
@@ -329,7 +336,7 @@ def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
         if not current:
             return
         same = current.get("at") == entry.get("at") and (current.get("svm") or {}).get("memo") == (entry.get("svm") or {}).get("memo")
-        if same and state == "absent":
+        if same and (state == "absent" or (state == "landed" and current.get("shown"))):
             del entries[key]
             _write(aid, entries)
             return
