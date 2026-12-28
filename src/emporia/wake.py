@@ -88,6 +88,8 @@ COOLDOWN_FRAMES = frame_types.COOLDOWN_FRAMES
 CATCH_UP_EVERY_S = 86_400.0
 #: How many waiting notices a bridge remembers by id; an older one replayed is only judged again.
 KEPT_IDS = 2_000
+#: Conversations over their limit a line is kept owed for (the newest).
+KEPT_WAITING = 200
 
 
 class HourlyRoom:
@@ -111,7 +113,11 @@ class HourlyRoom:
             if self.path is not None and not self._unsaved:
                 self._state = _read_record(self.path)
             now = self._clock()
-            _prune(self._state, now)
+            try:
+                _prune(self._state, now)
+            except (AttributeError, TypeError, ValueError):      # a damaged file: an empty record, never a dead bridge
+                self._state = {}
+                _prune(self._state, now)
             before = json.dumps(self._state)
             yield self._state, now
             if self.path is not None and (self._unsaved or json.dumps(self._state) != before):
@@ -161,7 +167,10 @@ class HourlyRoom:
             if inbox_id:
                 _remember(state["kept"], inbox_id)
             count = state["waiting"].get(topic, [0])[0]
+            state["waiting"].pop(topic, None)                 # the newest last
             state["waiting"][topic] = [count + 1, newest]
+            while len(state["waiting"]) > KEPT_WAITING:       # the messages themselves stay unread at the relay
+                del state["waiting"][next(iter(state["waiting"]))]
 
     def has(self, inbox_id: str) -> bool:
         """Whether this notice is already waiting: a reconnect's replay of it is not a new one."""
@@ -219,6 +228,8 @@ def _prune(state: dict, now: float) -> None:
     state["seen"] = {k: kept for k, v in state["seen"].items() if (kept := [min(t, now) for t in v if recent(t, 3600.0)])}
     state["talk"] = [[min(t, now), s] for t, s in state["talk"] if recent(t, 3600.0)]
     state["noted"] = {k: min(t, now) for k, t in state["noted"].items() if recent(t, 3600.0)}
+    state["waiting"] = {k: [int(count), newest] for k, (count, newest) in state["waiting"].items()}
+    state["kept"] = dict.fromkeys(state["kept"])
     state["told"] = {k: min(t, now) for k, t in state["told"].items() if recent(t, CATCH_UP_EVERY_S)}
 
 
@@ -233,7 +244,9 @@ def _read_record(path: Path) -> dict:
 def _write_record(path: Path, state: dict) -> bool:
     try:
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(state), encoding="utf-8")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)      # it holds the newest waiting notices
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(state))
         os.replace(tmp, path)
         return True
     except OSError:
@@ -248,7 +261,7 @@ def _locked(path: Path | None):
         try:
             import fcntl
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            handle = open(f"{path}.lock", "a")
+            handle = os.fdopen(os.open(f"{path}.lock", os.O_WRONLY | os.O_CREAT, 0o600), "w")
             fcntl.flock(handle, fcntl.LOCK_EX)
         except (ImportError, OSError):
             pass
@@ -264,7 +277,7 @@ class ThreadBrake:
     says whether a wake may start now; `woke` records one that did. A held frame is not passed on at once: it stays
     unread in the inbox, so nothing is dropped, and the bridge hands the newest one over once when the cool-down ends
     (`remaining`). `plain` is a room message that neither names nor answers the agent: after a wake by one of those,
-    a frame that does comes through at once. The hourly limits stay in the adapter."""
+    a frame that does comes through at once. The hourly limits are `HourlyRoom`'s."""
 
     def __init__(self, cooldown: float = THREAD_COOLDOWN_S, clock=None):
         import time

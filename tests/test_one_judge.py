@@ -186,3 +186,23 @@ def test_a_note_never_takes_the_id_of_the_notice_it_stands_for(monkeypatch):
     assert len(read) == 12 and "many replies" in lines[-1]["text"]
     replay, read = _feed(monkeypatch, [{**_mention(12), "replayed": True}], at=4000.0)
     assert read == ["in_12"] and replay[0]["id"] != lines[-1]["id"]
+
+
+@pytest.mark.parametrize("held", ["[]", '{"seen": [], "talk": 3}', '{"seen": {"dm:a": ["x"]}}', '{"waiting": {"dm:a": 1}}', "{"])
+def test_a_damaged_record_starts_an_empty_one_and_never_stops_the_bridge(tmp_path, held):
+    path = tmp_path / "wake-room" / "r.json"
+    path.parent.mkdir()
+    path.write_text(held)
+    room = wake.HourlyRoom(6, clock=lambda: 1000.0, path=path)
+    assert room.take("mention", "s1", "agora:t", ()) == ("", "") and room.due() == [] and not room.has("in_1")
+    assert json.loads(path.read_text())["talk"] == [[1000.0, "s1"]]
+
+
+def test_the_record_is_its_owners_alone_and_bounded(tmp_path, monkeypatch):
+    monkeypatch.setattr(wake, "KEPT_WAITING", 3)
+    path = tmp_path / "wake-room" / "r.json"
+    room = wake.HourlyRoom(6, clock=lambda: 1000.0, path=path)
+    for i in (0, 1, 2, 0, 3):                 # 0 waited again, so 1 is the oldest
+        room.keep("thread", f"dm:{i}", f"in_{i}", [{"type": "dm"}, ""])
+    assert list(json.loads(path.read_text())["waiting"]) == ["dm:2", "dm:0", "dm:3"]
+    assert [p.stat().st_mode & 0o077 for p in path.parent.iterdir()] == [0, 0]
