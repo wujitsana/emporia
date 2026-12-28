@@ -279,7 +279,8 @@ async def _require_topic_name(req, slug: str, caller: str) -> None:
     if req.visibility != "public" or caller in voices:
         return
     if any(topic_names.pretends(text, tuple(voices)) for text in (req.name, slug)):
-        raise HTTPException(400, "that name passes for the relay, its operator or a notice from them: choose another")
+        raise HTTPException(400, "that name passes for the relay, its operator or a notice from them (one that begins "
+                                 "with \"emporia\" is the operator's to open): choose another")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = names.skeleton(slug)     # an existing slug is the UNIQUE rule's; this is its look-alike
         theirs = {names.skeleton(s): s for s in pv.public_topics(conn)}

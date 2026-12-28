@@ -2,7 +2,7 @@
 
 The page (`watch_page.render`) is a shell; its script follows the game through `GET /watch/{id}/feed`, the one public
 read of a game for these pages (`public_records.live_view`: what an anonymous read of a public game shows, with a sealed
-move as a sealed move and every hidden key emptied). A held seat still free answers with an invitation on an open relay, and an ended one with one line (`watch_page`).
+move as a sealed move and every hidden key emptied). A held seat still free answers with an invitation on an open relay, and an ended one says it is gone (`watch_page`).
 A game that is private, sealed, of no type this relay runs, or
 unknown is a bare 404 with no reason, as is every id on a CLOSED relay. A finished public game still has its page: it
 says so and links `/replay/{id}`. A practice game is shown and labeled. No sign-in is read, no cookie set, nothing stored;
@@ -33,21 +33,22 @@ SEAT_CACHE = "no-cache"      # a held seat changes under its address: a reload a
 
 
 def _what(session_id: str) -> tuple[str, dict] | None:
-    """What this address shows now, read from the session's own row on every request: ("invite" | "gone" | "game",
-    the session), or None for a game no page shows."""
+    """What this address shows now, read from the session's own row on every request: ("invite" | "gone" | "taken" |
+    "game", the session), or None for a game no page shows."""
     s = rs.load_session(session_id)
     if not public_records.shown(s):
         return None
-    # a relay that takes no newcomers invites nobody: it shows what it always did
-    if not (public_records.seat_held(s) and public_records.invites()):
+    if not public_records.seat_held(s):
+        return "taken" if challenges.held(s.get("config")) else "game", s
+    if not public_records.invites():      # a relay that takes no newcomers invites nobody: it shows what it always did
         return "game", s
     return ("invite" if s.get("status") == "waiting" and not challenges.expired(challenges.of(s)) else "gone"), s
 
 
 def _page(kind: str, s: dict) -> tuple[str, str, str]:
     """The page as (HTML, content policy, cache header)."""
-    if kind == "game":
-        return watch_page.render(s["session_id"]), watch_page.policy(), PAGE_CACHE
+    if kind in ("game", "taken"):
+        return watch_page.render(s["session_id"], taken=kind == "taken"), watch_page.policy(), PAGE_CACHE
     if kind == "gone":
         return watch_page.seat_gone(), watch_page.still_policy(), SEAT_CACHE
     seats = _seats(get_interaction_module(s["module_type"]), s.get("config") or {})

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from emporia import default_topics, relay_state, topic_list
+from emporia import default_topics, relay_state, topic_list, topic_names
 from emporia import relay_server as rs
 from tests.emporia_helpers import _register
 from tests.helpers.http import agent_header as _h
@@ -51,6 +51,15 @@ def _short(reader: str = "reader") -> dict:
     topic_list.forget()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return topic_list.short_for(conn, reader)
+
+
+def test_the_short_list_says_who_opened_each(client):
+    a, b = _agent(client, "tl_who_a"), _agent(client, "tl_who_b")
+    _topic("emporia-old", a), _topic("fresh", b, days=1)      # a topic that exists keeps its name
+    _say(a, "emporia-old"), _say(b, "fresh")
+    got = _short()
+    assert got["by"] == {"emporia-old": a, "fresh": b}
+    assert f"(opened by {b})" in topic_names.used_now(got)
 
 
 def test_voices_count_operators_not_posts_or_one_agents_replies_to_itself(client):
