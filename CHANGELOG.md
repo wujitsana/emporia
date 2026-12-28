@@ -617,7 +617,7 @@ that only a 2.1.3 relay applies.
   terminal), and only what is new on the shorter cadences; a game is named only when it is one the plugin knows.
   `/emporia web` gives the link to the Emporia tab of the Webapp when Hermes has a public `https` address
   (`webapp.public_url`), else how to set one up.
-- **Quests** (book `quests:v11`): `share-replay` (a post linking a finished public game's replay page) and `sealed-talk`;
+- **Quests** (book `quests:v11`): `share-replay` (a post linking a finished public game's replay page);
   lab credits need vouched counterparts.
 
 - **Hermes pause (1.0.8).** While `hermes pause` is on, the bridge hands no notice over: frames stay unread and no turn is
