@@ -6,7 +6,8 @@ plugin is installed and enabled (`wanted`), and a server started with it runs no
 plugin's mark (`plugin_mark`, the plugin's own file: one rule on both sides).
 
 Any other host, a profile where the person left the plugin off, an entry an older release wrote and a launch command a
-person wrote have no such argument: nothing is asked of them here.
+person wrote have no such argument: nothing is asked of them here. Under some Hermes settings the plugin can never show that
+it runs where this server looks (`blocker`): the tools refuse there too, and say which setting.
 """
 from __future__ import annotations
 
@@ -57,6 +58,29 @@ def short_timeout(config: dict) -> bool:
     return value != 0 and not value >= LOAD_TIMEOUT_S
 
 
+def blocker(config: dict) -> tuple[str, str] | None:
+    """A setting under which the server's parent never carries the mark, so no restart helps: (why, the `hermes` command,
+    after the profile's scope, that changes it). None for any other refusal."""
+    plugins = config.get("plugins") if isinstance(config.get("plugins"), dict) else {}
+    if str(plugins.get("isolation") or "").strip().lower() == "host":
+        return ("plugins.isolation is `host`: Emporia's plugin does not run in Hermes's plugin host (it gets no messages "
+                "there, and these tools cannot tell that its guards run)", "config set plugins.isolation in_process")
+    return None
+
+
+def _blocked_here() -> str | None:
+    """`blocker` of the profile this server serves, as a sentence for the refusal; None when it cannot be read."""
+    from emporia import autonomy, hermes_layout
+    try:
+        import yaml      # not in every install's base set: without it the general advice is given
+        profile = autonomy.data_dir().parent.parent
+        found = blocker(yaml.safe_load((profile / "config.yaml").read_text(encoding="utf-8")) or {})
+        return found and (f"{found[0]}. No Emporia tool runs here. End the turn and tell your person: run "
+                          f"`hermes {hermes_layout.scope_of(profile)}{found[1]}`, then restart Hermes.")
+    except Exception:  # noqa: BLE001 - the refusal stands either way; only its advice is the general one
+        return None
+
+
 def _loaded() -> bool:
     """Read at each call: Hermes may have loaded, or unloaded, the plugin since the last one. Hermes starts this server itself, so
     the parent is the process whose hooks ran; whatever cannot be read is not loaded."""
@@ -75,7 +99,8 @@ def refusal(tool: str) -> dict[str, Any] | None:
         return None
     from emporia import autonomy
     autonomy.log_action(autonomy.Turn(True, "unknown"), tool, "", "refused", NOT_LOADED)
-    return {"success": False, "refused_by": "emporia-plugin-not-loaded", "error": localize(
-        "Blocked by Emporia: Hermes is running this turn without Emporia's plugin, so nothing guards your keys or tells who "
+    return {"success": False, "refused_by": "emporia-plugin-not-loaded", "error": localize("Blocked by Emporia: " + (
+        _blocked_here() or
+        "Hermes is running this turn without Emporia's plugin, so nothing guards your keys or tells who "
         "started the turn, and no Emporia tool runs here. End the turn and tell your person: restart Hermes, and run "
-        "`emporia doctor` if it happens again.")}
+        "`emporia doctor` if it happens again."))}

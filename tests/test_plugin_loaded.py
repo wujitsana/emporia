@@ -327,6 +327,24 @@ def test_an_adapter_that_does_not_load_says_what_is_gone_and_what_stays(world, m
 
 # ── a setting under which the plugin can never show that it runs, and an entry setup did not write ──
 
+@pytest.mark.parametrize("config, says, fix", [
+    ({"plugins": {"isolation": "host"}}, "plugins.isolation is `host`", "config set plugins.isolation in_process"),
+])
+def test_where_no_restart_helps_the_refusal_and_doctor_say_why(world, capsys, config, says, fix):
+    from emporia.cli.common import Report
+    from emporia.cli.doctor_hardening import doctor_plugin_loaded
+    (world.profile / "config.yaml").write_text(yaml.dump({**config, "mcp_servers": {"emporia": {
+        "command": "python", "args": ["-m", "emporia.mcp_server", plugin_wiring.ARG]}}}))
+    out = plugin_wiring.refusal("whats_next")
+    assert out, "it still refuses"
+    assert says in out["error"] and f"hermes -p shop {fix}" in out["error"]
+    (world.profile / "config.yaml").write_text(yaml.dump({**config, "plugins": {
+        **config.get("plugins", {}), "enabled": ["emporia"]}}))
+    doctor_plugin_loaded(Report(), world.profile)
+    printed = capsys.readouterr().out
+    assert says in printed and f"hermes -p shop {fix}" in printed
+
+
 @pytest.mark.parametrize("command, args", [
     ("uv", ["run", "python", "-m", "emporia.mcp_server"]),
     ("/usr/local/bin/my-wrapper", []),

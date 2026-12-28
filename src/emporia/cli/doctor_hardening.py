@@ -112,7 +112,7 @@ def doctor_hermes_version(rep: Report) -> None:
 
 def doctor_plugin_loaded(rep: Report, profile: Path) -> None:
     """The guards are Hermes's plugin, and Hermes runs a turn without a plugin that did not load: is it on, does the MCP server
-    ask for it, does it have time to load, and has a tool refused lately because it was not there."""
+    ask for it, does it have time to load, is a setting in the way, and has a tool refused lately because it was not there."""
     from emporia import autonomy, hermes_layout, plugin_wiring
     cfg = installer().load_yaml(profile / "config.yaml")
     hermes = f"hermes {hermes_layout.scope_of(profile)}"
@@ -123,6 +123,10 @@ def doctor_plugin_loaded(rep: Report, profile: Path) -> None:
     entry = (cfg.get("mcp_servers") or {}).get("emporia") or {}
     wired = plugin_wiring.ARG in [str(a) for a in entry.get("args") or []]
     by_hand = bool(entry) and not installer().setup_wrote(entry)
+    blocked = plugin_wiring.blocker(cfg) if plugin_wiring.enabled(cfg) else None
+    if blocked:
+        rep.warn(blocked[0] + (", so its Emporia tools refuse" if wired else ""),
+                 f"{hermes}{blocked[1]}   (then restart the gateway)")
     if entry and wired != plugin_wiring.wanted(profile, cfg):
         fix = refresh
         if by_hand:      # setup leaves a person's command alone, so a refresh would change nothing
@@ -132,7 +136,7 @@ def doctor_plugin_loaded(rep: Report, profile: Path) -> None:
         rep.warn(("its Emporia tools refuse, because their entry asks for a plugin that is off or older here" if wired else
                   "its Emporia tools would also run in a Hermes that failed to load the plugin, without the guards")
                  + (" (the entry's command was written by hand)" if by_hand else ""), fix)
-    elif wired:
+    elif wired and not blocked:
         rep.ok("its Emporia tools run only in a Hermes that has the plugin loaded")
     if plugin_wiring.enabled(cfg) and plugin_wiring.short_timeout(cfg):
         rep.warn("Hermes gives plugins little time to load (plugins.load_timeout_seconds); past it a turn runs without them",
@@ -143,6 +147,7 @@ def doctor_plugin_loaded(rep: Report, profile: Path) -> None:
     if missed:
         rep.warn(f"{len(missed)} Emporia tool call(s) refused in the last 7 days because Hermes had not loaded the plugin, last "
                  f"{time.strftime('%m-%d %H:%M', time.localtime(float(missed[-1]['at'])))}",
+                 f"{hermes}{blocked[1]}, then restart Hermes" if blocked else
                  f"restart Hermes; the reason is in {profile}/logs/agent.log (search: Failed to load plugin)")
 
 
