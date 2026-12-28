@@ -18,6 +18,12 @@ def name_of(profile: Path) -> str:
     return profile_paths.of(profile).name
 
 
+def scope_of(profile: Path) -> str:
+    """What follows `hermes` in a command for this profile: `-p NAME `, or nothing for the default one."""
+    name = name_of(profile)
+    return "" if name == profile_paths.DEFAULT else f"-p {name} "
+
+
 def profiles(root: Path) -> list[Path]:
     """Every profile under a root, the root itself first when it is one."""
     return [h.path for h in profile_paths.profiles(root)]

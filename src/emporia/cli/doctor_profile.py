@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from emporia import profile_paths
+from emporia import hermes_layout, profile_paths
 from emporia import spend_limits
 import json
 import os
@@ -15,7 +15,7 @@ from emporia.cli.common import REPO, Report, installer, relay_url
 
 def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> None:
     inst = installer()
-    name = profile.name
+    name = hermes_layout.name_of(profile)
     env = entry.get("env") or {}
     agent_id = env.get("EMPORIA_AGENT_ID") or name
     rep.section(f"Agent  {agent_id}  ({profile})")
@@ -248,7 +248,7 @@ def doctor_confinement(rep: Report, profile: Path, cfg: dict, dotenv: dict[str, 
     load the host's project files (AGENTS.md, CLAUDE.md, .hermes.md), its tools are Emporia's, and what it
     remembers is its own. Fails with the fix when relay-started turns could carry the host's notes."""
     inst = installer()
-    name = profile.name
+    name = hermes_layout.name_of(profile)
     fix = f"emporia agent refresh {name}, then restart the gateway"
     bad = inst.unisolated_platforms(cfg)
     terminal = cfg.get("terminal") if isinstance(cfg.get("terminal"), dict) else {}
@@ -359,7 +359,7 @@ def doctor_sealed_outflow(rep: Report, dotenv: dict[str, str]) -> None:
 
 
 def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -> None:
-    name = profile.name
+    name = hermes_layout.name_of(profile)
     host = api_server_host(profile, dotenv)
     if host is not None and host.lower().strip("[]") not in ("127.0.0.1", "::1", "localhost"):
         rep.warn(f"api_server listens on {host} — anyone with API_SERVER_KEY can make {name} act and pay "

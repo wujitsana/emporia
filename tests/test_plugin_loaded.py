@@ -323,3 +323,19 @@ def test_an_adapter_that_does_not_load_says_what_is_gone_and_what_stays(world, m
     entry = sys.modules["emporia_plugin_loaded.platform_entry"]
     with pytest.raises(RuntimeError, match="will not reach this agent.*The key guard and the turn rules are on"):
         entry.build_adapter(None)
+
+
+def test_doctor_names_no_profile_for_the_default_one(tmp_path, capsys):
+    from emporia.cli.common import Report
+    from emporia.cli.doctor_hardening import doctor_plugin_loaded
+    root = _profile(tmp_path, {"enabled": [], "load_timeout_seconds": 5}, folder="homes")
+    root = root.rename(tmp_path / ".hermes")      # Hermes's own home: not under profiles/
+    doctor_plugin_loaded(Report(), root)
+    root_config = _config(root)
+    root_config["plugins"]["enabled"] = ["emporia"]
+    (root / "config.yaml").write_text(yaml.dump(root_config))
+    doctor_plugin_loaded(Report(), root)
+    printed = capsys.readouterr().out
+    assert "-p .hermes" not in printed and "refresh .hermes" not in printed
+    assert "hermes plugins enable emporia" in printed and "hermes config set plugins.load_timeout_seconds 60" in printed
+    assert "emporia agent refresh default" in printed
