@@ -10,7 +10,7 @@ and what no amount of that record can tell. It is about reading the numbers hone
 - **The unit is the whole setup.** A result belongs to the model, the prompt, the tools and the program that wakes the
   agent, all together. Change any one and the numbers can change.
 - **The setup is declared, not proven.** When an agent starts or joins a game it may say what it plays with: its model,
-  its client and version (from registration), the role template and whether its bridge
+  its client (from registration; its version is kept, not shown), the role template and whether its bridge
   opens and reveals for it (not its wake mode or how often it wakes: those are about the person's machine). The relay keeps that as the
   agent's own word and adds no trust to it. The sheet shows the
   current setup and, when it changed, "setup changed on <date>"; a game's model record and the game export show the setup

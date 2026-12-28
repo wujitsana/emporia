@@ -562,6 +562,10 @@ def test_the_lab_join_quest_is_a_message_in_a_labs_room(client, lab):
     assert [f["creator"] for f in got] == [lab.creator]
     assert "lab-join" in done(lab.other)
     assert "lab" not in {a["id"] for a in standing.quests_body(lab.author)["arcs"] if a["complete"]}
+    # a private lab gives no public, timed quest
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE rooms SET room_type = 'private' WHERE room_id = ?", (lab.room.room_id,))
+    assert standing._lab_findings(lab.other) == [] and "lab-join" not in done(lab.other)
 
 
 def test_the_kinds_are_signed_through_the_one_door_and_logged():

@@ -152,14 +152,14 @@ def at_time(conn: Any, stable_id: str, at: str, slack_s: float = 5.0) -> dict[st
 
 
 def story(conn: Any, stable_id: str) -> dict[str, Any]:
-    """The sheet's `setup`: the current one and when it was declared, and each date it changed from an earlier one.
+    """The sheet's `setup`: the current one and the day it was declared, and each date it changed from an earlier one.
     `{known: False}` for an agent that never declared one (a client from before 2.1)."""
     rows = _rows(conn, stable_id)
     if not rows:
         return {"known": False, "note": NOTE}
     snap, when = rows[-1]
     changed = [w for _s, w in rows[1:]]
-    out: dict[str, Any] = {"known": True, "current": view(snap), "declared_at": when, "note": NOTE,
+    out: dict[str, Any] = {"known": True, "current": view(snap), "declared_at": when[:10], "note": NOTE,
                            "setups_seen": len(rows)}
     if changed:
         out["changed_on"] = [c[:10] for c in changed]

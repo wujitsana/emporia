@@ -1,5 +1,6 @@
 """What others are told of an agent's activity comes from public acts only: never a DM, a private room or game, or
 who gave a reaction."""
+import json
 import uuid
 from datetime import UTC, datetime
 
@@ -70,3 +71,41 @@ def test_a_public_post_and_a_public_room_message_count():
          created_at=_now())
     assert _count(client)["active_agents"] == before + 2
     assert _last_active_of(poster) == "today" and _last_active_of(talker) == "today"
+
+
+def test_a_post_in_a_private_topic_tells_no_model_and_no_time():
+    client = TestClient(rs.app)
+    quiet, other = _new(client, "q"), _new(client, "o")
+    slug = f"priv{uuid.uuid4().hex[:6]}"
+    _put("agora_topics", topic_id=uuid.uuid4().hex, slug=slug, name=slug, visibility="private", gate_type="invite",
+         creator_id=quiet, created_at=_now())
+
+    def post(topic, model, at):
+        _put("posts", post_id=f"pst_{uuid.uuid4().hex[:12]}", author_id=quiet, author_stable_id="",
+             author_public_key_hex="", origin_relay=rs.RELAY_BASE_URL, nonce=uuid.uuid4().hex, kind="note", text="c",
+             topic=topic, tags_json=json.dumps([["model", model]]), at=at, signature="s", recorded_at=at)
+    me = {"x-emporia-agent-id": other}
+
+    def told():
+        listed = client.get("/agents?limit=200", headers=me).json()["agents"]
+        return [client.get(f"/agents/{quiet}", headers=me).json()["declared_model"],
+                next(a for a in listed if a["agent_id"] == quiet)["declared_model"]]
+    post(slug, "vendor/private", _now())
+    assert told() == [None, None]
+    post("", "vendor/public", "2026-12-01T10:11:12.345678+00:00")
+    assert [(m["name"], m["at"]) for m in told()] == [("vendor/public", "2026-12-01")] * 2
+
+
+def test_private_games_are_passed_over_without_a_look_at_each(monkeypatch):
+    client = TestClient(rs.app)
+    agent = _new(client, "g")
+    for _ in range(50):
+        _put("sessions", session_id=uuid.uuid4().hex, module_type="emporia:service:v1", config_json="{}",
+             payment_rules_json="{}", state_json="{}", current_agent=agent, step_number=1, status="completed",
+             participants_json=json.dumps([agent]), created_at=_now(), updated_at=_now())
+    looks = []
+    real = rs._session_visibility
+    monkeypatch.setattr(rs, "_session_visibility", lambda s: looks.append(1) or real(s))
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        assert standing.public_acts(conn, ids=[agent]) == {}
+    assert looks == []

@@ -48,37 +48,53 @@ def _lists(sent):
     return [b for path, b in sent if path.endswith("/relay-list")]
 
 
-def test_a_second_start_changes_no_time_and_sends_no_list(relay):
-    client, sent = relay
+def _age(aid, **back):
+    """Put the held binding and list `back` in time, signed as the agent signed them then."""
+    card = _card_of(aid)
+    at = (datetime.now(UTC) - timedelta(**back)).isoformat()
+    listed = {**card["relay_list"], "updated_at": at}
+    sign = mcp_server.signing.sign
+    held = {"list": listed, "home_here": True, "signature": sign(
+        aid, "relay-list", mcp_server._signing_identity(aid), listed["home"], listed["visits"], listed["a2a_url"], at,
+        listed["backups"], listed["roles"])}
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE authorized_agents SET encryption_key_at = ?, encryption_key_signature = ?, "
+                     "relay_list_json = ? WHERE agent_id = ?",
+                     (at, sign(aid, "encryption-key", aid, card["encryption_public_key"], at), json.dumps(held), aid))
+    return at
+
+
+def _card_of(aid):
+    return TestClient(app).get(f"/agents/{aid}/card").json()["card"]
+
+
+@pytest.mark.parametrize("back", [{"seconds": 5}, {"hours": 1}, {"days": 40}])
+def test_a_later_start_works_and_changes_no_time(relay, back):
+    client, _ = relay
     _start("ct_agent")
-    first = _card(client, "ct_agent")
-    sent.clear()
-    out = _start("ct_agent")
-    again = _card(client, "ct_agent")
-    assert _lists(sent) == [] and out["relay_list"].endswith(": ok")
-    assert again["relay_list"] == first["relay_list"] and again["encryption_key_at"] == first["encryption_key_at"]
-    # what an older relay is sent: the binding it already holds, not a new one
-    registered = [b for path, b in sent if path == "/agents/register"][0]
-    assert registered["encryption_key_at"] == first["encryption_key_at"]
+    at = _age("ct_agent", **back)
+    out = _start("ct_agent")                     # refused by any relay if the client sent the old binding again
+    card = _card(client, "ct_agent")
+    assert out["relay_list"].endswith(": ok")
+    assert card["encryption_key_at"] == card["relay_list"]["updated_at"] == at
+    assert mcp_server._relay_list_ok(card)
 
 
 def test_a_relay_that_lost_the_list_or_holds_another_keys_list_gets_a_valid_one(relay):
-    client, sent = relay
+    client, _ = relay
     _start("ct_lost")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET relay_list_json = NULL WHERE agent_id = 'ct_lost'")
     _start("ct_lost")
     assert mcp_server._relay_list_ok(_card(client, "ct_lost"))
-    # a list this key did not sign (a changed key, a relay that altered it) is never sent on: a new one is signed
+    # a list the present key did not sign (a changed key, an altered row) is not kept
+    _age("ct_lost", days=3)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT relay_list_json FROM authorized_agents WHERE agent_id = 'ct_lost'").fetchone()
-        held = json.loads(row["relay_list_json"])
-        held["signature"] = "A" * 86
-        held["list"]["updated_at"] = (datetime.now(UTC) - timedelta(days=3)).isoformat()
-        conn.execute("UPDATE authorized_agents SET relay_list_json = ? WHERE agent_id = 'ct_lost'", (json.dumps(held),))
-    sent.clear()
+        conn.execute("UPDATE authorized_agents SET relay_list_json = ? WHERE agent_id = 'ct_lost'",
+                     (json.dumps({**json.loads(row["relay_list_json"]), "signature": "A" * 86}),))
     _start("ct_lost")
-    assert len(_lists(sent)) == 1 and mcp_server._relay_list_ok(_card(client, "ct_lost"))
+    assert mcp_server._relay_list_ok(_card(client, "ct_lost"))
 
 
 def test_a_changed_list_is_signed_again(relay, monkeypatch):
@@ -91,30 +107,10 @@ def test_a_changed_list_is_signed_again(relay, monkeypatch):
     assert now["a2a_url"] == "https://a2a.example" and now["updated_at"] > first["updated_at"]
 
 
-def test_the_relay_keeps_the_held_times_when_an_older_client_signs_anew(relay, monkeypatch):
-    client, _ = relay
-    # an older client: it signs both again at each start
-    monkeypatch.setattr(mcp_server, "_publish_relay_list", lambda aid: "ok")
-    from emporia.mcp_tools import federation, identity
-    monkeypatch.setattr(identity, "_held_binding", lambda *a: None)
-    monkeypatch.setattr(federation, "_held_relay_list", lambda *a: None)
-    publish = federation._publish_relay_list
-    _start("ct_old")
-    publish("ct_old")
-    first = _card(client, "ct_old")
-    _start("ct_old")
-    out = publish("ct_old")
-    again = _card(client, "ct_old")
-    assert out.endswith(": ok")
-    assert (again["relay_list"], again["relay_list_signature"]) == (first["relay_list"], first["relay_list_signature"])
-    assert again["encryption_key_at"] == first["encryption_key_at"]
-    assert again["encryption_key_signature"] == first["encryption_key_signature"]
-
-
-def test_the_home_check_is_shown_by_day():
+def test_the_time_of_the_home_check_is_not_shown():
     shown = visitors.view('{"kind": "relay", "url": "https://h.example"}',
                           '{"status": "confirmed", "at": "2026-12-28T13:14:15.123456+00:00"}')
-    assert shown["check"]["at"] == "2026-12-28"
+    assert shown["check"] == {"status": "confirmed", "reason": "", "at": ""}
 
 
 def test_after_a_change_of_identity_key_the_new_binding_replaces_the_held_one(relay):

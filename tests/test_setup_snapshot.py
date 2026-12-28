@@ -70,7 +70,7 @@ def test_rounds_in_rows_already_stored_is_shown_nowhere():
         setup_snapshot.record(conn, "s1", old, when)
     story = setup_snapshot.story(conn, "s1")
     assert story["current"] == {"model": "vendor/model-1", "declared": True}
-    assert "changed_on" not in story and story["declared_at"].startswith("2026-11-10")
+    assert "changed_on" not in story and story["declared_at"] == "2026-11-10"
     assert "rounds" not in setup_snapshot.at_time(conn, "s1", "2026-11-13T00:00:00+00:00")
 
 

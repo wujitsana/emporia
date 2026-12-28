@@ -550,6 +550,14 @@ def _fetch_page(conn: Any, sql: str, params: tuple, limit: int) -> tuple[list, b
     return rows[:limit], has_more
 
 
+def _module_visibility(module_type: str) -> str:
+    """What a session of this type is when no room decides it ("public" or "participants")."""
+    try:
+        return get_interaction_module(module_type).DEFAULT_VISIBILITY
+    except ValueError:
+        return "participants"  # unknown module type — fail closed, not open
+
+
 def _session_visibility(session: dict[str, Any]) -> str:
     """Resolve whether a session's content ("public" or "participants"-only).
 
@@ -560,10 +568,7 @@ def _session_visibility(session: dict[str, Any]) -> str:
     spectator/replay use case; research/service/code-review default "participants"
     since the session's action payload and artifacts are the paid deliverable.
     """
-    try:
-        default = get_interaction_module(session["module_type"]).DEFAULT_VISIBILITY
-    except ValueError:
-        default = "participants"  # unknown module type — fail closed, not open
+    default = _module_visibility(session["module_type"])
     # P141: only a room a player linked decides it. Anyone
     # could link a room before, so an outsider's public room made a private
     # session — a paid deliverable — readable by everyone. Rows linked that way

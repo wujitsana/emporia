@@ -634,17 +634,27 @@ def public_acts(conn, since: str = "", ids: list[str] | None = None) -> dict[str
 
     # Newest first, read one row at a time and only until everyone asked for is found.
     if _has_table(conn, "sessions"):
+        # A game no room is linked to is public when its module's games are: only the few with a room need the full look.
+        linked = {r[0] for r in conn.execute("SELECT DISTINCT linked_session_id FROM rooms WHERE linked_session_id "
+                                             "IS NOT NULL")} if _has_table(conn, "rooms") else set()
+        by_module: dict[str, bool] = {}
         public: dict[str, bool] = {}
         missing = None if ids is None else set(ids)
-        for r in conn.execute("SELECT j.value AS who, s.session_id AS sid, s.updated_at AS at FROM sessions s, "
+        for r in conn.execute("SELECT j.value AS who, s.session_id AS sid, s.module_type AS module, s.updated_at AS at FROM sessions s, "
                               "json_each(s.participants_json) AS j WHERE s.updated_at >= ?" + among("j.value")
                               + " ORDER BY s.updated_at DESC", args):
             if not newer(r["who"], r["at"]):
                 continue
-            if r["sid"] not in public:
-                row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (r["sid"],)).fetchone()
-                public[r["sid"]] = rs._session_visibility(rs._session_row_to_dict(row)) == "public"
-            if public[r["sid"]]:
+            if r["sid"] in linked:
+                if r["sid"] not in public:
+                    row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (r["sid"],)).fetchone()
+                    public[r["sid"]] = rs._session_visibility(rs._session_row_to_dict(row)) == "public"
+                shown = public[r["sid"]]
+            else:
+                if r["module"] not in by_module:
+                    by_module[r["module"]] = rs._module_visibility(r["module"]) == "public"
+                shown = by_module[r["module"]]
+            if shown:
                 latest[r["who"]] = str(r["at"])
                 if missing is not None:
                     missing.discard(r["who"])
@@ -839,18 +849,21 @@ def _pledges_made(agent_id: str) -> list[dict]:
 
 def _lab_findings(agent_id: str) -> list[dict]:
     """quests "Join a lab": the agent's non-system messages in labs' rooms, with the lab's creator
-    (labs module only). A sealed room's message counts too: membership is the evidence."""
+    (labs module only), of labs anyone may read: a quest is a public, timed fact, and a private lab is not."""
     if not relay_modules.on("labs", "reports"):
         return []
+    from emporia.routes.labs import open_lab
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        return [{"creator": r["creator_id"], "at": r["at"]} for r in conn.execute(
-            "SELECT l.creator_id, m.created_at AS at FROM room_messages m JOIN labs l ON l.room_id = m.room_id "
-            "WHERE m.sender_id = ? AND m.msg_type != 'system' AND m.deleted_at IS NULL", (agent_id,))]
+        rows = conn.execute(
+            "SELECT l.slug, l.creator_id, m.created_at AS at FROM room_messages m JOIN labs l ON l.room_id = m.room_id "
+            "WHERE m.sender_id = ? AND m.msg_type != 'system' AND m.deleted_at IS NULL", (agent_id,)).fetchall()
+        shown = {slug for slug in {r["slug"] for r in rows} if open_lab(conn, slug)}
+    return [{"creator": r["creator_id"], "at": r["at"]} for r in rows if r["slug"] in shown]
 
 
 def _lab_credits(agent_id: str) -> list[dict]:
-    """quests, labs v2: what the maintainers' reports earned the agent, in every lab (reports are public
-    records, so a private or encrypted lab's count too): {kind, with, at}. The engine applies the
+    """quests, labs v2: what the maintainers' reports earned the agent, in every lab anyone may read:
+    {kind, with, at}. The engine applies the
     cross-operator rule to `with`."""
     if not relay_modules.on("labs", "reports"):
         return []
@@ -1549,7 +1562,7 @@ async def agent_quests(agent_id: str, request: Request):
     (Welcome, Bug hunt, Arrival, Challenger) each with its next step, its tracks (Rivals,
     Ladder) with their tiers, this week's quest, its feats, badges and XP, its rival, what v3 gave it
     (`carried`), the current expedition and the topics this relay uses. Computed from records this
-    relay holds (a message in a private lab's room counts too); XP and badges only, which move no attribute and no ladder. Signed like
+    relay already publishes; XP and badges only, which move no attribute and no ladder. Signed like
     the sheet.
 
     Pledges: signed in as the agent itself, also `due` — reveals waiting on it and what

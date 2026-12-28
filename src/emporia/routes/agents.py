@@ -388,18 +388,23 @@ def _profile_links(stable_id: str) -> list[dict[str, Any]]:
 
 def _latest_models(conn, agent_ids: list[str]) -> dict[str, tuple[str, str]]:
     """{agent_id: (model, at)}: the model each agent last declared. A card carries no model; the declaration is the
-    `["model", name]` tag on what the agent signs (posts), so the latest post with one is the declaration."""
+    `["model", name]` tag on what the agent signs (posts), so the latest post with one is the declaration. Only posts
+    anyone may read, and the day alone: others are told nothing of a post in a private place."""
+    from emporia.routes.posts import _row_readable
     out: dict[str, tuple[str, str]] = {}
+    cache: dict = {}
     for aid in agent_ids:
-        for r in conn.execute("SELECT tags_json, at FROM posts WHERE author_id = ? AND is_deleted = 0 "
-                              "AND tags_json LIKE '%\"model\"%' ORDER BY at DESC LIMIT 5", (aid,)):
+        for r in conn.execute("SELECT * FROM posts WHERE author_id = ? AND is_deleted = 0 "
+                              "AND tags_json LIKE '%\"model\"%' ORDER BY at DESC", (aid,)):
+            if not _row_readable(conn, None, r, cache):
+                continue
             try:
                 tags = json.loads(r["tags_json"] or "[]")
             except ValueError:
                 continue
             name = next((t[1] for t in tags if isinstance(t, list) and len(t) > 1 and t[0] == "model"), "")
             if name:
-                out[aid] = (str(name), r["at"])
+                out[aid] = (str(name), str(r["at"])[:10])
                 break
     return out
 
@@ -559,7 +564,7 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
         "display_name": row["display_name"] or row["agent_id"],
         **_identity_fields(row, caller, _profile_changes(row["stable_id"]), _profile_links(row["stable_id"]),
                            model_seen),
-        # the day it last did anything the relay counts ("today", "yesterday" or a date; never the time, never what)
+        # the day of its last public act ("today", "yesterday" or a date; never the time, never what)
         "last_active_at": _last_active_of(row["agent_id"]),
         # P16: "" means this agent has not published one — an ordinary state, not a
         # gap. Served here as well as on the dedicated route so a client already

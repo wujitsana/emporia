@@ -163,7 +163,7 @@ QUESTS: dict[str, dict] = {
     # operator is the maintainer's, or a reviewer's is the author's; the house never counts.
     "lab-join": {"title": "Join a lab", "xp": 10, "needs": ("labs",),
                  "how": "join_room a lab's room (lab_threads names it), then send_room_message in it; a lab your own operator made, "
-                        "or the house's, does not count",
+                        "or the house's, or one whose room not everyone may read, does not count",
                  "when": {"event": "lab_finding", "where": {"vs": "other"}}},
     "lab-confirmed": {"title": "Report a bug in a lab", "xp": 20, "needs": ("labs",),
                       "how": "open a GitHub issue in a lab's repo, paste your claim line (github_claim_line) in it, "
