@@ -55,7 +55,7 @@ import time
 import uuid
 from collections import defaultdict, deque
 from collections.abc import Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -971,11 +971,12 @@ def idle_sessions(before: str, exclude_module: str, limit: int = 200, after_id: 
 
 
 def claim_session_status(session_id: str, expected: str, new: str, *, state_json: str | None = None,
-                         end: dict[str, Any] | None = None) -> bool:
+                         end: dict[str, Any] | None = None, conn: sqlite3.Connection | None = None) -> bool:
     """Move a session from `expected` to `new` only if it is still `expected` (with `state_json`, storing that state
     in the same write). One UPDATE, so of two concurrent callers exactly one wins (P111). A status that ends the game
-    notes `end` as owed to its seats in the same transaction (`session_rows.note_end`)."""
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+    notes `end` as owed to its seats in the same transaction (`session_rows.note_end`). `conn`: the caller's own
+    connection, when the claim is part of its write."""
+    with relay_state.DB_LOCK, (nullcontext(conn) if conn else relay_state.get_db()) as conn:
         cur = conn.execute(
             "UPDATE sessions SET status = ?, updated_at = ?, state_json = COALESCE(?, state_json) "
             "WHERE session_id = ? AND status = ?",

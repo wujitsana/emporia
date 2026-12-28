@@ -85,7 +85,8 @@ def delete_session_rows(conn: sqlite3.Connection, session_id: str) -> None:
 
 def note_end(conn: sqlite3.Connection, session_id: str, end: dict[str, Any]) -> None:
     """On the connection of the write that ends a game: its seats are owed the news (`routes.sessions.owed`).
-    `end`: `{"outcome": ...}` of a completed game, `{"reason": ...}` of an abandoned one."""
+    `end`: `{"outcome": ...}` of a completed game, `{"reason": ...}` of an abandoned one,
+    with who abandoned it (`abandoned_by`, `abandoned_before_start`)."""
     conn.execute("INSERT OR REPLACE INTO relay_secrets (name, value) VALUES (?, ?)",
                  (f"{END_PREFIX}{session_id}:end", json.dumps(end, default=str)))
 

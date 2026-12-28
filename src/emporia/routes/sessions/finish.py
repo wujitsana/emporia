@@ -25,7 +25,7 @@ from emporia.module_sdk import (
     get_interaction_module,
 )
 from emporia import relay_state
-from emporia.session_rows import END_PREFIX
+from emporia.session_rows import END_PREFIX, OWED_PREFIXES
 
 
 async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> list[dict[str, Any]] | None:
@@ -41,14 +41,18 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
     Games audit 12-10: a table abandoned while it waited also gets `abandoned_before_start` (metadata), so standing
     reads it as no walk-away (`routes.standing.walked_away`): a walk-away counts once the game has started."""
     session_id = s["session_id"]
-    if not rs.claim_session_status(session_id, s["status"], "abandoned", end={"reason": reason}):
+    marks: dict[str, Any] = {}      # noted in the write that ends it: a relay that stops still knows who left
+    if by and by in (s.get("participants") or []):
+        marks = {"abandoned_by": by, **({"abandoned_before_start": True} if s["status"] == "waiting" else {})}
+    if not rs.claim_session_status(session_id, s["status"], "abandoned", end={"reason": reason, **marks}):
         return None
     with ending(session_id):
-        return await _tell_abandoned(s, reason, by)
+        return await _tell_abandoned(s, reason, marks)
 
 
-async def _tell_abandoned(s: dict[str, Any], reason: str, by: str | None = None) -> list[dict[str, Any]]:
-    """What follows a stored abandon. `finish_end` calls it again for one whose seats were not told."""
+async def _tell_abandoned(s: dict[str, Any], reason: str, marks: dict[str, Any]) -> list[dict[str, Any]]:
+    """What follows a stored abandon. `finish_end` calls it again for one whose seats were not told.
+    `marks`: `abandoned_by` and `abandoned_before_start`, for the state's metadata; {} when no seat abandoned it."""
     session_id = s["session_id"]
     _turn_done(session_id, s.get("participants") or [])
     _forget_clock(session_id)
@@ -56,7 +60,7 @@ async def _tell_abandoned(s: dict[str, Any], reason: str, by: str | None = None)
         notices.drop_watches(session_id)
     except Exception:  # noqa: BLE001 - a stale watch is harmless; the abandon must go on
         relay_state.logger.exception("drop_watches_failed", extra={"session_id": session_id})
-    if by and by in (s.get("participants") or []):
+    if marks:
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
             try:
@@ -64,8 +68,7 @@ async def _tell_abandoned(s: dict[str, Any], reason: str, by: str | None = None)
             except ValueError:
                 state = None
             if isinstance(state, dict):
-                state["metadata"] = {**(state.get("metadata") or {}), "abandoned_by": by,
-                                     **({"abandoned_before_start": True} if s["status"] == "waiting" else {})}
+                state["metadata"] = {**(state.get("metadata") or {}), **marks}
                 conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
                              (json.dumps(state), session_id))
     cancel_results: list[dict[str, Any]] = []     # the 2.1.1 event fields, kept: no hold exists to release
@@ -243,7 +246,8 @@ def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, An
             new = {**new, "metadata": meta}
         stored = json.dumps(attempt_store.carried(conn, session_id, new))
         if claim:
-            if not rs.claim_session_status(session_id, "active", "completed", state_json=stored, end={"outcome": outcome}):
+            if not rs.claim_session_status(session_id, "active", "completed", state_json=stored, end={"outcome": outcome},
+                                           conn=conn):
                 return None
         else:
             conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?", (stored, session_id))
@@ -403,12 +407,26 @@ def ending(session_id: str) -> Iterator[None]:
 
 
 def ends_owed(session_id: str = "") -> dict[str, dict[str, Any]]:
-    """`{session_id: end}` of every ended game (or of this one) whose news is noted as owed."""
+    """`{session_id: end}` of every ended game (or of this one) whose news is noted as owed. A note that cannot be
+    read is logged once and set aside, as an owed line's row is (`owed._rows`)."""
     stem = END_PREFIX + (f"{session_id}:" if session_id else "")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT name, value FROM relay_secrets WHERE name >= ? AND name < ?",
                             (stem, stem[:-1] + ";")).fetchall()
-    return {name[len(END_PREFIX):].rsplit(":", 1)[0]: json.loads(value) for name, value in rows}
+        found = {}
+        for name, value in rows:
+            sid = name[len(END_PREFIX):].rsplit(":", 1)[0]
+            try:
+                end = json.loads(value)
+            except ValueError:
+                end = None
+            if isinstance(end, dict):
+                found[sid] = end
+                continue
+            conn.execute("UPDATE OR REPLACE relay_secrets SET name = ? WHERE name = ?",
+                         (OWED_PREFIXES[1] + name[len(END_PREFIX):], name))
+            relay_state.logger.error("owed_row_set_aside", extra={"session_id": sid})
+    return found
 
 
 def untold(s: dict[str, Any], event_type: str) -> list[str]:
@@ -435,13 +453,20 @@ async def finish_end(session_id: str) -> None:
     """Tell the end of a game whose seats have not all heard it."""
     if session_id in _ENDING or settle_end(session_id):
         return
-    end = ends_owed(session_id)[session_id]
+    end = ends_owed(session_id).get(session_id) or {}
     s = rs.load_session(session_id)
     if s["status"] == "completed":
-        await _finish_session(session_id, s, get_interaction_module(s["module_type"]), end.get("outcome") or {})
+        module = get_interaction_module(s["module_type"])
+        outcome = end.get("outcome")
+        if not outcome:      # a note with no result: the stored record has it
+            state = SessionState.from_dict(s["state"])
+            outcome = state.metadata.get("clock_end") \
+                or module.is_terminal(await _with_beacon(module, session_id, state))[1] or {}
+        await _finish_session(session_id, s, module, outcome)
     else:
+        marks = {k: end[k] for k in ("abandoned_by", "abandoned_before_start") if k in end}
         with ending(session_id):
-            await _tell_abandoned(s, end.get("reason") or "")
+            await _tell_abandoned(s, end.get("reason") or "", marks)
     settle_end(session_id)
 
 

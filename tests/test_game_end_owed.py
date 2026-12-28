@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -125,3 +126,84 @@ def test_a_game_ended_before_the_note_existed_is_not_told_again(client):
         conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
     _finish_twice()
     assert not _told(a, sid, "session_completed") and not _told(b, sid, "session_completed")
+
+
+def _put_note(sid, value):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT OR REPLACE INTO relay_secrets (name, value) VALUES (?, ?)", (f"owed_end:{sid}:end", value))
+
+
+@pytest.mark.parametrize("damaged", ["{not json", "[1]"])
+def test_a_note_that_cannot_be_read_is_set_aside_and_the_others_are_done(client, monkeypatch, damaged):
+    """Review E-1: one unreadable note stopped all owed work."""
+    sid, a, b = _game(client)
+    with monkeypatch.context() as broken:
+        broken.setattr(rs, "broadcast_to_session", _stop)
+        with pytest.raises(RuntimeError):
+            asyncio.run(finish._abandon(rs.load_session(sid), reason="x"))
+    other, _, _ = _game(client)
+    _put_note(other, damaged)
+    _finish_twice()
+    assert [_told(p, sid, "session_abandoned") for p in (a, b)] == [1, 1] and not owed.ends_owed()
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        kept = conn.execute("SELECT value FROM relay_secrets WHERE name = ?", (f"owed_bad:{other}:end",)).fetchone()
+    assert kept[0] == damaged
+
+
+@pytest.mark.parametrize("by_clock", [True, False])
+def test_a_note_with_no_outcome_tells_the_stored_result(client, timed, monkeypatch, by_clock):
+    """Review E-2: the seats were told `outcome {}`."""
+    if by_clock:
+        sid, a, b, module, s = timed()
+        with monkeypatch.context() as broken:
+            broken.setattr(sweeps, "_finish_session", _stop)
+            with pytest.raises(RuntimeError):
+                asyncio.run(sweeps._end_on_time(module, s))
+    else:
+        sid, a, b = _game(client)
+        for who, move in ((a, "e2e4"), (b, "e7e5")):
+            assert _move(client, sid, _body(client, sid, who, move)).status_code == 200
+        with monkeypatch.context() as broken:
+            broken.setattr(action, "_finish_session", _stop)
+            with pytest.raises(RuntimeError):
+                _move(client, sid, _body(client, sid, a, "win"))
+    outcome = owed.ends_owed()[sid]["outcome"]
+    _put_note(sid, "{}")
+    _finish_twice()
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        row = conn.execute("SELECT payload_json FROM agent_inbox WHERE agent_id = ? AND event_type = 'session_completed' "
+                           "AND instr(payload_json, ?) > 0", (b, sid)).fetchone()
+    assert outcome and json.loads(row[0])["outcome"] == outcome
+
+
+@pytest.mark.parametrize("status", ["waiting", "active"])
+def test_who_abandoned_is_kept_across_a_stop(client, monkeypatch, status):
+    """Review E-3: after a stop `abandoned_by` and `abandoned_before_start` were never written, and standing could
+    blame the seat whose turn it was."""
+    def end(stop):
+        sid, a, b = _game(client)
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            conn.execute("UPDATE sessions SET status = ? WHERE session_id = ?", (status, sid))
+        with monkeypatch.context() as broken:
+            if stop:
+                broken.setattr(finish, "_turn_done", _stop)      # killed right after the write that ended it
+                with pytest.raises(RuntimeError):
+                    asyncio.run(finish._abandon(rs.load_session(sid), reason=f"abandoned by {b}", by=b))
+            else:
+                asyncio.run(finish._abandon(rs.load_session(sid), reason=f"abandoned by {b}", by=b))
+        _finish_twice()
+        meta = rs.load_session(sid)["state"].get("metadata") or {}
+        assert meta.get("abandoned_by") == b
+        return meta.get("abandoned_before_start")
+
+    assert end(stop=True) == end(stop=False) == (True if status == "waiting" else None)
+
+
+def test_the_clock_end_and_its_note_are_one_write(timed, monkeypatch):
+    """Review E-5: the claim opened a second connection while the first was open."""
+    sid, a, b, module, s = timed()
+    opened, real = [], relay_state.get_db
+    monkeypatch.setattr(relay_state, "get_db", lambda: opened.append(1) or real())
+    state = finish.SessionState.from_dict(s["state"])
+    assert finish._store_clock_end(sid, state, {"outcome_type": "won"}, loaded=state.metadata, claim=True)
+    assert len(opened) == 1 and sid in owed.ends_owed()
