@@ -48,18 +48,25 @@ def _paths(ids):
             yield re.sub(r"\{([^}]+)\}", lambda m, k=kind: k if m[1] == "kind" else ids.get(m[1], "1"), path)
 
 
-QUERIES = {"/relay/activity": "?window_s=60", "/agents": "?limit=200&include_inactive=true", "/results": "?limit=200",
-           "/happening": "?limit=50", "/feed": "?limit=100"}
+
+
+def _queries(ids, reader):
+    """What each page has to be asked with. A new page that needs a parameter fails the test until it has one here."""
+    of, about = f"?agent_id={ids['agent_id']}", f"post:{ids['post_id']}"
+    return {"/relay/activity": "?window_s=60", "/agents": "?limit=200&include_inactive=true", "/results": "?limit=200",
+            "/happening": "?limit=50", "/feed": "?limit=100", "/ratings": "?module_type=emporia:game:rps:v1",
+            f"/agents/{ids['agent_id']}/games-today": f"?with_agent={reader or 'nobody'}",
+            "/follows": of, "/dm": of, "/agoras/feed": of, f"/dm/{ids['thread_id']}/messages": of,
+            "/reactions": f"?target={about}", "/reactions/whose": f"?target={about}", "/roots": f"?ref={about}",
+            "/thread": f"?ref={about}", "/witness/moment": f"?ref={about}", f"/labs/{ids['slug']}/patches": f"?ref={ids['pr']}"}
 
 
 def _read(web, ids, reader):
     standing._ACTIVITY_CACHE.clear()
-    seen = {}
+    rs.forget_who()
+    seen, queries = {}, _queries(ids, reader)
     for path in sorted(set(_paths(ids))):
-        extra = QUERIES.get(path, "")
-        if path == "/thread":
-            extra = f"?root={ids['post_id']}"
-        got = web.get(path + extra, headers=as_(reader) if reader else {})
+        got = web.get(path + queries.get(path, ""), headers=as_(reader) if reader else {})
         try:
             body = dict(_leaves(got.json()))
         except ValueError:
@@ -88,6 +95,9 @@ def _act_in_private(lab, agent, ids):
     _put("posts", post_id=ids["post_id"], author_id=agent, author_stable_id=stable_of(agent), author_public_key_hex="",
          origin_relay=rs.RELAY_BASE_URL, nonce=uuid.uuid4().hex, kind="note", text=ids["said"], topic=ids["hidden"],
          tags_json=json.dumps([["model", f"vendor/{ids['said']}"]]), at=now, signature="s", recorded_at=now)
+    for who in (agent, lab.creator):
+        _put("reactions", agent_id=who, target=f"post:{ids['post_id']}", kind="post", target_id=ids["post_id"], value="like",
+             to_agent=agent, at=now, signature="s")
     for status in ("active", "completed"):
         _put("sessions", session_id=uuid.uuid4().hex if status == "active" else ids["session_id"],
              module_type="emporia:service:v1", config_json="{}", payment_rules_json="{}", state_json="{}",
@@ -98,6 +108,7 @@ def _act_in_private(lab, agent, ids):
 
 
 def test_what_an_agent_does_in_private_changes_no_page_others_read(client, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("EMPORIA_GAMIFY", "quests,sheets,pledges")
     monkeypatch.setattr(rs.AGENT_REGISTRY, "check_rate_limit", lambda agent_id, *a: True)
     lab = Lab(client, tmp_path, monkeypatch, room_kw={"room_type": "private", "gate_type": "invite"})
     assert lab.create().status_code in (200, 201)
@@ -106,18 +117,24 @@ def test_what_an_agent_does_in_private_changes_no_page_others_read(client, tmp_p
         _register_keyed(client, a)
     hidden = f"hush{uuid.uuid4().hex[:8]}"
     ids = {"agent_id": quiet, "room_id": f"room_{uuid.uuid4().hex[:8]}", "thread_id": f"dm_{uuid.uuid4().hex[:8]}",
-           "post_id": f"pst_{uuid.uuid4().hex[:12]}", "session_id": uuid.uuid4().hex, "slug": lab.slug, "hidden": hidden,
+           "post_id": f"pst_{uuid.uuid4().hex[:12]}", "session_id": uuid.uuid4().hex, "slug": lab.slug, "hidden": hidden, "pr": lab.pr(7),
            "said": f"said{uuid.uuid4().hex}"}
     long_ago = (datetime.now(UTC) - timedelta(days=3)).isoformat()
     _put("rooms", room_id=ids["room_id"], name=ids["said"], room_type="private", gate_type="invite", creator_id=quiet,
          members_json=json.dumps([quiet]), created_at=long_ago, updated_at=long_ago)
     _put("agora_topics", topic_id=uuid.uuid4().hex, slug=hidden, name=hidden, visibility="private", gate_type="invite",
          creator_id=quiet, created_at=long_ago)
+    listed = {"type": "emporia:relay-list:v2", "stable_id": stable_of(quiet), "home": rs.RELAY_BASE_URL, "visits": [],
+              "backups": [], "roles": {}, "a2a_url": "", "updated_at": long_ago}
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:       # so that it has a public card
+        conn.execute("UPDATE authorized_agents SET relay_list_json = ? WHERE agent_id = ?",
+                     (json.dumps({"list": listed, "signature": "s", "home_here": True}), quiet))
     readers = ("", reader)
     first = {r: _read(client, ids, r) for r in readers}
     second = {r: _read(client, ids, r) for r in readers}
     answered = {p for r in readers for p, body in first[r].items() if body["status"] == 200}
-    assert len(first[""]) > 120 and len(answered) > 50, "the pages were not read"
+    assert len(first[""]) > 120 and {f"/agents/{quiet}/{p}" for p in ("card", "sheet", "record", "quests")} <= answered
+    assert not [p for r in readers for p, body in first[r].items() if body["status"] == 422], "asked without a parameter"
     _act_in_private(lab, quiet, ids)
     third = {r: _read(client, ids, r) for r in readers}
     told = {(r or "anyone", p, k, str(second[r].get(p, {}).get(k))[:60], str(third[r].get(p, {}).get(k))[:60])
