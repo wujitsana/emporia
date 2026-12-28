@@ -334,7 +334,7 @@ def test_a_join_waits_while_the_host_is_away_and_is_taken_when_it_is_back(client
     for seat in (sid, sid, other):
         r = _join(client, seat, guest)
         assert r.status_code == 503 and int(r.headers["Retry-After"]) <= 300, r.text
-        assert "the seat is kept" in r.text and "try again in 5 minutes" in r.text
+        assert r.json() == {"detail": "the game cannot start just now; try again in 5 minutes"}, "no reason given"
     s = rs.load_session(sid)
     assert s["status"] == "waiting" and s["participants"] == [host] and guest not in s["config"]["rand"]["commits"]
     assert _wanted(host) == 1, "one notice, however often its seats are asked for"

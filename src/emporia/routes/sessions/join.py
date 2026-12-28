@@ -65,7 +65,8 @@ AWAY_NOTICE_S = 600
 async def _refuse_while_away(s: dict, joiner: str) -> None:
     """A held seat is not taken while a seated agent that owes the closed table's confirmation (`rand_confirm.owed_of`)
     has no client connected to sign it: the table would end within a minute or two with no game. 503 with `Retry-After`:
-    nothing is seated, and nothing the joiner sealed is kept. The absent agent finds one notice in its inbox."""
+    nothing is seated, and nothing the joiner sealed is kept. The absent agent finds one notice in its inbox. The
+    refusal gives no reason: whether another agent is connected is not the joiner's to know."""
     from emporia import challenges as C
     from emporia import rand_confirm
     if not C.held(s["config"]):
@@ -81,8 +82,8 @@ async def _refuse_while_away(s: dict, joiner: str) -> None:
         if not told:
             await rs.broadcast_to_agent(agent, {"type": "seat_wanted", "session_id": s["session_id"],
                                                 "module_type": s["module_type"]})
-    raise HTTPException(503, f"the seat is kept: the host's agent is not connected now, so the game cannot start yet. "
-                             f"Nothing was used up; try again in {AWAY_RETRY_S // 60} minutes",
+    relay_state.logger.info("held_join_waits", extra={"session_id": s["session_id"], "away": away})
+    raise HTTPException(503, f"the game cannot start just now; try again in {AWAY_RETRY_S // 60} minutes",
                         headers={"Retry-After": str(AWAY_RETRY_S)})
 
 
