@@ -33,6 +33,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import signal
 import sys
 import urllib.error
@@ -49,6 +50,7 @@ NOTHING_TO_DO = "nothing to do: the database is already at this schema"
 COMPAT_MARK = "COMPAT-JSON "          # relay_compat.MARK, repeated: this file imports nothing of Emporia
 PREFLIGHT_MARK = "PREFLIGHT-JSON "    # relay_preflight.MARK
 DISK_MARK = "DISK-JSON "
+HOST_MARK = "# Made by `emporia relay host`"   # relay_compose.MARK, repeated: this file imports nothing of Emporia
 #: Appended to `disk_floor`'s own source (or run after importing it): the floor's verdict and words as one machine line.
 DISK_PROBE = ("import json, sys\n"
               "st = state(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)\n"
@@ -79,6 +81,7 @@ class Options:
     files: list[str] = field(default_factory=list)   # Docker: compose files (-f)
     keep_backups: int = 5               # Docker: newest data backups kept after an update that ended well (0: all)
     home: str = ""                      # Docker: HOME for compose (default: the caller's)
+    command: str = "emporia relay update"   # how the person started it: the next command is named with it
 
 
 @dataclass
@@ -182,6 +185,7 @@ class Ctx:
         self.schema_attempted = False  # the database upgrade was begun
         self.need_upgrade = False
         self.done = False             # the new relay runs and was checked: only tidying up is left
+        self.problems: list[str] = []  # what `--check` found wrong, or could not read, without stopping
 
     def change(self, argv: list[str], what: str, *, cwd: Path | None = None) -> tuple[int, str]:
         """A command that changes something: printed, and run unless --check."""
@@ -192,6 +196,58 @@ class Ctx:
         if rc != 0:
             self.say(f"   {what} failed (exit {rc}): {out.strip()[:400]}")
         return rc, out
+
+
+# ─── which way this relay runs ──────────────────────────────────────────────────────────────────────────────
+
+#: Where `emporia relay host` puts a relay: pinned snippet, then service or local checkout.
+USUAL_FOLDERS = ("~/.emporia", "~/emporia-relay")
+
+
+def page(slug: str = REPO_SLUG) -> str:
+    return f"https://github.com/{slug}/blob/main/docs/update-your-relay.md"
+
+
+def layout_of(folder: Path, exists, read_text) -> str:
+    """What `folder` holds: "pinned" (a compose snippet), "service" (a systemd unit), "checkout" (a compose.yaml that
+    builds from a local folder), or "" for no relay."""
+    if exists(folder / "compose.snippet.yaml"):
+        return "pinned"
+    if exists(folder / UNIT):
+        return "service"
+    try:
+        return "checkout" if exists(folder / "compose.yaml") and HOST_MARK in read_text(folder / "compose.yaml") else ""
+    except OSError:
+        return ""
+
+
+def wrong_layout(o: Options, io: IO) -> str:
+    """"" when `o.folder` holds the layout this run updates; else which relay was found and its own command."""
+    want = "pinned" if o.layout == "docker" else "service"
+    found, where = layout_of(o.folder, io.exists, io.read_text), o.folder
+    if found == want:
+        return ""
+    if not found:
+        for usual in USUAL_FOLDERS:
+            d = Path(usual).expanduser()
+            if found := layout_of(d, io.exists, io.read_text):
+                where = d
+                break
+    script = o.command.startswith("sh ")
+    here = f" --dir {shlex.quote(str(where))}"
+    docs = f"Its steps: {page(o.slug)} (nothing was changed)"
+    if found == "pinned":
+        run = "sh relay-update.sh --check" if script else "emporia relay update --layout docker --check"
+        return f"yours is a Docker relay with a pinned snippet, in {where}. Run: {run}{here}. {docs}"
+    if found == "service":
+        run = "sh relay-update.sh --layout service --check" if script else "emporia relay update --layout service --check"
+        return f"yours is a relay run as a system service, in {where}. Run: {run}{here}. {docs}"
+    if found == "checkout":
+        return (f"yours is a Docker relay built from a local checkout (`emporia relay host --run docker`), in {where}. It "
+                f"has no pinned commit, so this command does not update it. {docs}")
+    return (f"no relay found in {o.folder}: no compose.snippet.yaml (Docker), no {UNIT} (system service). Pass its folder "
+            f"with --dir. A relay built from a local checkout, or started with `emporia relay start`, is not updated by "
+            f"this command. {docs}")
 
 
 # ─── the two ways a relay runs ───────────────────────────────────────────────────────────────────────────────
@@ -212,13 +268,7 @@ class ServiceBackend:
 
     def inspect(self) -> dict:
         c, o, io = self.c, self.o, self.c.io
-        if io.exists(o.folder / "compose.snippet.yaml"):
-            raise Stop(f"{o.folder} is a Docker relay: run this with --layout docker (or from the folder that holds "
-                       f"its compose snippet, --dir)")
         unit_path = o.folder / UNIT
-        if not io.exists(unit_path):
-            raise Stop(f"no {UNIT} in {o.folder}: this command updates a relay made by `emporia relay host --run "
-                       f"service` (pass its folder with --dir)")
         fields = _unit_fields(io.read_text(unit_path))
         self.user = fields.get("User", "")
         self.env_file = Path(fields["EnvironmentFile"]) if fields.get("EnvironmentFile") else o.folder / ".env"
@@ -263,7 +313,9 @@ class ServiceBackend:
         rc, out = self.c.io.run(["git", "-C", str(self.repo), "status", "--porcelain", "--untracked-files=no"])
         if rc != 0 or out.strip():
             raise Stop(f"{self.repo} has changes of its own ({out.strip()[:300] or 'git failed'}); nothing was changed")
-        _, out = self.c.io.run(["git", "-C", str(self.repo), "rev-parse", "HEAD"])
+        rc, out = self.c.io.run(["git", "-C", str(self.repo), "rev-parse", "HEAD"])
+        if rc != 0 or not SHA_RE.fullmatch(out.strip()):
+            raise Stop(f"the commit {self.repo} is at could not be read (nothing was changed)")
         return out.strip()
 
     def prepare(self) -> None:
@@ -454,9 +506,6 @@ class DockerBackend:
 
     def inspect(self) -> dict:
         c, o, io = self.c, self.o, self.c.io
-        if not io.exists(self.snippet):
-            raise Stop(f"no {self.snippet}: this updates a relay whose image is built from a pinned git commit "
-                       f"(emporia relay host --into-compose). Use --dir for another install folder")
         if not o.sudo:
             bad = [str(p) for p in (o.folder, self.snippet, self.envf) if io.exists(p) and not io.writable(p)]
             if bad:
@@ -530,6 +579,8 @@ class DockerBackend:
         if rc != 0 and "permission denied" in text.lower():
             raise Stop(f"Docker cannot build as this user: {text.strip()[:200]}\n     Nothing was changed. If the last update "
                        f"was run with --sudo, run this one with --sudo too")
+        if rc != 0:
+            c.problems.append(f"`docker buildx ls` failed: {text.strip()[:200]}")
         rc, _ = c.change([*self.sudo, "cp", "-a", str(self.snippet), self.bak], "the snippet backup")
         if rc != 0:
             raise Stop("the compose snippet could not be copied first (nothing was changed)")
@@ -659,6 +710,29 @@ class DockerBackend:
         return out
 
 
+# ─── what `--check` says at its end ─────────────────────────────────────────────────────────────────────────────
+
+def next_command(o: Options, own_commit: str) -> str:
+    """The real run of what was just checked: the person's own options, and the commit that was checked."""
+    flags = [f for f, on in (("--sudo", o.sudo), ("--yes", o.yes), ("--allow-older", o.allow_older),
+                             ("--any-branch", o.any_branch)) if on]
+    usual = Path("~/.emporia" if o.layout == "docker" else "~/emporia-relay").expanduser().resolve()
+    for flag, value, default in (("--dir", o.folder, usual), ("--service", o.service, SERVICE),
+                                 ("--container", o.container, "emporia-relay"), ("--repo", o.repo, None),
+                                 ("--backup-dir", o.backup_dir, None), ("--keep-backups", o.keep_backups, 5)):
+        if value != default and value is not None:
+            flags += [flag, str(value)]
+    for f in o.files:
+        flags += ["-f", f]
+    words = " ".join(shlex.quote(f) for f in flags)
+    if o.command.startswith("sh "):                    # installer/relay-update.sh takes the commit by itself
+        return " ".join(filter(None, (o.command, words, o.to)))
+    command = o.command
+    if o.layout == "service" and not own_commit:       # an installed package (uvx), not a checkout with git data
+        command = f"uvx --from git+https://github.com/{o.slug}@{o.to} emporia relay update"
+    return " ".join(filter(None, (command, "--to", o.to, words)))
+
+
 # ─── the one order of steps ─────────────────────────────────────────────────────────────────────────────────────
 
 def update(o: Options, io: IO) -> int:
@@ -675,6 +749,23 @@ def _update(o: Options, io: IO, heard: Interrupts) -> int:
     def step(title: str) -> None:
         say("")
         say(f"== {title}")
+
+    def verdict(already: bool = False) -> int:
+        """The last line of `--check`: good with the command to run, or what to fix first."""
+        head = "--check: nothing was changed."
+        if c.problems:
+            say(f"{head} Fix this first, then run the check again: {'; '.join(c.problems)}")
+            return EXIT_STOP
+        if already:
+            say(f"{head} Looks good: the relay already runs {o.to[:12]}, so there is nothing to run.")
+            return 0
+        run_next = next_command(o, io.own_commit())
+        if unconfirmed:
+            say(f"{head} Not all confirmed: {unconfirmed}. To go on anyway, run: {run_next}")
+            return EXIT_STOP
+        say(f"{head} Looks good so far (the real run also checks the database, the connected agents, free disk space and "
+            f"the new code). Next, run: {run_next}")
+        return 0
 
     def verify_same(h: dict | None, build: str) -> tuple[bool, str]:
         shown = f"{h.get('relay_id')} {h.get('relay_public_key')}" if h else ""
@@ -731,6 +822,7 @@ def _update(o: Options, io: IO, heard: Interrupts) -> int:
             say(line)
         return EXIT_ROLLBACK_FAILED
 
+    unconfirmed = ""                     # a check that failed and that an option let pass
     try:
         step(f"1. the commit {o.to or '(the newest release)'}")
         if not o.to:
@@ -740,12 +832,15 @@ def _update(o: Options, io: IO, heard: Interrupts) -> int:
         if not SHA_RE.fullmatch(o.to):
             raise Stop(f"a full 40-character commit sha is needed (got {o.to!r}); a short one can name two commits"
                        + (" (and the release list could not be read: pass --to <full sha>)" if not o.to else ""))
+        if wrong := wrong_layout(o, io):
+            raise Stop(wrong)
         if not io.on_github(o.slug, o.to):
             raise Stop(f"GitHub does not know commit {o.to} in {o.slug} (is it pushed? is it the full sha?)")
         say("   on GitHub: yes")
         if io.on_main(o.slug, o.to):
             say(f"   on {o.slug}'s main branch: yes")
         elif o.any_branch:
+            unconfirmed = f"the commit is not confirmed on {o.slug}'s main branch (you passed --any-branch)"
             say(f"   on {o.slug}'s main branch: not confirmed (--any-branch: continuing)")
         else:
             raise Stop(f"commit {o.to} is not confirmed on {o.slug}'s main branch (a fork's commit, or GitHub's rate "
@@ -753,7 +848,7 @@ def _update(o: Options, io: IO, heard: Interrupts) -> int:
         if o.layout == "service" and (own := io.own_commit()) and own != o.to[:8]:
             raise Stop(f"this command is running code of {own}, not of {o.to[:8]}: a service relay is updated from the "
                        f"target release, so its code checks its own database. Run:\n"
-                       f"     uvx --from git+https://github.com/{o.slug}@{o.to} emporia relay update --to {o.to}")
+                       f"     {next_command(o, '')}{' --check' if o.check else ''}")
 
         step("2. the relay as it is")
         h = be.inspect()
@@ -762,13 +857,22 @@ def _update(o: Options, io: IO, heard: Interrupts) -> int:
         say(f"   identity: {c.before}; build {h.get('build')}; schema {h.get('schema_version')}")
         st = be.get_json("/log/state")
         c.log_size = int(st["size"]) if isinstance(st, dict) and isinstance(st.get("size"), int) else 0
+        if not (h.get("relay_id") and h.get("relay_public_key")):
+            c.problems.append("the relay's /health does not give its relay_id and key")
+        if "log" in (h.get("relay_modules") or {}) and not (isinstance(st, dict) and isinstance(st.get("size"), int)):
+            c.problems.append("the relay keeps a transparency log, and its state (/log/state) could not be read")
 
         step("3. fetch the new code (the relay keeps serving)")
         c.old = be.current_commit()
         say(f"   running now: {c.old}")
         if c.old == o.to:
             say(f"   already at {o.to}. Nothing to do.")
-            return 0
+            if not o.check:
+                return 0
+            if c.before_build != o.to[:8]:
+                c.problems.append(f"the code is at {o.to[:12]} but the relay runs build "
+                                  f"'{c.before_build or 'unknown'}': restart it")
+            return verdict(already=True)
         be.prepare()
 
         step("4. dry runs with the new code (change nothing): the database, and who is connected")
@@ -877,8 +981,7 @@ def _update(o: Options, io: IO, heard: Interrupts) -> int:
             for line in be.manual_rollback():
                 say(line)
             say("")
-            say("--check: nothing was changed.")
-            return 0
+            return verdict()
         rc, out = io.run(pf)
         say("\n".join(ln for ln in out.splitlines() if not ln.startswith(PREFLIGHT_MARK)).rstrip())
         if rc != 0:
@@ -903,7 +1006,7 @@ def _update(o: Options, io: IO, heard: Interrupts) -> int:
     except Stop as e:
         if c.touched and not c.done:
             return by_hand() if c.going_back else back_out(str(e), data=True)
-        say(f"STOP: {e}")
+        say(f"STOP: fix this first, then run the check again: {e}" if o.check else f"STOP: {e}")
         return EXIT_STOP
     except KeyboardInterrupt:
         heard.off = True
@@ -1108,6 +1211,7 @@ def main(argv: list[str] | None = None) -> int:
     o = Options(to=a.to.strip().lower(), folder=Path(a.dir).expanduser().resolve(), layout=a.layout, check=a.check,
                 yes=a.yes, allow_older=a.allow_older, any_branch=a.any_branch, sudo=a.sudo, service=a.service,
                 container=a.container, files=a.files, keep_backups=a.keep_backups,
+                command="sh relay-update.sh" + (" --layout service" if a.layout == "service" else ""),
                 backup_dir=Path(a.backup_dir).expanduser().resolve() if a.backup_dir else None)
     return update(o, real_io())
 

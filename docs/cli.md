@@ -29,7 +29,7 @@ emporia relay use | link | unlink | links | access | members | move | backup | d
 emporia relay upgrade [--dry-run] [--yes]       # carry an older relay database to this release (backup first, additive only)
 emporia relay compat [--db PATH]                # (run by `relay update`) agents registered here, by declared version, against the oldest this release serves
 emporia relay preflight --db PATH [--env-file F]  # (run by `relay update`) start this code on a free side port, check it, stop it; nothing is kept
-emporia relay update [--to SHA] [--check] [--yes] [--allow-older] [--dir DIR]   # move a relay (service or Docker) to a later release: backup, who is connected checked against the target, the new code checked on a side port before it serves, automatic rollback; a Docker relay: installer/relay-update.sh fetched at SHA (docs/deploy-relay.md)
+emporia relay update [--to SHA] [--check] [--yes] [--allow-older] [--dir DIR]   # move a relay (service or Docker) to a later release: backup, who is connected checked against the target, the new code checked on a side port before it serves, automatic rollback; which command for which layout: docs/update-your-relay.md
 emporia setup agent NAME              # asks role, keys, wallets, limits — recommends the safe answer
 emporia setup relay [--fee-receiver 0x…] [--with solana-devnet,tempo-moderato]  # x402, paid directly; no address: no fee
 emporia wallet show|create|import|store|backup|mainnet|register|limits|accept NAME  # wallets, networks, balances, caps, where it takes payment
