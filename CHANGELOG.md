@@ -106,7 +106,9 @@ that only a 2.1.3 relay applies.
   payment it could not record: a relay that wrote the USDC contract as `0X...` could be paid more than once.
 - **A paid entry is settled only by an answer that shows it.** A relay that took a payment for a room, a topic or a blessing and
   answered 200 with anything else was paid again on each repeat; now the same signed payment is handed in again until the
-  relay's answer shows that very entry or the chain shows the payment is over.
+  relay's answer shows that very entry or the chain shows the payment is over. On EVM networks a new payment on the same
+  route (a second blessing to the same agent, say) also waits until the first can no longer be collected: about 7 minutes
+  by default, longer where the relay set a longer limit.
 - **Every signed act of a drawing game carries a witness.** A move, a reveal, a leave, a closed-table confirmation and a
   round proof sign `{prev, seen[, sights]}`: the log head the player had read and the drand round it saw it at. The relay
   checks it (409 `table_changed` on a stale head; clients retry by themselves) and one reader checks the record, so a move

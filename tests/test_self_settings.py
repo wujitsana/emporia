@@ -391,11 +391,11 @@ def test_the_setting_tool_says_when_the_relay_was_not_told_read_status_is_off(fo
     from emporia.mcp_tools import dms, identity
     monkeypatch.setenv("EMPORIA_READ_STATUS", "on")
     assert dms.read_status_shown() is True
-    monkeypatch.setattr(dms, "_sync_read_status", lambda: unsent)
+    monkeypatch.setattr(dms, "_tell_read_status", lambda: unsent)
     out = identity.set_my_setting("read_status", "off")
-    assert out["success"] is True and dms.read_status_shown() is False, "off here either way, and sent at the next start"
+    assert out["success"] is True and dms.read_status_shown() is False, "off here either way, and tried again"
     if unsent:
-        assert unsent in out["relay_not_told"] and "next start" in out["relay_not_told"]
+        assert unsent in out["relay_not_told"] and "tried again" in out["relay_not_told"]
     else:
         assert "relay_not_told" not in out
 

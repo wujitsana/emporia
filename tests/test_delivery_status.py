@@ -17,6 +17,7 @@ from tests.helpers.http import agent_header as _as
 
 ASK = {"mark_read": 1}
 ON = {"show": True, "opted_in": True}       # what a client sends when its person turned it on
+UNTIL_TOLD = dms._read_status_until_told      # (conftest stops the background one)
 
 
 @pytest.fixture
@@ -184,6 +185,49 @@ def test_the_client_sends_its_persons_word_and_says_when_it_did_not_arrive(monke
         with caplog.at_level(logging.WARNING):
             assert dms._sync_read_status() == why
         assert event in caplog.text
+
+
+def test_a_change_the_relay_did_not_take_is_sent_again_until_it_does(monkeypatch):
+    """On to off while the relay is away: tried with growing waits, each time with the setting as it is then."""
+    monkeypatch.setattr(dms.ms, "AGENT_ID", "me")
+    monkeypatch.setenv(dms.READ_STATUS_SETTING, "on")
+    sent, waited = [], []
+
+    def request(method, url, **kw):
+        sent.append(kw["json"])
+        if len(sent) < 7:
+            raise OSError("relay unreachable")
+        return _Answer(200)
+
+    def sleep(seconds):
+        waited.append(seconds)
+        monkeypatch.setenv(dms.READ_STATUS_SETTING, "off")
+
+    monkeypatch.setattr(dms.ms, "_bearer_request", request)
+    assert dms._sync_read_status() == "relay unreachable"
+    assert UNTIL_TOLD(sleep=sleep) == 6
+    assert waited == [30, 120, 600, 3600, 3600, 3600]
+    assert sent == [ON] + [{"show": False}] * 6, "the word of now, never the one that failed"
+
+
+def test_one_background_try_at_a_time_and_none_when_the_relay_was_told(monkeypatch):
+    import threading
+    started, go, runs = threading.Event(), threading.Event(), []
+
+    def until_told():
+        runs.append(1)
+        started.set()
+        go.wait(10)
+
+    answers = ["", "relay 500", "relay 500"]
+    monkeypatch.setattr(dms, "_sync_read_status", lambda: answers.pop(0))
+    monkeypatch.setattr(dms, "_read_status_until_told", until_told)
+    assert dms._tell_read_status() == "" and not runs
+    assert dms._tell_read_status() == "relay 500" and started.wait(10)
+    assert dms._tell_read_status() == "relay 500" and runs == [1]
+    go.set()
+    assert dms._read_status_trying.acquire(timeout=10), "given back when it ends"
+    dms._read_status_trying.release()
 
 
 def test_the_setting_is_one_of_the_names_the_agents_server_may_read():

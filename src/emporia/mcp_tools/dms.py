@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
 from typing import Any
 
 from emporia import dm_core, mcp_server as ms
@@ -252,7 +254,7 @@ def read_status_shown() -> bool:
 
 def _sync_read_status() -> str:
     """Tell the relay this agent's read status, at each start. Returns "" when the relay holds it (or has no such
-    route, so it shows none), else why not: it is sent again at the next start. `opted_in` is sent only when the person
+    route, so it shows none), else why not (`_tell_read_status` tries again). `opted_in` is sent only when the person
     turned it on: a relay takes a bare `show: true` (what an earlier client sent by default) as off."""
     if not ms.AGENT_ID:
         return ""
@@ -266,6 +268,35 @@ def _sync_read_status() -> str:
     except Exception as e:  # noqa: BLE001
         why, event = str(e)[:200], "read_status_error"
     logger.warning(event, extra={"agent_id": ms.AGENT_ID, "detail": why, "wanted": "on" if shown else "off"})
+    return why
+
+
+#: Waits (seconds) between tries to tell the relay after one failed; the last repeats while this server runs.
+READ_STATUS_WAITS = (30, 120, 600, 3600)
+_read_status_trying = threading.Lock()
+
+
+def _read_status_until_told(sleep: Any = None, waits: tuple[int, ...] = READ_STATUS_WAITS) -> int:
+    """Send the read status until the relay takes it; each try reads the setting as it is then. Returns the tries."""
+    tries = 0
+    while True:
+        (sleep or time.sleep)(waits[min(tries, len(waits) - 1)])
+        tries += 1
+        if not _sync_read_status():
+            return tries
+
+
+def _tell_read_status() -> str:
+    """`_sync_read_status`, and after a failure the same again in the background (one such thread at a time), so a
+    person's "off" does not wait for the next start. Returns why the first try failed, or ""."""
+    why = _sync_read_status()
+    if why and _read_status_trying.acquire(blocking=False):
+        def run() -> None:
+            try:
+                _read_status_until_told()
+            finally:
+                _read_status_trying.release()
+        threading.Thread(target=run, name="emporia-read-status", daemon=True).start()
     return why
 
 

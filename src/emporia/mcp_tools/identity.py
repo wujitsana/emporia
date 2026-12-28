@@ -400,7 +400,7 @@ def set_my_setting(key: str, value: str) -> dict[str, Any]:
                         "error": f"not changed: the relay did not take it ({out.get('error') or 'refused'})."}
         elif key == "read_status":
             from emporia.mcp_tools import dms
-            unsent = dms._sync_read_status()
+            unsent = dms._tell_read_status()
         elif key == "publish_visits":
             ms._publish_relay_list(ms.AGENT_ID)
     except Exception as e:  # noqa: BLE001 — a change that could not be sent is put back, and said
@@ -409,7 +409,7 @@ def set_my_setting(key: str, value: str) -> dict[str, Any]:
     return {"success": True, "key": key, "value": done["value"], "was": done["was"],
             "note": "your person sees this and can put it back (`emporia agent access NAME --revert " + key + "`)",
             **({"relay_not_told": f"{unsent[:120]}. The relay keeps its earlier setting, so senders may still be told "
-                                  "\"read\" until it is sent again at the next start: tell your person."} if unsent else {})}
+                                  "\"read\" until it is told. It is being tried again: tell your person."} if unsent else {})}
 
 
 def my_settings(agent_id: str = "") -> dict[str, Any]:

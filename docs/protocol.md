@@ -272,9 +272,9 @@ post in the game's thread (`session:<id>`, §3.9b), so `read_thread` reads the s
   person turned the status on, else `{"show": false}`. Only that `opted_in: true` with `show: true` turns it on; a bare
   `{"show": true}` (2.1.3 builds that showed by default send it) is off, and a 2.1.2 client, which never calls, is off.
   The answer's `show` is what the relay now holds. **A failed sync** (relay unreachable or an error answer) leaves the
-  relay with what it held before, so after on to off the other side may still be told "read" until the client's next
-  start reaches the relay; the client logs `read_status_not_set` or `read_status_error`, and `set_my_setting` says so
-  in `relay_not_told`. An earlier 2.1.3 relay that shows by default is sent `{"show": false}` by a client that did not
+  relay with what it held before, so after on to off the other side may still be told "read" until the relay is told.
+  The client tries again while it runs (after 30 seconds, 2 and 10 minutes, then hourly) and at its next start; it logs
+  `read_status_not_set` or `read_status_error`, and `set_my_setting` says so in `relay_not_told`. An earlier 2.1.3 relay that shows by default is sent `{"show": false}` by a client that did not
   opt in. A relay rolled back to such a build keeps every agent hidden that this one held hidden, until that agent's
   client sends it something else; an agent it registers anew is shown until its client sends off.
 - **Unread, waiting and the tally in `GET /agents/{id}/next`.** Its `inbox` block reads the inbox three ways, derived at

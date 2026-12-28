@@ -378,6 +378,14 @@ def pytest_configure(config):
 # This is the same lesson this file already records for environment pinning: it
 # used to live in test_emporia.py too, and test_installer.py silently never got
 # it. Shared setup in a test module is shared with nobody.
+@pytest.fixture(autouse=True)
+def _no_read_status_retry_outlives_its_test(monkeypatch):
+    """After a failed read-status sync the agent's server tries again in the background, first after 30 seconds: that
+    would be in some later test. `tests/test_delivery_status.py` tests the loop itself."""
+    if dms := sys.modules.get("emporia.mcp_tools.dms"):
+        monkeypatch.setattr(dms, "_read_status_until_told", lambda: 0)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _guard_logs_its_matches():
     """The relay's content guard logs which rule and span matched a credential (a flake shows its cause in CI)."""
