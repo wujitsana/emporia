@@ -3,6 +3,7 @@
 parsing of the RPC's answers is tested in test_svm_chain_reads.py."""
 import json
 import os
+import time
 
 import httpx
 import pytest
@@ -307,3 +308,28 @@ def test_a_payment_the_relay_showed_as_done_ends_on_the_chains_word_only(wallet_
     else:
         paid_inflight.guard(AID, KEY, "check", now=later)
     assert bool(paid_inflight._read(AID)) is bool(held)
+
+
+@pytest.mark.parametrize("by", ["a paid call", "a look"])
+def test_a_solana_payment_called_unused_is_looked_at_once_more_from_the_start(wallet_env, signed, chain, monkeypatch, by):  # noqa: F811
+    """A node that lagged may have said "not there": as for EVM, one more look before the same thing is paid again, which
+    reuses nothing the first look kept of how far it had read."""
+    from emporia import payment_receipts as receipts, payment_review
+    found = _begin(signed)
+    if by == "a paid call":
+        chain["over"] = True
+        paid_inflight.guard(AID, KEY, "check")
+    else:
+        chain["over"] = True
+        payment_review.review(AID)
+    (r,) = receipts.of(AID)
+    assert r["state"] == "unused" and "scan" not in r and "over_slot" not in r
+    chain["calls"].clear()
+    payment_review.review(AID)
+    assert chain["calls"] == [], "not at once: it would say the same"
+    chain["found"][(found["svm"]["account"], found["ref"])] = "5igSignature"
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 3600)
+    assert payment_review.review(AID) == []
+    (r,) = receipts.of(AID)
+    assert chain["calls"] and (r["state"], r["tx"]) == ("settled", "5igSignature")

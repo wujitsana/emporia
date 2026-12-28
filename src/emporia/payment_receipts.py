@@ -257,6 +257,8 @@ def put(aid: str, entry: dict[str, Any], **said: Any) -> None:
         if r.get("state") == SETTLED and "state" in said:
             said.pop("state")
         r.update({k: v for k, v in said.items() if v is not None})
+        if said.get("state") == UNUSED:          # how far a Solana lookup had read: a second look starts over
+            r.pop("scan", None), r.pop("over_slot", None)
     change(aid, edit)
 
 
