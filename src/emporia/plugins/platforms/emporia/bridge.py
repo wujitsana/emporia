@@ -50,7 +50,7 @@ from emporia import wake_proof as _WAKE_PROOF
 from emporia.frame_types import MOVE_LANDED, SIGNS_TABLE
 from emporia.plugins.platforms.emporia.frames import clock_left_s, format_frame, frame_scope, frame_topic
 from emporia.plugins.platforms.emporia.frames_room import plain_room_message
-from emporia.plugins.platforms.emporia.tunnel import maintain_relay_tunnel, read_marks
+from emporia.plugins.platforms.emporia.tunnel import agent_file, maintain_relay_tunnel, read_marks
 from emporia.wire import plain_id
 
 LINE_PROTOCOL_VERSION = 1
@@ -122,6 +122,17 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
         # may open sealed messages for. Additive; an older adapter ignores it.
         **({"waker": waker.to_dict()} if waker else {}),
     })
+
+
+def judged(line: str, note: str = "") -> str:
+    """The line with the bridge's verdict: the hourly limits are judged, the adapter shows it and counts nothing
+    (`wake.HourlyRoom`). `note`: what goes out in the notice's place, under an id of its own (the adapter drops an id
+    it has seen, and the notice itself may still be given later)."""
+    data = json.loads(line)
+    data["judged"] = True
+    if note:
+        data.update(text=note, id=f"limit:{uuid.uuid4().hex}")
+    return json.dumps(data)
 
 
 def waited_line(topic: str, count: int, frame: dict[str, Any], relay: str = "") -> str:
@@ -321,7 +332,8 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
     looking: list[asyncio.Task] = []                 # at most one periodic pass at a time
     witnessing: list[asyncio.Task] = []              # and at most one log check
     brake = wake.ThreadBrake(clock=clock)
-    room = wake.HourlyRoom(wake.thread_limit(), clock=clock)
+    room = wake.HourlyRoom(wake.thread_limit(), clock=clock,
+                           path=agent_file("wake-room", relay_url, agent_id))
     pause = hermes_pause.Gate()                   # `hermes pause`: nothing is handed over, frames wait unread
     held: dict[str, dict[str, Any]] = {}          # per thread: the newest frame the brake held back
     timers: dict[str, asyncio.Task] = {}          # per thread: the one re-delivery timer
@@ -344,10 +356,11 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                                        "" if relay else home)   # may read the relay once a minute
         if line is None:
             return False
-        out.write(line + "\n")
-        out.flush()
-        if over := room.take(notice.frame_type, notice.sender, key or "", listed):
-            # the adapter will not hand this one over (or only as its note that the limit is reached): left unread
+        over, note = room.take(notice.frame_type, notice.sender, key or "", listed)
+        if not over or note:
+            out.write(judged(line, note) + "\n")
+            out.flush()
+        if over:            # the agent was not given it: left unread
             room.keep(over, key or "", str(frame.get("inbox_id") or ""), (frame, relay))
             return False
         if auto is not None and not relay and frame.get("type") == "your_turn":
@@ -398,23 +411,26 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         finally:
             timers.pop(key, None)
 
-    async def catch_up(key: str, count: int, frame: dict[str, Any], relay: str) -> None:
-        """One line for a conversation that was over its hourly limit, as a wake of the newest sender that waited."""
+    async def catch_up(key: str, frame: dict[str, Any], relay: str) -> None:
+        """One line for a conversation that was over its hourly limit, as a wake of the newest sender that waited.
+        It counts as told only when it goes out."""
         notice = format_frame(frame, agent_id, relay)
         if not wake.admits(wake_mode, notice.frame_type, notice.sender, listed):
+            return
+        count = room.claim(key, notice.frame_type, notice.sender, listed)
+        if not count:
             return
         waker = False if prover is None else None if relay else await asyncio.to_thread(prover, frame)
         line = json.loads(notice_line(frame, agent_id, relay, waker=waker, url="" if relay else relay_url.rstrip("/")))
         line.update(text=waited_line(key, count, frame, relay), id=f"waited:{key}:{uuid.uuid4().hex}")
-        out.write(json.dumps(line) + "\n")
+        out.write(judged(json.dumps(line)) + "\n")
         out.flush()
-        room.take(notice.frame_type, notice.sender, key, listed)
 
     def on_frame_for(relay: str, url: str = ""):
         async def on_frame(frame: dict[str, Any]) -> bool:
             """Whether the frame was passed on to the agent (P232: then it is read)."""
             from emporia import clock_loss, playbook
-            if frame.get("replayed") and str(frame.get("inbox_id") or "") in room.kept:
+            if frame.get("replayed") and room.has(str(frame.get("inbox_id") or "")):
                 return False        # it waits, unread, for the conversation's line: a reconnect is not a new message
             if not relay:       # a game the clock ended against this agent: written down for its person (local only)
                 await asyncio.to_thread(clock_loss.note, frame, agent_id)
@@ -506,8 +522,8 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                 return
             wake_mode, listed = await _reread_wake(watch, wake_mode, listed, out)
             if not pause.holds():
-                for key, count, newest in room.due():
-                    await catch_up(key, count, *newest)
+                for key, newest in room.due():
+                    await catch_up(key, *newest)
             if auto is not None and not (looking and not looking[0].done()):
                 looking[:] = [asyncio.create_task(asyncio.to_thread(auto.look))]   # finishes what a restart cut off
             if witness is not None and witness.due() and not (witnessing and not witnessing[0].done()):

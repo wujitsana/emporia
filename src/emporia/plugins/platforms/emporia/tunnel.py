@@ -178,13 +178,18 @@ MARK_READ_RETRY = 5.0
 MARK_READ_RETRY_MAX = 300.0
 
 
-def _marks_file(relay_url: str, agent_id: str) -> Path | None:
-    """Where the handed-over ids of (relay, agent) are kept: the profile's plugin data. None outside a profile."""
+def agent_file(folder: str, relay_url: str, agent_id: str) -> Path | None:
+    """The bridge's file of one kind for (relay, agent), in the profile's plugin data. None outside a profile."""
     home = str(profile_paths.active_path() or "")
     if not home:
         return None
     name = hashlib.sha256(f"{relay_url.rstrip('/')}\n{agent_id}".encode()).hexdigest()[:24]
-    return profile_paths.of(home).data / "read-marks" / f"{name}.json"
+    return profile_paths.of(home).data / folder / f"{name}.json"
+
+
+def _marks_file(relay_url: str, agent_id: str) -> Path | None:
+    """Where the handed-over ids of (relay, agent) are kept."""
+    return agent_file("read-marks", relay_url, agent_id)
 
 
 class ReadMarks:
