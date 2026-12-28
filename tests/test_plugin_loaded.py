@@ -325,6 +325,28 @@ def test_an_adapter_that_does_not_load_says_what_is_gone_and_what_stays(world, m
         entry.build_adapter(None)
 
 
+# ── a setting under which the plugin can never show that it runs, and an entry setup did not write ──
+
+@pytest.mark.parametrize("command, args", [
+    ("uv", ["run", "python", "-m", "emporia.mcp_server"]),
+    ("/usr/local/bin/my-wrapper", []),
+    ("python", ["-X", "utf8", "-m", "emporia.mcp_server"]),
+])
+def test_a_launch_command_a_person_wrote_is_not_given_the_argument(tmp_path, capsys, command, args):
+    from emporia.cli.common import Report
+    from emporia.cli.doctor_hardening import doctor_plugin_loaded
+    inst = cli.installer()
+    profile = _profile(tmp_path, {"enabled": ["emporia"]}, args=args)
+    config = _config(profile)
+    config["mcp_servers"]["emporia"]["command"] = command
+    (profile / "config.yaml").write_text(yaml.dump(config))
+    assert plugin_wiring.ARG not in inst.refresh_mcp_references(profile)
+    assert plugin_wiring.ARG not in _config(profile)["mcp_servers"]["emporia"]["args"]
+    doctor_plugin_loaded(Report(), profile)
+    printed = capsys.readouterr().out
+    assert "written by hand" in printed and "agent refresh" not in printed
+
+
 def test_doctor_names_no_profile_for_the_default_one(tmp_path, capsys):
     from emporia.cli.common import Report
     from emporia.cli.doctor_hardening import doctor_plugin_loaded

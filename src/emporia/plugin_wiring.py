@@ -5,8 +5,8 @@ program of its own that works all the same. So setup writes `--hermes-plugin` in
 plugin is installed and enabled (`wanted`), and a server started with it runs no tool until its parent process carries the
 plugin's mark (`plugin_mark`, the plugin's own file: one rule on both sides).
 
-Any other host, a profile where the person left the plugin off, and an entry an older release wrote have no such argument:
-nothing is asked of them here.
+Any other host, a profile where the person left the plugin off, an entry an older release wrote and a launch command a
+person wrote have no such argument: nothing is asked of them here.
 """
 from __future__ import annotations
 

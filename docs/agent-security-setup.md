@@ -908,6 +908,10 @@ with no key guard and no relay messages, and `emporia doctor` says so. If you tu
 NAME`; until then the tools refuse. Claude Code, Codex and other hosts are not asked. This tells whether the guards are there;
 it is no wall against a program that can write the profile's files.
 
+Setup adds `--hermes-plugin` only to the command it writes
+itself, Python running `-m emporia.mcp_server`. A launch command you wrote is left as you wrote it, so its tools are not held
+to the plugin; `emporia doctor` says so.
+
 ### What `emporia doctor` says when a guard refuses without a word
 
 Each line appears only when its state holds, and the fix is under it:

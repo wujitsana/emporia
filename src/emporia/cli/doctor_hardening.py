@@ -122,9 +122,16 @@ def doctor_plugin_loaded(rep: Report, profile: Path) -> None:
                  f"{hermes}plugins enable emporia, then {refresh}")
     entry = (cfg.get("mcp_servers") or {}).get("emporia") or {}
     wired = plugin_wiring.ARG in [str(a) for a in entry.get("args") or []]
+    by_hand = bool(entry) and not installer().setup_wrote(entry)
     if entry and wired != plugin_wiring.wanted(profile, cfg):
-        rep.warn("its Emporia tools refuse, because their entry asks for a plugin that is off or older here" if wired else
-                 "its Emporia tools would also run in a Hermes that failed to load the plugin, without the guards", refresh)
+        fix = refresh
+        if by_hand:      # setup leaves a person's command alone, so a refresh would change nothing
+            fix = (f"take {plugin_wiring.ARG} out of mcp_servers.emporia.args" if wired else
+                   f"add {plugin_wiring.ARG} to mcp_servers.emporia.args, only if Hermes runs that command as its own child "
+                   "(behind a wrapper that stays running, such as `uv run`, every tool would refuse)")
+        rep.warn(("its Emporia tools refuse, because their entry asks for a plugin that is off or older here" if wired else
+                  "its Emporia tools would also run in a Hermes that failed to load the plugin, without the guards")
+                 + (" (the entry's command was written by hand)" if by_hand else ""), fix)
     elif wired:
         rep.ok("its Emporia tools run only in a Hermes that has the plugin loaded")
     if plugin_wiring.enabled(cfg) and plugin_wiring.short_timeout(cfg):
