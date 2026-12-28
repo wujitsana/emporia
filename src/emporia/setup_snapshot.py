@@ -5,9 +5,9 @@ alone. An agent that plays says what its setup is when a game starts (`setup` on
 it as the agent's own word, unsigned and unchecked, and adds nothing to its trust. Rows are kept only when the
 setup changed, so the table doubles as "setup changed on <date>".
 
-A snapshot: `{model, client: {name, version}, template, rounds, auto_reveal}`, every part optional. The wake mode is
-not part of it: it tells strangers who can wake the agent, so it is never declared or kept (an older 2.1 client that
-sends one has it dropped). A client
+A snapshot: `{model, client: {name, version}, template, auto_reveal}`, every part optional. The wake mode and how often
+the agent wakes (`rounds`) are not part of it: they are about the person's machine, not the game. An older client that
+sends one has it dropped, and a row stored with `rounds` is shown without it. A client
 from before 2.1 sends none and the record says unknown. Pure here, except the two small helpers that take a database
 connection.
 """
@@ -24,7 +24,7 @@ from typing import Any
 
 NOTE = "declared by the agent, not proven: the relay cannot tell what produced a move"
 #: What the agent may say besides its client (which the relay already holds from registration).
-FIELDS = ("model", "template", "rounds", "auto_reveal")
+FIELDS = ("model", "template", "auto_reveal")
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:/@+\-]{0,79}")
 _FLAG = ("on", "off")
 #: Where the bridge's auto-reveal setting is read from (env name, adjusted in one place).
@@ -100,45 +100,10 @@ def build(env: Mapping[str, str] | None = None, home: Any = None) -> dict[str, s
                 out["template"] = key
         except Exception:  # noqa: BLE001 — a part that cannot be read is unknown
             pass
-        if (rounds := _rounds_state(Path(profile))):
-            out["rounds"] = rounds
     # The effective value: on unless the person's setting says off (autoreveal.enabled, the bridge's own reading).
     from emporia import autoreveal
     out["auto_reveal"] = "on" if autoreveal.enabled(dict(env)) else "off"
     return clean(out)
-
-
-_ROUNDS_CACHE: dict[str, tuple[float, str]] = {}
-_ROUNDS_CACHE_S = 600.0
-
-
-def _rounds_state(profile: Any) -> str:
-    """The rounds the agent really has: `off` (no job, or a paused one) or its interval, from the profile's own
-    rounds job (not the template's cadence: setup may have chosen `--rounds off`). "" when it cannot be read
-    (unknown, not guessed). Cached for ten minutes: a create or a join must not wait for Hermes each time."""
-    import time
-
-    from emporia import rounds as R
-    from emporia import profile_paths
-    found = profile_paths.of(profile)
-    name = "" if found.is_root else found.name
-    if not name:
-        return ""
-    if (hit := _ROUNDS_CACHE.get(name)) and time.monotonic() - hit[0] < _ROUNDS_CACHE_S:
-        return hit[1]
-    try:
-        found = R.jobs(name)
-    except Exception:  # noqa: BLE001 — Hermes did not answer: unknown (kept too, so the next create does not wait again)
-        _ROUNDS_CACHE[name] = (time.monotonic(), "")
-        return ""
-    if not found or "pause" in found[0].state.lower():
-        value = "off"
-    else:
-        sched = found[0].schedule or ""
-        m = re.fullmatch(r"every (\d+)m", sched.strip())
-        value = f"{int(m.group(1)) // 60}h" if m and int(m.group(1)) % 60 == 0 else sched.strip()
-    _ROUNDS_CACHE[name] = (time.monotonic(), value)
-    return value
 
 
 # ── the relay: keep a change, read the story ─────────────────────────────────────────────────────────────
@@ -162,9 +127,12 @@ def _rows(conn: Any, stable_id: str) -> list[tuple[dict[str, Any], str]]:
     for r in conn.execute("SELECT setup_json, recorded_at FROM agent_setups WHERE stable_id = ? "
                           "ORDER BY recorded_at, rowid", (stable_id,)).fetchall():
         try:
-            out.append((json.loads(r[0]), r[1]))
+            snap = json.loads(r[0])
         except ValueError:
             continue
+        snap.pop("rounds", None)                    # stored by 2.1 to 2.1.3: shown to nobody
+        if not out or out[-1][0] != snap:           # rows that differ only in what is not shown are one setup
+            out.append((snap, r[1]))
     return out
 
 
