@@ -1185,3 +1185,26 @@ def test_the_cap_never_drops_what_still_covers_or_is_unsettled(monkeypatch):
     assert kept == ["room", "open", "running", "month"], "more than the cap, and no blessing that is over"
     _receipt("rc_cap", "ended", now, state="settled", shown_at=1, until=now - 1)
     assert [r["ref"] for r in receipts.of("rc_cap")] == kept
+
+
+@pytest.mark.parametrize("released,said", [("before its end", True), ("after its end", False), ("unused", False)])
+def test_a_release_says_until_when_the_released_payment_can_be_collected(chain, clock, monkeypatch, capsys, released, said):
+    from argparse import Namespace
+
+    from emporia.cli import wallet_import
+    relay = Relay(chain, answer=lambda n: 500, settles=False)
+    join(relay)
+    until = int(decode(relay.got[0])["payload"]["authorization"]["validBefore"])
+    if released != "before its end":
+        clock.ahead = LATER
+    if released == "unused":
+        _review()
+    keys = paid_inflight.inflight_path("rc_payer").parent
+    monkeypatch.setattr(wallet_import, "_key_file", lambda *a: keys / "identity")
+    monkeypatch.setattr(wallet_import, "_persons_terminal", lambda: True)
+    monkeypatch.setattr(wallet_import, "ask", lambda *a: True)
+    ran = wallet_import._wallet_pending(None, "rc_payer", Namespace(action="release", route=ROUTE, name="p"))
+    assert ran == (1 if released == "unused" else 0), "with nothing left that covers it, there is nothing to release"
+    out = capsys.readouterr().out
+    line = f"can still be collected until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(until))}"
+    assert (line in out) is said, out

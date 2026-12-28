@@ -353,7 +353,7 @@ def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> i
     more is signed for their route). `wallet release NAME --route ROUTE`: drop one so the route may be paid
     again; for its person, once they have checked that the payment did not go through."""
 
-    from emporia import identity, paid_inflight
+    from emporia import identity, paid_inflight, payment_receipts
     with identity.keys_in(_key_file(profile, agent_id, "identity").parent):
         if args.action == "pending":
             held = paid_inflight.pending(agent_id)
@@ -391,6 +391,8 @@ def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> i
             print(f"wallet release: {args.name} has nothing that stops a payment for {args.route}")
             return 1
         print(f"Released: {args.route} may be paid once more, within 24 hours.")
+        if left := payment_receipts.still_collectible(agent_id, args.route):
+            print(left)
         return 0
 
 

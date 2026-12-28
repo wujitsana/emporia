@@ -238,6 +238,8 @@ def test_a_person_can_release_a_held_record_and_the_route_may_be_paid_again(wall
     assert [e["route"] for e in paid_inflight.pending(AID)] == [KEY]
     assert paid_inflight.release(AID, "POST http://relay/other") is False
     assert paid_inflight.release(AID, KEY) is True
+    from emporia import payment_receipts
+    assert "Solana names no time" in payment_receipts.still_collectible(AID, KEY)
     paid_inflight.guard(AID, KEY, "check")
     assert paid_inflight.pending(AID) == []
 

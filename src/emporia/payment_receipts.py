@@ -293,6 +293,25 @@ def release(aid: str, route: str, held: dict[str, Any] | None) -> bool:
         aid, lambda data: data["allowed"].update({route: {"at": time.time(), "tags": tags}}))
 
 
+def still_collectible(aid: str, route: str) -> str:
+    """What a release leaves open: a payment signed for `route` that can be collected as well as the next one, and
+    until when. "" when there is none, as far as is known here (a Tempo transfer is sent, not collected)."""
+    now, until, solana = time.time(), 0.0, False
+    for r in of(aid):
+        whole = r.get("state") == SETTLED and not r.get("part")
+        if r["route"] != route or r.get("state") == UNUSED or whole or r.get("closed"):
+            continue
+        if r.get("evm"):
+            until = max(until, float(r["evm"].get("valid_before") or 0))
+        solana = solana or bool(r.get("svm"))
+    if until > now:
+        stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(until))
+        return (f"The payment already signed can still be collected until {stamp}, unless it already was: paying again "
+                "before then can pay twice.")
+    return ("The payment already sent may have gone through, or still go through in the minutes after it was sent (Solana "
+            "names no time): paying again can pay twice." if solana else "")
+
+
 def _lets(data: dict[str, Any], route: str, tag: str) -> bool:
     let = data["allowed"].get(route)
     return isinstance(let, dict) and time.time() - let["at"] < ALLOWED_S and (not let["tags"] or tag in let["tags"])
