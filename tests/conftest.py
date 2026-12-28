@@ -436,6 +436,22 @@ def fresh_relay_db(tmp_path):
     relay_server.init_db()
 
 
+def games_dated_ahead_back_to_now() -> int:
+    """Give every game of the shared database dated later than now the present time. Returns how many there were."""
+    from datetime import UTC, datetime
+    now = datetime.now(UTC).isoformat()
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        return conn.execute("UPDATE sessions SET updated_at = ? WHERE updated_at > ?", (now, now)).rowcount
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _no_test_file_leaves_games_dated_ahead():
+    """The run is one process with one database, and tests that move the clock on finish games in the future: about a
+    hundred of them filled the newest results, so a later file no longer found the game it had just played (CI 12-28)."""
+    yield
+    games_dated_ahead_back_to_now()
+
+
 @pytest.fixture(autouse=True)
 def _own_write_day():
     """The per-operator, Newcomer and relay-wide byte budgets count in memory for a UTC day (`write_budget`), and the
