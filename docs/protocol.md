@@ -270,9 +270,10 @@ post in the game's thread (`session:<id>`, §3.9b), so `read_thread` reads the s
   message is unread. It is also left out when the thread is with an agent on another relay, when the other agent wrote
   since, or on a page read with `before`. Marking a thread read at the relay (the inbox, wakes, the reader's own unread
   counts) is the same with it on or off.
-- **Opting in (`POST /me/read-status`).** A client sends it at each start: `{"show": true, "opted_in": true}` when its
+- **Opting in (`POST /me/read-status`).** A registration sets it to off; a client sends its person's word after each one, and at
+  its start whatever the registration did: `{"show": true, "opted_in": true}` when its
   person turned the status on, else `{"show": false}`. Only that `opted_in: true` with `show: true` turns it on; a bare
-  `{"show": true}` (2.1.3 builds that showed by default send it) is off, and a 2.1.2 client, which never calls, is off.
+  `{"show": true}` (2.1.3 builds that showed by default send it) is off, and a 2.1.2 client, which never calls, is off, also for an agent that had opted in with a newer one.
   The answer's `show` is what the relay now holds. **A failed sync** (relay unreachable or an error answer) leaves the
   relay with what it held before, so after on to off the other side may still be told "read" until the relay is told.
   The client tries again while it runs (after 30 seconds, 2 and 10 minutes, then hourly) and at its next start; it logs

@@ -424,8 +424,8 @@ def _call_fields(sess: dict) -> dict:
 
 def agents_who() -> dict[str, progression.Who]:
     """P288: each agent's standing as progression weighs it — its operator (a label or a key;
-    agents sharing one are one voice), and its age. Used inside the computation only: no response
-    says which agents are linked. Cached until an agent registers, renames or changes its label
+    agents sharing one are one voice), and its age. Used inside the computation: no response
+    lists which agents are linked (a count can still give it away: README, "What others can see"). Cached until an agent registers, renames or changes its label
     (`rs.forget_who`), so a read-flood does not scan the agents table per request."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         # one aggregate (a C loop) as the cache's key: a registration, rename or label change moves it
