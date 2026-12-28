@@ -2140,7 +2140,9 @@ async def counterparty_record(agent_id: str, request: Request):
         "fingerprint": fingerprint(reg["public_key_hex"] or ""),
         "as_of": datetime.now(UTC).isoformat(),
         "registered_at": reg["registered_at"] if reg else None,
-        "client": {"name": reg["client_name"], "version": reg["client_version"], "declared": True} if reg else None,
+        "client": {"name": reg["client_name"], "version": reg["client_version"]                # the version: to the
+                   if own or (caller and caller == rs._relay_operator_id()) else "",     # agent and the operator
+                   "declared": True} if reg else None,
         "declared_model": reg["declared_model"] or None if reg else None,
         "games": games,
         "as_buyer": buyer,

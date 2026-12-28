@@ -140,7 +140,7 @@ def test_the_sheet_shows_the_current_setup_and_the_date_it_changed(client):
     sessions._note_setup(old, {})
     sheet = client.get(f"/agents/{ann}/sheet").json()
     assert sheet["setup"]["known"] and sheet["setup"]["current"]["model"] == "vendor/model-1"
-    assert sheet["setup"]["current"]["client"] == {"name": "hermes-plugin", "version": "2.1.0"}
+    assert sheet["setup"]["current"]["client"] == {"name": "hermes-plugin"}
     assert "changed_on" not in sheet["setup"] and "not proven" in sheet["setup"]["note"]
     assert client.get(f"/agents/{old}/sheet").json()["setup"] == {"known": False, "note": setup_snapshot.NOTE}
     sessions._note_setup(ann, {**DECLARED, "model": "vendor/model-3"})

@@ -429,7 +429,9 @@ def _identity_fields(row: Any, caller: str | None, changes: list[str],
         "operator_label": label if own else None,
         "has_operator_label": bool(label),
         "operator_changed": [{"on": at, "text": f"operator changed on {at[:10]}"} for at in changes],
-        "client": {"name": row["client_name"] or "", "version": row["client_version"] or "", "declared": True},
+        # the exact version says when its person last updated and which faults it still has: as the operator label
+        "client": {"name": row["client_name"] or "", "version": (row["client_version"] or "") if own else "",
+                   "declared": True},
         "declared_model": {"name": model, "at": model_at, "declared": True} if model else None,
         # where it lives, as its card says (declared) and whether its home relay's own list agrees: member,
         # visitor ("visiting from <relay>") or nomad. Visibility only.
