@@ -173,7 +173,6 @@ from emporia.mcp_tools.federation import (  # noqa: F401 - re-exports
     _publish_relay_list,
     _read_feed,
     _relay_get,
-    _relay_list_body,
     set_cross_relay_dms,
     _trusted_relay_keys,
     visit_relay,
