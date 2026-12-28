@@ -64,16 +64,17 @@ def test_the_pin_tool_writes_the_entry_and_sets_latest(tmp_path):
     path = tmp_path / "releases.json"
     path.write_text((REPO / "releases.json").read_text())
     a, b, c = "a" * 40, "b" * 40, "c" * 40
-    assert pin.record_release(path, "2.1.3", a, b, "2.1.2") is True
+    held = [e["version"] for e in release_source.parse(path.read_text())[1]]     # whatever this tree lists
+    assert pin.record_release(path, "99.0.0", a, b, "2.1.2") is True
     latest, every = release_source.parse(path.read_text())
-    assert latest == {"version": "2.1.3", "sha": a, "tree": b, "oldest_supported": "2.1.2"}
-    assert [e["version"] for e in every] == ["2.1.2", "2.1.3"] and every[-1] == latest
+    assert latest == {"version": "99.0.0", "sha": a, "tree": b, "oldest_supported": "2.1.2"}
+    assert [e["version"] for e in every] == [*held, "99.0.0"] and every[-1] == latest
     assert list(json.loads(path.read_text())) == list(json.loads((REPO / "releases.json").read_text()))
     before = path.read_text()
-    assert pin.record_release(path, "2.1.3", a, b, "2.1.2") is False and path.read_text() == before
-    assert pin.record_release(path, "2.1.3", c, b, "2.1.2") is True
+    assert pin.record_release(path, "99.0.0", a, b, "2.1.2") is False and path.read_text() == before
+    assert pin.record_release(path, "99.0.0", c, b, "2.1.2") is True
     latest, every = release_source.parse(path.read_text())
-    assert latest["sha"] == c and [e["version"] for e in every] == ["2.1.2", "2.1.3"] and every[-1]["sha"] == c
+    assert latest["sha"] == c and [e["version"] for e in every] == [*held, "99.0.0"] and every[-1]["sha"] == c
 
 
 def test_the_pin_tool_reads_the_plugin_version_and_the_oldest_supported():

@@ -154,8 +154,8 @@ def _proved(aid: str, key: str, tag: str | None = None) -> None:
     and a signed x402 entry can be collected until its own end. So that record is marked `shown` and kept, out of sight
     (not in flight, blocking no other route), until the chain, never this host's clock, says it was collected or no
     longer can be (`_guard_evm`, `_guard_svm`): until then a relay that asks again for the same purchase is handed the
-    same EVM authorization, and nothing new is signed on either chain. Every other record goes; so does a tagged one,
-    whose id the giver's own record never signs again (`blessing_local`)."""
+    same EVM authorization, and nothing new is signed on either chain. A blessing's record too: the giver's own list
+    (`blessing_local`) can be lost, or read by a wrong clock. Every other record goes."""
     with _held(aid):
         entries = _read(aid)
         entry = entries.get(key)
@@ -163,7 +163,7 @@ def _proved(aid: str, key: str, tag: str | None = None) -> None:
         receipts.shown(aid, key, str((entry or {}).get("tag") or "") if tag is None else tag, ours)
         if not entry or not ours:
             return
-        if (entry.get("evm") or entry.get("svm")) and not any(entry.get(k) for k in ("tag", "tempo", "hold", "landed")):
+        if (entry.get("evm") or entry.get("svm")) and not any(entry.get(k) for k in ("tempo", "hold", "landed")):
             entry["shown"] = True
         else:
             del entries[key]
