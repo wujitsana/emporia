@@ -237,10 +237,29 @@ def _relay_list_body(card: dict[str, Any]) -> dict[str, Any]:
             "signature": card["relay_list_signature"]}
 
 
+def _held_relay_list(aid: str, relay: str) -> dict[str, Any] | None:
+    """The list `relay` shows on this agent's card, as a body to publish, if this agent's key signed it."""
+    from emporia.identity import get_public_key_hex, verify
+    from emporia.wire import signed_relay_list_payload
+    try:
+        r = ms.httpx.get(f"{relay}/agents/{_seg(aid)}/card", timeout=10)
+        if r.status_code != 200:
+            return None
+        body = _relay_list_body(r.json()["card"])
+        payload = signed_relay_list_payload(ms._signing_identity(aid), body["home"], body["visits"], body["a2a_url"],
+                                            body["updated_at"], body["backups"], body["roles"])
+        return body if verify(payload, body["signature"], get_public_key_hex(aid)) else None
+    except Exception:  # noqa: BLE001 — no card, no answer or another shape: nothing held
+        return None
+
+
 def _publish_relay_list(aid: str) -> str:
     """Sign and publish where this agent lives and visits — at home and on every
     relay it visits, so any of them can point to the others. Best effort: a
-    relay that refuses it changes nothing else."""
+    relay that refuses it changes nothing else.
+
+    The list's time is public, so an unchanged list is not signed again: the one already held keeps its old time,
+    and a relay that has it is sent nothing."""
     from datetime import UTC, datetime
 
     # P193: where it visits is its own business — named in its public list only
@@ -252,14 +271,22 @@ def _publish_relay_list(aid: str) -> str:
     visits = visiting if publish else []
     backups = ms._backups()
     a2a = os.getenv("EMPORIA_A2A_URL", "").strip()
-    stamp = datetime.now(UTC).isoformat()
-    stable = ms._signing_identity(aid)
     from emporia import identity_card
     home = identity_card.home_url(ms.RELAY_URL) or "none"       # a nomad's list names no home
-    body = {"home": home, "visits": visits, "backups": backups, "a2a_url": a2a, "updated_at": stamp,
-            "signature": ms.signing.sign(aid, "relay-list", stable, home, visits, a2a, stamp, backups, {})}
+    relays = list(dict.fromkeys([ms.RELAY_URL, *([] if home == "none" else [home]), *visiting, *backups]))
+    held = {relay: _held_relay_list(aid, relay) for relay in relays}
+    wanted = {"home": home, "visits": sorted(set(visits)), "backups": sorted(set(backups)), "a2a_url": a2a, "roles": {}}
+    body = max((b for b in held.values() if b), key=lambda b: b["updated_at"], default=None)
+    if body is None or any(body[k] != v for k, v in wanted.items()):
+        stamp = datetime.now(UTC).isoformat()
+        stable = ms._signing_identity(aid)
+        body = {"home": home, "visits": visits, "backups": backups, "a2a_url": a2a, "updated_at": stamp,
+                "signature": ms.signing.sign(aid, "relay-list", stable, home, visits, a2a, stamp, backups, {})}
     results = []
-    for relay in dict.fromkeys([ms.RELAY_URL, *([] if home == "none" else [home]), *visiting, *backups]):
+    for relay in relays:
+        if held[relay] == body:
+            results.append(f"{relay}: ok")
+            continue
         try:
             r = ms._bearer_request("post", f"{relay}/agents/{_seg(aid)}/relay-list", agent_id=aid, json=body, timeout=10)
             results.append(f"{relay}: {'ok' if r.status_code == 200 else r.status_code}")

@@ -1031,8 +1031,10 @@ class AgentRegistry:
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute(
                 "UPDATE authorized_agents SET encryption_public_key = ?, "
-                "encryption_key_signature = ?, encryption_key_at = ? WHERE agent_id = ?",
-                (public_key_hex, signature, at, agent_id),
+                "encryption_key_signature = ?, encryption_key_at = ? WHERE agent_id = ? "
+                # the same key keeps its first timed binding: the card shows that time
+                "AND NOT (encryption_public_key = ? AND encryption_key_at != '' AND encryption_key_signature != '')",
+                (public_key_hex, signature, at, agent_id, public_key_hex),
             )
 
     def encryption_key_at(self, agent_id: str) -> str:

@@ -68,8 +68,11 @@ def register_agent(
         from emporia.identity import get_encryption_public_key_hex
         enc_pub = get_encryption_public_key_hex(agent_id)
         from datetime import UTC, datetime
-        enc_at = datetime.now(UTC).isoformat()          # P271: the v2 binding, ordered in time
-        enc_sig = ms.signing.sign(agent_id, "encryption-key", agent_id, enc_pub, enc_at)
+        if held := _held_binding(agent_id, enc_pub, pub_hex):      # its time is on the public card: not renewed
+            enc_at, enc_sig = held
+        else:
+            enc_at = datetime.now(UTC).isoformat()          # P271: the v2 binding, ordered in time
+            enc_sig = ms.signing.sign(agent_id, "encryption-key", agent_id, enc_pub, enc_at)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(f"challenge failed: {e}")
 
@@ -109,6 +112,22 @@ def register_agent(
         return fail(f"Relay {r.status_code}", detail=data)       # the relay's words: under untrusted_content (shape)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
+
+
+def _held_binding(agent_id: str, enc_pub: str, pub_hex: str) -> tuple[str, str] | None:
+    """(time, signature) of this same encryption key's binding as the relay's card shows it, if this key signed it."""
+    from emporia.identity import verify
+    from emporia.wire import signed_encryption_key_payload
+    try:
+        r = ms.httpx.get(f"{ms._base()}/agents/{_seg(agent_id)}/card", timeout=5)
+        card = r.json()["card"] if r.status_code == 200 else {}
+        at, sig = card.get("encryption_key_at"), card.get("encryption_key_signature")
+        if card.get("encryption_public_key") == enc_pub and at and verify(
+                signed_encryption_key_payload(agent_id, enc_pub, at), sig, pub_hex):
+            return at, sig
+    except Exception:  # noqa: BLE001 — no card or no answer: a new binding
+        pass
+    return None
 
 
 def agent_card(agent: str, passport: bool = False) -> dict[str, Any]:

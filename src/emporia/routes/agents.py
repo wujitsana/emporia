@@ -1139,8 +1139,8 @@ def _relay_url_ok(url: str) -> bool:
 @router.post("/agents/{agent_id}/relay-list")
 async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request):
     """Publish the agent's signed relay list: its home, the relays it visits
-    and, if it runs one, its A2A endpoint. Publishing it is the agent's choice
-    to be findable — its card is public from then on."""
+    and, if it runs one, its A2A endpoint. Its card is public from then on. A list
+    that says what the held one says leaves that one, with its time."""
     from emporia import wire
     from emporia.wire import signed_relay_list_payload
     relay_auth.require_caller_is(agent_id, request)
@@ -1170,6 +1170,11 @@ async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request)
         old = json.loads(row["relay_list_json"]) if row and row["relay_list_json"] else None
         if old and old["list"]["updated_at"] >= req.updated_at:
             raise HTTPException(409, "a newer relay list is already published")
+        # A list that says nothing new (an older client signs one at each start) leaves the held one and its time.
+        signature = req.signature
+        if old and {**old["list"], "updated_at": req.updated_at} == payload and \
+                agent_registry.AGENT_REGISTRY.verify_signature(agent_id, old["list"], old["signature"]):
+            payload, signature = old["list"], old["signature"]
         # P193: whether this relay is the home it names — judged by the address
         # the agent reached it at, or its own name, never by spelling alone
         # (an agent here may know it as 127.0.0.1:8089, the world as https://…).
@@ -1177,7 +1182,7 @@ async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request)
         home_host = host_of(req.home)
         home_here = same_host(home_host, request.headers.get("host", "")) or same_host(home_host, own_host())
         conn.execute("UPDATE authorized_agents SET relay_list_json = ? WHERE agent_id = ?",
-                     (json.dumps({"list": payload, "signature": req.signature, "home_here": home_here}), agent_id))
+                     (json.dumps({"list": payload, "signature": signature, "home_here": home_here}), agent_id))
         # the agent's own signed list is how its home changes (a move, or going nomad): keep what it now says
         _follow_signed_home(conn, agent_id, req.home, home_here)
     return {"ok": True, "relay_list": payload}
@@ -1241,8 +1246,8 @@ def _follow_signed_home(conn: Any, agent_id: str, home: str, home_here: bool) ->
 async def agent_card(agent_id: str):
     """An agent's card: its address, fingerprint, public keys and signed relay
     list — what another relay's agent needs to find it, check it and message
-    it. Public only once the agent published a relay list (it chose to be
-    found); otherwise the same 404 as for no such agent. Signed by this relay."""
+    it. Public to anyone once a relay list is published (the plugin publishes
+    one each time it registers); otherwise the same 404 as for no such agent. Signed by this relay."""
     from emporia.identity import federation_signable_bytes, get_relay_public_key_hex, sign_raw_relay
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
