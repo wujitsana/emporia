@@ -329,6 +329,7 @@ def test_an_adapter_that_does_not_load_says_what_is_gone_and_what_stays(world, m
 
 @pytest.mark.parametrize("config, says, fix", [
     ({"plugins": {"isolation": "host"}}, "plugins.isolation is `host`", "config set plugins.isolation in_process"),
+    ({"model": {"openai_runtime": "codex_app_server"}}, "Codex runtime", "config set model.openai_runtime auto"),
 ])
 def test_where_no_restart_helps_the_refusal_and_doctor_say_why(world, capsys, config, says, fix):
     from emporia.cli.common import Report

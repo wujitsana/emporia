@@ -908,8 +908,10 @@ with no key guard and no relay messages, and `emporia doctor` says so. If you tu
 NAME`; until then the tools refuse. Claude Code, Codex and other hosts that are not Hermes are not asked. This tells whether
 the guards are there; it is no wall against a program that can write the profile's files.
 
-One Hermes setting keeps the tools refusing however often you restart, and both the refusal and `emporia doctor` name it:
+Two Hermes settings keep the tools refusing however often you restart, and both the refusal and `emporia doctor` name them:
 
+- `model.openai_runtime: codex_app_server` (Hermes's Codex runtime): Codex, not Hermes, starts the tools, and Hermes's guards
+  are not asked there. `hermes -p NAME config set model.openai_runtime auto`
 - `plugins.isolation: host`: the plugin does not run in Hermes's plugin host (no relay messages there, and the tools cannot
   tell that the guards run). `hermes -p NAME config set plugins.isolation in_process`
 

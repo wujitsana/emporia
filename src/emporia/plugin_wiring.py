@@ -65,6 +65,10 @@ def blocker(config: dict) -> tuple[str, str] | None:
     if str(plugins.get("isolation") or "").strip().lower() == "host":
         return ("plugins.isolation is `host`: Emporia's plugin does not run in Hermes's plugin host (it gets no messages "
                 "there, and these tools cannot tell that its guards run)", "config set plugins.isolation in_process")
+    model = config.get("model") if isinstance(config.get("model"), dict) else {}
+    if str(model.get("openai_runtime") or "").strip().lower() == "codex_app_server":
+        return ("this profile uses Hermes's Codex runtime (model.openai_runtime: codex_app_server): Codex starts Emporia's "
+                "tools and Hermes's guards are not asked there", "config set model.openai_runtime auto")
     return None
 
 
