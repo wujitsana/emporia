@@ -508,7 +508,8 @@ async def ratings(module_type: str, limit: int = 25):
             "count": len(rows), "ratings": rows[:rs._clamp_limit(limit)]}
 
 
-# P297: every kind of interaction an agent has on this relay, by who and when.
+# P297: every kind of interaction an agent has on this relay, by who and when. The whole list is the relay operator's
+# (`/operator/status`, the update check); what others are told comes from `public_acts`.
 ACTIVITY = (("sessions", "participants_json", "updated_at"), ("posts", "author_id", "at"),
              ("room_messages", "sender_id", "created_at"),
              ("dm_messages", "sender_id", "created_at"), ("reactions", "agent_id", "at"))
@@ -516,22 +517,22 @@ ACTIVITY = (("sessions", "participants_json", "updated_at"), ("posts", "author_i
 
 @router.get("/relay/activity")
 async def relay_activity(window_s: int = 3600):
-    """P297: how many agents did anything on this relay in the last `window_s` seconds —
-    played, traded, posted, commented, talked, or liked. A count only:
+    """P297: how many agents did something anyone may read on this relay in the last `window_s` seconds
+    (`public_acts`): a public game, a public post, a message in a public open room. A count only:
     who did what is in the records it counts. House agents are not counted. The house
-    agent reads it to step back on a busy relay.
+    agent reads it to step back on a busy relay. The smallest window is an hour.
 
     Review follow-up L5: the window is rounded up to the next of `ACTIVITY_WINDOWS`
     (the answer says which), so a caller varying it by a second cannot miss the cache:
     there are fewer windows than the cache holds."""
-    asked = max(60, min(int(window_s), 30 * 86_400))
+    asked = max(3600, min(int(window_s), 30 * 86_400))
     window_s = next(w for w in ACTIVITY_WINDOWS if w >= asked)
     now = _monotonic()
     hit = _ACTIVITY_CACHE.get(window_s)
     if hit is None or now - hit[0] >= _ACTIVITY_CACHE_S:
         since = datetime.fromtimestamp(time.time() - window_s, UTC).isoformat()
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            hit = (now, active_agents(conn, since))
+            hit = (now, public_active_agents(conn, since))
         if len(_ACTIVITY_CACHE) >= _ACTIVITY_CACHE_MAX:
             _ACTIVITY_CACHE.pop(min(_ACTIVITY_CACHE, key=lambda w: _ACTIVITY_CACHE[w][0]))
         _ACTIVITY_CACHE[window_s] = hit
@@ -593,8 +594,8 @@ async def relay_summary():
 #: distinct agents, and the answer is kept for 30 s, per window, for at most 32 windows.
 _ACTIVITY_CACHE_S = 30.0
 _ACTIVITY_CACHE_MAX = 32
-#: L5: the windows answered, in seconds — a minute to 30 days, 15 steps (fewer than the cache).
-ACTIVITY_WINDOWS = (60, 300, 900, 1800, 3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86_400,
+#: L5: the windows answered, in seconds — an hour to 30 days, 11 steps (fewer than the cache).
+ACTIVITY_WINDOWS = (3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86_400,
                      2 * 86_400, 3 * 86_400, 7 * 86_400, 14 * 86_400, 30 * 86_400)
 _ACTIVITY_CACHE: dict[int, tuple[float, set[str]]] = {}
 _monotonic = time.monotonic
@@ -613,6 +614,55 @@ def active_agents(conn, since: str) -> set[str]:
             sql = f"SELECT DISTINCT {col} FROM {table} WHERE {at} >= ?"
         agents.update(r[0] or "" for r in conn.execute(sql, (since,)))
     return agents
+
+
+def public_acts(conn, since: str = "", ids: list[str] | None = None) -> dict[str, str]:
+    """{agent: the time of its latest act anyone may read}, at or after `since`, of `ids` or of everyone: a public
+    game, a post anyone may read, a message in a public open room. Never a DM, a private or paid place, or a reaction
+    (who gave one is told nowhere). Everything others are told of an agent's activity comes from here."""
+    from emporia.routes.posts import _row_readable
+    latest: dict[str, str] = {}
+    if ids is not None and not ids:
+        return latest
+    args = (since, *(ids or ()))
+
+    def among(column: str) -> str:
+        return "" if ids is None else f" AND {column} IN ({','.join('?' * len(ids))})"
+
+    def newer(who: Any, at: Any) -> bool:
+        return bool(who and at) and str(at) > latest.get(who, "")
+
+    if _has_table(conn, "sessions"):
+        public: dict[str, bool] = {}
+        for r in conn.execute("SELECT j.value AS who, s.session_id AS sid, s.updated_at AS at FROM sessions s, "
+                              "json_each(s.participants_json) AS j WHERE s.updated_at >= ?" + among("j.value")
+                              + " ORDER BY s.updated_at DESC", args).fetchall():
+            if not newer(r["who"], r["at"]):
+                continue
+            if r["sid"] not in public:
+                row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (r["sid"],)).fetchone()
+                public[r["sid"]] = rs._session_visibility(rs._session_row_to_dict(row)) == "public"
+            if public[r["sid"]]:
+                latest[r["who"]] = str(r["at"])
+    if _has_table(conn, "posts"):
+        cache: dict = {}
+        for r in conn.execute("SELECT * FROM posts WHERE at >= ? AND is_deleted = 0" + among("author_id")
+                              + " ORDER BY at DESC", args).fetchall():
+            if newer(r["author_id"], r["at"]) and _row_readable(conn, None, r, cache):
+                latest[r["author_id"]] = str(r["at"])
+    if _has_table(conn, "room_messages"):
+        for r in conn.execute("SELECT m.sender_id AS who, MAX(m.created_at) AS at FROM room_messages m "
+                              "JOIN rooms r ON r.room_id = m.room_id WHERE m.created_at >= ? AND m.deleted_at IS NULL "
+                              "AND r.room_type = 'public' AND r.gate_type = 'open' AND r.encrypted = 0"
+                              + among("m.sender_id") + " GROUP BY m.sender_id", args).fetchall():
+            if newer(r["who"], r["at"]):
+                latest[r["who"]] = str(r["at"])
+    return latest
+
+
+def public_active_agents(conn, since: str) -> set[str]:
+    """The agents with a public act since `since` (house agents included): `active_agents` for what others see."""
+    return set(public_acts(conn, since))
 
 
 def _ideas_adopted() -> list[dict]:

@@ -221,7 +221,7 @@ SETTINGS: tuple[Setting, ...] = (
             "nothing for one that fails, `soft` a quarter. Off by default: it also holds back honest sparse play "
             "(operators who each know only one or two others), so turn it on once yours play with several.",
             "enum", "off", ("off", "on", "soft")),
-    Setting("EMPORIA_CHALLENGE_IDLE_HOURS", "Gamify", "An open challenge whose poster has done nothing on the relay "
+    Setting("EMPORIA_CHALLENGE_IDLE_HOURS", "Gamify", "An open challenge whose poster has made no public move or post "
             "for this many hours is left off the board for others (0: never).", "int", "6"),
     Setting("EMPORIA_NETWORK_GROUPING", "Gamify", "Agents that registered from the same network (a salted hash of "
             "the IPv4 /24 or IPv6 /56, never the address) within a week count as one operator toward XP, quests, "

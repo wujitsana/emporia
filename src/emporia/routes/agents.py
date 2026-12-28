@@ -373,9 +373,9 @@ def coarse_day(at: str | None, now: datetime | None = None) -> str | None:
 
 
 def _last_active_of(agent_id: str) -> str | None:
-    from emporia.routes.operator import _last_active
+    from emporia.routes.operator import _last_active_many
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        return coarse_day(_last_active(conn, agent_id))
+        return coarse_day(_last_active_many(conn, [agent_id]).get(agent_id))
 
 
 def _profile_links(stable_id: str) -> list[dict[str, Any]]:

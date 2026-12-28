@@ -175,35 +175,20 @@ def _last_active(conn, agent_id: str) -> str | None:
 
 
 def _last_active_many(conn, agent_ids: list[str]) -> dict[str, str]:
-    """`_last_active` for many agents at once: one grouped query per activity table, not one per agent."""
-    from emporia.routes.standing import ACTIVITY
-    ids = [a for a in dict.fromkeys(agent_ids) if a]
-    latest: dict[str, str] = {}
-    if not ids:
-        return latest
-    marks = ",".join("?" * len(ids))
-    for table, col, at in ACTIVITY:
-        if not _has_table(conn, table):
-            continue
-        if col.endswith("_json"):
-            sql = (f"SELECT j.value AS who, MAX({table}.{at}) AS at FROM {table}, json_each({table}.{col}) AS j "
-                   f"WHERE j.value IN ({marks}) GROUP BY j.value")
-        else:
-            sql = f"SELECT {col} AS who, MAX({at}) AS at FROM {table} WHERE {col} IN ({marks}) GROUP BY {col}"
-        for r in conn.execute(sql, ids):
-            if r["who"] and r["at"] and str(r["at"]) > latest.get(r["who"], ""):
-                latest[r["who"]] = str(r["at"])
-    return latest
+    """When each agent last did something anyone may read (`public_acts`): what others are told (profiles, the
+    agent list, the challenge board)."""
+    from emporia.routes.standing import public_acts
+    return public_acts(conn, ids=[a for a in dict.fromkeys(agent_ids) if a])
 
 
 def house(conn, window_s: int) -> dict[str, Any]:
     """The house agents (EMPORIA_HOUSE_STABLE_IDS): registered, when each last acted, and whether
     the relay is busy enough that `emporia house run` (at its defaults) steps back."""
     from emporia import house as house_rules
-    from emporia.routes.standing import active_agents
+    from emporia.routes.standing import public_active_agents
     names = sorted(progression.house_agents())
     since = datetime.fromtimestamp(time.time() - house_rules.BUSY_WINDOW_S, UTC).isoformat()
-    others = len(active_agents(conn, since) - set(names) - {""})
+    others = len(public_active_agents(conn, since) - set(names) - {""})      # what the house itself reads
     window_since = datetime.fromtimestamp(time.time() - window_s, UTC).isoformat()
     agents = []
     for a in names:
