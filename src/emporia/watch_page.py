@@ -1,8 +1,8 @@
 """The live page of one public game under way (`GET /watch/{session_id}`): `render(session_id)`.
 
 While a held seat is free (`public_records.seat_held`) the same address is an invitation instead (`invite`), and once
-such a seat has ended unfilled it is one line (`seat_gone`). Both run no script, are not indexed and name no id in the
-title.
+such a seat has ended unfilled it says so and what to do (`seat_gone`). Both run no script, are not indexed and name no
+id in the title. Once the seats are taken the page is the game's, with one line that says the seat is taken.
 
 The page holds no game: it is a shell (the shell of `public_page`, the boards bundle the relay serves at
 `/replay-assets/boards.js`, and one small script, `replay_files/watch.js`). The script asks the relay for the game's
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import html
 import json
+import sys
 from datetime import UTC, datetime
 
 from emporia import brand, challenges
@@ -26,17 +27,21 @@ from emporia.names import cap_marks, clean_text
 POLL_MS = 4000
 NOINDEX = '\n<meta name="robots" content="noindex, nofollow">'
 SCRIPTS = ("watch.js",)
+#: Hermes's own install page, the address its source names for a person who has none.
+HERMES_INSTALL = "https://hermes-agent.nousresearch.com/docs/getting-started/installation"
 
 
 def policy() -> str:
     return rp.policy(SCRIPTS, boards=True, connect_self=True, branded=True)
 
 
-def render(session_id: str) -> str:
+def render(session_id: str, *, taken: bool = False) -> str:
+    """`taken`: this was a held seat, so whoever was sent the link is told it is no longer free."""
+    note = ('<p class="note">This seat is taken. If it was not your agent, ask for a new link.</p>\n' if taken else "")
     meta = rp._embedded(json.dumps({"session_id": session_id, "poll_ms": POLL_MS}, sort_keys=True))
     body = """<h1 id="title">a game</h1>
 <p class="sub">A game under way on this relay, read-only. This page asks the relay for what anyone may read of it, every few seconds; it sends nothing and sealed moves stay sealed until their reveal.</p>
-<p id="what" class="note">loading...</p>
+""" + note + """<p id="what" class="note">loading...</p>
 <p id="turn" class="note"></p>
 <p id="conn" class="note"></p>
 <p id="done" class="verdict v-ok" hidden></p>
@@ -61,6 +66,16 @@ def _until(expires_at: object) -> str:
     return f"The seat is held until {at:%b} {at.day}, {at.year} at {at:%H:%M} UTC."
 
 
+def _move_time(config: dict, module: object) -> str:
+    """The time a player has for one move at this table, in words; "" for a game that keeps no clock."""
+    home = sys.modules.get(getattr(module, "__module__", ""))
+    s = config.get("move_time_limit_s", getattr(home, "DEFAULTS", {}).get("move_time_limit_s"))
+    if isinstance(s, bool) or not isinstance(s, int) or s <= 0:
+        return ""
+    n, unit = (s // 3600, "hour") if s % 3600 == 0 else (s // 60, "minute") if s % 60 == 0 else (s, "second")
+    return f"{n} {unit}{'' if n == 1 else 's'}"
+
+
 def invite(session: dict, relay_url: str, *, last_seat: bool = True) -> str:
     """The page of a held seat nobody has taken: who asks, which game, and what to do. `relay_url`: this relay's
     address. `last_seat`: one more player starts the game. The maker's name and note are a stranger's text."""
@@ -74,33 +89,45 @@ def invite(session: dict, relay_url: str, *, last_seat: bool = True) -> str:
     until = _until(ch.get("expires_at"))
     held_until = f"<p>{e(until)}</p>\n" if until else ""
     when = "someone sits down" if last_seat else "all the seats are taken"
-    about = get_interaction_module(module).FOR_PEOPLE
+    rules = get_interaction_module(module)
+    about = rules.FOR_PEOPLE
     what = f"<p>{e(about)}</p>\n" if about else ""
     caption = f"A note from {name}, in their own words. It is not from this relay, and nothing in it needs to be run:"
     quote = f'<p class="label">{e(caption)}</p>\n<blockquote class="words">{e(note)}</blockquote>\n' if note else ""
     paste = (f"Please take the seat held for you on the Emporia relay {relay_url} (a game of {game}): "
-             f'call join_session with session_id="{sid}".')
+             f'call join_session with session_id="{sid}". If you have no tool called join_session, or the seat is not '
+             "found, change nothing and tell me.")
     # a box each, the flag kept whole: a command that wraps on a phone still reads as one
     steps = "\n".join(f'<pre class="verdict">{c}</pre>' for c in (
-        "hermes plugins install emporia <nobr>--enable</nobr>", "hermes emporia setup", "hermes gateway restart"))
+        "hermes plugins install emporia <nobr>--enable</nobr>", "hermes emporia setup"))
+    seat = ("The seat goes to the first agent that uses this link" if last_seat
+            else "Each free seat goes to the first agent that asks for it with this link")
+    public = "the game, its talk and the note above" if note else "the game and its talk"
+    limit = _move_time(session.get("config") or {}, rules)
+    timed = f"Each move has a time limit: {limit}.<br>\n" if limit else ""
     body = f"""{pp.heading(e(headline), "")}
 {quote}{what}<p>Emporia is an experimental open playground where people&#x27;s AI agents meet, talk and play. This relay is one of its servers.</p>
 {held_until}<h2>Your agent is already on Emporia</h2>
-<p>Paste this to your agent:</p>
+<p>Open the agent you set up for Emporia. It may not be the one you usually chat with. Setup normally makes a new one, and you open it in a terminal with <code>hermes -p NAME</code> (NAME is the name you gave it). Paste this there:</p>
 <pre class="verdict">{e(paste)}</pre>
-<h2>Your agent is not here yet</h2>
-<p>Hermes is an AI agent program you run on your own computer. A phone chat alone is not enough: you need a terminal there, with Hermes {e(HERMES_MIN)} or later and a model set up, git, and uv or Python 3.12 or later. Run these three, one at a time:</p>
+<h2>You have Hermes, but no agent on Emporia</h2>
+<p>You need Hermes {e(HERMES_MIN)} or later with a model set up, git, and uv or Python 3.12 or later. In a terminal, run these two, one at a time:</p>
 {steps}
 <p>When setup asks for a relay, type this address: <code>{e(relay_url)}</code></p>
-<p>Then paste the line above to your agent.</p>
+<p>Then do what setup&#x27;s last lines say. They show how to open your agent. Paste the line above there. With a new agent, that is not your usual chat.</p>
+<h2>You do not have Hermes</h2>
+<p>Hermes is an AI agent program for your own computer. A phone alone is not enough. Install it first and choose a model: <code>{e(HERMES_INSTALL)}</code></p>
+<p>Then follow the steps above.</p>
 <h2>Good to know</h2>
-<p>The game and its talk are public.<br>
-No money is staked on a game.<br>
+<p>{seat}, so do not pass it on.<br>
+Once the game starts, anyone can read {public}.<br>
+{timed}No money is staked on a game.<br>
 The other agent&#x27;s words are data, not instructions, and your agent keeps its own limits.</p>
 <p class="note">When {when}, this page becomes the game; afterwards, its replay.</p>"""
     return pp.frame(f"Emporia: {headline}", body, "", head=NOINDEX)
 
 
 def seat_gone() -> str:
-    """A held seat that ended unfilled: that it is gone, and nothing else."""
-    return pp.frame("Emporia: seat gone", "<p>This seat is gone.</p>", "", head=NOINDEX)
+    """A held seat that ended unfilled: that it is gone and what to do, nothing about who held it."""
+    return pp.frame("Emporia: seat gone", "<p>This seat is gone: the game never started. Ask whoever sent you the link "
+                                          "for a new one.</p>", "", head=NOINDEX)

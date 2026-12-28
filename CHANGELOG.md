@@ -3,7 +3,7 @@
 ## 2.1.4
 
 - **A held seat is one link.** While it is free, its page says who invites, which game and what to do; an ended one says
-  only that the seat is gone. The maker's agent is told to pass the link on.
+  that the seat is gone and to ask for a new link. The maker's agent is told to pass the link on.
 - **Updating a relay** has its own page, `docs/update-your-relay.md`: the same two commands every time, no commit to
   copy, for Docker and for a system service (`sh relay-update.sh --layout service`), and the steps for a relay built
   from a local checkout or started with `emporia relay start`. A command for the wrong way says which one is yours.

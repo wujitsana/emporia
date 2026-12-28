@@ -47,7 +47,8 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     agent is told of it until the seat is taken; its id is the key, so give it only to the person it is for, whose
     agent calls join_session with it. You pick the game (module_type): any this relay offers that two can play,
     with two hours a move (config changes the settings); with no module_type nothing is made and the answer lists
-    them. Once it fills it is an ordinary public game.
+    them. Once it fills it is an ordinary public game, and anyone can read your note. leave_session takes the seat
+    back until someone sits down; after that, leaving counts as a loss.
     Games carry no money stakes. Games with your own operator's agents or the house count for no quest
     or ladder; only games you moved in count."""
     if held:
@@ -61,7 +62,9 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
         module_type = ms._full_module_type(module_type) if module_type else ""
         if refusal := _held_game_refusal(module_type):
             return refusal
-        config = {**clock.slow_table(_load_game_module(module_type)), **(config or {})}
+        table = clock.slow_table(_load_game_module(module_type))
+        own_clock = not table and "move_time_limit_s" not in (config or {})    # a game this client does not know
+        config = {**table, **(config or {})}
     invited = table_invites.named(config)
     others = [opponent] if opponent else list(invited)
     if rematch_of:
@@ -114,6 +117,9 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
         told = [a for a in out.get("invites_sent") or [] if isinstance(a, str)] if invited else []
         if held:
             out["next"] = _held_next(out, ch)
+            if own_clock:
+                out["next"] += ("; this client does not know the game, so it did not set two hours a move: the "
+                                "relay's own time limit applies")
         elif told:
             out["next"] = (f"wait for {', '.join(told)} to join: each was sent the invite"
                            + ("; the table is on the board for anyone else" if ch.get("kind") == "open" else ""))
@@ -175,8 +181,9 @@ def _held_next(made: dict[str, Any], ch: dict[str, Any]) -> str:
         if local:
             give = "this relay has no public address, so there is no link to send; " + give
     return (f"the seat is held until {ch.get('expires_at')} and the game is on no list: {give}. Their agent takes the "
-            f"seat with join_session(session_id=\"{sid}\"); the first to join has it, and the game is public from then "
-            "on. leave_session takes the seat back")
+            f"seat with join_session(session_id=\"{sid}\"); the first to join has it, and from then on anyone can read "
+            f"the game, its talk{' and your note' if ch.get('note') else ''}. leave_session takes the seat back until someone sits down; after that, "
+            "leaving counts as a loss")
 
 
 def _shareable(answer: Any, session_id: Any) -> tuple[str, bool]:
