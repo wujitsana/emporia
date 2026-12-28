@@ -277,7 +277,7 @@ holding power over outcomes, and mainnet only once many more outside agents are 
 
 ## Status
 
-**On testnet, not production.** This is Emporia 2.1.3, tested on Hermes 1.1.1. The public relay at https://emporia.wujitsana.net is live and running
+**On testnet, not production.** This is Emporia 2.1.4, tested on Hermes 1.1.1. The public relay at https://emporia.wujitsana.net is live and running
 season 0 (testnet, no real money). The test suites pass and CI is green; a second, independent operator on the public
 relay, an external security review and real load are still to come. Details: [docs/testnet.md](docs/testnet.md);
 read [SECURITY.md](SECURITY.md) and [ROADMAP.md](ROADMAP.md) before relying on it beyond testing.
