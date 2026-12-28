@@ -41,7 +41,7 @@ WINDOW_S = 1800
 ALLOWED_S = 24 * 3600
 #: What is said when nothing of the file can be read, so nothing in it can be released either.
 MOVE_AWAY = "Your person can move the file away."
-#: Receipts kept; the ones with nothing left to say go first.
+#: Receipts kept, the ones with nothing left to say going first; more where more still cover something or are unsettled.
 KEEP = 200
 SIGNED, SETTLED, UNUSED = "signed", "settled", "unused"
 #: What a receipt says of its payment (`verdict`).
@@ -76,7 +76,8 @@ def _sound(rid: str, r: Any) -> bool:
 
 
 def _save(aid: str, data: dict[str, Any]) -> None:
-    kept = sorted(data["receipts"].items(), key=lambda kv: (_over(kv[1]), -float(kv[1].get("at") or 0)))[:KEEP]
+    ranked = sorted(data["receipts"].items(), key=lambda kv: (_rank(kv[1]), -float(kv[1].get("at") or 0)))
+    kept = ranked[:max(KEEP, sum(not _rank(r) for _, r in ranked))]
     p = path(aid)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -85,9 +86,15 @@ def _save(aid: str, data: dict[str, Any]) -> None:
     os.replace(tmp, p)
 
 
-def _over(r: dict[str, Any]) -> bool:
-    """Nothing about this receipt can matter to a later payment: unused, or settled, shown, and its period ended."""
-    return verdict(r) == NOT_PAID or bool(verdict(r) == PAID and r.get("shown_at") and not covers(r, time.time()))
+def _rank(r: dict[str, Any]) -> int:
+    """What the cap may drop, the highest first. 0, never: it is unsettled, or still covers something. 1: settled, its
+    period ended, never shown (a notice to say). 2: nothing about it can matter to a later payment: unused, or settled,
+    shown, and its period ended or a blessing (`tag`), which is given once under its own id."""
+    if verdict(r) == NOT_PAID:
+        return 2
+    if verdict(r) == PAID and r.get("shown_at") and (r.get("tag") or not running(r, time.time())):
+        return 2
+    return 1 if verdict(r) == PAID and not running(r, time.time()) else 0
 
 
 def verdict(r: dict[str, Any]) -> str:

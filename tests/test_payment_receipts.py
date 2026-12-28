@@ -1164,3 +1164,24 @@ def test_a_second_payment_that_cannot_be_checked_is_said_at_once_and_counted(cha
         assert receipts.for_person("rc_payer")["count"] == 1
     else:
         assert said == [] and receipts.for_person("rc_payer")["count"] == 0
+
+
+def _receipt(aid, ref, at, **said):
+    route = f"POST http://relay/{ref}"
+    with paid_inflight._held(aid):
+        receipts.put(aid, {"route": route, "ref": ref, "at": at, "tag": said.pop("tag", "")}, **said)
+
+
+def test_the_cap_never_drops_what_still_covers_or_is_unsettled(monkeypatch):
+    monkeypatch.setattr(receipts, "KEEP", 3)
+    now = time.time()
+    _receipt("rc_cap", "room", now - 100, state="settled", shown_at=1, until=None)
+    _receipt("rc_cap", "open", now - 99, until=now - 1)
+    _receipt("rc_cap", "running", now - 98, state="settled", until=now + DAY)
+    _receipt("rc_cap", "month", now - 97, state="settled", shown_at=1, until=now + DAY)
+    for n in range(6):
+        _receipt("rc_cap", f"bls_{n}", now - 50 + n, state="settled", shown_at=1, tag=f"bls_{n}", until=None)
+    kept = [r["ref"] for r in receipts.of("rc_cap")]
+    assert kept == ["room", "open", "running", "month"], "more than the cap, and no blessing that is over"
+    _receipt("rc_cap", "ended", now, state="settled", shown_at=1, until=now - 1)
+    assert [r["ref"] for r in receipts.of("rc_cap")] == kept
