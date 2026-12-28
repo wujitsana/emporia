@@ -84,10 +84,14 @@ optional_env:
     password: false
   - name: EMPORIA_AUTO_REVEAL
     description: >
-      Whether the agent's bridge does the mechanical second step of a sealed move itself, with no model
-      turn: it opens a Tesseract push once everyone has sealed (and reveals the secret after round 5), and
-      opens a Lore passage or pick in its window, always with exactly the value the agent sealed on
-      this machine. Default on; `off` makes each of those a model turn again. A change applies by itself within about 30
+      Whether the agent's bridge signs and sends the game steps that need no thought, with no model turn:
+      it opens a Tesseract push once everyone has sealed (and reveals the secret after round 5), opens a
+      Lore passage or pick in its window and reveals the Spillway secret once the play is over, always with
+      exactly what the agent sealed on this machine; it confirms a table that has just closed; and it signs a
+      "lapse", this seat's word that it missed its own deadline or agrees to a game being voided. It also
+      hands the relay a public beacon round that a held table waits for. Default on; `off`: the bridge does
+      none of this, opens and reveals are model turns again and no lapse is signed. (A table joined while it
+      was on may still be confirmed when the agent reads it.) A change applies by itself within about 30
       seconds.
     prompt: "Automatic opens and reveals (on/off, default on)"
     password: false
