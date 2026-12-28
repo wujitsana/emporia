@@ -644,7 +644,7 @@ wheels = [
 
 [[package]]
 name = "emporia"
-version = "2.1.3"
+version = "2.1.4"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
