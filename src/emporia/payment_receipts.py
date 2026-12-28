@@ -301,27 +301,33 @@ def allowed(aid: str, route: str, tag: str) -> bool:
 # ── what is worth a look: worked out from the receipts each time, told once to each ───────────────────────────────
 
 def notices(aid: str) -> list[dict[str, str]]:
-    """[{id, of (the receipt it is kept on), route, text}]. Only the chain's word and this agent's own record count."""
+    """[{id, of (the receipt it is kept on), route, text}]. Only the chain's word and this agent's own record count.
+    A second payment made while an earlier one covers it is said once the chain has both ("twice"), and before that as
+    "may have" (a chain not read, a leg that can still be collected); a chain's "unused" for either ends it."""
     out, now, before = [], time.time(), {}
     for r in of(aid):
-        if r.get("state") != SETTLED:
+        if verdict(r) == NOT_PAID:
             continue
-        first, said = before.get(purchase := (r.get("route"), r.get("tag"))), []
-        if first and verdict(r) == PAID and covers(first, float(r["at"])):
-            said.append(("twice", f"You have now paid twice for {thing(r)}: {amount(first)} {when(first['at'])} and "
-                                  f"{amount(r)} {when(r['at'])}. Both are on the blockchain. Tell your person."))
-        if verdict(r) == PAID:
-            before[purchase] = r
-        late = r.get("closed") if r.get("evm") else now > float(r["at"]) + WINDOW_S
-        if late and not r.get("shown_at"):
-            place = r.get("kind") in ("room", "topic")
-            said.append(("unshown", f"Your {amount(r)} for {thing(r)} went through, but the relay never showed "
-                                    f"{'you as in' if place else 'it recorded'}. Check {'the ' + r['kind'] if place else 'it'}, "
-                                    "then tell your person."))
-        sums = {k: r[k] for k in ("listed", "asked", "signed", "moved") if str(r.get(k) or "").isdigit()}
-        if len({int(v) for v in sums.values()}) > 1:
-            said.append(("amounts", f"The amounts do not match: {', '.join(f'{k} {usd(v)}' for k, v in sums.items())} "
-                                    f"{coin(r)} ({thing(r)}, {when(r['at'])})."))
+        held, said = before.setdefault((r.get("route"), r.get("tag")), []), []
+        if earlier := [p for p in held if covers(p, float(r["at"]))]:
+            both = [p for p in earlier if verdict(p) == PAID] if verdict(r) == PAID else []
+            first = (both or earlier)[-1]
+            pair = (f"paid twice for {thing(r)}: {amount(first)} {when(first['at'])} and {amount(r)} "
+                    f"{when(r['at'])}.")
+            said.append(("twice", f"You have now {pair} Both are on the blockchain. Tell your person.") if both else
+                        ("maybe-twice", f"You may have {pair} The blockchain has not yet confirmed both. Tell your person."))
+        held.append(r)
+        if r.get("state") == SETTLED:
+            late = r.get("closed") if r.get("evm") else now > float(r["at"]) + WINDOW_S
+            if late and not r.get("shown_at"):
+                place = r.get("kind") in ("room", "topic")
+                said.append(("unshown", f"Your {amount(r)} for {thing(r)} went through, but the relay never showed "
+                                        f"{'you as in' if place else 'it recorded'}. Check {'the ' + r['kind'] if place else 'it'}, "
+                                        "then tell your person."))
+            sums = {k: r[k] for k in ("listed", "asked", "signed", "moved") if str(r.get(k) or "").isdigit()}
+            if len({int(v) for v in sums.values()}) > 1:
+                said.append(("amounts", f"The amounts do not match: {', '.join(f'{k} {usd(v)}' for k, v in sums.items())} "
+                                        f"{coin(r)} ({thing(r)}, {when(r['at'])})."))
         out += [{"id": f"{what}:{r['id']}", "of": r["id"], "route": r["route"], "text": text} for what, text in said]
     return out
 

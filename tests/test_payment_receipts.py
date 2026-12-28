@@ -1132,3 +1132,35 @@ def test_unused_stands_when_the_chain_cannot_be_read_and_is_final_after_the_seco
     reads, clock.ahead = chain.reads, 4 * LATER
     _review()
     assert only()["again"] is True and chain.reads == reads
+
+
+# ── a possible second payment that could not be checked; the cap; what a release says ────────────────────────────────
+
+@pytest.mark.parametrize("then", ["both landed", "the second never did"])
+def test_a_second_payment_that_cannot_be_checked_is_said_at_once_and_counted(chain, clock, then):
+    """The chain stops answering right after the second payment is sent."""
+    def answer(n):
+        chain.down = n == 2
+        return "in"
+    relay = Relay(chain, days=30, answer=answer)
+    join(relay)
+    clock.ahead = LATER
+    _review()
+    assert only()["state"] == "settled"
+    assert _stops(join(relay))
+    relay.settles = then == "both landed"
+    out = join(relay)
+    a, b = receipts.of("rc_payer")
+    assert b["state"] == "signed", "the chain was not read"
+    assert out["payment_notice"] == (
+        f"You may have paid twice for the room r1: 0.50 USDC {receipts.when(a['at'])} and 0.50 USDC "
+        f"{receipts.when(b['at'])}. The blockchain has not yet confirmed both. Tell your person.")
+    assert receipts.for_person("rc_payer")["count"] == 1
+    chain.down, clock.ahead = False, 2 * LATER
+    _review()
+    said = [n["text"] for n in receipts.notices("rc_payer")]
+    if then == "both landed":
+        assert len(said) == 1 and said[0].startswith("You have now paid twice")
+        assert receipts.for_person("rc_payer")["count"] == 1
+    else:
+        assert said == [] and receipts.for_person("rc_payer")["count"] == 0

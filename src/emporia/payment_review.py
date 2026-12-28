@@ -133,7 +133,8 @@ def tell(aid: str, who: str, route: str = "") -> list[str]:
 
 def after_paying(aid: str, route: str) -> dict[str, str]:
     """A paid tool's `payment_notice`, {} for an ordinary purchase (which reads no chain): a payment made while an earlier
-    one still ran is looked up now, so both are said as the chain has them. The entry is paid: nothing here fails it."""
+    one still ran is looked up now, so both are said as the chain has them; what cannot be checked now is still said, as
+    "may have" (`payment_receipts.notices`). The entry is paid: nothing here fails it."""
     try:
         mine = [r for r in receipts.of(aid) if r["route"] == route]
         if any(receipts.covers(r, float(mine[-1]["at"])) for r in mine[:-1]):
