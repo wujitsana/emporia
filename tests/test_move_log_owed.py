@@ -296,3 +296,28 @@ def test_a_table_the_rules_end_at_the_leave_ends_after_a_stop(client, monkeypatc
     s = _finish_twice(sid)
     _, out = sweeps.get_interaction_module(THIRDS).is_terminal(sweeps.SessionState.from_dict(s["state"]))
     assert s["status"] == "completed" and out["winner"] == b and out["left"] == [c] and _ends(sid, a) == 1
+
+
+# ── the notice step that fails keeps what is owed ──────────────────────────────────────────────────────────
+
+def test_a_move_whose_notices_failed_keeps_its_row_until_they_are_told(client, monkeypatch):
+    sid, a, b = _game(client)
+    body = _body(client, sid, a, "e2e4", move_attempt.new_key())
+    before = len(_turns(b))
+    monkeypatch.setattr(action, "log_public_receipt", _cannot)
+    assert _move(client, sid, body).status_code == 503
+    monkeypatch.undo()
+    with monkeypatch.context() as broken:
+        broken.setattr(owed, "_catch_up", _cannot)
+        assert _move(client, sid, body).status_code == 200     # the replay: its line is written, the notices fail
+        asyncio.run(owed.finish_all_owed())
+    assert owed.owed_rows(sid) and len(_turns(b)) == before
+    s = rs.load_session(sid)
+    assert not owed.owes_line(sid)
+    started = s["state"]["data"]["turn_started_at"]
+    with monkeypatch.context() as broken:
+        broken.setattr(owed, "_catch_up", _cannot)
+        asyncio.run(owed.finish_all_owed())
+    assert rs.load_session(sid)["state"]["data"]["turn_started_at"] == started     # the time is given back once
+    asyncio.run(owed.finish_all_owed())
+    assert not owed.owed_rows(sid) and len(_turns(b)) == before + 1 and len(_lines(sid, body["signature"])) == 1

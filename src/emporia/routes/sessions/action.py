@@ -54,10 +54,10 @@ def _one_move_at_a_time(fn):
         lock = _MOVE_LOCKS.setdefault(session_id, asyncio.Lock())
         try:
             async with lock:
-                await finish_owed(session_id)      # an earlier move's log line comes before anything this act logs
+                kept = await finish_owed(session_id)      # an earlier move's log line comes before anything this act logs
                 async with rs.inbox_batch():
                     done = await fn(session_id, *args, **kwargs)
-                paid_up(session_id)                # its line is logged and its notices are stored
+                paid_up(session_id, keep=kept)     # its line is logged and its notices are stored
                 return done
         finally:
             if not lock.locked() and not getattr(lock, "_waiters", None):

@@ -85,6 +85,10 @@ def _span(session_id: str) -> tuple[str, str]:
 
 def owed_rows(session_id: str = "") -> list[tuple[str, dict[str, Any]]]:
     """`(session_id, row)` for every row that reads; one that does not is logged once and set aside."""
+    return [(sid, owed) for _, sid, owed in _rows(session_id)]
+
+
+def _rows(session_id: str) -> list[tuple[str, str, dict[str, Any]]]:
     found = []
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT name, value FROM relay_secrets WHERE name >= ? AND name < ? ORDER BY name",
@@ -92,7 +96,7 @@ def owed_rows(session_id: str = "") -> list[tuple[str, dict[str, Any]]]:
         for name, value in rows:
             sid = name[len(PREFIX):].rsplit(":", 1)[0]
             if (owed := _read(value)) is not None:
-                found.append((sid, owed))
+                found.append((name, sid, owed))
                 continue
             conn.execute("UPDATE OR REPLACE relay_secrets SET name = ? WHERE name = ?",
                          (BAD_PREFIX + name[len(PREFIX):], name))
@@ -100,10 +104,14 @@ def owed_rows(session_id: str = "") -> list[tuple[str, dict[str, Any]]]:
     return found
 
 
-def paid_up(session_id: str) -> None:
-    """The table's act is done: drop its rows, and the note of an end whose seats are all told."""
+def paid_up(session_id: str, keep: frozenset[str] = frozenset()) -> None:
+    """The table's act is done: drop its rows, but those `finish_owed` could not finish, and the note of an end
+    whose seats are all told."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        conn.execute("DELETE FROM relay_secrets WHERE name >= ? AND name < ?", _span(session_id))
+        for (name,) in conn.execute("SELECT name FROM relay_secrets WHERE name >= ? AND name < ?",
+                                    _span(session_id)).fetchall():
+            if name not in keep:
+                conn.execute("DELETE FROM relay_secrets WHERE name = ?", (name,))
     settle_end(session_id)
 
 
@@ -112,29 +120,41 @@ def owes_line(session_id: str) -> bool:
     return any(not o["beside"] and not _logged(session_id, o["line"]) for _, o in owed_rows(session_id))
 
 
-async def finish_owed(session_id: str) -> None:
+async def finish_owed(session_id: str) -> frozenset[str]:
     """The caller holds the table's lock. An append that fails raises and the row stays. Safe to repeat: a line
-    already in the log is not written again."""
-    if rows := owed_rows(session_id):
+    already in the log is not written again. A row whose notices fail stays too (marked `given` once the seat's time
+    is given back, which is done once): the names of those are returned."""
+    kept: set[str] = set()
+    if rows := _rows(session_id):
         async with rs.inbox_batch():
-            for _, owed in rows:
+            for name, _, owed in rows:
                 line = owed["line"]
                 block = "" if owed["beside"] else _logged(session_id, line) or append_line(session_id, line)
                 try:
                     if "step_number" in line:
-                        _give_time_back(session_id, line["step_number"] + 1)
+                        if not owed.get("given"):
+                            _give_time_back(session_id, line["step_number"] + 1)
+                            owed["given"] = True
                         await _catch_up(session_id, line, owed["post_say"], block)
                     elif s := rs.load_session(session_id):      # a table act moves no step
                         _give_time_back(session_id, s["step_number"])
                 except Exception:  # noqa: BLE001 - the line is in the log; a notice never holds the table up
                     relay_state.logger.exception("owed_notices_failed", extra={"session_id": session_id})
+                    kept.add(name)
                 if "step_number" not in line and line["action"] in (leavers.LEAVE, leavers.UNSIGNED_LEAVE):
                     await _after_leave(session_id, line["payload"].get("agent_id"))     # a failure keeps the row
-        paid_up(session_id)
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            for name, _, owed in rows:
+                if name in kept:
+                    conn.execute("UPDATE relay_secrets SET value = ? WHERE name = ?",
+                                 (json.dumps(owed), name))
+                else:
+                    conn.execute("DELETE FROM relay_secrets WHERE name = ?", (name,))
     try:
         await finish_end(session_id)
     except Exception:  # noqa: BLE001 - the note stays for the next pass; an ended table's answers go on
         relay_state.logger.exception("owed_end_failed", extra={"session_id": session_id})
+    return frozenset(kept)
 
 
 def _give_time_back(session_id: str, step: int) -> None:
