@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-DtPk0zBb.js","assets/Root-B_6yNtlH.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-CsQh0eW4.js","assets/Root-B_6yNtlH.css"])))=>i.map(i=>d[i]);
 // \0rolldown/runtime.js
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -11744,14 +11744,8 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 				if (cspNonce) link.setAttribute("nonce", cspNonce);
 				document.head.appendChild(link);
 				if (isCss) return new Promise((res, rej) => {
-					const handleSettle = (e) => {
-						link.removeEventListener("load", handleSettle);
-						link.removeEventListener("error", handleSettle);
-						if (e.type === "error") rej(/* @__PURE__ */ new Error(`Unable to preload CSS for ${dep}`));
-						else res(e);
-					};
-					link.addEventListener("load", handleSettle);
-					link.addEventListener("error", handleSettle);
+					link.addEventListener("load", res);
+					link.addEventListener("error", () => rej(/* @__PURE__ */ new Error(`Unable to preload CSS for ${dep}`)));
 				});
 			});
 		}).filter((p) => p !== void 0));
@@ -11773,7 +11767,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 // src/main.tsx
 adoptConsoleSecret().then(() => ensureViewer(() => fetch("/agents", withConsoleSecret({ credentials: "same-origin" })).then((r) => r.json()).then((d) => d.agents), void 0, new URLSearchParams(window.location.search).get("as"))).then(async () => {
 	const { default: Root } = await __vitePreload(async () => {
-		const { default: Root } = await import("./Root-DtPk0zBb.js");
+		const { default: Root } = await import("./Root-CsQh0eW4.js");
 		return { default: Root };
 	}, __vite__mapDeps([0,1]));
 	(0, import_client.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_react.StrictMode, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Root, {}) }));
