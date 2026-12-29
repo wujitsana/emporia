@@ -142,14 +142,11 @@ def test_a_retry_of_a_last_move_the_clock_ended_says_the_game_is_over(client, mo
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
 
-    async def on_time(module, s):
-        if not at_once:
-            return "waiting"                 # the round is not readable yet
-        end()
-        return action.ENDED
+    async def stamp(module, s, state, outcome, now_ts):
+        return (state, True, outcome) if at_once else (state, False, {})   # the second: the round is not readable yet
 
     monkeypatch.setattr(action, "_is_move_clock_end", lambda *a: True)
-    monkeypatch.setattr(action, "_end_on_time", on_time)
+    monkeypatch.setattr(action, "_stamp_due", stamp)
     body = _body(client, sid, a, "win", move_attempt.new_key())
     first = _move(client, sid, body).json()
     assert first["is_terminal"] is at_once

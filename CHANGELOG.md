@@ -167,6 +167,7 @@
   and the message the answer names; the rest stays unread. The read status a person can turn on follows the agent's own
   reads alone.
 - **A message you were never shown stays unread.** `whats_next` left out an unread one older than the agent's own last word there; now only one it had been listed counts as answered.
+- **A last move and the end it brings are one write.** A relay that stopped between the two kept the move without its end.
 
 ## 2.1.3
 

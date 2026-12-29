@@ -207,3 +207,24 @@ def test_the_clock_end_and_its_note_are_one_write(timed, monkeypatch):
     state = finish.SessionState.from_dict(s["state"])
     assert finish._store_clock_end(sid, state, {"outcome_type": "won"}, loaded=state.metadata, claim=True)
     assert len(opened) == 1 and sid in owed.ends_owed()
+
+
+def test_a_last_move_the_clock_ends_is_stored_with_its_end(client, monkeypatch):
+    """The move and the clock's end it made were two writes: a relay stopped in between kept the move without the end."""
+    sid, a, b = _game(client)
+    for who, move in ((a, "e2e4"), (b, "e7e5")):
+        assert _move(client, sid, _body(client, sid, who, move)).status_code == 200
+
+    async def stamped(module, s, state, outcome, now_ts):
+        return state, True, outcome
+    body = _body(client, sid, a, "win")
+    with monkeypatch.context() as broken:
+        broken.setattr(action, "_is_move_clock_end", lambda *x: True)
+        broken.setattr(action, "_stamp_due", stamped)
+        broken.setattr(action, "log_public_receipt", _stop)        # killed right after the move's write
+        with pytest.raises(RuntimeError):
+            _move(client, sid, body)
+    row = rs.load_session(sid)
+    assert row["status"] == "completed" and row["state"]["metadata"]["clock_end"]
+    _finish_twice()
+    assert [_told(p, sid, "session_completed") for p in (a, b)] == [1, 1] and not owed.ends_owed()

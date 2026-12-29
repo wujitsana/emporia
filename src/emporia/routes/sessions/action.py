@@ -13,7 +13,7 @@ from fastapi import HTTPException
 
 from emporia import compat, rand_confirm
 from emporia import agent_registry
-from emporia import public_records, relay_auth
+from emporia import public_records, rand_game, relay_auth
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia import model_commit as model_commit_rules
@@ -334,11 +334,19 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     new_state = result.new_state
     is_over, outcome = module.is_terminal(new_state)
     # The last secret of a play that ran out of time (a stalled seat's bridge still reveals for it): an end on a move deadline is
-    # the clock's, which stamps its due round (B-DUE-2), so the act is stored here and that one path ends the game below. Ended
-    # here it carried no round, and an honest game read "fail" (found by the live check, 12-23).
+    # the clock's, which stamps its due round (B-DUE-2). Ended without one, an honest game read "fail" (found by the live check,
+    # 12-23). The end is worked out here and stored in the move's own write: in a second write, a relay stopped in between
+    # kept the move without its end, and the restart put a hold on the table that could undo it. A due round the relay cannot
+    # read yet leaves the table active, and the sweep ends it.
     clocks_end = is_over and _is_move_clock_end(module, new_state, outcome)
     if clocks_end:
-        is_over, outcome = False, {}
+        new_state = await _with_beacon(module, session_id, new_state)
+        new_state, is_over, outcome = await _stamp_due(module, s, new_state, outcome, rand_game.now().timestamp())
+        if is_over:     # kept where `_store_clock_end` keeps a clock's end
+            outcome = json.loads(json.dumps(outcome, default=str))
+            new_state = SessionState(data=new_state.data, current_agent=new_state.current_agent,
+                                     step_number=new_state.step_number,
+                                     metadata={**new_state.metadata, "clock_end": outcome})
     new_status = "completed" if is_over else "active"
     _require_step_still(session_id, s["step_number"])
     say_flags = ({"say_dropped": True, "say_note": f"move taken; your line was not posted ({say_why})"}
@@ -418,13 +426,6 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     if rs._session_visibility(s) == "public":
         await rs.broadcast_global(action_event)
     _turn_done(session_id, [req.agent_id])
-    ended_by_clock = False
-    if clocks_end and (stored := rs.load_session(session_id)):
-        ended_by_clock = await _end_on_time(module, stored) == ENDED or \
-            (rs.load_session(session_id) or stored)["status"] == "completed"     # (the sweep was a moment faster)
-        # not ended: a round is not readable yet, and the sweep asks again
-        if ended_by_clock:
-            is_over, outcome = module.is_terminal(SessionState.from_dict((rs.load_session(session_id) or stored)["state"]))
     if not is_over:       # the other seats hear of the move now, before the round it names (B-TURN-4: first sight)
         await _tell_move_landed(session_id, s, module, req.agent_id, s["step_number"] + 1, block_hash)
 
@@ -434,8 +435,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     moved = {**s, "state": new_state.to_dict(), "current_agent": new_state.current_agent, "step_number": s["step_number"] + 1}
     told: set[str] = {req.agent_id}
     if is_over:
-        if not ended_by_clock:       # (that path finished it and told everyone)
-            settlement_record = await _finish_session(session_id, s, module, outcome)
+        settlement_record = await _finish_session(session_id, moved if clocks_end else s, module, outcome)
         told = set(s["participants"])  # everyone hears the result; the line is in the record
     elif not module.TURN_ORDER:
         # P136: everyone may move. Whoever the game waits on now and was not told since that turn (or phase, or reveal)
@@ -503,5 +503,5 @@ from emporia.routes.sessions.clocks import _watch_table
 from emporia.routes.sessions.finish import _finish_session
 from emporia.routes.sessions.owed import LOG_WAIT, finish_owed, note_owed, paid_up
 from emporia.routes.sessions.rand_commits import _with_beacon, end_unconfirmed
-from emporia.routes.sessions.sweeps import ENDED, _end_on_time, _is_move_clock_end
+from emporia.routes.sessions.sweeps import _is_move_clock_end, _stamp_due
 from emporia.routes.sessions.reminders import _ATTEMPTED, _tell_move_landed, _tell_turn, _tell_waiting, _turn_done
