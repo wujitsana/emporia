@@ -41,17 +41,16 @@ class Client:
         return {"authorization": f"Bearer {self.token}", "x-emporia-agent": self.agent_id}
 
     def _fail(self, what: str, detail, maybe_sent: bool = False, credential: str = "", hold: bool = False,
-              failed: bool = False, sent_by: dict | None = None) -> None:
+              failed: bool = False) -> None:
         """`maybe_sent`: a payment the signer may have made before this failed (paid_inflight keeps its record).
         `credential`: what the relay is handed for a Tempo transfer the signer sent, when it said (the record keeps
         it, and a repeat hands it in). `hold`: it may have sent one and nothing says which, so the record is held
-        until its person releases it. `failed`: the signer's word that it was mined and failed on chain. `sent_by`: the
-        transfer's sender and nonce, when it said."""
+        until its person releases it. `failed`: the signer's word that it was mined and failed on chain."""
         from emporia.agent_wallet import AgentWalletError
         msg = detail.get("error") if isinstance(detail, dict) else str(detail)
         err = AgentWalletError(f"the signer refused ({what}): {msg}")
         err.maybe_sent, err.credential, err.hold = maybe_sent, credential, hold
-        err.failed, err.sent_by = failed, sent_by
+        err.failed = failed
         raise err
 
     def _tempo_fail(self, r: httpx.Response, offer) -> None:
@@ -71,8 +70,7 @@ class Client:
             self._fail("tempo", detail, maybe_sent=True, failed=True)
         credential = said.get("credential")
         credential = credential if tempo.credential_is_for(offer, credential) else ""
-        self._fail("tempo", detail, maybe_sent=True, credential=credential, hold=not credential,
-                   sent_by=tempo.sender_of(said.get("sent_by")) if credential else None)
+        self._fail("tempo", detail, maybe_sent=True, credential=credential, hold=not credential)
 
     def health(self) -> dict:
         with self._http() as h:

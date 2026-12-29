@@ -12,8 +12,7 @@ credential (its transaction's hash only), and no name a relay gave. The room or 
   id, route, tag (a blessing's id), kind and ident (what was bought), payee, payee_agent, network, token, rail, ref
   at (signed), until (the period's end from the terms its creator signed; null: no end; absent: not known)
   listed, asked, signed, fee, moved: atomic units, as text
-  evm / svm: what the chain is asked about it (`paid_inflight`); tx, and for a Tempo transfer its sender and nonce,
-  and gone_at (the chain's time it was first seen that the nonce was used elsewhere)
+  evm / svm: what the chain is asked about it (`paid_inflight`); tx
   ran_out: its record ended because the period it paid for ended
   state: "signed" (may have settled), "settled" or "unused" (both the chain's word); shown_at: the relay showed it
   notices: {what was found: who was told}
@@ -247,10 +246,6 @@ def _made(entry: dict[str, Any]) -> dict[str, Any]:
         r["shown_at"] = time.time()
     if tx := tempo_tx(entry.get("tempo") or ""):
         r["tx"] = tx
-        by = entry.get("sent_by") or {}
-        r.update({k: by[f] for k, f in (("sender", "from"), ("nonce", "nonce")) if f in by})
-    if entry.get("gone_at"):
-        r["gone_at"] = entry["gone_at"]
     evm, svm = entry.get("evm"), entry.get("svm")
     if isinstance(evm, dict):
         legs = [{k: leg[k] for k in _LEG if k in leg} for leg in evm.get("legs") or []]

@@ -15,8 +15,9 @@ with how to check. A repeat call to the same route finds the record in `guard()`
     x402 payment is kept out of sight until the chain says it is over (`_proved`);
   - or the chain shows it did not settle and no longer can: an EVM x402 authorization past its `validBefore` whose
     nonce the chain shows unused (`_guard_evm`), a Solana payment the chain shows absent (`_guard_svm`), a Tempo
-    transfer mined and failed, or one whose sender's nonce another transaction used (`_guard_tempo`);
-  - or the chain shows it was collected whole and the period its own receipt says it paid for has ended.
+    transfer mined and failed (`_guard_tempo`); a Tempo transfer with no receipt is never taken as failed;
+  - or the chain shows it was collected whole, and by the chain's time the period its own receipt says it paid for
+    has ended.
 
 Money audit M3: a relay's answer never ends an x402 record (EVM or Solana), only a 200 or the chain does: a relay
 that settled and then refused would otherwise be paid again. Until then a repeat call hands the relay the same signed
@@ -25,7 +26,7 @@ cannot be read, the record stays and the agent is told the payment is unresolved
 
 A Tempo transfer is made by the payer itself, before the paid request: once it is sent the money is on its way
 whatever the relay answers. So what the relay is handed for it (the offer and the transaction hash) is kept in the
-record before the broadcast, with the sender and nonce, and a repeat call hands the same transfer in again instead
+record before the broadcast, and a repeat call hands the same transfer in again instead
 of making another. Such a record is never dropped by this host's clock or by a refusal: only the route answering
 200, the chain's word (above), or its person (`emporia wallet release`) ends it. With a signer the transfer is made
 on its side, and is known here from its answer. When one may have been sent and nothing says which (a signer that
@@ -209,8 +210,9 @@ def _words(entry: dict[str, Any], check: str) -> str:
         return (f"in flight: a Tempo transfer of {_money(entry)} to {entry['payee'] or 'the payee'} for "
                 f"{entry['route']} was sent (memo {entry['ref'] or 'unknown'}), and the route has not shown you in. "
                 f"Nothing else is signed for this route until it does, or the chain shows that the transfer moved "
-                f"nothing or that the period it paid for has ended: waiting alone does not end this hold. Call again "
-                f"with pay_with_tempo=True: the same transfer is handed to the relay again, and nothing more is "
+                f"nothing or that the period it paid for has ended: waiting alone does not end this hold. A transfer that was "
+                f"replaced and will never be mined cannot be seen from here: once your person knows it was, they can "
+                f"release it. Call again with pay_with_tempo=True: the same transfer is handed to the relay again, and nothing more is "
                 f"paid. Check: {check} If it never shows you in, ask the payee. {_release_words(entry)}")
     if entry.get("hold"):
         return (f"in flight: a Tempo transfer of {_money(entry)} to {entry['payee'] or 'the payee'} for "
@@ -308,26 +310,56 @@ def _svm_legs(svm: dict[str, str]) -> list[tuple[str, str]]:
     return legs
 
 
-def _period_over(aid: str, entry: dict[str, Any]) -> bool:
-    """Whether the period this payment's own receipt says it paid for has ended. A receipt with no end, with a period
-    not known, or that cannot be read: not ended."""
+def _period_over(aid: str, entry: dict[str, Any], chain_now: float) -> bool:
+    """Whether the period this payment's own receipt says it paid for has ended by `chain_now`. A receipt with no end,
+    with a period not known, or that cannot be read: not ended."""
     receipt = receipts.get(aid, receipts.id_of(entry))
-    return bool(receipt) and not receipts.running(receipt, time.time())
+    return bool(receipt) and not receipts.running(receipt, chain_now)
+
+
+def _chain_time(aid: str, entry: dict[str, Any], until: float | None = None) -> int | None:
+    """The chain's own time, read by a look that found `entry` collected whole: what its paid period is ended by, never
+    this host's clock. None when its receipt names no end, or the chain cannot be read: the period has not ended."""
+    receipt = receipts.get(aid, receipts.id_of(entry))
+    if not receipt or receipt.get("until") is None:
+        return None
+    until = time.monotonic() + _READ_DEADLINE_S if until is None else until
+    try:
+        if evm := entry.get("evm"):
+            leg = evm["legs"][0]
+            return _evm_read(evm["network"], leg["asset"], leg["from"], leg["nonce"], until)[1]
+        if svm := entry.get("svm"):
+            from emporia import x402_svm
+            ends = x402_svm.READ_UNTIL.set(until)
+            try:
+                return x402_svm.chain_time(svm["network"])
+            finally:
+                x402_svm.READ_UNTIL.reset(ends)
+        network = str(receipt["network"])
+        chain_id = int(network.split(":", 1)[1])
+        seen = []
+        for url in _tempo_urls(network, chain_id):
+            if int(_evm_rpc(url, "eth_chainId", [], until), 16) != chain_id:
+                return None
+            seen.append(int(_evm_rpc(url, "eth_getBlockByNumber", ["latest", False], until)["timestamp"], 16))
+        return min(seen) if seen else None
+    except Exception:  # noqa: BLE001 - a time that cannot be read ends nothing
+        return None
 
 
 def _over(aid: str, key: str, entry: dict[str, Any], over: bool, used: bool, facts: dict[str, Any],
-          kept: dict[str, Any], whole: bool = False) -> tuple[dict[str, Any] | None, bool, bool]:
+          kept: dict[str, Any], chain_now: int | None = None) -> tuple[dict[str, Any] | None, bool, bool]:
     """What a look at the chain changes, written in one hold: the receipt (`facts`), and the record, only if it is still
     the one looked up (same time, same nonce or memo). It goes when nothing of it can be collected (`over`); when it
-    was (`used`) and the relay had shown it done; or when all of it was (`whole`) and the period it paid for has ended
-    (`_period_over`: no notice then says the relay never showed it). Else `kept` is noted on it. Answers (the record
-    held now, whether it is the one looked up, whether it went)."""
+    was (`used`) and the relay had shown it done; or when the period it paid for has ended by `chain_now`, which a look
+    gives only for one collected whole (`_chain_time`; no notice then says the relay never showed it). Else `kept` is
+    noted on it. Answers (the record held now, whether it is the one looked up, whether it went)."""
     with _held(aid):
         entries = _read(aid)
         current = entries.get(key)
         receipts.put(aid, entry, **facts)
         same = bool(current) and current.get("at") == entry.get("at") and current.get("ref") == entry.get("ref")
-        ran_out = same and whole and not current.get("shown") and _period_over(aid, current)
+        ran_out = same and chain_now is not None and not current.get("shown") and _period_over(aid, current, chain_now)
         if ran_out:
             receipts.put(aid, entry, ran_out=True)
         if same and (over or ran_out or (used and current.get("shown"))):
@@ -405,7 +437,8 @@ def _svm_settle(aid: str, key: str, entry: dict[str, Any], until: float | None =
     facts = {**{k: v for k, v in updates.items() if k != "part"}, **_svm_facts(entry, state, detail, updates),
              "checked_at": time.time(), "again": True if state == "absent" and entry.get("state") == receipts.UNUSED else None}
     return state, detail, *_over(aid, key, entry, state == "absent", state == "landed", facts,
-                                 {**updates, **({"landed": detail} if state == "landed" else {})}, state == "landed")
+                                 {**updates, **({"landed": detail} if state == "landed" else {})},
+                                 _chain_time(aid, entry, until) if state == "landed" else None)
 
 
 def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
@@ -531,7 +564,8 @@ def _evm_settle(aid: str, key: str, entry: dict[str, Any], until: float | None =
     state, detail, facts = _evm_look(entry, until)
     facts = {**facts, "checked_at": time.time(), "again": True if state == entry.get("state") == receipts.UNUSED else None}
     return state, detail, *_over(aid, key, entry, state == "unused", state in _COLLECTED, facts,
-                                 {"landed": True} if landed and state == "used" else {}, state == "used")
+                                 {"landed": True} if landed and state == "used" else {},
+                                 _chain_time(aid, entry, until) if state == "used" else None)
 
 
 def _evm_words(entry: dict[str, Any], state: str, detail: str, check: str) -> str:
@@ -586,43 +620,27 @@ def _tempo_receipt(url: str, tx: str, until: float) -> dict[str, Any] | None:
     return got
 
 
-def _nonce_gone(urls: list[str], chain_id: int, sender: str, nonce: int, tx: str, until: float) -> int | None:
-    """The chain's time (of the finalized block) when every RPC shows that the sender's `nonce` was used by another
-    transaction: its count at the finalized block is past it, and it has no receipt for `tx`, asked after that count.
-    None otherwise: an RPC that lags shows a lower count. Raises when one cannot be read."""
-    seen = []
-    for url in urls:
-        if int(_evm_rpc(url, "eth_chainId", [], until), 16) != chain_id:
-            raise ValueError("the RPC answers for another chain")
-        block = _evm_rpc(url, "eth_getBlockByNumber", ["finalized", False], until)
-        if int(_evm_rpc(url, "eth_getTransactionCount", [sender, block["number"]], until), 16) <= nonce:
-            return None
-        if _tempo_receipt(url, tx, until) is not None:
-            return None
-        seen.append(int(block["timestamp"], 16))
-    return min(seen) if seen else None
-
-
 def _tempo_look(r: dict[str, Any], until: float) -> tuple[str, dict[str, Any]]:
     """(state, the facts for its receipt) of a Tempo transfer, from the chain, by its hash. used: mined, and its log
-    moved the amount to the payee under this memo. unused: mined and failed (status 0), or it can never be mined
-    (`_nonce_gone`, seen twice with `_GRACE_S` of the chain's time between, so that one RPC node behind another in its
-    index is not believed). by hand: mined, and nothing in it matches. unknown: anything else, held."""
+    moved the amount to the payee under this memo. unused: mined and failed (status 0). by hand: mined, and nothing in
+    it matches. unknown: anything else, held. Every RPC is asked until one has the receipt. None having it ends nothing:
+    one that leaves it out looks the same as a transfer that was replaced.
+    Later, the positive proof of a replaced one: the block where the payer's count passed its nonce, naming another hash."""
     from emporia import tempo
     try:
         network, tx = str(r["network"]), r["tx"]
         chain_id = int(network.split(":", 1)[1])
-        urls = _tempo_urls(network, chain_id)
-        got = _tempo_receipt(urls[0], tx, until)
+        got = None
+        for url in _tempo_urls(network, chain_id):
+            try:
+                got = _tempo_receipt(url, tx, until)
+                if got is not None and int(_evm_rpc(url, "eth_chainId", [], until), 16) == chain_id:
+                    break
+            except Exception:  # noqa: BLE001 - this one says nothing: the next may
+                pass
+            got = None
         if got is None:
-            sent_by = tempo.sender_of({"from": r.get("sender"), "nonce": r.get("nonce")})
-            at = sent_by and _nonce_gone(urls, chain_id, sent_by["from"], sent_by["nonce"], tx, until)
-            if not at:
-                return "unknown", {}
-            first = int(r.get("gone_at") or 0)
-            if first and at >= first + _GRACE_S:
-                return "unused", {"state": receipts.UNUSED}
-            return "unknown", {"gone_at": first or at}
+            return "unknown", {}
         status = int(got["status"], 16)
         if status == 0:
             return "unused", {"state": receipts.UNUSED}
@@ -643,20 +661,19 @@ def _tempo_settle(aid: str, key: str, entry: dict[str, Any], until: float | None
                   ) -> tuple[str, dict[str, Any] | None, bool, bool]:
     """One look at a Tempo transfer, kept (`_over`): (state, the record held now, whether it is this one, whether it
     went). `entry`: the in-flight record, or its receipt. One already seen mined is not read again."""
+    until = time.monotonic() + _READ_DEADLINE_S if until is None else until
     seen = receipts.get(aid, receipts.id_of(entry))
     facts: dict[str, Any] = {}
     if seen and seen.get("state") == receipts.SETTLED:
         state = "used"
     else:
         r = receipts._made(entry) if entry.get("tempo") else entry
-        if seen and seen.get("gone_at"):
-            r = {**r, "gone_at": seen["gone_at"]}
         if not r.get("tx"):
             state = "by hand"
         else:
-            state, facts = _tempo_look(r, time.monotonic() + _READ_DEADLINE_S if until is None else until)
+            state, facts = _tempo_look(r, until)
     return state, *_over(aid, key, entry, state == "unused", state == "used", {**facts, "checked_at": time.time()},
-                         {"gone_at": facts["gone_at"]} if "gone_at" in facts else {}, state == "used")
+                         {}, _chain_time(aid, entry, until) if state == "used" else None)
 
 
 def _guard_tempo(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
@@ -804,12 +821,11 @@ def answered_free(aid: str, method: str, url: Any, resp: Any, proves: Proof | No
     _proved(aid, route_key(method, url), tag)
 
 
-def keep_credential(aid: str, key: str, credential: str, mined: bool = False,
-                    sent_by: dict[str, Any] | None = None) -> bool:
+def keep_credential(aid: str, key: str, credential: str, mined: bool = False) -> bool:
     """A Tempo transfer is about to be sent, or was, for `key` (the record is already `begin`-ed): keep what the relay
     is handed for it (the offer and the transaction hash; no secret), so a repeat hands in this transfer and never makes
     another. `mined`: paying it ended well, so this agent (or its signer) saw it mined: its receipt is settled.
-    `sent_by`: its sender and nonce, when known. False when there is no record to keep it in."""
+    False when there is no record to keep it in."""
     if not credential:
         return False
     with _held(aid):
@@ -818,19 +834,15 @@ def keep_credential(aid: str, key: str, credential: str, mined: bool = False,
             return False
         entries[key]["tempo"] = str(credential)
         entries[key].pop("hold", None)
-        if sent_by:
-            entries[key]["sent_by"] = sent_by
         _write(aid, entries)
-        by = entries[key].get("sent_by") or {}
-        receipts.put(aid, entries[key], tx=receipts.tempo_tx(credential), state=receipts.SETTLED if mined else None,
-                     sender=by.get("from"), nonce=by.get("nonce"))
+        receipts.put(aid, entries[key], tx=receipts.tempo_tx(credential), state=receipts.SETTLED if mined else None)
     return True
 
 
 def keep_before_sending(aid: str, key: str):
     """`tempo.keeping`'s callback for `key`: the transfer is in the record before it is broadcast, or not sent."""
-    def keep(credential: str, sent_by: dict[str, Any] | None) -> None:
-        if not keep_credential(aid, key, credential, sent_by=sent_by):
+    def keep(credential: str) -> None:
+        if not keep_credential(aid, key, credential):
             raise PaymentNotRecorded("the record of this payment is gone")
     return keep
 
@@ -1096,12 +1108,12 @@ def unsent(aid: str, key: str, *refusals: type[BaseException]):
         if not getattr(e, "maybe_sent", False) or getattr(e, "failed", False):
             _forget(aid, key, receipts.UNUSED)
         elif credential := str(getattr(e, "credential", "") or ""):     # the signer named the transfer it sent
-            keep_credential(aid, key, credential, sent_by=getattr(e, "sent_by", None))
+            keep_credential(aid, key, credential)
         raise                                       # else it may have sent one, and nothing says which: held
     except Exception as e:
         # A transfer that was broadcast and not yet mined names itself: it is kept, and handed in on a repeat.
         if isinstance(e, TempoFailed):
             _forget(aid, key, receipts.UNUSED)
         else:
-            keep_credential(aid, key, str(getattr(e, "credential", "") or ""), sent_by=getattr(e, "sent_by", None))
+            keep_credential(aid, key, str(getattr(e, "credential", "") or ""))
         raise

@@ -41,10 +41,9 @@ def _begin(aid, until="unknown", hold=True, key=KEY):
     paid_inflight.begin(aid, key, payee=PAYEE, amount=1_000_000, ref=MEMO, hold=hold, receipt=facts)
 
 
-def _sent(aid, nonce=5, tx="0x" + "5a" * 32, until="unknown", mined=False):
+def _sent(aid, tx="0x" + "5a" * 32, until="unknown", mined=False):
     _begin(aid, until)
-    by = None if nonce is None else {"from": WHO, "nonce": nonce}
-    assert paid_inflight.keep_credential(aid, KEY, tempo._credential(OFFER, tx), sent_by=by, mined=mined)
+    assert paid_inflight.keep_credential(aid, KEY, tempo._credential(OFFER, tx), mined=mined)
     return tx
 
 
@@ -57,10 +56,10 @@ def _held(aid):
 
 
 class Tempo:
-    """What one Tempo RPC says. `mined`: hash -> status; `count`: the finalized nonce count; `at`: the chain's time."""
+    """What one Tempo RPC says. `mined`: hash -> status; `at`: the chain's time."""
 
     def __init__(self):
-        self.mined, self.count, self.at, self.down = {}, 0, 1_800_000_000, False
+        self.mined, self.at, self.down = {}, int(time.time()), False
 
     def __call__(self, url, method, params, until):
         if self.down:
@@ -68,11 +67,8 @@ class Tempo:
         if method == "eth_chainId":
             return hex(42431)
         if method == "eth_getBlockByNumber":
-            assert params[0] == "finalized"
             return {"number": "0x10", "timestamp": hex(self.at)}
-        if method == "eth_getTransactionCount":
-            assert params[1] == "0x10", "read at the finalized block, never latest or pending"
-            return hex(self.count)
+        assert method == "eth_getTransactionReceipt", "no count of the payer's transactions says anything"
         status = self.mined.get(params[0])
         if status is None:
             raise paid_inflight._NoResult("none")
@@ -131,8 +127,8 @@ def test_the_signer_says_failed_in_its_own_word_and_never_for_an_error_it_cannot
     assert tempo.outcome(RuntimeError("?")) == {"sent": True, "failed": False}
     assert tempo.outcome(tempo.TempoNotSent("x")) == {"sent": False}
     late = tempo.TempoError("late")
-    late.credential, late.sent_by = GOOD, {"from": WHO, "nonce": 3}
-    assert tempo.outcome(late) == {"sent": True, "failed": False, "credential": GOOD, "sent_by": late.sent_by}
+    late.credential = GOOD
+    assert tempo.outcome(late) == {"sent": True, "failed": False, "credential": GOOD}
 
 
 def test_an_offer_too_large_to_keep_its_transfer_is_refused_before_anything_is_recorded_or_sent():
@@ -191,12 +187,33 @@ def test_a_collected_payment_is_over_only_when_its_own_period_has_ended(monkeypa
         assert [r["state"] for r in receipts.of("s3")] == ["settled"]
 
 
-def test_the_renewal_is_refused_before_the_periods_end_and_paid_after_it(monkeypatch):
-    end = time.time() + 1000
-    _collected("s3r", monkeypatch, end)
-    assert _held("s3r")
-    with patch.object(paid_inflight.time, "time", lambda: end + 1):
-        assert not _held("s3r")
+@pytest.mark.parametrize("chain_after,host_after,held", [
+    (0, 31 * 86400, True),           # this host's clock is 31 days ahead, the chain's time is not
+    (31 * 86400, -86400, False),     # the chain is past the period's end, this host's clock is behind
+])
+def test_a_period_ends_on_the_chains_time_never_this_hosts(monkeypatch, chain_after, host_after, held):
+    now = time.time()
+    _collected("s3r", monkeypatch, now + 30 * 86400)
+    monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a, **k: (True, int(now) + chain_after))
+    with patch.object(paid_inflight.time, "time", lambda: now + host_after):
+        assert _held("s3r") is held
+        assert _held("s3r") is held          # and once the record is marked landed, the time is still read
+
+
+def test_a_period_is_not_ended_when_the_chains_time_cannot_be_read(monkeypatch):
+    _collected("s3n", monkeypatch, time.time() - 3600)
+    monkeypatch.setattr(paid_inflight, "_chain_time", lambda *a: None)
+    assert _held("s3n")
+
+
+def test_a_solana_periods_end_is_read_from_the_finalized_slot(monkeypatch):
+    from emporia import x402_svm
+    asked: list = []
+    monkeypatch.setattr(x402_svm, "rpc_call", lambda net, method, params, url=None: asked.append((method, params)) or 77)
+    paid_inflight.begin("s3s", KEY, payee="p", amount=1, ref="m", receipt={"kind": "room", "until": 70.0})
+    entry = {**paid_inflight._read("s3s")[KEY], "svm": {"network": "solana:x"}}
+    assert paid_inflight._chain_time("s3s", entry) == 77
+    assert asked == [("getSlot", [{"commitment": "finalized"}]), ("getBlockTime", [77])]
 
 
 def test_an_unreadable_receipt_never_ends_a_record_by_its_period(monkeypatch):
@@ -205,11 +222,15 @@ def test_an_unreadable_receipt_never_ends_a_record_by_its_period(monkeypatch):
     assert _held("s3u")
 
 
-def test_a_tempo_transfer_seen_mined_is_over_when_its_period_has_ended(chain):
-    _sent("s3t", until=time.time() + 3600, mined=True)
-    assert _held("s3t")
-    _sent("s3e", until=time.time() - 1, mined=True)
-    assert not _held("s3e")
+def test_a_tempo_transfer_seen_mined_is_over_when_its_period_has_ended_by_the_chain(chain):
+    _sent("s3t", until=chain.at + 3600, mined=True)
+    with patch.object(paid_inflight.time, "time", lambda: chain.at + 31 * 86400):
+        assert _held("s3t"), "this host's clock ends nothing"
+    chain.down = True
+    chain.at += 7200
+    assert _held("s3t"), "a time that cannot be read ends nothing"
+    chain.down = False
+    assert not _held("s3t")
 
 
 # ── S4: the transfer is in the record before it is broadcast ──────────────────────────────────────────────────────
@@ -235,7 +256,7 @@ def test_a_process_killed_around_the_broadcast_hands_in_that_very_transfer(dies_
 
     def rpc(url, method, params):
         kept = paid_inflight._read(aid)[KEY]
-        assert kept["tempo"] and "hold" not in kept and kept["sent_by"] == {"from": ACCOUNT.address, "nonce": 5}
+        assert kept["tempo"] and "hold" not in kept
         if method == dies_at:
             raise SystemExit("killed")
 
@@ -243,7 +264,7 @@ def test_a_process_killed_around_the_broadcast_hands_in_that_very_transfer(dies_
         _pay_through(aid, rpc, raw)
     credential = paid_inflight.held_credential(aid, KEY)
     assert credential == tempo._credential(OFFER, tempo._hash_of(raw))
-    assert receipts.of(aid)[0]["tx"] == tempo._hash_of(raw) and receipts.of(aid)[0]["nonce"] == 5
+    assert receipts.of(aid)[0]["tx"] == tempo._hash_of(raw)
     handed: list = []
     with patch.object(mcp_server, "_bearer_request", lambda m, u, **kw: handed.append(kw) or IN):
         _pay_through(aid, lambda *a: pytest.fail("a second transfer"), raw)
@@ -287,60 +308,54 @@ def test_a_mined_transfer_that_failed_ends_the_record_and_its_receipt_agrees(cha
     assert not _held("s5f") and receipts.of("s5f")[0]["state"] == "unused"
 
 
-def test_a_transfer_whose_nonce_another_used_is_over_at_the_second_look(chain):
-    _sent("s5n", nonce=5)
-    for count in (4, 5):                    # not used yet (a node that lags shows the same)
-        chain.count = count
-        assert _held("s5n")
-    chain.count = 6
-    assert _held("s5n"), "seen once: held"
-    chain.at += paid_inflight._GRACE_S - 1
-    assert _held("s5n")
-    chain.at += 1
-    assert not _held("s5n") and receipts.of("s5n")[0]["state"] == "unused"
-
-
-def test_a_receipt_that_appears_before_the_second_look_keeps_the_payment(chain):
-    tx = _sent("s5l", nonce=5)
-    chain.count = 6
-    assert _held("s5l")                     # the node counts it and has not indexed it
-    chain.mined[tx], chain.at = 1, chain.at + 600
-    assert _held("s5l") and receipts.of("s5l")[0]["state"] == "settled"
-
-
-@pytest.mark.parametrize("how", ["down", "no nonce kept", "another chain"])
-def test_what_is_unclear_is_held(chain, how):
-    _sent("s5u", nonce=None if how == "no nonce kept" else 5)
-    chain.count, chain.down = 100, how == "down"
-    with patch.object(paid_inflight, "_evm_rpc", (lambda u, m, p, d: "0x1") if how == "another chain" else chain):
+def test_a_transfer_with_no_receipt_is_held_however_long_and_says_who_can_release_it(chain):
+    """The payer's own mined transfer looks the same to an RPC that leaves its receipt out as a replaced one does."""
+    tx = _sent("s5n")
+    chain.mined[tx] = 1
+    hidden = Tempo()                        # this RPC has no receipt for it, look after look
+    with patch.object(paid_inflight, "_evm_rpc", hidden):
         for _ in range(3):
-            chain.at += 600
-            assert _held("s5u")
+            hidden.at += 600
+            with pytest.raises(paid_inflight.PaymentInFlight, match="replaced.*your person.*release"):
+                paid_inflight.guard("s5n", KEY, "c")
+    assert receipts.of("s5n")[0]["state"] == "signed"
 
 
-def test_every_rpc_must_show_the_transfer_gone(monkeypatch):
+@pytest.mark.parametrize("how", ["down", "another chain"])
+def test_what_is_unclear_is_held(chain, how):
+    tx = _sent("s5u")
+    chain.mined[tx], chain.down = 0, how == "down"
+    other = (lambda u, m, p, d: "0x1" if m == "eth_chainId" else {"status": "0x0"}) if how == "another chain" else chain
+    with patch.object(paid_inflight, "_evm_rpc", other):
+        assert _held("s5u")
+
+
+@pytest.mark.parametrize("first", ["none", "down", "another chain"])
+def test_every_rpc_is_asked_for_the_receipt_until_one_has_it(monkeypatch, first):
     own, public = Tempo(), Tempo()
     monkeypatch.setenv("EMPORIA_TEMPO_NETWORK", NET)
     monkeypatch.setenv("EMPORIA_TEMPO_RPC_URL", "http://mine")
-    monkeypatch.setattr(paid_inflight, "_evm_rpc", lambda url, *a: (own if url == "http://mine" else public)(url, *a))
-    tx = _sent("s5two", nonce=5)
-    own.count = public.count = 6
-    public.mined[tx] = 1                    # one has the receipt: the other leaves it out
-    for _ in range(3):
-        own.at, public.at = own.at + 600, public.at + 600
-        assert _held("s5two")
+
+    def mine(url, method, params, until):
+        if first == "another chain":
+            return "0x1" if method == "eth_chainId" else {"status": "0x1"}
+        return own(url, method, params, until)
+
+    monkeypatch.setattr(paid_inflight, "_evm_rpc", lambda url, *a: mine(url, *a) if url == "http://mine" else public(url, *a))
+    tx = _sent("s5two")
+    own.down = first == "down"
+    public.mined[tx] = 0
+    assert not _held("s5two")
 
 
 def test_the_look_of_money_info_ends_a_failed_transfer_too_and_a_released_one_stops_asking(chain, monkeypatch):
     from emporia import autonomy
-    tx = _sent("s5r", nonce=5)
+    tx = _sent("s5r")
     monkeypatch.setattr(autonomy, "unattended_live", lambda: "")
     assert paid_inflight.release("s5r", KEY)
-    chain.count = 6
+    chain.mined[tx] = 0
     payment_review.review("s5r")
-    chain.at += 600
-    payment_review.review("s5r")
-    assert receipts.of("s5r")[0]["state"] == "unused" and receipts.notices("s5r") == [] and tx
+    assert receipts.of("s5r")[0]["state"] == "unused" and receipts.notices("s5r") == []
 
 
 def test_a_2_1_3_record_is_read_and_held():
@@ -394,11 +409,11 @@ def test_the_in_flight_file_and_its_folder_are_synced(monkeypatch):
 
 class World:
     """A relay, two chains and a payer. A Tempo transfer takes the account's next nonce that nothing in the pool
-    holds; a node may count a transfer before it shows its receipt (`index_s`)."""
+    holds; it may be mined, replaced or never mined, and a node may show a receipt late (`index_s`). This host's
+    clock runs ahead of and behind the chain's."""
 
     def __init__(self, rng):
         self.rng, self.now, self.host = rng, 1_800_000_000, 1_800_000_000.0
-        self.latest = self.host             # the furthest this host's clock has been
         self.nonces: set = set()            # x402: spent
         self.paid: list = []                # every payment made: dicts
         self.count, self.index_s, self.down = 0, rng.choice([0, 30, 100]), False
@@ -416,8 +431,6 @@ class World:
             return hex(42431)
         if method == "eth_getBlockByNumber":
             return {"number": "0x10", "timestamp": hex(self.now)}
-        if method == "eth_getTransactionCount":
-            return hex(self.count)
         p = next(p for p in self.paid if p.get("tx") == params[0])
         if p["status"] is None or self.now < p["mined_at"] + self.index_s:
             raise paid_inflight._NoResult("none")
@@ -440,9 +453,9 @@ class World:
 
     def open(self, p):
         """Whether something of `p` can still be collected, or bought a period that runs and was never shown."""
-        over = p["until"] is not None and self.latest >= p["until"]      # a period that ended once has ended
+        over = p["until"] is not None and self.now >= p["until"]         # by the chain's time only
         if p.get("tx"):
-            if p["shown"] or p["status"] == 0 or (p["status"] is None and self.count > p["nonce"]):
+            if p["shown"] or p["status"] == 0:
                 return False
             return p["status"] is None or not over
         if p["nonce_hex"] in self.nonces:
@@ -490,7 +503,7 @@ class World:
              "pooled": self.rng.random() < 0.7, "credential": tempo._credential(OFFER, tx)}
         self.paid.append(p)
         paid_inflight.begin(aid, KEY, payee=PAYEE, amount=1_000_000, ref=MEMO, hold=True, receipt={**facts, "rail": "tempo"})
-        paid_inflight.keep_credential(aid, KEY, p["credential"], sent_by={"from": WHO, "nonce": nonce})
+        paid_inflight.keep_credential(aid, KEY, p["credential"])
         if self.rng.random() < 0.3:
             return                          # killed here
         try:
@@ -534,9 +547,8 @@ def test_random_runs_never_sign_while_an_earlier_payment_is_open(monkeypatch):
             elif op < 0.65:
                 d = world.rng.choice([1, 30, 130, 200, 400, 4000])
                 world.now, world.host = world.now + d, world.host + d
-                world.latest = max(world.latest, world.host)
-            elif op < 0.72:                  # this host's clock steps back: it can only hold longer
-                world.host -= world.rng.choice([7200, 400 * 86400])
+            elif op < 0.72:                  # this host's clock steps, either way: it ends nothing
+                world.host += world.rng.choice([-400 * 86400, -7200, 7200, 31 * 86400])
             elif op < 0.80:
                 world.down = not world.down
             elif op < 0.88:

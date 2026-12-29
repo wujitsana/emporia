@@ -54,7 +54,7 @@ _KEEP: contextvars.ContextVar = contextvars.ContextVar("emporia_tempo_keep", def
 
 @contextlib.contextmanager
 def keeping(keep):
-    """Within this, `pay` calls `keep(credential, sent_by)` before it broadcasts; an error from it sends nothing."""
+    """Within this, `pay` calls `keep(credential)` before it broadcasts; an error from it sends nothing."""
     token = _KEEP.set(keep)
     try:
         yield
@@ -65,33 +65,6 @@ def keeping(keep):
 def fits(offer: dict[str, Any]) -> bool:
     """Whether a transfer made for `offer` would have a hand-in its payer keeps."""
     return len(_credential(offer, "0x" + "0" * 64)) <= MAX_CREDENTIAL
-
-
-def sender_of(value: Any) -> dict[str, Any] | None:
-    """{"from", "nonce"} of a transfer when `value` is that shape, else None."""
-    if not isinstance(value, dict):
-        return None
-    who, nonce = value.get("from"), value.get("nonce")
-    if not isinstance(who, str) or not re.fullmatch(r"0x[0-9a-fA-F]{40}", who) \
-            or not isinstance(nonce, int) or isinstance(nonce, bool) or nonce < 0:
-        return None
-    return {"from": who, "nonce": nonce}
-
-
-def signed_by(raw: str) -> dict[str, Any] | None:
-    """The sender and nonce in a signed EIP-1559 transaction's own bytes, None for anything else. It is the account's
-    one plain nonce (`eth_getTransactionCount`): `_prepare` signs no other kind."""
-    try:
-        from eth_account import Account
-        from eth_account.typed_transactions import TypedTransaction
-        from hexbytes import HexBytes
-        data = HexBytes(raw)
-        if data[0] != 2:
-            return None
-        return sender_of({"from": Account.recover_transaction(raw),
-                          "nonce": TypedTransaction.from_bytes(data).as_dict()["nonce"]})
-    except Exception:  # noqa: BLE001 - unread: the transfer is then ended by its receipt or its person only
-        return None
 
 
 #: The most a payer lets one transfer cost in fees (gas limit x max fee per gas, in the fee unit of
@@ -311,16 +284,15 @@ def _hash_of(raw: str) -> str:
 def _send_and_wait(offer, url, raw, wait_s):
     """Broadcast `raw` and wait for its receipt. The payer keeps the hand-in first (`keeping`). From the broadcast on
     the transfer may be on chain, so every error carries `.credential` (the offer and the transaction's hash, from the
-    signed bytes) and `.sent_by`: the payer keeps it and hands the same transfer in again, never a second one. The
+    signed bytes): the payer keeps it and hands the same transfer in again, never a second one. The
     one exception is a transfer that failed on chain (TempoFailed, a receipt that says status 0): it moved nothing."""
     try:
         tx_hash = _hash_of(raw)
     except (ValueError, TypeError, AttributeError) as e:      # nothing has been broadcast yet
         raise TempoNotSent(f"the signed transaction could not be read ({type(e).__name__})") from None
-    sent_by = signed_by(raw)
     if keep := _KEEP.get():
         try:
-            keep(_credential(offer, tx_hash), sent_by)
+            keep(_credential(offer, tx_hash))
         except Exception as e:      # noqa: BLE001 - what cannot be kept is not broadcast
             raise TempoNotSent(f"the transfer could not be recorded ({type(e).__name__}), so it was not sent") from None
     try:
@@ -347,7 +319,6 @@ def _send_and_wait(offer, url, raw, wait_s):
         from emporia.rpc_safe import describe
         err = e if isinstance(e, TempoError) else TempoError(describe(e)[:300])
         err.credential = _credential(offer, tx_hash)    # it may be mined, now or later: the payer keeps it
-        err.sent_by = sent_by
         if err is e:
             raise
         raise err from None
@@ -369,15 +340,14 @@ def credential_is_for(offer: Any, credential: Any) -> bool:
 def outcome(e: BaseException) -> dict[str, Any]:
     """What a failed `pay` says about the transfer, for whoever asked on the payer's behalf (the signer's answer):
     `sent` False when nothing was broadcast, else True. `failed` True: mined and failed on chain, the only way it is
-    said; False with no `credential`: not known. `credential` (and `sent_by`): a transfer to hand in. A 2.1.3 signer
+    said; False with no `credential`: not known. `credential`: a transfer to hand in. A 2.1.3 signer
     says no `failed`, and `sent` with no `credential` for a failed one."""
     if isinstance(e, TempoNotSent):
         return {"sent": False}
     if isinstance(e, TempoFailed):
         return {"sent": True, "failed": True}
-    credential, sent_by = getattr(e, "credential", ""), getattr(e, "sent_by", None)
-    return {"sent": True, "failed": False, **({"credential": credential} if credential else {}),
-            **({"sent_by": sent_by} if sent_by else {})}
+    credential = getattr(e, "credential", "")
+    return {"sent": True, "failed": False, **({"credential": credential} if credential else {})}
 
 
 def _credential(offer, tx_hash) -> str:

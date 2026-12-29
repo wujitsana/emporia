@@ -407,13 +407,17 @@ def test_a_tempo_transfer_is_read_by_its_hash_once(monkeypatch, said, state, mov
         calls.append((url, method, params))
         if said == "no receipt":
             raise ValueError("null")
+        if method == "eth_chainId":
+            return hex(42431)
         payee = "0x" + "cc" * 20 if said == "another payee" else to
         log = {"address": token, "data": hex(510000 if said == "more" else 500000), "topics": [
             tempo.TRANSFER_WITH_MEMO_TOPIC, "0x" + "0" * 64, "0x" + payee[2:].rjust(64, "0"), memo]}
         return {"status": "0x0" if said == "failed" else "0x1", "logs": [log]}
     monkeypatch.setattr(paid_inflight, "_evm_rpc", rpc)
     out = _review("rc_t")
-    assert calls == [(tempo.PUBLIC_RPC[42431], "eth_getTransactionReceipt", ["0x" + "5a" * 32])]
+    asked = [(tempo.PUBLIC_RPC[42431], "eth_getTransactionReceipt", ["0x" + "5a" * 32]),
+             (tempo.PUBLIC_RPC[42431], "eth_chainId", [])]     # an answer is believed only from this chain's node
+    assert calls == (asked[:1] if said == "no receipt" else asked)
     r = only("rc_t")
     assert (r["state"], r.get("moved")) == (state, moved) and bool(out) is (said in ("no receipt", "another payee"))
     ends = said == "failed"      # the chain's word ends the record; else it is still handed in again

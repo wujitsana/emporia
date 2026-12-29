@@ -99,8 +99,8 @@
   on Solana too; a Tempo transfer is held from before it is sent, so a process killed while paying never pays twice; a
   payment signed but never sent is not counted; and a signer is not asked to sign for a malformed address. A refused
   payment that is still held says so, whatever the status (the SDK raises `PaymentInFlight`, not `PaymentRequiredError`).
-  A Tempo transfer is on record before it is broadcast and ends on the chain's word; a paid period that has ended no
-  longer blocks the renewal.
+  A Tempo transfer is on record before it is broadcast and ends on the chain's word; a paid period that has ended by the
+  chain's time no longer blocks the renewal.
 - **A move lands in one write.** State, step, status, attempt key and action row are stored together, only on the
   table the move was checked against. A signed log line or notice left undone (a full disk, a relay stopped) is finished
   at the table's next act, at start-up and by the sweep, and never logged twice. A beacon hold noted meanwhile stays.
