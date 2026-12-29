@@ -58,9 +58,23 @@ def commits_problem(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, 
                     log: list[dict[str, Any]] | None, agents: dict[str, dict[str, Any]]) -> str:
     """Why a sealed bid is not opened now, or "": every seat that has not left has a signed commit in the log."""
     why = end_problem(cls, sess, rec, agent_id, log, agents, "signed_commits_problem")
+    if getattr(cls, "COMMIT_CHAIN", 0):      # its sealed thing is a move, not a bid
+        return why and f"move not opened: {why}"
     return why.replace("not revealed: the end of this game is not shown", "bid not opened: the reveal phase is not shown") \
         .replace("Your secret is still on this machine and was not sent", "Your bid is still on this machine and was not sent") \
         .replace("do not reveal into a game that is still being played", "do not open a bid into a phase that has not begun")
+
+
+def with_link(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, agent_id: str,
+              payload: dict[str, Any]) -> dict[str, Any]:
+    """An opening with the chain link it shows (Measure), added by `reveal_move` once `commits_problem` passed, over
+    the same read of the table. Every other game's payload is returned as it is."""
+    if not getattr(cls, "COMMIT_CHAIN", 0):
+        return payload
+    from emporia import rand_client
+    rec = dict(rec or {})
+    rand_client.claim_spare(rec, commitments(sess).get(agent_id))      # the secret of the commitment the table lists
+    return cls().with_link(payload, (sess.get("state") or {}).get("data") or {}, rec)
 
 
 def head_of(log: list[dict[str, Any]] | None) -> str:

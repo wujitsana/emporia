@@ -66,6 +66,10 @@ NEWER_RULES_FROM = "2.1.3"
 
 NEEDS_UPDATE = "this game needs Emporia 2.1.3: update to join"
 
+#: A game whose join commits to a hash chain (`BeaconGame.COMMIT_CHAIN`: Measure): a client that does not say it made
+#: one could seat itself and never show a number.
+NEEDS_2_1_4 = "this game needs Emporia 2.1.4: update to join. Nothing was seated"
+
 
 def needs_newer_client(module_type: str) -> bool:
     """Whether `module_type` is the newer rules of a game (another module names it in `NEWER_RULES`): a client older than

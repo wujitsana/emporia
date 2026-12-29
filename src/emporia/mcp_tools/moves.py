@@ -515,6 +515,7 @@ def reveal_move(session_id: str, rationale: str = "", agent_id: str = "", say: s
             rec = dict(kept)
         if why := signed_end.commits_problem(cls, sess, rec, aid, log, agents):
             return {"success": False, "error": why}
+        payload = signed_end.with_link(cls, sess, rec, aid, payload)
     result = ms._submit_simultaneous(session_id, "reveal", payload, rationale, aid, say=say)
     if result.get("receipt"):
         with _commitments(path) as saved:

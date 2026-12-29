@@ -36,7 +36,8 @@ def _seen_differs(held: dict[str, Any], seat: int, seen: str) -> bool:
 
 
 def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[str, Any] | None,
-                      seen: dict[str, Any] | None = None, held: dict[str, Any] | None = None) -> dict[str, Any]:
+                      seen: dict[str, Any] | None = None, held: dict[str, Any] | None = None,
+                      chain: int = 0) -> dict[str, Any]:
     """`emporia:rand:v1`: a player's signed commitment `sha256(s || nonce)` and the drand round it
     names, with its create or join. The relay checks the shape, the signature and the round rule
     (at least 10 rounds after the signing time) and stores it; it never sees the secret. `seen`
@@ -48,6 +49,10 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
     from emporia import rand, wire
     from emporia.routes.agents import signed_at
     c = commit if isinstance(commit, dict) else {}
+    if chain:      # a chain game: a client that did not say it committed to one could never show a number
+        if c.get("chain") != chain:
+            raise HTTPException(400, compat.NEEDS_2_1_4)
+        c = {k: v for k, v in c.items() if k != "chain"}
     if not c:
         if agent_rows.agent_is_older(agent_id):     # a 2.1.2 client has no such commitment to send: say why, not what to carry
             raise HTTPException(400, compat.NEEDS_UPDATE)
@@ -99,12 +104,13 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
 
 
 def _take_join_commit(session_id: str, agent_id: str, participants: list[str], r: dict[str, Any],
-                      commit: dict[str, Any] | None, seen: dict[str, Any] | None = None) -> dict[str, Any]:
+                      commit: dict[str, Any] | None, seen: dict[str, Any] | None = None,
+                      chain: int = 0) -> dict[str, Any]:
     """A joiner's commitment, for the next seat; refused when the seats already signed are out of order."""
     from emporia import rand_game
     if r.get("commits") and (why := rand_game.seat_problem(participants, r["commits"])):
         raise HTTPException(409, f"this table's seats are out of order ({why}): ask its creator to abandon it")
-    return _take_rand_commit(session_id, agent_id, len(participants), commit, seen, r.get("commits") or {})
+    return _take_rand_commit(session_id, agent_id, len(participants), commit, seen, r.get("commits") or {}, chain)
 
 
 def refuse_near_round(r: dict[str, Any], players: list[str]) -> None:

@@ -2691,6 +2691,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 rec = dict(kept)
             if why := signed_end.commits_problem(cls, session, rec, self.agent_id, log, agents):
                 raise ValueError(why)
+            payload = signed_end.with_link(cls, session, rec, self.agent_id, payload)
         return await self._submit_simultaneous(session_id, "reveal", payload, rationale, say=say)
 
     # ------------------------------------------------------------------ #
@@ -3317,8 +3318,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             if isinstance(sid, str) and sid:
                 with contextlib.suppress(Exception):    # a step done for the agent: the next read of the game tries again
                     await self.get_session(sid)
-            if isinstance(msg, dict) and msg.get("type") == "your_turn" and msg.get("reveal") is True \
-                    and isinstance(msg.get("session_id"), str):
+            if isinstance(msg, dict) and msg.get("type") == "your_turn" and isinstance(msg.get("session_id"), str) \
+                    and (msg.get("reveal") is True
+                         or getattr(self._game_module(str(msg.get("module_type") or "")), "AUTO_OPEN", False)):
                 with contextlib.suppress(Exception):    # the end reveal of a game that needs no thought; the frame goes on
                     if await self._reveal_owed(await self.get_session(msg["session_id"])) == "failed":
                         self._reveal_later(msg["session_id"])
@@ -3352,9 +3354,13 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         listens. `rand_client.end_reveal_open` picks the table; the secret leaves only when the signed log shows the
         play over (`submit_action`'s own check). "sent", "nothing" or "failed" (the frame still reaches the agent)."""
         from emporia import rand_client
-        if not rand_client.end_reveal_open(session, self._game_module(session.get("module_type", "")), self.agent_id):
+        cls = self._game_module(session.get("module_type", ""))
+        if not rand_client.end_reveal_open(session, cls, self.agent_id):
             return "nothing"
         try:
+            if getattr(cls, "AUTO_OPEN", False):      # a sealed turn: opened with its own checks, never the secret
+                await self.reveal_move(session["session_id"], "Both turns are sealed: opening mine, as my client does.")
+                return "sent"
             await self.submit_action(session["session_id"], "reveal", {}, "The play has ended and the signed log shows "
                                      "it: revealing my secret now, as my client does for every game of this kind.")
         except Exception:  # noqa: BLE001 - a step done for the agent: its own turn follows as usual

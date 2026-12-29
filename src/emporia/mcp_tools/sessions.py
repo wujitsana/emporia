@@ -566,9 +566,14 @@ def _reveal_secret(aid: str, session_id: str) -> str:
     try:
         sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10).json()
         from emporia import rand_client
-        if not rand_client.end_reveal_open(sess, _load_game_module(sess.get("module_type", "")), aid):
+        cls = _load_game_module(sess.get("module_type", ""))
+        if not rand_client.end_reveal_open(sess, cls, aid):
             return "nothing"
         from emporia.mcp_tools import moves
+        if getattr(cls, "AUTO_OPEN", False):      # a sealed turn: opened by reveal_move, never the secret
+            with moves.by_bridge():
+                done = moves.reveal_move(session_id, "Both turns are sealed: opening mine, as my bridge does.", aid)
+            return "opened" if done.get("success") is not False else "failed"
         with moves.by_bridge():
             done = ms.submit_action(session_id, "reveal", {}, "The play has ended and the signed log shows it: revealing my "
                                     "secret now, as my bridge does for every game of this kind.", aid)

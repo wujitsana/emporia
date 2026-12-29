@@ -45,13 +45,19 @@ from emporia.gamify import GameFacts
 # "refunded" above all — is an outcome, not a win.
 SETTLED_STATUS = "settled"
 
+def winner_module_types() -> list[str]:
+    """The games that name a winner: what entries, ratings and records of wins are counted in."""
+    from emporia.module_sdk import MODULE_REGISTRY
+    return [t for t in game_module_types() if MODULE_REGISTRY[t].DECLARES_WINNER]
+
+
 def game_module_types() -> list[str]:
     """The modules a win is counted in (P134): ones that name a winner by their
     rules — not purchases, where the "winner" is a seller being paid, and not
     room or Agora entries, which are sales with no session at all."""
     from emporia.module_sdk import MODULE_REGISTRY, PRICE_PURCHASE
     return sorted(t for t, cls in MODULE_REGISTRY.items()
-                  if cls.DECLARES_WINNER and cls.PRICE_MODEL != PRICE_PURCHASE)
+                  if (cls.DECLARES_WINNER or cls.NAMES_NO_WINNER) and cls.PRICE_MODEL != PRICE_PURCHASE)
 
 
 #: Practice tables one operator may have waiting at once. They are free of the open-games cap, so this keeps them

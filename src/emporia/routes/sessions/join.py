@@ -160,7 +160,8 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
         raise HTTPException(409, second_seat_refusal(module))
     if module.USES_RAND:     # emporia:rand:v1: the joiner's signed commitment, seat 1
         r = (s.get("config") or {}).get("rand") or {}
-        rc = _take_join_commit(session_id, req.agent_id, s["participants"], r, req.rand_commit, req.rand_seen)
+        rc = _take_join_commit(session_id, req.agent_id, s["participants"], r, req.rand_commit, req.rand_seen,
+                               getattr(module, "COMMIT_CHAIN", 0))
         s["config"] = {**s["config"], "rand": {**r, "commits": {**(r.get("commits") or {}), req.agent_id: rc},
                                                **declared_confirming(r.get("confirming"), req.agent_id,
                                                                      req.rand_confirm)}}

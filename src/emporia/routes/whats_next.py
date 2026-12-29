@@ -438,7 +438,7 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False,
             module = MODULE_REGISTRY[s["module_type"]]
         except (KeyError, ValueError):
             continue
-        if s["module_type"] == "emporia:service:v1" or not getattr(module, "DECLARES_WINNER", False) \
+        if s["module_type"] == "emporia:service:v1" or not (module.DECLARES_WINNER or module.NAMES_NO_WINNER) \
                 or getattr(module, "RETIRED_FOR", None):
             continue
         if older and compat.needs_newer_client(s["module_type"]):      # its client cannot join this table

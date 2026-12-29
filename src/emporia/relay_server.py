@@ -141,6 +141,7 @@ if TYPE_CHECKING:
 import emporia.modules.bargain
 import emporia.modules.cv_auction
 import emporia.modules.liars_dice
+import emporia.modules.measure
 import emporia.modules.spillway
 import emporia.modules.spillway_v2
 import emporia.modules.tesseract

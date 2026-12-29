@@ -54,7 +54,7 @@ _UNTAKEN_REASON = re.compile(r"challenge expired at [0-9T:.+-]{10,40}Z?")
 
 _SILENT = frozenset({"ping", "pong"})      # frames that are bookkeeping, not news
 #: Games played by commit-reveal (P132, P136).
-_COMMIT_REVEAL_GAMES = frozenset({"emporia:blotto:v2", "emporia:two-thirds:v2"})
+_COMMIT_REVEAL_GAMES = frozenset({"emporia:blotto:v2", "emporia:two-thirds:v2", "emporia:measure:v1"})
 #: Played by offers in turn, with hidden priorities (gamify-bargain).
 _BARGAIN = "emporia:bargain:v2"
 _DICE = "emporia:liars-dice:v1"

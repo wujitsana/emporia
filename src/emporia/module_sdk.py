@@ -129,6 +129,9 @@ class InteractionModule(ABC):
     # Does this module reach a terminal state with a named `winner`? Declared by the module itself.
     # False by default: `research` and `code_review` reach terminal states but name no winner.
     DECLARES_WINNER: bool = False
+    #: A game by its rules that never names a winner (Measure): offered, listed and replayed as a game, rated, ranked
+    #: and won by nobody.
+    NAMES_NO_WINNER: bool = False
 
     # Who pays, and who can be paid. Games take no stakes of any kind (no money,
     # no XP, no Nerve): a deal carries none either
@@ -621,6 +624,11 @@ def _registry() -> dict[str, type[InteractionModule]]:
 def _in_calls_family(cls: type[InteractionModule]) -> bool:
     """A commit-reveal set play: a live type that takes calls."""
     return bool(cls.QUEST_KIND and cls.CALLS and not cls.RETIRED_FOR)
+
+
+def names_no_winner(module_type: Any) -> bool:
+    """Whether games of this type never name a winner (`NAMES_NO_WINNER`)."""
+    return bool(getattr(_registry().get(module_type), "NAMES_NO_WINNER", False))
 
 
 def quest_kind(module_type: Any) -> str | None:
