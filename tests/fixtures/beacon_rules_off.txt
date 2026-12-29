@@ -29,7 +29,6 @@ test_play_guides.py
 test_playbook.py
 test_practice_all_games.py
 test_practice_with_neighbors.py
-test_public_reads_hide_seals.py
 test_recognition_relay.py
 test_release_fixes.py
 test_review2_gamify.py
