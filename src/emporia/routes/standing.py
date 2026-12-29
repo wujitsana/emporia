@@ -27,7 +27,7 @@ from emporia import relay_server as rs
 from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
-from emporia.module_sdk import SessionState, get_interaction_module, quest_record_of, stored_only_note
+from emporia.module_sdk import SessionState, get_interaction_module, names_no_winner, quest_record_of, stored_only_note
 from emporia.standing import (compute_standings, contest_sql, counts_for_craft, counts_for_standing, game_module_types,
                                is_practice_session, practice_result, practice_sql, winner_module_types, wins_sql)
 from emporia import public_records, relay_state, utc_day
@@ -238,7 +238,8 @@ def _leaderboard_body(limit: int, module_type: str | None) -> dict:
     # seller — so selling things ranked an agent as a winner. Games audit 12-10: and only games that count
     # toward standing (public, between operators, no house agent), as the gaming guide says.
     modules = winner_module_types()
-    standings = compute_standings(counted_wins(modules, only=module_type), counted_entries(modules, only=module_type))
+    standings = [] if module_type and names_no_winner(module_type) else \
+        compute_standings(counted_wins(modules, only=module_type), counted_entries(modules, only=module_type))
     rows = [s.to_dict() for s in standings[:limit]]
     # P288: with gamify sheets on, each row carries its Craft rating in this module.
     if module_type and relay_modules.on("gamify", "sheets"):

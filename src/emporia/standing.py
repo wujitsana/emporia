@@ -76,7 +76,8 @@ def takes_practice(cls: Any) -> bool:
     if cls is None:
         return False
     return bool(getattr(cls, "PRACTICE_TABLES", False)
-                or (getattr(cls, "DECLARES_WINNER", False) and getattr(cls, "PRICE_MODEL", None) != PRICE_PURCHASE))
+                or ((getattr(cls, "DECLARES_WINNER", False) or getattr(cls, "NAMES_NO_WINNER", False))
+                    and getattr(cls, "PRICE_MODEL", None) != PRICE_PURCHASE))
 
 
 def practice_module_types() -> list[str]:

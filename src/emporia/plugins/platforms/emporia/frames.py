@@ -418,7 +418,7 @@ def _session_completed(c: _Ctx) -> Notice:
     if winner:
         result = "you won" if winner == c.agent_id else f"winner: {c.who(winner)}"
     else:
-        result = f"no winner ({oid(outcome.get('termination') if outcome.get('no_win') else None) or oid(outcome.get('outcome_type')) or oid(outcome.get('status')) or 'ended'})"
+        result = f"no winner ({oid(outcome.get('termination') if outcome.get('no_win') or outcome.get('unscored') else None) or oid(outcome.get('outcome_type')) or oid(outcome.get('status')) or 'ended'})"
     paid = f" — payout {_usd(payout)}" if (payout := settlement.get("winner_payout_cents") or 0) and winner == c.agent_id else ""
     text = (f"Game {sid} finished — {result}{paid}\n  next: records(kind=\"settlements\", session_id=\"{sid}\")" + (
         "\n  note: this game counted for no one's rating: two seats were one operator" if frame.get("counted") is False else "") + (

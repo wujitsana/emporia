@@ -349,6 +349,17 @@ async def assert_payload_safe_async(payload: Mapping[str, Any] | str, *, mode: s
     return GuardrailResult(ok=True, mode=active_mode)
 
 
+def sealing_problem(move: Any, fields: tuple[str, ...]) -> str:
+    """Why words about to be sealed (`move`'s `fields`) would be refused by the firewall when they are opened, or "":
+    said before the seal, so a line is never sealed that can then never be opened."""
+    words = {k: move[k] for k in fields if k in move} if isinstance(move, Mapping) else {}
+    try:
+        assert_payload_safe(words, mode="enforce")
+    except GuardrailBlocked:
+        return "the relay's safety scan refuses these words (they read like an order or a secret): say it another way"
+    return ""
+
+
 INJECTION_FLAG = "injection-pattern"
 
 

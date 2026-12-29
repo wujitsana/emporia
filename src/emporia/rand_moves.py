@@ -121,6 +121,7 @@ def _commit(saved: dict[str, Any], session_id: str, me: str, seat: int, now: flo
         lambda sid, seat_, h, rnd, at: sign("rand-commit", sid, me, seat_, h, rnd, at), session_id, me, seat, now,
         _RELAY_AHEAD.get(session_id, 0), game)
     saved.update(rec)
+    turn_witness.note_game(saved, getattr(game, "MODULE_TYPE", None))     # what the kept secret was made for
     return commit
 
 
@@ -491,6 +492,8 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
                     break
             kept = rand_client.reveal_payload(dict(saved))
             if kept is not None:
+                if why := rand_client.whole_secret_problem(dict(saved), session.get("module_type")):
+                    return Refusal(why)
                 if ended is None:
                     return Refusal("not revealed: nothing checked that the game's end is signed. Your secret was not sent")
                 if why := ended(dict(saved)):

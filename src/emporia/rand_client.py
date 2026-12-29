@@ -1008,5 +1008,22 @@ def after_secret_problem(rec: dict[str, Any] | None, action: str) -> str:
             "relay's operator")
 
 
+def whole_secret_problem(rec: dict[str, Any], served: Any) -> str:
+    """Why the kept secret is not sent whole on the table the relay now serves as `served`, or "": the record names the
+    game it was made for (`turn_witness.GAME`, noted by this client, never read from the relay). Served as another
+    game, or a game that shows its secret a link at a time (`COMMIT_CHAIN`), nothing is sent."""
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    game = rec.get(turn_witness.GAME)
+    if game is None:
+        return ""
+    load_bundled_modules()
+    if getattr(MODULE_REGISTRY.get(str(game)), "COMMIT_CHAIN", 0):
+        return "not revealed: this game never sends the secret whole (reveal_move shows one round's number at a time)"
+    if game != served:
+        return (f"not revealed: this machine made its secret for {game or 'another game'} and the relay now serves this "
+                f"table as {served}. Your secret was not sent: ask the relay's operator")
+    return ""
+
+
 def reveal_payload(rec: dict[str, Any] | None) -> dict[str, str] | None:
     return {"s": rec["s"], "nonce": rec["nonce"]} if rec and rec.get("s") and rec.get("nonce") else None

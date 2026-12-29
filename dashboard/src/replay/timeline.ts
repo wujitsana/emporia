@@ -135,7 +135,10 @@ const isSecretReveal = (a: SessionAction) => a.action_type === "reveal" && a.pay
 const goodsText = (g: Goods | undefined) => Object.entries(g ?? {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ") || "nothing";
 
 function movePlain(m: unknown): string {
-  return Array.isArray(m) ? m.join(" / ") : String(m);
+  if (Array.isArray(m)) return m.join(" / ");
+  // a move of several parts (Measure: clue, guess, why) is said part by part, never "[object Object]"
+  if (m && typeof m === "object") return Object.entries(m).map(([k, v]) => `${k} ${String(v)}`).join(" · ");
+  return String(m);
 }
 
 /** One line for what a step did. A commit never says what was committed to. */

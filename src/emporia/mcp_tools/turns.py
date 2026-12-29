@@ -12,6 +12,7 @@ from emporia import mcp_server as ms
 from emporia.module_sdk import MODULE_REGISTRY
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import BOT_FINGERPRINTS, MIN_RATIONALE_CHARS
+from emporia.engine.guardrails import sealing_problem
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -202,7 +203,9 @@ def _move_problem(module_type: str, data: dict[str, Any], move: Any, agent_id: s
             return f"{why}. This game's move is {actions.example(row['shape'], data)} ({actions.MARK})"
         return ""
     check = getattr(cls, "move_problem", None)
-    return check(cls(), data, move) if check else ""
+    if check and (why := check(cls(), data, move)):
+        return why
+    return sealing_problem(move, getattr(cls, "SCANNED_BEFORE_SEAL", ()))
 
 
 def _submit_simultaneous(session_id: str, action: str, payload: dict, rationale: str,

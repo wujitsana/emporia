@@ -380,14 +380,22 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
         that serves the reveal phase before a partner has committed would otherwise learn the bid first."""
         gone = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_any_leave(e)}
         committed = {e["sender"] for e in entries if e.get("action") == "commit"}
+        if why := sealed.order_problem(entries):
+            return why
         missing = [p for p in seats if p not in gone and p not in committed]
         return (f"the signed log holds no commit of {', '.join(missing)}: the reveal phase is not shown to have "
                 "opened") if missing else ""
+
+    def witness_order_problem(self, chain: list[dict[str, Any]]) -> str:
+        """One sealed bid and one opening a seat, no seal after an opening."""
+        return sealed.order_problem(chain)
 
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
         """`(why, n)`: the sealed bids (each player's commitment and, once opened, its bid), the secrets' reveals and
         a void the record stores against the signed log (`beacon_game.stored_moves`), both directions. A stored bid
         is the bid its player opened in the log, a logged bid is stored, and none is stored without a signed one."""
+        if why := self.witness_order_problem(entries):     # a second bid never silently the one that counts
+            return why, 0
         stored: dict[Any, Any] = {}
         logged: dict[Any, Any] = {}
         for p, h in (data.get("commitments") or {}).items():
