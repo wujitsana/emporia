@@ -16,7 +16,7 @@ from typing import Any
 from emporia import blessing, blessing_local, paid_inflight
 from emporia import mcp_server as ms
 from emporia.mcp_tools.core import NO_AGENT_ID, acting_agent, fail
-from emporia.mcp_tools.paid_retry import _money_off_refusal, _settlement
+from emporia.mcp_tools.paid_retry import _held_detail, _money_off_refusal, _settlement
 from emporia.mcp_surface import relay_body
 from emporia.wire import path_id as _seg
 
@@ -107,7 +107,7 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
                 r = ms._x402_paid_retry(r, aid, "post", url, network=pay_network, payees={agent}, max_cents=cents,
                                         check=check, tag=bid, tag_cents=cents, fee=False, proves=proves,
                                         buys=("blessing", bid),
-                                        json=body, timeout=30)
+                                        json=body)
                 sent = gift.keep = True
             if held and r.status_code != 402 and not paid_inflight.proven(r, proves) \
                     and blessing_local.lapsed(aid, agent, key):
@@ -133,7 +133,7 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
                 return fail(said["error"].replace("Nothing is wrong", "Nothing was paid and nothing is wrong"))
             return fail(f"Relay {r.status_code}", detail=d)
         except paid_inflight.PaymentInFlight as e:
-            return fail(str(e), blessing_id=bid)
+            return fail(str(e), blessing_id=bid, **_held_detail(e))
         except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
             if sent:        # an answer that cannot be read
                 return fail(f"{blessing.unconfirmed_words(r.status_code, agent, bid, cents)} "

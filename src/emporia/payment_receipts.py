@@ -13,6 +13,7 @@ credential (its transaction's hash only), and no name a relay gave. The room or 
   at (signed), until (the period's end from the terms its creator signed; null: no end; absent: not known)
   listed, asked, signed, fee, moved: atomic units, as text
   evm / svm: what the chain is asked about it (`paid_inflight`); tx
+  ran_out: its record ended because the period it paid for ended
   state: "signed" (may have settled), "settled" or "unused" (both the chain's word); shown_at: the relay showed it
   notices: {what was found: who was told}
 
@@ -150,6 +151,14 @@ def covering(aid: str, route: str, tag: str | None = None) -> list[dict[str, Any
     return [r for r in of(aid) if r["route"] == route and tag in (None, str(r.get("tag") or "")) and covers(r, now)]
 
 
+def get(aid: str, rid: str) -> dict[str, Any] | None:
+    """The receipt `rid`, None when there is none or the file cannot be read."""
+    try:
+        return _load(aid)["receipts"].get(rid)
+    except (OSError, ValueError):
+        return None
+
+
 def of(aid: str) -> list[dict[str, Any]]:
     """The receipts, oldest first; none when the file cannot be read (`trouble` says so)."""
     try:
@@ -235,6 +244,8 @@ def _made(entry: dict[str, Any]) -> dict[str, Any]:
         r.setdefault("asked", str(entry["amount"]))        # one transfer: the whole price (an x402 record names one leg)
     if entry.get("shown"):
         r["shown_at"] = time.time()
+    if tx := tempo_tx(entry.get("tempo") or ""):
+        r["tx"] = tx
     evm, svm = entry.get("evm"), entry.get("svm")
     if isinstance(evm, dict):
         legs = [{k: leg[k] for k in _LEG if k in leg} for leg in evm.get("legs") or []]
@@ -377,7 +388,7 @@ def _notices(records: list[dict[str, Any]]) -> list[dict[str, str]]:
         held.append(r)
         if r.get("state") == SETTLED:
             late = r.get("closed") if r.get("evm") else now > float(r["at"]) + WINDOW_S
-            if late and not r.get("shown_at"):
+            if late and not r.get("shown_at") and not r.get("ran_out"):
                 place = r.get("kind") in ("room", "topic")
                 paid = (f"Only the fee of {amount(r)} for {thing(r)} went through, not the price" if r.get("part") == "fee"
                         else f"Your {amount(r)} for {thing(r)} went through")

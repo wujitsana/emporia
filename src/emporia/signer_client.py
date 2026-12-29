@@ -40,22 +40,25 @@ class Client:
     def _headers(self) -> dict:
         return {"authorization": f"Bearer {self.token}", "x-emporia-agent": self.agent_id}
 
-    def _fail(self, what: str, detail, maybe_sent: bool = False, credential: str = "", hold: bool = False) -> None:
+    def _fail(self, what: str, detail, maybe_sent: bool = False, credential: str = "", hold: bool = False,
+              failed: bool = False) -> None:
         """`maybe_sent`: a payment the signer may have made before this failed (paid_inflight keeps its record).
         `credential`: what the relay is handed for a Tempo transfer the signer sent, when it said (the record keeps
         it, and a repeat hands it in). `hold`: it may have sent one and nothing says which, so the record is held
-        until its person releases it."""
+        until its person releases it. `failed`: the signer's word that it was mined and failed on chain."""
         from emporia.agent_wallet import AgentWalletError
         msg = detail.get("error") if isinstance(detail, dict) else str(detail)
         err = AgentWalletError(f"the signer refused ({what}): {msg}")
         err.maybe_sent, err.credential, err.hold = maybe_sent, credential, hold
+        err.failed = failed
         raise err
 
     def _tempo_fail(self, r: httpx.Response, offer) -> None:
         """A Tempo call the signer did not answer with a header. 401, 403 and 409 are its refusals before anything
         is broadcast. Any other answer comes from the paying itself, and says what became of the transfer:
-        `sent: false` (nothing went out), a `credential` (the transfer to hand in), or `sent: true` alone (it
-        failed on chain). An answer that says none of this leaves it unknown: held for its person."""
+        `sent: false` (nothing went out), `failed: true` (mined and failed on chain), or a `credential` (the transfer
+        to hand in). A 2.1.3 signer has no `failed`: its failed transfer is `sent: true` with no `credential` key at
+        all. Anything else, a credential that is not for this offer included, is unknown: held."""
         from emporia import tempo
         detail = _detail(r)
         if r.status_code in (401, 403, 409):
@@ -63,10 +66,11 @@ class Client:
         said = detail if isinstance(detail, dict) else {}
         if said.get("sent") is False:
             self._fail("tempo", detail)
+        if said.get("failed") is True or (said.get("sent") is True and "failed" not in said and "credential" not in said):
+            self._fail("tempo", detail, maybe_sent=True, failed=True)
         credential = said.get("credential")
         credential = credential if tempo.credential_is_for(offer, credential) else ""
-        self._fail("tempo", detail, maybe_sent=True, credential=credential,
-                   hold=not credential and said.get("sent") is not True)
+        self._fail("tempo", detail, maybe_sent=True, credential=credential, hold=not credential)
 
     def health(self) -> dict:
         with self._http() as h:

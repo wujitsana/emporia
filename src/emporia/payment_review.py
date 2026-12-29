@@ -14,12 +14,11 @@ model may make both at once); that is one extra payment at most, in its person's
 from __future__ import annotations
 
 import logging
-import os
 import time
 from collections.abc import Callable
 from typing import Any
 
-from emporia import paid_inflight, payee, tempo
+from emporia import paid_inflight, payee
 from emporia import payment_receipts as receipts
 from emporia.agent_wallet import AgentWalletError
 
@@ -51,27 +50,6 @@ def _just_looked(r: dict[str, Any], now: float) -> bool:
     return now - float(r.get("checked_at") or 0) <= paid_inflight._GRACE_S
 
 
-def _tempo_look(r: dict[str, Any], until: float) -> tuple[str, dict[str, Any]]:
-    """A Tempo transfer by its hash, on this agent's own RPC: "used" with what its log says moved to the payee under
-    this memo, "unused" when it failed on chain, "by hand" when it was mined and nothing in it matches, "unknown" (no
-    receipt yet included)."""
-    try:
-        chain_id = int(str(r["network"]).split(":", 1)[1])
-        own = os.getenv("EMPORIA_TEMPO_NETWORK", "").strip() == r["network"] and os.getenv("EMPORIA_TEMPO_RPC_URL", "")
-        got = paid_inflight._evm_rpc(own or tempo.PUBLIC_RPC[chain_id], "eth_getTransactionReceipt", [r["tx"]], until)
-        if int(got["status"], 16) != 1:
-            return "unused", {"state": receipts.UNUSED}
-        to, moved = "0x" + r["payee"].lower().removeprefix("0x").rjust(64, "0"), 0
-        for log in got.get("logs") or []:
-            topics = [t.lower() for t in log.get("topics") or []]
-            if topics[:1] == [tempo.TRANSFER_WITH_MEMO_TOPIC] and topics[2:] == [to, r["ref"].lower()] \
-                    and log["address"].lower() == r["token"].lower():
-                moved += int(log["data"], 16)
-        return ("used", {"state": receipts.SETTLED, "moved": str(moved)}) if moved else ("by hand", {})
-    except Exception:  # noqa: BLE001 - whatever is unclear about the chain or the receipt: nothing is assumed
-        return "unknown", {}
-
-
 def _look(aid: str, r: dict[str, Any], until: float) -> str:
     """One receipt against the chain; what it found is written to it (and to the in-flight record it still has)."""
     if r.get("evm"):
@@ -79,11 +57,9 @@ def _look(aid: str, r: dict[str, Any], until: float) -> str:
     if r.get("svm"):
         return paid_inflight._svm_settle(aid, r["route"], r, until)[0]
     if r.get("tx"):
-        state, facts = _tempo_look(r, until)      # its record ends with the route's 200 or its person, not here
-    else:
-        state, facts = "by hand", {}
-    paid_inflight._over(aid, r["route"], r, False, False, {**facts, "checked_at": time.time()}, {})
-    return state
+        return paid_inflight._tempo_settle(aid, r["route"], r, until)[0]
+    paid_inflight._over(aid, r["route"], r, False, False, {"checked_at": time.time()}, {})
+    return "by hand"
 
 
 def review(aid: str, wanted: Callable[[dict[str, Any]], bool] = lambda r: True) -> list[str]:

@@ -397,7 +397,7 @@ def test_one_leg_collected_never_ends_a_payment_whose_other_leg_still_can_be(mon
         assert not paid_inflight._read(aid)[ROUTE].get("landed")
     chain(end - 60)
     with pytest.raises(paid_inflight.PaymentInFlight) as said:        # handed in again, and the relay asks for money
-        paid.handed_in(_Resp(402, {}))
+        paid.answered(_Resp(402, {}))
     assert "Nothing is held now" not in str(said.value)
     refused("not yet on the chain's")
     chain(end + 600)                                                  # its time is over: nothing more can be collected
@@ -414,10 +414,12 @@ def test_one_leg_collected_never_ends_a_payment_whose_other_leg_still_can_be(mon
 @pytest.mark.usefixtures("wallet_env")
 def test_a_refusal_keeps_an_x402_record_and_closes_any_other_and_a_proven_200_ends_the_hold():
     _evm_record("mh_refused", valid_before=int(time.time()) + 300)
-    paid_inflight.sending("mh_refused", ROUTE, "c").answered(_Resp(403, {}))
+    with pytest.raises(paid_inflight.PaymentInFlight, match="The relay answered 403"):
+        paid_inflight.sending("mh_refused", ROUTE, "c").answered(_Resp(403, {}))
     assert paid_inflight._read("mh_refused"), "EVM: kept"
     paid_inflight.begin("mh_refused_sol", ROUTE, payee="p", amount=1, svm={"network": "solana:x", "memo": "m"})
-    paid_inflight.sending("mh_refused_sol", ROUTE, "c").answered(_Resp(409, {}))
+    with pytest.raises(paid_inflight.PaymentInFlight, match="The relay answered 409"):
+        paid_inflight.sending("mh_refused_sol", ROUTE, "c").answered(_Resp(409, {}))
     assert paid_inflight._read("mh_refused_sol"), "Solana: kept"
     paid_inflight.begin("mh_refused_old", ROUTE, payee="p", amount=1, valid_before=int(time.time()) + 300)
     paid_inflight.sending("mh_refused_old", ROUTE, "c").answered(_Resp(403, {}))
@@ -516,7 +518,9 @@ def test_the_sdk_hands_in_the_same_authorization_after_a_refusal_and_signs_nothi
              patch.object(x402_payer, "payment_signature_header", header):
             return asyncio.run(a._pay_and_retry_x402(resp, refuses))
 
-    assert pay().status_code == 403
+    with pytest.raises(paid_inflight.PaymentInFlight, match="The relay answered 403") as first:
+        pay()
+    assert first.value.response.status_code == 403, "the relay's own answer is there to read"
     spent = agent_wallet.ledger_spent(a.profile_id)
     with pytest.raises(paid_inflight.PaymentInFlight, match="The relay answered 403"):
         pay()

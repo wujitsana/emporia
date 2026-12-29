@@ -551,10 +551,10 @@ def test_sdk_x402_retry_gives_up_after_one_attempt(mock_verify, client):
     EIP-3009 nonce, and a relay that refused the first one has already made its
     decision — a loop here would spend nonces against a wall and, on a relay
     whose refusal was transient, could settle twice. The second 402 comes back
-    to the caller as PaymentRequiredError with the challenge intact."""
+    to the caller as PaymentInFlight (the payment is held), with the relay's answer."""
     import asyncio
 
-    from emporia.agent_sdk import PaymentRequiredError
+    from emporia.paid_inflight import PaymentInFlight
 
     owner = "p45_once_owner"
     _register_keyed(client, owner)
@@ -581,7 +581,7 @@ def test_sdk_x402_retry_gives_up_after_one_attempt(mock_verify, client):
         payer._http.event_hooks["request"] = [_record]
         try:
             await payer.register()
-            with pytest.raises(PaymentRequiredError) as exc:
+            with pytest.raises(PaymentInFlight) as exc:
                 await payer.join_room(room_id, "p45_once_payer", pay_with_x402=True)
             return exc.value
         finally:
@@ -592,7 +592,7 @@ def test_sdk_x402_retry_gives_up_after_one_attempt(mock_verify, client):
 
     assert len(joins) == 2, f"expected one unpaid attempt and one paid retry, got {len(joins)}"
     assert joins[0] == "" and joins[1], "the credential belongs on the second attempt only"
-    assert "insufficient_funds" in str(err.detail), err.detail
+    assert "insufficient_funds" in err.response.text and "The relay answered 402" in str(err)
 
 
 def test_sdk_does_not_spend_unless_the_call_asks(client):

@@ -12,6 +12,7 @@ import httpx
 from emporia import mcp_server as ms
 from emporia import paid_inflight, payment_receipts, payment_review
 from emporia import relay_answer
+from emporia.payments import PAID_REQUEST_TIMEOUT_S
 from emporia.wire import path_id as _seg
 
 
@@ -120,7 +121,8 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
                         ref=(request.get("methodDetails") or {}).get("memo") or "", hold=True,
                         receipt={**payment_receipts.facts(ms._base(), buys, max_cents, amount, payees), "rail": "tempo",
                                  "network": str(offer.get("network") or ""), "token": str(request.get("currency") or "")})
-    with paid_inflight.unsent(aid, key, tempo.TempoNotSent, agent_wallet.AgentWalletError), agent_wallet.paid_before(earlier):
+    with paid_inflight.unsent(aid, key, tempo.TempoNotSent, agent_wallet.AgentWalletError), agent_wallet.paid_before(earlier), \
+            tempo.keeping(paid_inflight.keep_before_sending(aid, key)):
         header = agent_wallet.pay_tempo(aid, offer)
     paid_inflight.keep_credential(aid, key, header, mined=True)
     return _tempo_present(aid, key, method, url, header, check or _PAID_CHECK, proves, **kwargs)
@@ -128,9 +130,9 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
 
 def _tempo_present(aid: str, key: str, method: str, url: str, header: str, check: str,
                    proves: paid_inflight.Proof | None = None, **kwargs: Any) -> httpx.Response:
-    """Hand the relay a Tempo transfer this agent already made. A 200 that `proves` the purchase closes its record. Any other answer (the relay
-    has not seen the receipt yet, the offer ran out, a refusal) keeps it and is "in flight": the money was sent, so
-    nothing more is paid for the route, and the answer says how to check."""
+    """Hand the relay a Tempo transfer this agent already made. A 200 that `proves` the purchase closes its record. Any
+    other answer (the relay has not seen the receipt yet, the offer ran out, a refusal) keeps it and is "in flight",
+    with how to check, unless the chain says it is over (`paid_inflight.sending`); nothing more is paid in this call."""
     return _hand_in(aid, key, method, url, {"PAYMENT-TEMPO": header}, check, proves, **kwargs)
 
 
@@ -138,13 +140,27 @@ def _hand_in(aid: str, key: str, method: str, url: str, headers: dict[str, str],
              proves: paid_inflight.Proof | None = None,
              **kwargs: Any) -> httpx.Response:
     """Hand the relay a payment held for the route again (a Tempo transfer made, an EVM authorization signed: money
-    audit M3, `paid_inflight.held_x402`): nothing new is paid. A 200 that `proves` it closes its record; any other answer keeps it
-    and is "in flight", with how to check."""
+    audit M3, `paid_inflight.held_x402`): nothing new is paid. The answer is read by `paid_inflight.sending`."""
     with paid_inflight.sending(aid, key, check, proves) as paid:
-        resp = ms._bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)
+        resp = _paid_request(aid, method, url, headers, **kwargs)
         paid.answered(resp)
-    paid.handed_in(resp)
     return resp
+
+
+def _paid_request(aid: str, method: str, url: str, headers: dict[str, str], **kwargs: Any) -> httpx.Response:
+    """A request that carries a payment outwaits the relay's own worst case, so its answer is heard."""
+    return ms._bearer_request(method, url, agent_id=aid, headers=headers,
+                              **{**kwargs, "timeout": PAID_REQUEST_TIMEOUT_S})
+
+
+def _held_detail(e: Exception) -> dict[str, Any]:
+    """`detail` for a payment that is held after the relay answered it: what the relay said (another agent's words)."""
+    if not isinstance(e, paid_inflight.PaymentInFlight) or e.response is None:
+        return {}
+    try:
+        return {"detail": e.response.json()}
+    except Exception:  # noqa: BLE001 - an answer that cannot be read
+        return {}
 
 
 def _paid_notice(aid: str, url: str, paying: bool) -> dict[str, Any]:
@@ -177,8 +193,8 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
     """P104: answer a 402 by paying with this agent's x402 wallet, once.
 
     Signs only after agent_wallet's policy (network allowlist, per-payment cap);
-    a refusal raises AgentWalletError, which the tool reports. A second 402 is
-    returned, not re-signed — the relay has said no to a valid signature.
+    a refusal raises AgentWalletError, which the tool reports. A refusal of
+    the paid request is not re-signed: it raises `PaymentInFlight` while the payment is held.
     `network` (P160): the CAIP-2 network to pay on; default, the agent's first
     allowed network the relay offers. P275: `payees`, whom it may pay; `max_cents`,
     the most it may ask (the fee its payee signed). A paid request whose answer is lost is "in flight"
@@ -240,17 +256,9 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
     paid_inflight.begin_signed(aid, key, headers, tag=tag, tag_cents=tag_cents,
                                receipt=payment_receipts.facts(ms._base(), buys, max_cents, asked, payees))
     with paid_inflight.sending(aid, key, check or _PAID_CHECK, proves) as paid:
-        resp = ms._bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)
+        resp = _paid_request(aid, method, url, headers, **kwargs)
         paid.answered(resp)
-    if said := paid.refused(resp):
-        resp.held_words = said          # a 402, and the payment is held: the tool's `payment_required` says so
     return resp
-
-
-def _held_hint(r: httpx.Response) -> dict[str, str]:
-    """`hint` for a `payment_required` that answers a payment just handed in and still held, {} for every other."""
-    said = getattr(r, "held_words", "")
-    return {"hint": said} if said else {}
 
 
 #: The one filter for a relay's answer lives in `relay_answer` (`body`, `OWN_VOICE_KEYS`); these names stay for

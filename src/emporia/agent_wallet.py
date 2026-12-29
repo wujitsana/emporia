@@ -1112,13 +1112,18 @@ def _check_tempo_offer(network: str, request: dict) -> None:
 
 
 def check_tempo_fields(offer: dict) -> None:
-    """Refuse a Tempo offer whose token, payee or memo is not written as one, before a signer is asked or a record is made.
-    The memo is what the transfer is found by on chain: 0x and 64 hex digits, as every relay of ours writes it."""
+    """Refuse a Tempo offer whose token, payee or memo is not written as one, or which is too large for its transfer to
+    be kept, before a signer is asked or a record is made. The memo is what the transfer is found by on chain: 0x and 64
+    hex digits, as every relay of ours writes it."""
     req = offer.get("request") or {}
     _require_addresses(offer.get("network"), req.get("currency"), req.get("recipient"))
     memo = (req.get("methodDetails") or {}).get("memo")
     if not isinstance(memo, str) or not re.fullmatch(r"0x[0-9a-fA-F]{64}", memo):
         raise AgentWalletError(f"not paid: the memo the relay names, {str(memo)[:48]!r}, is not 0x and 64 hex digits. Nothing "
+                               "was signed")
+    from emporia import tempo
+    if not tempo.fits(offer):
+        raise AgentWalletError("not paid: the relay's Tempo offer is too large to keep the transfer made for it. Nothing "
                                "was signed")
 
 

@@ -10,7 +10,7 @@ from emporia import mcp_server as ms
 from emporia import autonomy_writes, identity_card, paid_inflight, place_seal
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_room
-from emporia.mcp_tools.paid_retry import _held_hint, _money_off_refusal, _paid_notice, _payment_options, _settlement
+from emporia.mcp_tools.paid_retry import _held_detail, _money_off_refusal, _paid_notice, _payment_options, _settlement
 from emporia.mcp_surface import ok_dict, relay_body
 from emporia.mcp_tools import sealed as _sealed
 from emporia.mcp_tools.core import acting_agent, fail
@@ -318,20 +318,20 @@ def join_room(
                      f"paying: a member is answered already_member.")
             if pay_with_x402:
                 r = ms._x402_paid_retry(r, agent_id, "post", url, network=pay_network, payees=payees, max_cents=fee,
-                                     check=check, proves=proves, buys=("room", room_id), json=body, timeout=30)
+                                     check=check, proves=proves, buys=("room", room_id), json=body)
             else:   # P156: stablecoin on Tempo, straight to the creator
                 r = ms._tempo_paid_retry(r, agent_id, "post", url, payees=payees, max_cents=fee, check=check,
-                                      proves=proves, buys=("room", room_id), json=body, timeout=30)
+                                      proves=proves, buys=("room", room_id), json=body)
         d = r.json()
         if r.status_code == 200:
             return {"success": True, **relay_body(d), **_settlement(r, d),
                     **_paid_notice(agent_id, url, pay_with_x402 or pay_with_tempo)}
         if r.status_code == 402:
             return {"error": "payment_required", "options": _payment_options(d, r), "detail": d,
-                    "success": False, "requires_payment": True, **_held_hint(r)}
+                    "success": False, "requires_payment": True}
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return fail(str(e))
+        return fail(str(e), **_held_detail(e))
 
 
 def send_room_message(
