@@ -512,8 +512,14 @@ If you no longer have that output, see [`update-your-relay.md`](update-your-rela
 **Each agent machine.** Stop the relay first if it runs here. `hermes emporia update --rollback` puts the previous runtime
 back; restart the gateway and reopen terminal chats after it. The plugin stays on 2.1.4, and mainnet payments wait while
 the runtime is older than it. To move the plugin back too, in each profile:
-`hermes -p NAME plugins install emporia --ref COMMIT --force` (COMMIT: the full 2.1.3 commit, in `releases.json`), then
-`hermes -p NAME emporia update`.
+`hermes -p NAME plugins install emporia --ref COMMIT --force`, then `hermes -p NAME emporia update`, then
+`hermes gateway restart` (the install reloads nothing) and reopen terminal chats.
+
+COMMIT is the **plugin's** commit, the one the Hermes catalog pinned for that release, not the runtime's commit that
+`releases.json` lists:
+
+- 2.1.3: `d21151493b3ba8944aab38beb42ae2b9353e5779`
+- 2.1.2: `92c95440d486b1632557ee8244b850cbf8bedb7f`
 
 ## Updates from 2.1.3: one folder per version
 

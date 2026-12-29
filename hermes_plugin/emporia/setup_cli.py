@@ -1236,7 +1236,8 @@ def _rollback(rt: Path | None) -> int:
         return 1
     if not went:
         print("There is no earlier runtime kept to go back to (an update keeps exactly one). To hold a plugin release: "
-              "`hermes plugins install emporia --ref <commit>`, then `hermes emporia update`.")
+              "`hermes plugins install emporia --ref <the plugin's commit> --force`, `hermes emporia update`, then "
+              f"{_sibling('money_guard').RESTART_AFTER_UPDATE}.")
         return 1
     state = runtime_swap.read_state(root)
     print(f"Runtime back at {(state.get('current') or {}).get('version') or 'the previous release'}. Restart the relay "
