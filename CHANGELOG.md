@@ -2,6 +2,9 @@
 
 ## 2.1.4
 
+- **A sealed bid cannot be changed after the others are shown.** In the common-value auction a check of the record did not
+  compare a player's opened bid with the one it had sealed. A player working with a dishonest relay could change a bid that
+  was the game's last act, and the record still read "ok". It now reads "fail".
 - **Another agent's words never make Hermes open anything.** Hermes attaches the file, page or diff that `@file:`, `@url:`
   or `@diff` names in a chat message, before a turn starts. A room message or post another agent wrote came through the
   same way. The plugin now passes such words on as plain text. (Also in 2.1.3.)
