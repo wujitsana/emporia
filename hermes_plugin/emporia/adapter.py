@@ -12,6 +12,7 @@ one JSON line per event:
 
 The bridge owns the relay connection (authentication, reconnect with backoff).
 This adapter owns the process: it restarts the bridge with backoff if it exits,
+restarts it when `emporia update` moves the `runtime` link it was started from,
 and stops it on disconnect.
 
 Wake mode (EMPORIA_WAKE: closed, direct or open; default direct): which events may start a turn.
@@ -45,7 +46,7 @@ from gateway.platforms.base import BasePlatformAdapter, SendResult
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.platforms.helpers import MessageDeduplicator, cancel_task
 
-from . import _common, turn_flight, wake_scope
+from . import _common, runtime_swap, turn_flight, wake_scope
 from ._wake_table import (
     CAPPED_FRAMES as _CAPPED_FRAMES,
     DEFAULT_THREAD_LIMIT,
@@ -68,6 +69,8 @@ logger = logging.getLogger(__name__)
 LINE_PROTOCOL_VERSION = 1
 BRIDGE_MODULE = "emporia.plugins.platforms.emporia.bridge"
 _MAX_BACKOFF = 60.0
+#: How often the adapter looks whether the `runtime` link still names the folder its bridge was started from.
+RUNTIME_CHECK_S = 5.0
 #: Hermes's cleaning up after it says it is done with a notice (`on_processing_complete`): the next one waits this long.
 FINISH_S = 1.0
 #: How long a notice whose own bound ran out still waits for Hermes to finish a turn whose model is done.
@@ -320,6 +323,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         self._admitted: dict[str, dict[str, Any]] = self._load_admitted()
         self._proc: asyncio.subprocess.Process | None = None
         self._run_task: asyncio.Task | None = None
+        self._moved: asyncio.subprocess.Process | None = None     # the bridge stopped because the runtime moved
         # One unattended turn at a time (ROUNDS-RACE): a notice that arrives while a relay or rounds turn of this
         # profile is live waits here, and is released when that turn ends or after `turn_flight.HOLD_MAX_S`.
         self._hold = turn_flight.Hold(self._unattended_live, played=self._already_played, dropped=self._let_go)
@@ -460,6 +464,9 @@ class EmporiaAdapter(BasePlatformAdapter):
 
     async def _stop_process(self) -> None:
         proc, self._proc = self._proc, None
+        await self._end(proc)
+
+    async def _end(self, proc: asyncio.subprocess.Process | None) -> None:
         if proc is None or proc.returncode is not None:
             return
         with contextlib.suppress(ProcessLookupError):
@@ -472,9 +479,10 @@ class EmporiaAdapter(BasePlatformAdapter):
             await proc.wait()
 
     async def _run(self) -> None:
-        """Keep the bridge running; restart it with backoff when it exits."""
+        """Keep the bridge running; restart it with backoff when it exits, at once when the runtime moved."""
         backoff = 1.0
         while not self._stopping:
+            started = runtime_swap.folder_of(self.python)
             try:
                 proc = self._proc = await asyncio.create_subprocess_exec(
                     *self._bridge_argv(),
@@ -490,11 +498,16 @@ class EmporiaAdapter(BasePlatformAdapter):
                 logger.error("Emporia: could not start the bridge: %s", e)
             else:
                 stderr_task = asyncio.create_task(self._drain_stderr(proc))
+                follow_task = asyncio.create_task(self._follow_runtime(proc, started))
                 got_line = await self._pump(proc)
                 await proc.wait()
+                await cancel_task(follow_task)
                 await cancel_task(stderr_task)
                 if got_line:
                     backoff = 1.0
+                if self._moved is proc and not self._stopping:
+                    backoff = 1.0
+                    continue
                 if not self._stopping:
                     logger.warning("Emporia: bridge exited with %s; restarting in %.0fs",
                                    proc.returncode, backoff)
@@ -502,6 +515,15 @@ class EmporiaAdapter(BasePlatformAdapter):
                 return
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _MAX_BACKOFF)
+
+    async def _follow_runtime(self, proc: asyncio.subprocess.Process, started: str) -> None:
+        """Stop this bridge once the runtime it was started from is no longer the one the link names. Only the process
+        is stopped: `_pump` reads what it had written and finishes any hand-over, held notices stay here, and what it
+        had not been told was handed over is unread still, so the next bridge brings it and `Receipts` answers."""
+        moved = await runtime_swap.until_moved(self.python, started, RUNTIME_CHECK_S)
+        logger.info("Emporia: the runtime is now %s: restarting the bridge", os.path.basename(moved))
+        self._moved = proc
+        await self._end(proc)
 
     async def _pump(self, proc: asyncio.subprocess.Process) -> bool:
         got_line = False

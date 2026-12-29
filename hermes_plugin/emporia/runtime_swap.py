@@ -17,6 +17,7 @@ Nothing here fetches anything by itself: `stage` calls the `build` a person's co
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -91,6 +92,28 @@ def current_folder(root: Path) -> Path | None:
     if k == "linked":
         return Path(os.path.realpath(link))
     return link if k == "legacy" else None
+
+
+def folder_of(python: str | Path) -> str:
+    """The folder of the runtime an interpreter path (`<runtime>/.venv/bin/python`) is in now, the `runtime` link
+    followed; "" while there is no interpreter there (between two names, or half built)."""
+    path = Path(python)
+    try:
+        return os.path.realpath(path.parent.parent.parent) if os.path.isfile(path) else ""
+    except OSError:
+        return ""
+
+
+async def until_moved(python: str | Path, started: str, every_s: float) -> str:
+    """Returns the new folder once `python` is in another one than `started` at two looks in a row, so a link that is
+    missing for a moment, or moved and put back, moves nothing."""
+    seen = ""
+    while True:
+        await asyncio.sleep(every_s)
+        now = folder_of(python)
+        if now and now == seen and now != started:
+            return now
+        seen = now
 
 
 # ── The state file ───────────────────────────────────────────────────────────
