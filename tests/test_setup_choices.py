@@ -235,7 +235,7 @@ def test_the_fast_path_takes_every_recommendation_without_asking(profiles, capsy
     asked = _scripted_input(monkeypatch, "")          # Enter on "use the recommended settings?" = yes
     rc, out = _run(["setup", "agent", "fay", "--relay-url", "http://relay.test", "--agent-id", "fay"], capsys)
     assert rc == 0, out
-    assert "Use the recommended settings for everything?" in out
+    assert "Yes takes the answers above" in out and any("Use the recommended settings for everything?" in q for q in asked), asked
     assert len(asked) <= 3, f"only the first question (and nothing else) was asked: {asked}"
     env = (root / "fay" / ".env").read_text()
     assert "EMPORIA_WAKE=direct" in env and "EMPORIA_KEY_STORAGE=env" in env

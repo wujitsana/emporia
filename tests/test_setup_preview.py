@@ -23,7 +23,7 @@ def test_setup_shows_the_preview_before_it_asks(monkeypatch, capsys):
     asked = []
 
     def fake_ask(question, default):
-        asked.append(capsys.readouterr().out)
+        asked.append(capsys.readouterr().out + question)
         return True
 
     monkeypatch.setattr(template, "ask", fake_ask)

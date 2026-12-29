@@ -1646,8 +1646,8 @@ def print_restart_instructions(profiles: list[str], gateway: bool = True) -> Non
         print()
     if _DASHBOARD_RESTART_NEEDED:
         shown = profiles[0] if len(profiles) == 1 else "NAME"
-        print("  If a Hermes dashboard is running, restart it to see the Emporia tab:")
-        print(f"      hermes -p {shown} dashboard" + ("" if shown != "NAME" else "   (NAME: the agent's profile)"))
+        print("  If a Hermes dashboard is running, restart it to see the Emporia tab:"
+              f"  hermes -p {shown} dashboard" + ("" if shown != "NAME" else "   (NAME: the agent's profile)"))
     if not gateway:
         return
     if _GATEWAY_RESTART_NEEDED:

@@ -634,3 +634,12 @@ def test_a_move_that_comes_early_is_told_when_the_round_opens():
     assert left == 360 and "round 2 opens at 14:05:00 UTC, in about 6 minutes" in words
     left, words = TC._opening(board, opens + 1)
     assert left == 0 and "has not read drand round 77 yet" in words
+
+
+def test_a_round_stored_under_one_test_beacon_is_gone_for_the_next(monkeypatch):
+    """Every test's clock starts at the present, so two tests can draw from one round: a stand-in signature the first
+    left in the relay's cache named the wrong first mover in the second."""
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT OR REPLACE INTO beacon_rounds (round, signature, fetched_at) VALUES (7, ?, 'x')", (fake_beacon_sig(7),))
+    BC.BeaconChain().install().uninstall()
+    assert beacon_route.cached(7) is None

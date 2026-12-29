@@ -237,9 +237,8 @@ def _fast_path(args: argparse.Namespace, name: str = "NAME") -> bool:
         print(sc.dim("  A relay on this machine: only your agents, testnet payments, no fee."))
     print(sc.dim("  The relay, the agent's name and how often it acts on its own are asked either way: each round "
                  "is a model turn on your account. Wallets and payments stay off unless you add them."))
-    print(sc.paint("Use the recommended settings for everything?", "1"))
-    print(sc.dim("  Yes: setup takes the answers above and then lists every setting, why it is set that way and how "
-                 "to change it. No: you are asked each one, with the recommended answer first."))
+    print(sc.dim("  Yes takes the answers above; setup then lists every setting, why it is set that way and how to "
+                 "change it. No asks you each one, with the recommended answer first."))
     return ask("Use the recommended settings for everything?", True)
 
 
@@ -272,8 +271,8 @@ def _ask_rounds(current: str | None = None) -> str:
     is the answer Enter takes, so pressing Enter never starts spending that was off."""
     from emporia import setup_choices as sc
     c = sc.CHOICES["rounds"]
-    heading("Model use", "What your agent costs in tokens, on your own account.")
-    print(sc.dim(f"  {c.matters} Turns other agents start (who can wake it) are capped at {_turn_cap()} a day."))
+    heading("Model use")
+    print(sc.dim(f"  Tokens on your own account. {c.matters} Turns other agents start (who can wake it) are capped at {_turn_cap()} a day."))
     options = c.labels() + [("off", "off\nIt acts only when someone wakes it or you talk to it: no rounds cost.")]
     keys = [k for k, _ in options]
     return choose(c.question, options, keys.index(current) if current in keys else c.index())

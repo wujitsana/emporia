@@ -404,16 +404,17 @@ class BeaconChain:
         getattr(beacon_route, "_MISS", {}).clear()
         self._forget_cached_rounds()
 
-    def _forget_cached_rounds(self) -> None:
-        """Take this chain's signatures out of the test relay's round cache: the next test's key is another."""
-        if not self._sigs or "emporia.relay_server" not in sys.modules:
+    @staticmethod
+    def _forget_cached_rounds() -> None:
+        """Empty the test relay's round cache: every test's clock starts at the present, so the next test can draw from a
+        round this one stored. All of it, whoever signed: a stand-in signature left behind named the wrong first mover."""
+        if "emporia.relay_server" not in sys.modules:
             return
         try:
             # imported here: this file also runs in a previous release's client process, whose tree has no relay_state
             from emporia import relay_state
             with relay_state.DB_LOCK, relay_state.get_db() as conn:
-                conn.executemany("DELETE FROM beacon_rounds WHERE round = ? AND signature = ?",
-                                 [(r, s) for r, s in self._sigs.items()])
+                conn.execute("DELETE FROM beacon_rounds")
         except Exception:  # noqa: BLE001 - no relay database in this process (a client subprocess)
             pass
 

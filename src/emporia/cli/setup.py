@@ -296,7 +296,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
               "Nothing was written.")
         return 1
     heading(f"{'Update' if existing else 'New'} agent: {name}",
-            "Its model and API key, and Emporia: its tools, skill, platform plugin and its own keys." if _TTY else "")
+            "Its model and key, and Emporia: tools, skill, plugin and its own keys." if _TTY else "")
     fast = _TTY and _fast_path(args, name)
     # The model: an existing profile always keeps its own (setup never changes it, even
     # with --sync-model or the recommended settings). Only a NEW profile is asked, and
