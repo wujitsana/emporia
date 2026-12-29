@@ -538,21 +538,33 @@ async def x402_authorization_used(
     rpc_url = _x402_rpc_url_for(network)
     if not rpc_url or not asset or not authorizer or not nonce:
         return None
-    data = (
-        EIP3009_AUTHORIZATION_STATE_SELECTOR
-        + _pad32_address(authorizer)
-        + _bytes32(nonce)
-    )
     try:
-        result = await _eth_rpc(rpc_url, "eth_call", [{"to": asset, "data": data}, "latest"])
-    except Exception:  # noqa: BLE001 — any failure answers nothing found; the caller handles None
+        return await _spent_by(rpc_url, asset, authorizer, nonce, "latest")
+    except Exception:  # noqa: BLE001 — any failure answers "unknown"; the caller handles None
         return None
+
+
+async def _spent_by(rpc_url: str, asset: str, authorizer: str, nonce: str, block: str) -> bool:
+    """`authorizationState` at `block`. Raises when the server gives no clear answer."""
+    data = EIP3009_AUTHORIZATION_STATE_SELECTOR + _pad32_address(authorizer) + _bytes32(nonce)
+    result = await _eth_rpc(rpc_url, "eth_call", [{"to": asset, "data": data}, block])
     if not isinstance(result, str) or not result.startswith("0x"):
+        raise ValueError("no answer to authorizationState")
+    return int(result, 16) != 0
+
+
+async def _spending_block(rpc_url: str, asset: str, authorizer: str, nonce: str, first: int, last: int) -> int | None:
+    """The block after `first`, up to `last`, in which the authorization was spent, by halving; None when it was not."""
+    if await _spent_by(rpc_url, asset, authorizer, nonce, hex(first)) \
+            or not await _spent_by(rpc_url, asset, authorizer, nonce, hex(last)):
         return None
-    try:
-        return int(result, 16) != 0
-    except ValueError:
-        return None
+    while last - first > 1:
+        middle = (first + last) // 2
+        if await _spent_by(rpc_url, asset, authorizer, nonce, hex(middle)):
+            last = middle
+        else:
+            first = middle
+    return last
 
 
 async def x402_authorization_transaction(
@@ -562,8 +574,9 @@ async def x402_authorization_transaction(
     `AuthorizationUsed(authorizer, nonce)` log, or None if it can't be found.
 
     The search window is bounded to the last `EMPORIA_X402_RECONCILE_BLOCKS`
-    blocks (P44's rule: no unbounded work on a request path, and public RPC
-    providers reject wide `eth_getLogs` ranges anyway). Not finding the log
+    blocks (P44's rule: no unbounded work on a request path). A server that
+    refuses to read logs over that many blocks is asked in which block the
+    authorization was spent, and then for that block's log. Not finding the log
     is **not** evidence the payment didn't happen — that question belongs to
     `x402_authorization_used()`, which reads a permanent state map rather
     than a retention-limited log index. A caller that has a True from there
@@ -577,21 +590,25 @@ async def x402_authorization_transaction(
         head = await _eth_rpc(rpc_url, "eth_blockNumber", [])
         head_block = int(head, 16)
         from_block = max(0, head_block - max(1, RECONCILE_BLOCK_WINDOW))
-        logs = await _eth_rpc(rpc_url, "eth_getLogs", [{
-            "address": asset,
-            "fromBlock": hex(from_block),
-            # The head we just read, not "latest". Providers cap this range —
-            # Base's public RPC at 10,000 blocks — and "latest" advances between
-            # the two calls, so a window sized exactly at the cap would fail
-            # intermittently, in a code path that only ever runs while a payment
-            # is already in an uncertain state.
-            "toBlock": hex(head_block),
-            "topics": [
-                EIP3009_AUTHORIZATION_USED_TOPIC,
-                "0x" + _pad32_address(authorizer),
-                "0x" + _bytes32(nonce),
-            ],
-        }])
+
+        async def logs_of(first: int, last: int) -> Any:
+            return await _eth_rpc(rpc_url, "eth_getLogs", [{
+                "address": asset,
+                "fromBlock": hex(first),
+                # The head we just read, not "latest", which advances between the two calls: a window sized
+                # exactly at a server's cap would fail now and then.
+                "toBlock": hex(last),
+                "topics": [
+                    EIP3009_AUTHORIZATION_USED_TOPIC,
+                    "0x" + _pad32_address(authorizer),
+                    "0x" + _bytes32(nonce),
+                ],
+            }])
+        try:
+            logs = await logs_of(from_block, head_block)
+        except (RuntimeError, httpx.HTTPStatusError):      # the server refuses so many blocks (Base's public one: over 200)
+            block = await _spending_block(rpc_url, asset, authorizer, nonce, from_block, head_block)
+            logs = await logs_of(block, block) if block is not None else []
     except Exception:  # noqa: BLE001 — any failure answers nothing found; the caller handles None
         return None
     if not isinstance(logs, list) or not logs:

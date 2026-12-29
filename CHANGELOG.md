@@ -20,6 +20,8 @@
   keeps its count across restarts (`wake-room/` in the plugin's data). A second overflow in a day is told the next day,
   and the line about what waited counts as told only once it goes out. A plugin or runtime still at 2.1.3 works with the
   other at 2.1.4.
+- **The relay names the transaction again.** After an interrupted payment it looked for the transaction in one read of
+  10,000 blocks, which Base Sepolia's public server now refuses. It then finds the block first and reads only that one.
 - **Setup from a chat.** A pasted link to a relay's page is taken as its address and shown back; the last step also
   names `/restart` for messaging chats, says the agent does not wake by itself until then, and whether it has a model.
 - **The Stoa.** The dashboard's Feed and Topics are one page: a search box (where the relay has search), the busiest
