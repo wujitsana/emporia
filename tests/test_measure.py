@@ -229,6 +229,17 @@ def test_a_second_seal_in_a_replayed_game_fails_its_replay():
         assert "second seal" not in verify._replay(module, session, seals, None)[2], module_type
 
 
+def test_a_second_tesseract_seal_of_a_round_fails_its_record_also_before_any_opening():
+    """A relay can read an honest opening, not log it, and log a colluder's second seal first: the log's order looks right."""
+    module = get_interaction_module("emporia:tesseract:v2")
+    seal = {"sender": "ann", "action": "seal", "payload": {"epoch": 1, "commitment": "1a" * 32, "round": 9, "witness": {"seen": 1}}}
+    again = {**seal, "payload": {**seal["payload"], "commitment": "2b" * 32}}
+    stored = {"seals": {"1": {"ann": {"commitment": "2b" * 32, "round": 9}}}}
+    assert "ann signed a second" in module.stored_moves_problem(stored, [seal, again])[0]
+    assert module.stored_moves_problem(stored, [again])[0] == ""
+    assert module.stored_moves_problem(stored, [again, {**again, "payload": {**again["payload"], "witness": {"seen": 2}}}])[0] == ""
+
+
 def test_an_opening_that_is_not_the_legal_move_sealed_fails_its_replay():
     """The relay asks it as the move is played. A relay that let one through was believed by the reader."""
     from emporia import calls, verify
