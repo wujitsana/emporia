@@ -1,5 +1,6 @@
 """The "met before" line (`emporia.met_before`): the agent's own finished games, as its relay lists them."""
 
+# beacon-rules: names a beacon game as text only (its default `shown`)
 import asyncio
 
 import pytest
