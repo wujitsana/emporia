@@ -127,3 +127,25 @@ def test_a_kept_token_nearly_out_is_replaced_before_the_socket_opens():
     connects, remints, got = _run_tunnel(token_life=100, clock=_Clock(), scripts=[[]])
     assert remints, "a token with under ten minutes left must be signed in again first"
     assert connects[0] == ["emporia.v1", "emporia.token.tok_2"]
+
+
+def test_the_old_tunnels_end_leaves_the_new_ones_read_marks_alone(monkeypatch):
+    """`hermes pause` and `resume`: one set of read marks, two tunnels. The old one ends after the new one took over."""
+    monkeypatch.setattr(tunnel, "_READ_MARKS", {})
+    monkeypatch.setattr(tunnel, "_marks_file", lambda *a: None)
+    url, newer = "http://relay.example", object()
+
+    async def never(self):
+        await asyncio.sleep(3600)
+
+    async def go():
+        with patch.object(EmporiaAgent, "_mint_bearer", never):
+            old = asyncio.create_task(tunnel.maintain_relay_tunnel(url, "renew_agent", None))
+            await asyncio.sleep(0.05)
+            marks = tunnel.read_marks(url, "renew_agent")
+            marks.agent = newer
+            old.cancel()
+            await old
+        assert marks.agent is newer
+
+    asyncio.run(go())

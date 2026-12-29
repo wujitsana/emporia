@@ -215,6 +215,14 @@ def _is_own(session_id: str, task_id: str) -> bool:
     return relay_turn.is_own(session_id, task_id)
 
 
+def _started(user_message: object) -> None:
+    try:
+        from . import turn_flight
+    except ImportError:                              # loaded as a bare file (tests, tools): no adapter to tell
+        return
+    turn_flight.started(user_message if isinstance(user_message, str) else "")
+
+
 def _note_own_waited(folder: Path, now: float) -> None:
     """A turn of an own job the budget or the pause held back: counted in today's alert entry."""
     path = folder / ALERTS
@@ -284,9 +292,10 @@ def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: 
         return own_job_gate() if (session_id or task_id) and _is_own(session_id, task_id) else None
     try:
         limit = cap()
-        if limit == 0:
-            return None
-        return _relay_turn_gate(limit, user_message, sender_id)
+        gate = None if limit == 0 else _relay_turn_gate(limit, user_message, sender_id)
+        if gate is None:
+            _started(user_message)          # the turn runs: its notice is now the agent's (`adapter._hand`)
+        return gate
     except Exception:  # noqa: BLE001 - not only OSError: a profile read's RuntimeError ran the turn uncounted (Duet audit 12-19)
         # like `own_job_gate`: a counter that cannot be read or written blocks the turn; it never runs uncounted
         return _verdict.block("Emporia held this relay-started turn: its turn counter cannot be read or written, so the "

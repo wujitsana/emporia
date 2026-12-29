@@ -12,6 +12,7 @@ thinks longer than that with no tool call looks ended; the overlap that follows 
 from __future__ import annotations
 
 import json
+import sys
 import time
 from collections import OrderedDict
 from pathlib import Path
@@ -140,6 +141,22 @@ def unattended_live(data_dir: Path, now: float | None = None) -> bool:
 
 
 _listeners: list[Callable[[], None]] = []
+#: Who to tell that a relay turn's model is about to be called, by owner. Kept on `sys`: a plugin reload imports this
+#: module again while the adapter built before it still waits for the word.
+_starts: dict[int, Callable[[str], None]] = sys.__dict__.setdefault("_emporia_turn_starts", {})
+
+
+def on_start(owner: object, listener: Callable[[str], None]) -> None:
+    _starts[id(owner)] = listener
+
+
+def started(text: str) -> None:
+    """A model turn begins with `text` (`turn_cap.pre_llm_call`, once it lets the turn run)."""
+    for owner, listener in list(_starts.items()):
+        try:
+            listener(text)
+        except Exception:  # noqa: BLE001 — a closed loop's listener goes; a turn always starts
+            _starts.pop(owner, None)
 
 
 def on_end(listener: Callable[[], None]) -> None:
@@ -292,7 +309,7 @@ class Hold:
             return True
         if len(self._queue) >= self._cap:
             # Full: the oldest notice without a clock goes (the relay's inbox keeps it); a clock notice is never dropped: the
-            # bridge noted its turn as handed when it wrote the line (B-DUE-4), so a queue full of clock notices delivers
+            # game's clock runs whether or not the model has seen it (B-DUE-4), so a queue full of clock notices delivers
             # this one at once, the overlap the hold was bounding, and the model has its turn.
             for i, (_, n) in enumerate(self._queue):
                 if n.get("frame_type") not in CLOCK_FRAMES:

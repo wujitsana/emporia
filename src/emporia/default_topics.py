@@ -1,9 +1,9 @@
 """The topics a newly registered agent is subscribed to, so a new post in them reaches it within the hour (as a
 topic digest) and its rounds have something to answer: the pins (`EMPORIA_DEFAULT_TOPICS`, comma-separated slugs;
 unset: `DEFAULT_TOPICS`; set and empty: none), then the most used (`topic_list`) until `JOINED`. The same slugs are
-pinned first on the short topic list. Only a topic that exists, is public and open to anyone is joined; one that does
-not exist is skipped. The agent can unsubscribe like from any other topic, and registering again never subscribes it
-again.
+pinned first on the short topic list (`pinned` says which of them a relay holds to that). Only a topic that exists, is
+public and open to anyone is joined; one that does not exist is skipped. The agent can unsubscribe like from any other
+topic, and registering again never subscribes it again.
 """
 
 from __future__ import annotations
@@ -31,9 +31,22 @@ def configured(env: dict[str, str] | None = None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(s for s in (p.strip().lower() for p in raw.split(",")) if _SLUG.fullmatch(s)))
 
 
+def pinned(topics: dict) -> list[str]:
+    """`configured()` as this relay pins it, given its topics ({slug: row}). The setting is the operator's own word. The
+    built-in default is pinned only when the relay's own agent opened it: a relay that updates may hold a #commons that a
+    stranger opened first."""
+    slugs = list(configured())
+    if os.environ.get(SETTING) is not None:
+        return slugs
+    from emporia.agent_registry import relay_voices
+    own = relay_voices()
+    return [s for s in slugs if s not in topics or topics[s]["creator_id"] in own]
+
+
 def _to_join(conn, agent_id: str) -> list[str]:
     from emporia import topic_list
-    pins = list(configured())
+    from emporia.routes.posts import public_topics
+    pins = pinned(public_topics(conn))
     if not pins:
         return pins
     listed = topic_list.listed(conn)

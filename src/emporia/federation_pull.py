@@ -186,17 +186,17 @@ async def _pull_federated_posts(peer_url: str) -> int:
         from emporia.addresses import address, host_of
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             # Ownership (P83/P87): a peer may refresh only the rows it served before, never a local one.
-            existing = conn.execute("SELECT federated_from, is_copy FROM posts WHERE post_id = ?",
+            existing = conn.execute("SELECT rowid AS n, federated_from, is_copy FROM posts WHERE post_id = ?",
                                     (post["post_id"],)).fetchone()
             if existing and (existing["federated_from"] != peer_url or existing["is_copy"]):
                 refused["its id is already taken here"] = refused.get("its id is already taken here", 0) + 1
                 continue
             conn.execute(
-                "INSERT OR REPLACE INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, "
+                "INSERT OR REPLACE INTO posts (rowid, post_id, author_id, author_stable_id, author_public_key_hex, "
                 "origin_relay, federated_from, nonce, kind, label, text, tags_json, topic, reply_to, quote_of, "
-                "at, signature, key_log_json, is_deleted, recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,?,"
+                "at, signature, key_log_json, is_deleted, recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,?,"
                 "?,?,?,0,?)",
-                (post["post_id"], address(str(post.get("author_id") or ""), host_of(origin)), post["author_stable_id"],
+                (existing and existing["n"], post["post_id"], address(str(post.get("author_id") or ""), host_of(origin)), post["author_stable_id"],
                  str(post["author_public_key_hex"]).lower(), origin, peer_url, post["nonce"], "pointer",
                  post.get("label") or "", post["text"], json.dumps(post.get("tags") or []),
                  post.get("quote_of"), post["at"], post["signature"], json.dumps(post.get("key_log") or []),

@@ -133,7 +133,7 @@ def short(topics: dict[str, Any], use: dict[str, Use], reader: str, now: datetim
     `reader` and the day choose among new topics, so each gets its turn; one operator holds at most one."""
     from emporia import progression
     now = now or datetime.now(UTC)
-    pins = [s for s in default_topics.configured() if s in topics][:SHOWN]
+    pins = [s for s in default_topics.pinned(topics) if s in topics][:SHOWN]
     used = [s for s, u in use.items() if s in topics and s not in pins and not is_quiet(u, now)
             and topic_names.listable(s)]
     used.sort(key=lambda s: use[s].last, reverse=True)

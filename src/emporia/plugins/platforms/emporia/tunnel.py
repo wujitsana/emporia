@@ -456,8 +456,14 @@ async def maintain_relay_tunnel(
                     logger.info("renewing the relay sign-in for %s before it expires", agent_id)
                     await agent._invalidate_bearer_and_remint()
             except asyncio.CancelledError:
-                marks.agent = None              # an answer that comes later waits for the next connection
+                # The marks are this process's, one set per relay: after `hermes pause` and `resume` the new tunnel may
+                # hold them already, and it keeps them.
+                mine = marks.agent is agent
+                if mine:
+                    marks.agent = None          # an answer that comes later waits for the next connection
                 await marks.close(agent)        # what waits is sent before the tunnel goes (best effort)
+                if not mine:
+                    marks.kick(marks.agent)     # `close` ended the sender; the new tunnel's takes what still waits
                 return
             except (ConnectionClosedError, OSError, InvalidHandshake) as e:
                 # A rejected *handshake* means the credential was refused, so

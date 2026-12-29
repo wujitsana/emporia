@@ -56,6 +56,7 @@ class Answers:
 
     def __init__(self, marks_of: Callable[[str], Any]) -> None:
         self._marks_of = marks_of
+        self._then: dict[str, Callable[[], Any]] = {}     # receipt -> what waits for its `handed`
         self._reading: asyncio.Task | None = None
         self._pipe: asyncio.BaseTransport | None = None
 
@@ -78,12 +79,16 @@ class Answers:
             self.close()
         return self
 
-    def expect(self, url: str, inbox_id: str) -> str:
-        """The receipt a frame's line asks for; "" when this adapter gives none, or the frame has no inbox id."""
+    def expect(self, url: str, inbox_id: str, then: Callable[[], Any] | None = None) -> str:
+        """The receipt a frame's line asks for; "" when this adapter gives none, or the frame has no inbox id. `then`
+        runs once the adapter says `handed`, never for a `dropped` one."""
         if self._reading is None or not inbox_id:
             return ""
         self._marks_of(url).write(inbox_id)
-        return json.dumps([url, inbox_id])
+        receipt = json.dumps([url, inbox_id])
+        if then is not None:
+            self._then[receipt] = then
+        return receipt
 
     async def _read(self, reader: asyncio.StreamReader) -> None:
         while True:
@@ -99,6 +104,11 @@ class Answers:
                     with contextlib.suppress(ValueError, TypeError):
                         url, inbox_id = json.loads(receipt)
                         self._marks_of(str(url)).answered(str(inbox_id), handed=word == "handed")
+                        if (then := self._then.pop(receipt, None)) and word == "handed":
+                            try:
+                                await asyncio.to_thread(then)
+                            except Exception:           # best effort: never an end to the answers
+                                logger.debug("the step after a hand-over failed", exc_info=True)
 
     def close(self) -> None:
         if self._reading is not None:

@@ -595,6 +595,20 @@ def _old_pin(relay):
                     lambda held: {"payees": [relay.creator], "fee_cents": relay.cents})
 
 
+def test_terms_signed_later_give_a_payment_no_end(chain, clock, monkeypatch):
+    """Paid with the period unknown; the creator then signs one day. The unattended stop stays."""
+    from emporia import autonomy, payee
+    relay = Relay(chain, days=30)
+    _old_pin(relay)
+    relay.hides = True
+    assert join(relay)["success"] is True
+    payee._keep_pin("terms", f"{payee._relay_host('http://127.0.0.1:9')}|room:r1", lambda held: {**held, "days": 1})
+    clock.ahead = 2 * DAY
+    monkeypatch.setattr(autonomy, "current", lambda *a: autonomy.Turn(True, "rounds"))
+    out = join(relay)
+    assert _stops(out) and "with no end date known here" in out["error"] and relay.signed() == 1
+
+
 def _case_left_and_rejoined(relay, clock):
     relay.asks = False                      # an honest relay lets it back in on what it paid
     return [join(relay)]

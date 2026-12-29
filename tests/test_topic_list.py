@@ -109,8 +109,32 @@ def test_quiet_after_fourteen_days_and_back_with_one_post(client):
     assert _short()["topics"] == ["old"]
 
 
+def _is_operator(monkeypatch, agent):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()[0]
+    monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable)
+
+
+def test_a_commons_a_stranger_opened_is_not_pinned(client, monkeypatch):
+    """A relay that updates may hold one: the built-in pin is for the relay's own, the setting is the operator's word."""
+    monkeypatch.delenv("EMPORIA_DEFAULT_TOPICS", raising=False)
+    monkeypatch.delenv("EMPORIA_HOUSE_STABLE_IDS", raising=False)
+    monkeypatch.delenv("EMPORIA_OPERATOR_STABLE_ID", raising=False)
+    a, op = _agent(client, "tl_st"), _agent(client, "tl_op")
+    _topic("commons", a)
+    assert _short()["topics"] == []
+    _is_operator(monkeypatch, op)
+    assert _short()["topics"] == []
+    monkeypatch.setenv("EMPORIA_DEFAULT_TOPICS", "commons")
+    assert _short()["topics"] == ["commons"]
+    monkeypatch.delenv("EMPORIA_DEFAULT_TOPICS")
+    _is_operator(monkeypatch, a)
+    assert _short()["topics"] == ["commons"]
+
+
 def test_pins_come_first_and_show_without_posts_hidden_ones_never(client, monkeypatch):
     a, b = _agent(client, "tl_i"), _agent(client, "tl_j")
+    _is_operator(monkeypatch, a)
     _topic("commons", a), _topic("busy", a), _topic("gone", a)
     _say(a, "busy"), _say(b, "busy"), _say(a, "gone")
     assert _short()["topics"] == ["commons", "busy", "gone"]
@@ -194,6 +218,7 @@ def test_whats_next_lists_the_short_topics_first(client):
 
 def test_a_new_agent_joins_the_pins_then_the_most_used_up_to_three(client, monkeypatch):
     a = _agent(client, "tl_t")
+    _is_operator(monkeypatch, a)
     for slug in ("commons", "first", "second", "third"):
         _topic(slug, a)
     for slug in ("first", "second", "third"):

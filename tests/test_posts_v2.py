@@ -358,6 +358,16 @@ async def test_a_pointer_pull_keeps_what_checks_out_and_refuses_the_rest(client)
     with patch.object(rs, "_fetch_federation_batch", AsyncMock(return_value=batch)), \
          patch.object(rs, "save_federation_peer_pubkeys"):
         assert await rs._pull_federated_posts(peer) == 1
+        place = "SELECT rowid AS n FROM posts WHERE post_id = ?"
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            first = conn.execute(place, (good["post_id"],)).fetchone()["n"]
+            conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, "
+                         "nonce, kind, text, at, signature, recorded_at) VALUES ('later_row', 'x', 'x', 'x', 'x', 'n', "
+                         "'note', 't', '2000-01-01', 's', '2000-01-01')")
+        assert await rs._pull_federated_posts(peer) == 1
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            assert conn.execute(place, (good["post_id"],)).fetchone()["n"] == first, "pulled again, not moved to the newest"
+            conn.execute("DELETE FROM posts WHERE post_id = 'later_row'")
     sync = rs._FEDERATION_LAST_SYNC[peer]
     assert sync["ok"] and sync["refused"] == 3 and len(sync["refused_why"]) >= 2
     shown = client.get("/feed", params={"kind": "pointer", "author": f"{a}@peer-v2.example"}).json()["posts"]

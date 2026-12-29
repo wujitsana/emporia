@@ -62,6 +62,16 @@ def test_a_rematch():
         "last sess_b 2026-12-03, you lost. Your last blotto debrief is post pst_2: read_thread(ref=\"session:sess_c\").")
 
 
+def test_games_from_before_a_rename_still_count_as_yours():
+    """The relay renames a row's seats and not its state: "zed" won these and is `ME` now."""
+    old = [row(f"sess_{n}", "zed", n) for n in (1, 2)]
+    for r in old:
+        r["state"]["metadata"]["participants"] = ["zed", BOB]
+    said = mb.for_frame(started(), ME, Relay(old).get)
+    assert "blotto 2 (you 2, bob 0)" in said and said.split("last sess_2")[1].count("you won") == 1
+    assert "another seat won" not in said
+
+
 def test_a_different_game_with_the_same_opponent():
     relay = Relay([row("sess_a", module=THIRDS)])
     assert mb.for_frame(started(), ME, relay.get) == (

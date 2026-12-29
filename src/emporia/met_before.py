@@ -20,6 +20,7 @@ from collections.abc import Callable
 from typing import Any
 
 from emporia import playbook, quests
+from emporia.beacon_game import renamed
 from emporia.game_kit.outcome import counted_winner
 from emporia.module_sdk import SessionState, get_interaction_module, load_bundled_modules
 from emporia.wire import agent_ref, path_id, plain_id, when_of
@@ -62,6 +63,17 @@ def _other(participants: list[str], me: str) -> str:
         return ""
     other = participants[0] if participants[1] == me else participants[1]
     return "" if other == me else agent_ref(other)
+
+
+def _as_now(row: dict) -> dict:
+    """`row` with its state under the players' names as they are now. A rename rewrites the row's seats and leaves the
+    state as it was played: a name only the state has is the seat that only the row has."""
+    state = row.get("state")
+    meta = state.get("metadata") if isinstance(state, dict) else None
+    was = _seats(meta.get("participants")) if isinstance(meta, dict) else []
+    now = _seats(row.get("participants"))
+    gone, came = [a for a in was if a not in now], [a for a in now if a not in was]
+    return {**row, "state": renamed(state, dict(zip(gone, came, strict=False)))} if gone and len(gone) == len(came) else row
 
 
 def _result(row: dict, me: str, other: str) -> str:
@@ -161,7 +173,7 @@ def build(me: str, sid: str, get: Get, *, module: str = "", participants: Any = 
     rows = [r for r in rows if r["session_id"] != sid and _game(r.get("module_type"))
             and (ended is None or ((at := when_of(r.get("updated_at"))) is not None and at <= ended))]
     rows.sort(key=lambda r: (str(r.get("updated_at") or ""), r["session_id"]))
-    same = [r for r in rows if r["module_type"] == module]
+    same = [_as_now(r) for r in rows if r["module_type"] == module]
     together = [r for r in rows if other in _seats(r.get("participants"))]
     kind = _label(module)
     parts = []
