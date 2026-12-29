@@ -200,7 +200,7 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
         if not topics:
             return {"replies": [], "posted_today": False, "topics": []}
         marks = ",".join("?" * len(topics))
-        pv.register_closed(conn, None)      # nothing that hangs from a private room or game is offered or counted
+        pv.register_closed(conn, agent_id)      # nothing that hangs from a room or game it may not read is offered or counted
         recent = conn.execute(
             f"SELECT post_id, author_id, topic, kind, reply_to, root_key, at FROM posts WHERE is_deleted = 0 "
             f"AND NOT emp_closed(post_id) AND federated_from IS NULL AND kind != 'sealed' AND topic IN ({marks}) AND at > ? "

@@ -126,6 +126,8 @@ def _act_in_private(web, lab, agent, ids):
         reply = _post(agent, under=above, topic=topic, text=ids["said"], quote_of=f"room:{ids['room_id']}")
         _like(lab.creator, reply, agent)
         ids["hidden_posts"].append(reply)
+    _put("opened_from", kind="room", ident=ids["room_id"], from_post=f"post:{ids['public_post']}", reply_post_id=reply,
+         at=datetime.now(UTC).isoformat())      # the room says which public post it was opened from
     # a private deal under another model, and a create that is refused
     deal = web.post("/sessions", headers=as_(agent), json={
         "module_type": "emporia:service:v1", "creator_agent_id": agent, "config": {"description": "a private deal"},

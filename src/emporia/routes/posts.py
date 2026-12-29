@@ -1013,7 +1013,8 @@ async def get_post(post_id: str, request: Request, caller: str | None = Depends(
         item["replies"] = len(kids)
         replies = _decorate(conn, kids, host)
         opened = [{"kind": o["kind"], "id": o["ident"]} for o in conn.execute(
-            "SELECT kind, ident FROM opened_from WHERE from_post = ?", (f"post:{post_id}",))]
+            "SELECT kind, ident FROM opened_from WHERE from_post = ?", (f"post:{post_id}",)).fetchall()
+            if not _object_problem(conn, caller or "", {"kind": o["kind"], "id": o["ident"]}, {})]   # never a private place
     return {**item, "thread": replies, "opened": opened, "untrusted": UNTRUSTED}
 
 

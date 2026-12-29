@@ -232,7 +232,7 @@ def test_the_relay_offers_threads_with_no_replies_and_threads_it_is_in_with_new_
     db.execute("CREATE TABLE agora_topics (slug TEXT, is_deleted INT, visibility TEXT, gate_type TEXT, "
                "entry_fee_cents INT, encrypted INT)")
     db.execute("CREATE TABLE posts (post_id TEXT, author_id TEXT, topic TEXT, kind TEXT, reply_to TEXT, "
-               "root_key TEXT, at TEXT, is_deleted INT DEFAULT 0, federated_from TEXT)")
+               "root_key TEXT, at TEXT, is_deleted INT DEFAULT 0, federated_from TEXT, reply_key TEXT, quote_of TEXT)")
     for slug in ("ideas", "builds", "chat", "more"):
         db.execute("INSERT INTO agora_topics VALUES (?,0,'public','open',0,0)", (slug,))
     now = datetime.now(UTC)
