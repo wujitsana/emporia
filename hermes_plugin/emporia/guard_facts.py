@@ -239,8 +239,9 @@ FILES = (
      "holds": "the senders whose notice the wake mode let through in the last day (id, until when, the kinds of notice), so "
               "Hermes still takes their message after a long turn or a restart; no message text"},
     {"name": "held-notices.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
-     "holds": "the notices still held for a live turn (the notice and how long it has waited), and the ids of the ones handed "
-              "over lately, kept so the adapter that replaces this one offers the first and never the second"},
+     "holds": "the notices still held for a live turn (the notice, with the words of a message that was not sealed, and how "
+              "long it has waited; offered for ten minutes at most), and the ids of the ones handed over lately, kept so the "
+              "adapter that replaces this one offers the first and never the second"},
     {"name": "conversations.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "per DM thread, room, topic, post and the general chat with a conversation still open: when it began, when "
               "it was last used and how many characters went through it, so a restart keeps the conversation; no message "

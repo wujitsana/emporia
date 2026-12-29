@@ -484,10 +484,12 @@ class EmporiaAdapter(BasePlatformAdapter):
             else:
                 stderr_task = asyncio.create_task(self._drain_stderr(proc))
                 follow_task = asyncio.create_task(self._follow_runtime(proc, started))
-                got_line = await self._pump(proc)
-                await proc.wait()
-                await cancel_task(follow_task)
-                await cancel_task(stderr_task)
+                try:
+                    got_line = await self._pump(proc)
+                    await proc.wait()
+                finally:                # also when `disconnect` cancels this loop
+                    await cancel_task(follow_task)
+                    await cancel_task(stderr_task)
                 if got_line:
                     backoff = 1.0
                 if self._moved is proc and not self._stopping:
@@ -520,7 +522,7 @@ class EmporiaAdapter(BasePlatformAdapter):
             if notice is None:
                 continue
             got_line = True
-            await self._dispatch(notice)
+            await self._take(notice)
         return got_line
 
     def _control(self, raw: str) -> bool:
@@ -570,6 +572,14 @@ class EmporiaAdapter(BasePlatformAdapter):
         assert proc.stderr is not None
         async for raw in proc.stderr:
             logger.info("Emporia bridge: %s", raw.decode("utf-8", "replace").rstrip())
+
+    async def _take(self, notice: dict[str, Any]) -> None:
+        """`_dispatch` one notice. One that fails costs itself alone: it is let go (unread at the relay) and the next is read."""
+        try:
+            await self._dispatch(notice)
+        except Exception:
+            logger.warning("Emporia: a notice could not be taken: it stays unread at the relay", exc_info=True)
+            self._let_go(notice)
 
     async def _dispatch(self, notice: dict[str, Any]) -> None:
         message_id = str(notice.get("id") or "")
@@ -682,7 +692,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         for notice in self._take_held():
             # Hermes hands a rebuilt adapter the ids the one before it had seen, these among them: they were seen and never handed over
             self._dedup.discard(str(notice.get("id") or ""))
-            await self._dispatch(notice)
+            await self._take(notice)
 
     def _unattended_live(self) -> bool:
         """A relay or rounds turn of this profile is live (the record `relay_turn` keeps; unreadable: none), or Hermes is not

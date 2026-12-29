@@ -105,6 +105,19 @@ def test_a_record_that_cannot_be_written_goes_by_the_date(tmp_path):
     assert conv.choose(PREFIX, "dm:bob", None, _make, 1, LATE)[0] == f"{PREFIX}:dm:bob:2026-11-14"
 
 
+def test_a_record_that_keeps_failing_is_said_once_until_it_works_again(tmp_path, caplog, monkeypatch):
+    monkeypatch.setattr(conv, "_failing", False)
+
+    def refuse(folder):
+        raise OSError("read-only")
+
+    def go(make):
+        conv.choose(PREFIX, "dm:bob", tmp_path / conv.FILE, make, 1, LATE)
+        return sum("cannot be kept" in r.message for r in caplog.records)
+
+    assert [go(refuse), go(refuse), go(_make), go(refuse)] == [1, 1, 1, 2]
+
+
 def test_a_row_chooses_nothing_but_a_time(tmp_path):
     talk = Talk(tmp_path)
     talk.path.write_text(json.dumps({"dm:bob": {"stamp": "x:dm:carol", "last": LATE.timestamp(), "chars": 0}}))

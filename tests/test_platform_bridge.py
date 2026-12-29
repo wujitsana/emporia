@@ -276,6 +276,8 @@ def test_the_hermes_adapter_dispatches_bridge_lines(tmp_path):
     disconnect stops the process."""
     fake_bridge = tmp_path / "python"
     lines = [
+        {"v": 1, "text": "[Emporia] DM from bob: breaks", "sender": "bob",
+         "frame_type": "dm_received", "id": "dmm_0", "receipt": "r0"},    # its event cannot be made: it alone is let go
         {"v": 1, "text": "[Emporia] DM from bob: hi", "sender": "bob",
          "frame_type": "dm_received", "id": "dmm_1"},
         {"v": 99, "text": "from the future", "sender": "x", "frame_type": "x", "id": "z"},
@@ -319,13 +321,19 @@ async def main():
     async def capture(ev):
         got.append([ev.text, ev.source.user_id, ev.source.chat_id])
     a.handle_message = capture; a._message_handler = capture
+    told, build_source = [], a.build_source
+    def broken_for_one(**kw):
+        if kw.get("message_id") == "dmm_0": raise RuntimeError("a notice that breaks")
+        return build_source(**kw)
+    a.build_source = broken_for_one
+    a._receipts._send = lambda word, ids: told.append([word, ids])
     assert await a.connect()
     for _ in range(50):
         if len(got) >= 3: break
         await asyncio.sleep(0.1)
     await asyncio.sleep(0.3)
     await a.disconnect()
-    print(json.dumps({{"got": got, "stopped": a._proc is None}}))
+    print(json.dumps({{"got": got, "stopped": a._proc is None, "told": told}}))
 asyncio.run(main())
 ''')
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
@@ -343,6 +351,7 @@ asyncio.run(main())
         ["[Emporia] odd", "emporia:relay", f"emporia:alice:{today}"],
     ]
     assert result["stopped"]
+    assert ["dropped", ["r0"]] in result["told"], "the one that broke stays unread; the lines after it were still read"
 
 
 @pytest.mark.skipif(not HERMES_PYTHON.exists(), reason="Hermes is not installed here")

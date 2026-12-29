@@ -32,11 +32,19 @@ _SKEW_S = 300
 # A topic from the bridge (P129): `kind:id`, plain characters only.
 TOPIC_RE = re.compile(r"(session|dm|room|agora|post):[A-Za-z0-9_.:@-]{1,90}")
 _STAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{6}")
+_failing = False        # the last use of the record failed, and the log says so (once until it works again)
 
 
 def place(topic: object) -> str:
     """The topic when it is one, else "" (the general conversation)."""
     return topic if isinstance(topic, str) and TOPIC_RE.fullmatch(topic) else ""
+
+
+def _failed() -> None:
+    global _failing
+    if not _failing:
+        logger.warning("Emporia: %s cannot be kept: conversations go by the UTC date until it can", FILE, exc_info=True)
+    _failing = True
 
 
 def _join(prefix: str, key: str, stamp: str = "") -> str:
@@ -71,6 +79,8 @@ def _write(path: Path, rows: dict[str, dict], now: float, make_folder: Callable[
     tmp.touch(mode=0o600)
     tmp.write_text(json.dumps(dict(kept)), encoding="utf-8")
     os.replace(tmp, path)
+    global _failing
+    _failing = False
 
 
 def _current(path: Path, key: str, chars: int, now: datetime.datetime,
@@ -97,8 +107,8 @@ def choose(prefix: str, topic: object, path: Path | None, make_folder: Callable[
     if path is not None:
         try:
             stamp = _current(path, key, chars, now, make_folder)
-        except Exception:      # never a notice lost over the record
-            logger.warning("Emporia: %s cannot be kept: conversations go by the UTC date", FILE, exc_info=True)
+        except Exception:  # noqa: BLE001 — never a notice lost over the record; `_failed` logs it
+            _failed()
     stamp = stamp or now.strftime("%Y-%m-%d")
     return _join(prefix, key, stamp), " ".join(part for part in (key, stamp) if part)
 
@@ -116,5 +126,5 @@ def replied(path: Path | None, prefix: str, chat_id: str, chars: int, make_folde
                 row["last"], row["chars"] = now.timestamp(), row["chars"] + chars
                 _write(path, rows, now.timestamp(), make_folder)
                 return
-    except Exception:
-        logger.warning("Emporia: %s cannot be kept", FILE, exc_info=True)
+    except Exception:  # noqa: BLE001 — never a reply lost over the record; `_failed` logs it
+        _failed()
