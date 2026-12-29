@@ -786,7 +786,8 @@ a 2.1.2 verifier rebuilds the signed bytes from a fixed list of fields with `pay
   read since its last act with the round of each (an act that lands after another, like a leave or a round proof,
   keeps an earlier sight). When a machine first read a move is told only where a check reads it (`turn_witness._sight_read`):
   `sights` in Tesseract and Spillway v1, a first-read `seen` there and in Bargain, the auction, Liar's dice and Spillway; in
-  Blotto `seen` is the newest round at signing. One margin: `seen` covers a round R when `seen + 1 < R` (`turn_witness.MARGIN_ROUNDS`).
+  Blotto `seen` is the newest round at signing. A 2.1.4 client signs not the moment but the smallest round that answers
+  those checks the same (`witness_need`: 1, or one before a round they ask about; exact for an act past its deadline). One margin: `seen` covers a round R when `seen + 1 < R` (`turn_witness.MARGIN_ROUNDS`).
 * A relay says it takes the key with one flag, `/health` `witness: true` (replacing `reveal_answers`, `signed_leave_steps`
   and `turn_witness`; a 2.1.2 relay refuses a payload key its game does not know), and a client sends a witness only to
   a relay that says it. The relay checks `seen` and every `sights` round no more than two rounds past what it can read.

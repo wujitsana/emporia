@@ -182,7 +182,7 @@ def submit_action(
     def planned(table: dict[str, Any]) -> Any:
         """The move over this read of the table. The secret's reveal gets its end check and its witness head from the
         same read, so a table read again is checked again."""
-        ended, answers = None, ""
+        ended, answers, log = None, "", None
         if sends_secret:
             def relay_get(path: str) -> Any:
                 return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()
@@ -194,7 +194,7 @@ def submit_action(
         view = rand_moves.once(lambda: ms._rand_private(aid, table))       # one read of the beacon for the fill and the check
         return rand_moves.move_plan(
             table, action_type, asked, time.time(), lambda: _commitments(ms._rand_file(aid, session_id)), cls=cls, row=row,
-            check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, head=answers, view_of=view, me=aid)
+            check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, head=answers, view_of=view, me=aid, log=log)
 
     plan = planned(sess)
     if isinstance(plan, rand_moves.Refusal):
@@ -239,8 +239,8 @@ def submit_action(
         say_tags = [] if (sess.get("sealed") or not say) else identity_card.model_tags()
         bare = turn_witness.without(action_payload)     # the move before its witness: made again if it goes stale
         keeps = lambda: _commitments(ms._rand_file(aid, session_id))
-        takes = lambda: turn_witness.takes(lambda path: ms._bearer_request(
-            "get", f"{ms._base()}{path}", agent_id=aid, timeout=10).json())
+        read_json = lambda path: ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=10).json()
+        takes = lambda: turn_witness.takes(read_json)
         # A declared model is committed with the move (sha256(model || salt)) and revealed when the game ends.
         commit, salt, model = "", "", ""
         if identity_card.declare_enabled() and (model := identity_card.current_model()):
@@ -251,7 +251,8 @@ def submit_action(
             # B-WITNESS-1: what this client had read, signed with the act. A log that moved since (409 `table_changed`)
             # is read again and the move signed again here: the agent is never asked
             try:
-                action_payload = turn_witness.fill(cls, action_type, action_payload, sess, keeps, takes, me=aid)
+                action_payload = turn_witness.fill(cls, action_type, action_payload, sess, keeps, takes, me=aid,
+                                                   log=turn_witness.log_from(read_json, sess))
             except turn_witness.Unwitnessed as e:      # a seat that signed the guard sends no act without a witness
                 if tries >= _WITNESS_RETRIES:
                     return fail(_unwitnessed_why(sess, session_id, e))

@@ -1364,7 +1364,7 @@ change a verdict, never a draw or a result.
   with the round of each (the newest 8). A client signs
   only what a check of the game reads: `sights` only where an act names a round, and where no check reads a first sight
   (Blotto: no named round, no deadline in rounds, no closed table) `seen` is the newest round at signing; a verifier reads
-  both alike. One margin: `seen` covers a round R when `seen + MARGIN_ROUNDS < R` (1). A move that names R
+  both alike. What is signed of a first sight is only what those checks ask of it (B-WITNESS-10). One margin: `seen` covers a round R when `seen + MARGIN_ROUNDS < R` (1). A move that names R
   (a drop's or a seal's `round`; Tesseract v2's seals and opens: their round of play's draw round) is covered when a
   later act by ANOTHER seat has a head at or after it and a `seen` that covers R; otherwise the record reads
   "unverified", never ok.
@@ -1446,6 +1446,24 @@ change a verdict, never a draw or a result.
   `routes/sessions/action.py` (`check_witness`), `routes/sessions/create.py`, `routes/sessions/join.py`, `relay_server.py`
   (`/health`).
 - **Status:** holds (gated: off while 2.1.2 is the oldest supported release, `tests/test_witness_required.py`)
+
+### B-WITNESS-10
+- **Rule:** A witness says what the checks of its game ask and not when its signer looked. Each check asks a yes or no: was
+  this head read before the round an earlier act names (B-WITNESS-3, B-DUE-5's cover), had the signer read the round its own
+  act names (B-WITNESS-4), had it reached the round its act was due before (B-DUE-2, B-HOLD-2), was the closed table
+  confirmed before its round (B-COMMIT-6). So a client signs, for `seen` and for each of `sights`, the smallest round that
+  gives every one of them the answer the exact round gives (1 when it was before every round asked about; always a round it
+  had truly read), and leaves out a sight that covers nothing `seen` does not. An act past its own round or its due round
+  keeps the exact round: how late it is decides whether a hold explains it. The rounds asked about are read only from what
+  the witness's `prev` fixes: the hash chain up to it, made again by the client, whose first act names the table's start (its
+  settings and commitments). A log that cannot be read, does not end at `prev`, is not tied to the served settings and
+  commitments, or is of a game this release does not know leaves the exact round (as 2.1.3 signs), so a relay cannot have a
+  seat sign "in time" by showing it another round, limit or log. The form is unchanged (a round): 2.1.3 relays and readers
+  take it, and no reader changed.
+- **Enforced by:** client.
+- **Code:** `witness_need.py` (`asked`, `least`, `said`), `turn_witness.py` (`witness_for`, `log_from`).
+- **Status:** holds. Residual: the answer itself stays public (read before the round, or not), as the check needs it. A relay
+  sees when a client asks it for the table, and one that serves no log gets the exact round.
 
 ## Coverage
 
@@ -1580,3 +1598,4 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-WITNESS-7 | `tests/test_turn_witness.py::test_a_2_1_2_style_record_reads_unverified_and_never_ok_or_fail` | `tests/test_turn_witness.py::test_a_game_no_2_1_2_client_plays_fails_without_a_witness`; the forged and the older records: `tests/test_beacon_metamorphic.py::test_taking_every_witness_out_turns_ok_into_unverified_and_never_into_a_failure`; `tests/test_beacon_contract.py::test_9_an_act_with_no_witness_is_refused_where_the_game_takes_none_and_taken_elsewhere`; `tests/test_beacon_forger.py::test_a_played_game_the_relay_marks_unconfirmed_fails_with_the_reason_the_spec_gives`; `tests/test_beacon_forger.py::test_a_relay_working_with_one_player_cannot_make_any_reader_say_ok_of_a_log_it_arranged` |
 | B-WITNESS-8 | `tests/test_witness_guard.py::test_acts_stripped_of_their_witness_under_the_signed_guard_fail_in_every_reader` | the guard signed: `tests/test_witness_guard.py::test_a_client_signs_the_witness_guard_only_where_it_will_sign_a_witness`; the honest game: `tests/test_witness_guard.py::test_an_honest_game_of_2_1_3_clients_signs_the_guard_and_reads_ok`; each seat: `tests/test_witness_guard.py::test_a_witness_less_act_of_a_seat_that_signed_the_guard_is_a_failure_and_for_any_other_seat_unverified`; the 2.1.2 relay: `tests/test_n1_matrix.py::test_a_client_signs_no_settings_claim_and_so_no_witness_guard_for_the_previous_relay` |
 | B-WITNESS-9 | `tests/test_witness_required.py::test_once_2_1_3_is_the_oldest_supported_a_game_that_draws_takes_no_unwitnessed_act_and_says_why` | `tests/test_witness_required.py::test_an_honest_game_of_2_1_3_clients_plays_and_reads_ok_under_the_floor` |
+| B-WITNESS-10 | `tests/test_witness_need.py::test_every_verdict_is_the_one_the_exact_rounds_give` | a move in time: `tests/test_witness_need.py::test_a_move_in_time_does_not_say_when_its_signer_looked`; a relay that lies: `tests/test_witness_need.py::test_a_relay_that_shows_a_false_table_gets_the_exact_round` |

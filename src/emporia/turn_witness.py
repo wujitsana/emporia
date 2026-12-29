@@ -18,7 +18,8 @@ a 2.1.2 verifier rebuilds the signed bytes from a fixed list of fields with `pay
   table (its id, its settings and its closed set of commitments), so the whole chain is tied to this table.
 * `seen`: the newest drand round the signer had read when it FIRST read that head, or, in a game where no check reads
   that (`_sight_read`: Blotto), when it signed (`latest_round`, the one definition;
-  `MARGIN_ROUNDS`, the one margin: an act's `seen` covers a round R when `seen + MARGIN_ROUNDS < R`).
+  `MARGIN_ROUNDS`, the one margin: an act's `seen` covers a round R when `seen + MARGIN_ROUNDS < R`). A client signs the
+  smallest round that gives its checks the same answer (`witness_need`), so the moment itself is not told.
 * `sights`: only in a game whose acts name a round (Tesseract, Spillway v1): the newest heads the signer noted (at most
   `SIGHTS_MAX`), each with the round it first read it at, so an act that
   lands after a move (a round proof, a leave) does not throw an early sight away.
@@ -494,9 +495,10 @@ def note(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[
         note_play(rec, sess, now_round)
 
 
-def _sight_read(sess: Any) -> tuple[bool, bool]:
-    """`(first sight, earlier sights)`: which of them any check of this game reads. When a machine first read a move is
-    its person's business, so it is signed only for a check that needs it:
+def _sight_read(sess: Any) -> tuple[Any, bool, bool]:
+    """`(the game's class or None, first sight, earlier sights)`: which of them any check of this game reads. When a machine
+    first read a move is its person's business, so it is signed only for a check that needs it, and then only what that
+    check asks (`witness_need`):
     * both, where an act names a round someone could have waited for (`witness_named`: another seat's sight covers it);
     * the first sight alone, where it answers for a deadline (`CLOCK_ROUNDS`) or a closed table (`Draws.commits`);
     * neither in any other game (Blotto): its acts say the round they were signed at, which their own time shows too.
@@ -506,16 +508,30 @@ def _sight_read(sess: Any) -> tuple[bool, bool]:
     load_bundled_modules()
     cls = MODULE_REGISTRY.get(str(sess.get("module_type") or "")) if isinstance(sess, Mapping) else None
     if cls is None or not issubclass(cls, BeaconGame):
-        return True, True
+        return None, True, True
     named = cls.DRAWS.turn is not None or cls.witness_named is not BeaconGame.witness_named
-    return named or bool(cls.CLOCK_ROUNDS or cls.DRAWS.commits), named
+    return cls, named or bool(cls.CLOCK_ROUNDS or cls.DRAWS.commits), named
+
+
+def log_from(get: Callable[[str], Any], sess: Any) -> Callable[[], Any]:
+    """The `log` of `witness_for` over a client's own `get(path)` (the parsed answer, or raises): the table's signed log, None
+    when it cannot be read. Asked only when the witness needs it (`witness_need`)."""
+    def read_log() -> Any:
+        try:
+            got = get(f"/sessions/{sess['session_id']}/audit")
+        except Exception:  # noqa: BLE001 - with no log the witness is exact, as 2.1.3 signs it
+            return None
+        return got.get("chain") if isinstance(got, dict) else None
+    return read_log
 
 
 def witness_for(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[], int] | None = None,
-                head: str = "") -> dict[str, Any] | None:
+                head: str = "", log: Callable[[], Any] | None = None, action: str = "",
+                payload: Any = None) -> dict[str, Any] | None:
     """`{"prev", "seen"[, "sights"]}` for an act made on `sess` (the head just read, or `head`: the head of a log this
     client checked, which a reveal names), or None when this machine cannot say (no head shown). Only what a check of
-    this game reads is told (`_sight_read`)."""
+    this game reads is told (`_sight_read`), and with `log` (`log_from`: the table's signed log) only its answer, not the
+    moment (`witness_need.said`). `action` and `payload`: the move it is for (none for a leave, a confirmation, a proof)."""
     if rec is None:
         return None
     if head:
@@ -527,14 +543,16 @@ def witness_for(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Cal
     seen = kept.get(head) if rand.is_hex(head, 32) else None
     if not is_round(seen):
         return None
-    first, earlier = _sight_read(sess)
+    cls, first, earlier = _sight_read(sess)
     if not first:
-        seen = max(seen, int((now_round or newest)()))
-    if not earlier:
-        return {"prev": head, "seen": seen}
-    sights = {h: r for h, r in list(kept.items())[-(SIGHTS_MAX + 1):] if h != head and is_round(r)}
+        return {"prev": head, "seen": max(seen, int((now_round or newest)()))}
+    sights = {h: r for h, r in list(kept.items())[-(SIGHTS_MAX + 1):] if h != head and is_round(r)} if earlier else {}
     sights = dict(list(sights.items())[-SIGHTS_MAX:])
-    return {"prev": head, "seen": seen, **({"sights": sights} if sights else {})}
+    out = {"prev": head, "seen": seen, **({"sights": sights} if sights else {})}
+    if cls is None or log is None:
+        return out
+    from emporia import witness_need
+    return witness_need.said(out, cls, sess, None if head == start_of(sess) else log(), action, payload)
 
 
 #: The key of this client's own record of a game (the kept secret's file) that says it signed the `witness` guard for it
@@ -615,20 +633,21 @@ def wants(cls: Any, action: str = "") -> bool:
 
 def fill(cls: Any, action: str, payload: Any, sess: dict[str, Any], store: Callable[[], Any],
          relay_takes: Callable[[], bool], now_round: Callable[[], int] | None = None, head: str = "",
-         me: str = "") -> Any:
+         me: str = "", log: Callable[[], Any] | None = None) -> Any:
     """`payload` with the witness added, for the act `action` of the game whose module is `cls`: the one place a
     client puts it on a move. Left as it is when the game draws nothing or the payload names a witness already. A seat
     that signed the guard (`owed`, from its own record or the served claim of `me`) is always given one: `relay_takes()` is not asked, and when none
     can be made (no head shown) this raises `Unwitnessed` and nothing is sent. Any other seat gets one only where
     `relay_takes()` (`takes` over /health) says so. `store` opens this player's record of the game (the kept secret's
-    file). Call it last, on the payload that is signed: the game's own checks of a move do not know the key."""
+    file), `log` reads the table's signed log (`log_from`). Call it last, on the payload that is signed: the game's own
+    checks of a move do not know the key."""
     if not wants(cls, action) or not isinstance(payload, dict) or KEY in payload:
         return payload
     with store() as saved:
         owing = owed(saved, sess, me)
         if not owing and not relay_takes():
             return payload
-        w = witness_for(saved, sess, now_round, head)
+        w = witness_for(saved, sess, now_round, head, log, action, payload)
         if w is None and owing:
             raise Unwitnessed("the log head of the table could not be read")
     return {**payload, KEY: w} if w else payload

@@ -1326,7 +1326,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return await asyncio.to_thread(
                 rand_moves.confirm_table, session, session_id, self.agent_id, self._rand_store_of(session_id), self._sign,
                 read=read, post=lambda body: run(self._bearer_request("post", f"{url}/rand_confirm", json=body)),
-                now=self._round_clock, sleep=self._blocking_sleep)
+                now=self._round_clock, sleep=self._blocking_sleep, get=lambda path: run(self._get(path)))
         except Exception:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next read
             return "failed"
 
@@ -2476,10 +2476,21 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         resp.raise_for_status()
         return resp.json()
 
-    def _leave_witness_of(self, session_id: str, sess: dict[str, Any]) -> dict[str, Any] | None:
+    def _leave_witness_of(self, session_id: str, sess: dict[str, Any], log: Any = None) -> dict[str, Any] | None:
         from emporia import turn_witness
         with self._rand_store(session_id) as saved:
-            return turn_witness.witness_for(saved, sess)
+            return turn_witness.witness_for(saved, sess, log=lambda: log)
+
+    async def _log_of(self, session_id: str, session: dict[str, Any]) -> Any:
+        """The table's signed log, for the witness of an act (`turn_witness.witness_for`); None when it has no act yet or
+        cannot be read (the witness is then as exact as 2.1.3's)."""
+        if session.get("log_head") == turn_witness.GENESIS:
+            return None
+        try:
+            status, body = await self._status_get(f"/sessions/{_seg(session_id)}/audit")
+        except Exception:  # noqa: BLE001 - the act still goes, with an exact witness
+            return None
+        return body.get("chain") if status == 200 and isinstance(body, dict) else None
 
     async def _leave_step(self, session_id: str, at: str) -> dict[str, Any]:
         """For a table that has started, a game that draws from the beacon, on a relay that takes a witness
@@ -2505,7 +2516,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             if not owes and (status != 200 or not turn_witness.takes(lambda _path, h=health: h)):
                 return {}
 
-            witness = await asyncio.to_thread(self._leave_witness_of, session_id, sess)
+            witness = await asyncio.to_thread(self._leave_witness_of, session_id, sess,
+                                              await self._log_of(session_id, sess))
             if witness is not None:
                 break
         if witness is None:
@@ -2774,9 +2786,12 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 takes = status == 200 and turn_witness.takes(lambda _path: body)
             except Exception:  # noqa: BLE001 - a relay that cannot say so is not sent the key
                 takes = False
+            if not takes:
+                return payload
+        log = None if turn_witness.KEY in payload else await self._log_of(session_id, session)
         return await asyncio.to_thread(
-            turn_witness.fill, cls, action_type, payload, session, self._rand_store_of(session_id), lambda: takes,
-            None, "", self.agent_id)
+            turn_witness.fill, cls, action_type, payload, session, self._rand_store_of(session_id), lambda: True,
+            None, "", self.agent_id, lambda: log)
 
     async def _rand_fill(self, session_id: str, session: dict[str, Any], action_type: str,
                          payload: dict[str, Any]) -> dict[str, Any]:
@@ -2786,7 +2801,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from emporia import rand_client, rand_moves, signed_end
         cls = self._game_module(session.get("module_type", ""))
         keeps_store = self._rand_store_of(session_id)
-        ended, answers = None, ""
+        ended, answers, log = None, "", None
         if signed_end.wants_end(cls, action_type, payload):       # B-DRAW-6: no secret leaves before a signed end
             read: dict[str, Any] = {}
             for path in [*signed_end.paths(session), "/health"]:
@@ -2812,7 +2827,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return rand_moves.move_plan(
                 session, action_type, payload, time.time(), self._rand_store_of(session_id), cls=cls,
                 check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, head=answers,
-                view_of=view, me=self.agent_id)
+                view_of=view, me=self.agent_id, log=log)
         # every move of a game that draws reads this player's private view (the beacon: a network read), off the loop
         # (and the secret's reveal: its plan reads the view before the end is asked)
         made = await asyncio.to_thread(plan) if ended is not None or rand_client.checks_draw(cls, action_type) else plan()

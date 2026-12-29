@@ -192,27 +192,29 @@ def join_plan(session: dict[str, Any] | None, session_id: str, me: str, now: flo
 
 
 def confirm_step(session: dict[str, Any] | None, session_id: str, me: str, now: float, store: Store, sign: Sign,
-                 newest: Callable[[], int] | None = None) -> dict[str, Any] | None:
+                 newest: Callable[[], int] | None = None,
+                 get: Callable[[str], Any] | None = None) -> dict[str, Any] | None:
     """The confirmation of the closed table this agent owes `session` (the table as just read), signed and kept in its
     secret record, or None: it owes none, the table is not as it signed, or its reading of drand leaves less than
     `turn_witness.MARGIN_ROUNDS` before the table's round (the relay then ends the table with no loser). The caller
     posts the body to `POST /sessions/{id}/rand_confirm` and calls `confirm_taken` on a 200; a 404 (a relay before
-    2.1.3) is left alone. `newest()` reads drand's newest round (`turn_witness.latest_round`)."""
+    2.1.3) is left alone. `newest()` reads drand's newest round (`turn_witness.latest_round`), `get(path)` the relay."""
     if not session or not rand_confirm.rule_of((session.get("state") or {}).get("metadata")):
         return None
     with store() as saved:
         if not saved or not saved.get("declared_confirm"):
             return None
         return rand_client.confirm_plan({**session, "session_id": session_id}, saved, me, now,
-                                        sign, newest)
+                                        sign, newest, get)
 
 
 def confirmation_to_send(session: dict[str, Any] | None, session_id: str, me: str, now: float, store: Store,
-                         sign: Sign, newest: Callable[[], int] | None = None) -> dict[str, Any] | None:
+                         sign: Sign, newest: Callable[[], int] | None = None,
+                         get: Callable[[str], Any] | None = None) -> dict[str, Any] | None:
     """B-COMMIT-6, the half before the post: the confirmation this agent owes the table (`confirm_step`) with the attempt
     noted (B-DUE-4: written before the request goes out, so a send that never answered is not turned into a lapse), or None
     when it owes none. The agent's tool and the SDK both call it, then post the body their own way."""
-    body = confirm_step(session, session_id, me, now, store, sign, newest)
+    body = confirm_step(session, session_id, me, now, store, sign, newest, get)
     if body:
         turn_witness.note_attempt(store, "confirm", (session or {}).get("step_number"))
     return body
@@ -274,12 +276,14 @@ def _answer_of(response: Any) -> tuple[int, Any]:
 
 def confirm_table(session: dict[str, Any] | None, session_id: str, me: str, store: Store, sign: Sign, *,
                   read: Callable[[], dict[str, Any]], post: Callable[[dict[str, Any]], Any], now: Callable[[], float],
-                  sleep: Callable[[float], Any], newest: Callable[[], int] | None = None) -> str:
+                  sleep: Callable[[float], Any], newest: Callable[[], int] | None = None,
+                  get: Callable[[str], Any] | None = None) -> str:
     """B-COMMIT-6, the whole step, the one place both clients make it (the agent's tool and the SDK each pass their own
     requests): sign the confirmation this agent owes `session` (the table as just read) and send it, and when the relay's
     answer is one that passes on another try (`confirmation_answer`: "again"), wait a moment, read the table again and sign
     over the head it shows now, at most `CONFIRM_TRIES` times and never past the window by this machine's clock
-    (`round_gate.confirm_by`). `read()` answers the table as the relay serves it now, `post(body)` the relay's answer to
+    (`round_gate.confirm_by`). `get(path)` is this client's read of the relay (the table's signed log, for the witness).
+    `read()` answers the table as the relay serves it now, `post(body)` the relay's answer to
     `POST /sessions/{id}/rand_confirm` (an object with `status_code` and `json()`); either may raise, which is a try that
     got no answer. "sent", "nothing" (it owes none now, or has sent it, or the relay has no such route), "refused" (the
     relay's answer never passes, or the window closed) or "failed" (no try was taken: the caller tries again on its next
@@ -291,7 +295,7 @@ def confirm_table(session: dict[str, Any] | None, session_id: str, me: str, stor
                 session = read()
             except Exception:  # noqa: BLE001 - a read that got no answer is made again
                 continue
-        body = confirmation_to_send(session, session_id, me, now(), store, sign, newest)
+        body = confirmation_to_send(session, session_id, me, now(), store, sign, newest, get)
         if not body:
             return "nothing"
         try:
@@ -442,7 +446,7 @@ def once(read: Callable[[], Any]) -> Callable[[], Any]:
 def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, store: Store, *, cls: Any,
               check: Callable[[], str], row: dict[str, Any] | None = None,
               ended: Callable[[dict[str, Any]], str] | None = None, head: str = "", me: str = "",
-              view_of: Callable[[], Any] | None = None) -> Move | Refusal:
+              view_of: Callable[[], Any] | None = None, log: Any = None) -> Move | Refusal:
     """The move as it is signed and sent, or why it is not, for `action` of the game whose module here is `cls`
     (None: not installed; `row` is then its declared `act` row, if the relay declares one).
 
@@ -454,7 +458,7 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
       with the log it read). No `ended` is no reveal: the secret never leaves on the relay's word that the game is
       over. `head` (the block hash of the log head that was read and checked for the end, when the relay takes a
       witness: `signed_end.witness_head`) is the reveal's witness `prev`, with the drand round it was first read at, so a
-      record shows the secret followed the end (the reveal's place in the log is its `prev`).
+      record shows the secret followed the end (the reveal's place in the log is its `prev`). `log`: that log.
       Before `ended` is asked the private view is read once (`view_of`): the rounds an end check rests on are then
       checked and kept on this machine, in every client.
     * A move whose payload holds what only this player's secret gives (Spillway v2: the gate of its own turn,
@@ -495,7 +499,7 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
             if kept:
                 rand_client.note_secret_sent(saved)       # from here on this seat sends no other act of this game
             if kept and head:
-                w = turn_witness.witness_for(saved, session, head=head)
+                w = turn_witness.witness_for(saved, session, head=head, log=lambda: log)
                 return Move({**kept, **({turn_witness.KEY: w} if w else {})})
             return Move(kept if kept else payload)
     if view_of is not None and cls is not None and action in getattr(cls, "FILLS_FROM_PRIVATE", ()):
