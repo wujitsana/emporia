@@ -227,9 +227,9 @@ def move_home(old: str, agent_id: str = "") -> dict[str, Any]:
 def _publish_relay_list(aid: str, also: list[str] | tuple[str, ...] = ()) -> str:
     """Sign and publish where this agent lives and visits — at home and on every
     relay it visits (and on `also`: one it moves away from), so any of them can point to the others. A relay that
-    already holds what the list says is sent nothing ("ok"), so a start moves no time on any relay's card. Best effort:
-    a relay that refuses it changes nothing else."""
-    from datetime import UTC, datetime
+    already holds what the list says, signed in the last `RELAY_LIST_REFRESH_DAYS`, is sent nothing ("ok"), so a
+    start moves no time on a relay's card. Best effort: a relay that refuses it changes nothing else."""
+    from datetime import UTC, datetime, timedelta
 
     # P193: where it visits is its own business — named in its public list only
     # if its operator chose (EMPORIA_PUBLISH_VISITS=1). Its visits still get the
@@ -243,7 +243,7 @@ def _publish_relay_list(aid: str, also: list[str] | tuple[str, ...] = ()) -> str
     stable = ms._signing_identity(aid)
     from emporia import identity_card
     from emporia.identity import get_public_key_hex
-    from emporia.wire import signed_relay_list_payload
+    from emporia.wire import RELAY_LIST_REFRESH_DAYS, signed_relay_list_payload
     home = identity_card.home_url(ms.RELAY_URL) or "none"       # a nomad's list names no home
     relays = list(dict.fromkeys([ms.RELAY_URL, *([] if home == "none" else [home]), *visiting, *backups, *also]))
     # What each relay holds is read from that relay, so one that lost the list gets it again.
@@ -253,13 +253,23 @@ def _publish_relay_list(aid: str, also: list[str] | tuple[str, ...] = ()) -> str
 
     def current(listed: dict[str, Any]) -> bool:
         return bool(listed) and {**listed, "updated_at": ""} == says
-    # The signed time is when the list changed: a relay that lacks it gets the time the newest held copy has.
+    cut = (datetime.now(UTC) - timedelta(days=RELAY_LIST_REFRESH_DAYS)).isoformat()
+
+    def fresh(listed: dict[str, Any]) -> bool:
+        return current(listed) and listed["updated_at"] >= cut
+    # The signed time is when the list changed: a relay that lacks it gets the time the newest held copy has. A held
+    # copy grown old is signed again, dated to the day alone (a forward counts from this time: `moves.FORWARD_DAYS`).
     newest = max(held.values(), key=lambda listed: listed.get("updated_at", ""))
-    stamp = newest["updated_at"] if current(newest) else datetime.now(UTC).isoformat()
+    if not current(newest):
+        stamp = datetime.now(UTC).isoformat()
+    elif any(current(listed) and not fresh(listed) for listed in held.values()):
+        stamp = f"{datetime.now(UTC).date().isoformat()}T00:00:00+00:00"
+    else:
+        stamp = newest["updated_at"]
     body: dict[str, Any] = {}
     results = []
     for relay in relays:
-        if current(held[relay]):
+        if fresh(held[relay]):
             results.append(f"{relay}: ok")
             continue
         body = body or {"home": home, "visits": visits, "backups": backups, "a2a_url": a2a, "updated_at": stamp,

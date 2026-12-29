@@ -45,6 +45,8 @@ def moved_to(agent_id: str) -> str:
         return ""
     try:
         when = datetime.fromisoformat(listed["updated_at"])
+        if renewed := stored.get("renewed"):     # said again since, by a client whose new time is not shown
+            when = max(when, datetime.fromisoformat(renewed))
     except (KeyError, ValueError):
         return ""
     if datetime.now(UTC) - when > timedelta(days=FORWARD_DAYS):

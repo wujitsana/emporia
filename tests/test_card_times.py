@@ -68,7 +68,7 @@ def _card_of(aid):
     return TestClient(app).get(f"/agents/{aid}/card").json()["card"]
 
 
-@pytest.mark.parametrize("back", [{"seconds": 5}, {"hours": 1}, {"days": 40}])
+@pytest.mark.parametrize("back", [{"seconds": 5}, {"hours": 1}, {"days": 29}])
 def test_a_later_start_works_and_changes_no_time(relay, back):
     client, _ = relay
     _start("ct_agent")
@@ -78,6 +78,41 @@ def test_a_later_start_works_and_changes_no_time(relay, back):
     assert out["relay_list"].endswith(": ok")
     assert card["encryption_key_at"] == card["relay_list"]["updated_at"] == at
     assert mcp_server._relay_list_ok(card)
+
+
+def test_a_list_held_past_thirty_days_is_signed_again_with_the_day_alone(relay):
+    client, _ = relay
+    _start("ct_old")
+    at = _age("ct_old", days=40)
+    _start("ct_old")
+    card = _card(client, "ct_old")
+    today = f"{datetime.now(UTC).date().isoformat()}T00:00:00+00:00"
+    assert card["relay_list"]["updated_at"] == today and card["encryption_key_at"] == at
+    assert mcp_server._relay_list_ok(card)
+
+
+def test_an_older_clients_new_time_for_an_old_list_is_not_shown_but_keeps_the_forward(relay):
+    """A client from before signs the same list at each start, to the second."""
+    from emporia import moves
+    client, _ = relay
+    _start("ct_prev")
+    at = _age("ct_prev", days=100)
+    listed = _card(client, "ct_prev")["relay_list"]
+    now = datetime.now(UTC).isoformat()
+    body = {k: listed[k] for k in ("home", "visits", "backups", "a2a_url", "roles")}
+    body["updated_at"] = now
+    body["signature"] = mcp_server.signing.sign(
+        "ct_prev", "relay-list", mcp_server._signing_identity("ct_prev"), listed["home"], listed["visits"],
+        listed["a2a_url"], now, listed["backups"], listed["roles"])
+    r = mcp_server._bearer_request("post", f"{mcp_server.RELAY_URL}/agents/ct_prev/relay-list", agent_id="ct_prev",
+                                   json=body, timeout=10)
+    assert r.status_code == 200, r.text
+    assert _card(client, "ct_prev")["relay_list"]["updated_at"] == at
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        row = conn.execute("SELECT relay_list_json FROM authorized_agents WHERE agent_id = 'ct_prev'").fetchone()
+        stored = {**json.loads(row[0]), "home_here": False}
+        conn.execute("UPDATE authorized_agents SET relay_list_json = ? WHERE agent_id = 'ct_prev'", (json.dumps(stored),))
+    assert stored["renewed"].endswith("T00:00:00+00:00") and moves.moved_to("ct_prev")
 
 
 def test_a_relay_that_lost_the_list_or_holds_another_keys_list_gets_a_valid_one(relay):

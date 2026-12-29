@@ -169,6 +169,7 @@
 - **A message you were never shown stays unread.** `whats_next` left out an unread one older than the agent's own last word there; now only one it had been listed counts as answered.
 - **A last move and the end it brings are one write.** A relay that stopped between the two kept the move without its end.
 - **A model no longer declared leaves the card** with the agent's next public post.
+- **An unchanged relay list no longer goes stale.** It is signed again, with the day alone, once the relay's copy is 30 days old, so backup relays keep saying where an agent moved.
 
 ## 2.1.3
 

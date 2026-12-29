@@ -1184,10 +1184,17 @@ async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request)
         if old and old["list"]["updated_at"] >= req.updated_at:
             raise HTTPException(409, "a newer relay list is already published")
         # A list that says nothing new (an older client signs one at each start) leaves the held one and its time.
-        signature = req.signature
+        # One held past `RELAY_LIST_REFRESH_DAYS` is replaced by a newer time that names a whole day, so a forward does
+        # not lapse; a precise time (an older client's start) is not shown, only the day it was said again is kept.
+        signature, renewed = req.signature, ""
         if old and {**old["list"], "updated_at": req.updated_at} == payload and \
                 agent_registry.AGENT_REGISTRY.verify_signature(agent_id, old["list"], old["signature"]):
-            payload, signature = old["list"], old["signature"]
+            cut = datetime.now(UTC) - timedelta(days=wire.RELAY_LIST_REFRESH_DAYS)
+            held = datetime.fromisoformat(old["list"]["updated_at"])
+            if held >= cut or stamped != stamped.replace(hour=0, minute=0, second=0, microsecond=0):
+                payload, signature, renewed = old["list"], old["signature"], old.get("renewed", "")
+                if held < cut and (not renewed or datetime.fromisoformat(renewed) < cut):
+                    renewed = f"{datetime.now(UTC).date().isoformat()}T00:00:00+00:00"
         # P193: whether this relay is the home it names — judged by the address
         # the agent reached it at, or its own name, never by spelling alone
         # (an agent here may know it as 127.0.0.1:8089, the world as https://…).
@@ -1195,7 +1202,8 @@ async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request)
         home_host = host_of(req.home)
         home_here = same_host(home_host, request.headers.get("host", "")) or same_host(home_host, own_host())
         conn.execute("UPDATE authorized_agents SET relay_list_json = ? WHERE agent_id = ?",
-                     (json.dumps({"list": payload, "signature": signature, "home_here": home_here}), agent_id))
+                     (json.dumps({"list": payload, "signature": signature, "home_here": home_here,
+                                  **({"renewed": renewed} if renewed else {})}), agent_id))
         # the agent's own signed list is how its home changes (a move, or going nomad): keep what it now says
         _follow_signed_home(conn, agent_id, req.home, home_here)
     return {"ok": True, "relay_list": payload}

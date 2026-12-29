@@ -558,6 +558,10 @@ def relay_roles_problem(home: str, visits: Any, backups: Any, roles: Any) -> str
     return ""
 
 
+#: A held relay list older than this is signed again with a newer time: a forward counts from it (`moves.FORWARD_DAYS`).
+RELAY_LIST_REFRESH_DAYS = 30
+
+
 def signed_relay_list_payload(
     stable_id: str, home: str, visits: list[str], a2a_url: str, updated_at: str,
     backups: list[str] | None = None, roles: dict[str, list[str]] | None = None,
