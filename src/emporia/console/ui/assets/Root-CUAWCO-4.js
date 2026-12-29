@@ -1,4 +1,4 @@
-import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-D8ApYZZD.js";
+import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-Dqr9R7JE.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -36141,14 +36141,14 @@ function WatchCard({ section, headline, sub, hero, caption, ticks, footLeft, foo
 		onStep,
 		onBack
 	});
-	(0, import_react.useEffect)(() => {
+	(0, import_react.useLayoutEffect)(() => {
 		keys.current = {
 			onToggle,
 			onStep,
 			onBack
 		};
 	});
-	(0, import_react.useEffect)(() => {
+	(0, import_react.useLayoutEffect)(() => {
 		const onKey = (e) => {
 			if (e.metaKey || e.ctrlKey || e.altKey) return;
 			const t = e.target;
