@@ -416,7 +416,8 @@ def test_a_tempo_transfer_is_read_by_its_hash_once(monkeypatch, said, state, mov
     assert calls == [(tempo.PUBLIC_RPC[42431], "eth_getTransactionReceipt", ["0x" + "5a" * 32])]
     r = only("rc_t")
     assert (r["state"], r.get("moved")) == (state, moved) and bool(out) is (said in ("no receipt", "another payee"))
-    assert paid_inflight.held_credential("rc_t", key), "the transfer is still handed in again: only a 200 or its person ends it"
+    ends = said == "failed"      # the chain's word ends the record; else it is still handed in again
+    assert bool(paid_inflight.held_credential("rc_t", key)) is not ends
 
 
 def test_a_solana_payment_is_read_with_the_same_look(monkeypatch):
@@ -1358,7 +1359,7 @@ def test_a_relay_that_answered_is_not_said_to_have_been_silent(chain, monkeypatc
 
 def test_a_402_to_a_payment_just_handed_in_says_it_is_held(chain):
     out = join(Relay(chain, answer=lambda n: 402, settles=False))
-    assert out["error"] == "payment_required" and out["requires_payment"] is True
+    assert out["success"] is False and out["detail"] == {"detail": "no"}
     said = _held_words(out)
     assert "in flight" in said and "0.50 USDC" in said and "The relay answered 402 to it just now." in said
 

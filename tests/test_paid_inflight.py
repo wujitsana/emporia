@@ -150,7 +150,8 @@ def test_a_refusal_from_the_relay_keeps_the_payment_until_the_chain_says(wallet_
     from emporia import agent_wallet as aw
     relay = _answering(_creator_relay("pi_owner5", 100, 1_000_000), 403, {"detail": "Room is full"})
     aw.generate("pi_payer5")
-    assert _join(relay, "pi_payer5", pay_with_x402=True)["error"] == "Relay 403"
+    first = _join(relay, "pi_payer5", pay_with_x402=True)
+    assert "in flight" in first["error"] and "The relay answered 403" in first["error"]
     assert len(paid_inflight._read("pi_payer5")) == 1
     spent = aw.ledger_spent("pi_payer5")
     again = _join(relay, "pi_payer5", pay_with_x402=True)
@@ -159,12 +160,14 @@ def test_a_refusal_from_the_relay_keeps_the_payment_until_the_chain_says(wallet_
     assert aw.ledger_spent("pi_payer5") == spent
 
 
-def test_a_402_to_the_paid_request_is_returned_but_a_repeat_is_held(wallet_env):  # noqa: F811
+def test_a_402_to_the_paid_request_says_it_is_held_and_a_repeat_signs_nothing(wallet_env):  # noqa: F811
     """A 402 "settlement failed" can be a settle that timed out: the outcome is unknown."""
     from emporia import agent_wallet as aw
     relay = _answering(_creator_relay("pi_owner6", 100, 1_000_000), 402, {"error": "payment_required"})
     aw.generate("pi_payer6")
-    assert _join(relay, "pi_payer6", pay_with_x402=True)["error"] == "payment_required"
+    first = _join(relay, "pi_payer6", pay_with_x402=True)
+    assert "in flight" in first["error"] and "The relay answered 402" in first["error"]
+    assert first["detail"] == {"error": "payment_required"}
     assert len(paid_inflight._read("pi_payer6")) == 1
     assert "in flight" in _join(relay, "pi_payer6", pay_with_x402=True)["error"]
     assert len(_authorizations(relay)) == 1
@@ -311,7 +314,7 @@ def test_a_transfer_broadcast_and_not_mined_in_time_names_itself_and_is_the_one_
     with patch.object(tempo, "_rpc", rpc), pytest.raises(tempo.TempoError, match="no receipt") as late:
         tempo._send_and_wait(_OFFER, "http://rpc", "0x02abcd", 0)
     credential = late.value.credential
-    assert json.loads(base64.b64decode(credential))["payload"] == {"type": "hash", "hash": "0x" + "ab" * 32}
+    assert json.loads(base64.b64decode(credential))["payload"] == {"type": "hash", "hash": tempo._hash_of("0x02abcd")}
     assert not isinstance(late.value, tempo.TempoNotSent)
 
     def gives_up(a, offer):
@@ -363,7 +366,7 @@ def test_a_broadcast_whose_answer_is_lost_still_names_its_transfer_and_is_never_
 def test_an_rpc_error_while_waiting_for_the_receipt_does_not_lose_the_transfer():
     """A failed read of the receipt says nothing about the transfer. The wait goes on, and when it ends without a
     receipt the error names the transfer. (One 502 used to end the wait with an error that named nothing.)"""
-    sent = "0x" + "ab" * 32
+    sent = tempo._hash_of(_RAW)
     reads: list = []
 
     def always_502(url, method, params):
@@ -404,7 +407,7 @@ def test_a_transfer_that_failed_on_chain_names_nothing_to_hand_in():
     with patch.object(tempo, "_rpc", rpc), pytest.raises(tempo.TempoFailed, match="failed on chain") as failed:
         tempo._send_and_wait(_OFFER, "http://rpc", _RAW, 30)
     assert not getattr(failed.value, "credential", "")
-    assert tempo.outcome(failed.value) == {"sent": True}
+    assert tempo.outcome(failed.value) == {"sent": True, "failed": True}
     assert tempo.outcome(tempo.TempoNotSent("no RPC")) == {"sent": False}
 
 
@@ -568,13 +571,9 @@ def test_a_signer_that_says_nothing_was_sent_leaves_nothing_in_flight(monkeypatc
     assert paid_inflight._read("pi_signer_unsent") == {}
 
 
-def test_a_signer_whose_transfer_failed_on_chain_is_held_for_the_window_only(monkeypatch, wallet_env):  # noqa: F811
-    _remote_tempo(monkeypatch, "pi_signer_failed", status=400, detail={"error": "failed on chain", "sent": True})
-    key = paid_inflight.route_key("post", URL)
-    with pytest.raises(paid_inflight.PaymentInFlight):
-        paid_inflight.guard("pi_signer_failed", key, "list_rooms shows it.")
-    _run_out("pi_signer_failed")
-    paid_inflight.guard("pi_signer_failed", key, "list_rooms shows it.")      # the signer said: nothing to hand in
+@pytest.mark.parametrize("said", [{"sent": True}, {"sent": True, "failed": True}], ids=["2.1.3 signer", "2.1.4 signer"])
+def test_a_signer_whose_transfer_failed_on_chain_leaves_nothing_in_flight(monkeypatch, wallet_env, said):  # noqa: F811
+    _remote_tempo(monkeypatch, "pi_signer_failed", status=400, detail={"error": "failed on chain", **said})
     assert paid_inflight._read("pi_signer_failed") == {}
 
 

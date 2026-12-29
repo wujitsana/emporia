@@ -397,7 +397,7 @@ def test_one_leg_collected_never_ends_a_payment_whose_other_leg_still_can_be(mon
         assert not paid_inflight._read(aid)[ROUTE].get("landed")
     chain(end - 60)
     with pytest.raises(paid_inflight.PaymentInFlight) as said:        # handed in again, and the relay asks for money
-        paid.handed_in(_Resp(402, {}))
+        paid.answered(_Resp(402, {}))
     assert "Nothing is held now" not in str(said.value)
     refused("not yet on the chain's")
     chain(end + 600)                                                  # its time is over: nothing more can be collected
