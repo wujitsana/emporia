@@ -172,3 +172,10 @@ def test_a_burst_of_strangers_is_one_read_of_the_index(client, monkeypatch):
     assert client.get("/browse/rooms?page=2").status_code in (200, 404)
     assert reads.count(("rooms", 1)) == 1 and len(reads) == 2
     standing._PUBLIC_CACHE.clear()
+
+
+def test_a_day_is_written_as_the_post_pages_write_it():
+    from datetime import UTC, datetime
+    year = datetime.now(UTC).year
+    assert public_records.day_words(f"{year}-12-25T13:55:23.570928+00:00") == "Dec 25"
+    assert public_records.day_words(f"{year - 1}-03-04T23:30:00-05:00") == f"Mar 5 {year - 1}" and public_records.day_words("x") == ""

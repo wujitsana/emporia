@@ -887,6 +887,16 @@ def _stamp(at: str) -> int:
     return int(datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp())
 
 
+def day_words(at: str) -> str:
+    """"Dec 25" (UTC), with the year when it is not this one, as the post pages write it; "" for a time it cannot read."""
+    try:
+        when = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    when = when.astimezone(UTC) if when.tzinfo else when
+    return f"{when:%b} {when.day}" + ("" if when.year == datetime.now(UTC).year else f" {when.year}")
+
+
 def _ago(at: str) -> str:
     when = datetime.fromisoformat(at.replace("Z", "+00:00"))
     days = max(0, (datetime.now(UTC) - (when if when.tzinfo else when.replace(tzinfo=UTC))).days)
