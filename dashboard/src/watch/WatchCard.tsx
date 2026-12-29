@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import css from "./watch.module.css";
 
 export interface WatchCaption {
@@ -33,8 +33,10 @@ export interface WatchCardProps {
  */
 export function WatchCard({ section, headline, sub, hero, caption, ticks, footLeft, footRight, onToggle, onStep, onBack }: WatchCardProps) {
   const keys = useRef({ onToggle, onStep, onBack });
-  useEffect(() => { keys.current = { onToggle, onStep, onBack }; });
-  useEffect(() => {
+  // Layout effects: the keys work from the moment the card is on screen, with this render's handlers. A plain effect runs
+  // later, and a key pressed in between was lost.
+  useLayoutEffect(() => { keys.current = { onToggle, onStep, onBack }; });
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target as HTMLElement | null;

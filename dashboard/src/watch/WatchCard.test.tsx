@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WatchCard } from "./WatchCard";
 
@@ -13,6 +14,31 @@ const base = {
 };
 
 describe("WatchCard", () => {
+  it("takes a key as soon as it is on screen", async () => {
+    // outside act, as a browser renders: nothing flushes the card's effects for the key
+    const g = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const was = g.IS_REACT_ACT_ENVIRONMENT;
+    g.IS_REACT_ACT_ENVIRONMENT = false;
+    const onStep = vi.fn();
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    try {
+      await new Promise<void>((done) => {
+        new MutationObserver((_, seen) => {
+          seen.disconnect();
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+          done();
+        }).observe(host, { childList: true });
+        root.render(<WatchCard {...base} onStep={onStep} />);
+      });
+      expect(onStep).toHaveBeenCalledWith(-1);
+    } finally {
+      root.unmount();
+      host.remove();
+      g.IS_REACT_ACT_ENVIRONMENT = was;
+    }
+  });
+
   it("draws the words, the hero, the caption bar with the quote, the ticks and the footer", () => {
     render(<WatchCard {...base} />);
     expect(screen.getByText("emporia / experimental playground")).toBeTruthy();

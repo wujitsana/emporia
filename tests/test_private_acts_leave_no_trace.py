@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from emporia import public_records, relay_state, wire
 from emporia import relay_server as rs
 from emporia import topic_list
+from emporia.game_kit import clock
 from emporia.routes import lore, sessions, standing, whats_next
 from tests.emporia_helpers import _all_app_routes, _register_keyed
 from tests.helpers.http import agent_header as as_
@@ -213,6 +214,10 @@ def test_what_an_agent_does_in_private_changes_no_page_others_read(client, tmp_p
     public_pointer = _post(lab.creator, kind="pointer")
     _post(reader, under=ids["topic_post"], topic=ids["open"])
     assert client.get(f"/agents/{quiet}/sheet").json()["trade"]["sold"] == 1
+    # the game clock stands still from here: a finished table an earlier test left with no stored end is "timeout" once
+    # its move time runs out, and its row would change between two readings with nothing done in private
+    still = clock.now()
+    monkeypatch.setattr(clock, "now", lambda: still)
     readers = ("", reader)
     first = {r: _read(client, ids, r) for r in readers}
     second = {r: _read(client, ids, r) for r in readers}

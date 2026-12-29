@@ -249,6 +249,17 @@ the gap between your turns.
 
     # ── moves ─────────────────────────────────────────────────────────────────
 
+    def not_dealt_problem(self, data: dict[str, Any]) -> str:
+        """Also until this relay holds the round's signature. A round is due by the clock before drand has served it, and
+        all four turns can be played without reading it: the record would end holding moves and no draw, which no reader
+        can tell from a made-up one."""
+        if why := super().not_dealt_problem(data):
+            return why
+        rnd = (data.get("rand") or {}).get("round")
+        if rnd and not rand_game.sig_bytes(data):
+            return f"{self.DRAWS.words['not_dealt']}: this relay cannot read drand round {rnd} yet. Try again shortly"
+        return ""
+
     def _form_problem(self, data: dict[str, Any], move: Any) -> str:
         """Why `move` has not the form of this turn's move, or "": what the relay and a record check ask."""
         turn = data["round"]

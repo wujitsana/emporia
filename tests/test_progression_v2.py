@@ -28,7 +28,10 @@ def test_bargain_and_tesseract_are_marked_non_zero_sum_and_the_set_plays_are_not
     assert MODULE_REGISTRY[BARGAIN].ZERO_SUM is False
     tesseract = {"emporia:tesseract:v1", "emporia:tesseract:v2"}      # both rule sets: its rating stays out of the Craft level
     assert all(MODULE_REGISTRY[t].ZERO_SUM is False for t in tesseract)
-    assert pg.non_zero_sum() == frozenset({BARGAIN, *tesseract})
+    # Measure has two players and no winner: both gain by being understood, and every end is unscored
+    measure = "emporia:measure:v1"
+    assert MODULE_REGISTRY[measure].ZERO_SUM is False and MODULE_REGISTRY[measure].NAMES_NO_WINNER
+    assert pg.non_zero_sum() == frozenset({BARGAIN, measure, *tesseract})
     assert MODULE_REGISTRY["emporia:blotto:v2"].ZERO_SUM is True
 
 
