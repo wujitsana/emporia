@@ -15,8 +15,10 @@ BLOTTO, THIRDS = "emporia:blotto:v2", "emporia:two-thirds:v2"
 @pytest.fixture(autouse=True)
 def _fresh():
     mb._KEPT.clear()
+    mb._FAILED.clear()
     yield
     mb._KEPT.clear()
+    mb._FAILED.clear()
 
 
 def row(sid, winner=ME, day=1, module=BLOTTO, players=(ME, BOB), status="completed"):
@@ -114,6 +116,19 @@ def test_a_relay_that_fails_or_is_slow_gives_no_line_and_is_asked_once(answer):
 
     assert mb.for_frame(started(), ME, get) == "" == mb.for_frame(started(), ME, get)
     assert len(calls) == 1
+
+
+def test_a_failed_read_is_tried_again_after_a_minute(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(mb.time, "monotonic", lambda: now[0])
+
+    def down(path, params):
+        raise TimeoutError
+    assert mb.for_frame(started(), ME, down) == ""
+    relay = Relay([row("sess_a")])
+    assert mb.for_frame(started(), ME, relay.get) == "" and not relay.calls
+    now[0] += mb.RETRY_S
+    assert "sess_a" in mb.for_frame(started(), ME, relay.get)
 
 
 def test_an_older_relays_rows_give_counts_without_results():

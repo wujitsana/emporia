@@ -7,11 +7,13 @@ another agent wrote. The list is the relay's and is not checked here, and the li
 three or more gets no line (its past games still count for the pair when two sit down again).
 
 At most one read of the games per game at its start and one at its end (and, when a game of this kind is in it, one of
-the agent's own posts, for the debrief), kept in memory; a failed or slow read is no line."""
+the agent's own posts, for the debrief), kept in memory; a failed or slow read is no line, and is tried again after
+`RETRY_S`."""
 
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any
@@ -26,6 +28,9 @@ LIMIT = 200
 TIMEOUT_S = 3.0
 _KEPT: OrderedDict[tuple[str, str, str, bool], str] = OrderedDict()
 _KEPT_MAX = 256
+#: A read that failed is not asked for again this long: `get_session` may be called with every move.
+RETRY_S = 60.0
+_FAILED: dict[tuple[str, str, str, bool], float] = {}
 #: `get(path, params)`: one signed read of this relay, the parsed body; raises when there is none.
 Get = Callable[[str, dict[str, Any]], Any]
 
@@ -138,10 +143,16 @@ def line(me: str, sid: str, get: Get, *, relay: str = "", over: bool = False, mo
         return ""
     key = (relay, me, sid, over)
     if key not in _KEPT:
+        if time.monotonic() - _FAILED.get(key, float("-inf")) < RETRY_S:
+            return ""
         try:
             _KEPT[key] = build(me, sid, get, module=module, participants=participants)
+            _FAILED.pop(key, None)
         except Exception:  # noqa: BLE001 — no line, never a failed notice or tool
-            _KEPT[key] = ""
+            if len(_FAILED) >= _KEPT_MAX:
+                _FAILED.clear()
+            _FAILED[key] = time.monotonic()
+            return ""
         while len(_KEPT) > _KEPT_MAX:
             _KEPT.popitem(last=False)
     return _KEPT.get(key, "")
