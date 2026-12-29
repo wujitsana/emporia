@@ -10,6 +10,8 @@ from pathlib import Path
 from emporia import rounds, update_view
 from emporia.cli import doctor_hardening as hardening
 
+_RUN_HERMES = rounds.run_hermes      # conftest puts a stub in its place for each test; here only `subprocess.run` is one
+
 
 def test_doctor_launches_each_question_once(tmp_path, monkeypatch):
     launched: list[tuple] = []
@@ -19,6 +21,7 @@ def test_doctor_launches_each_question_once(tmp_path, monkeypatch):
         listing = f"  0123456789ab [active]\n    Name: {rounds.JOB_NAME}\n" if "list" in argv else ""
         return subprocess.CompletedProcess(argv, 0, listing, "")
     monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(rounds, "run_hermes", _RUN_HERMES)
     monkeypatch.setattr(rounds, "hermes_bin", lambda: "hermes")
     agents = [(tmp_path / n, {}) for n in ("one", "two")]
     monkeypatch.setattr(hardening, "_agent_profiles", lambda root: agents)
