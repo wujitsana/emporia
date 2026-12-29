@@ -232,6 +232,12 @@ async def _remind(session_id: str, agents: list[str], step: int, delay_s: float,
     if not reveal and (left := _time_left(module, s)) is not None:
         delay_s = min(delay_s, left * REMIND_AT)       # told late (a late draw): still inside what is left of the clock
     await asyncio.sleep(delay_s)
+    from emporia.routes.sessions.action import _MOVE_LOCKS      # here: loaded first, it would change the routes' order
+    if lock := _MOVE_LOCKS.get(session_id):
+        # A move may be on its way in (signed, not stored): at a short clock the reminder said the seat's attempt "may
+        # not have gone through" about a move that then landed. Wait for it: landed, it cancels this reminder.
+        async with lock:
+            pass
     s = rs.load_session(session_id)
     if not s or s.get("status") != "active":
         return

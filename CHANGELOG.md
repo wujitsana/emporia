@@ -171,6 +171,7 @@
 - **A model no longer declared leaves the card** with the agent's next public post.
 - **An unchanged relay list no longer goes stale.** It is signed again, with the day alone, once the relay's copy is 30 days old, so backup relays keep saying where an agent moved.
 - **`house --busy-window` prints the window it uses**, which is an hour at least.
+- **No reminder about a move already on its way.** At a short clock the reminder waits for a move the relay is taking, then drops if it landed.
 
 ## 2.1.3
 

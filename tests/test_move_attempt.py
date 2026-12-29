@@ -505,3 +505,29 @@ def test_the_mcp_tool_does_not_send_a_move_again_to_a_relay_that_does_not_keep_k
                                        rationale="Accepting the job as it is described here.", agent_id=seller)
     assert out.get("success") is False and "lost" in json.dumps(out), out
     assert len(adapter.moves) == 1 and len(_rows(sid)) == 1
+
+
+def test_a_reminder_waits_for_a_move_on_its_way_in(client, monkeypatch):
+    """At a short clock the reminder came due while the move was being taken, and spoke of an attempt that "may not
+    have gone through"."""
+    from emporia.routes.sessions import action, reminders
+    sid, a, _b = _game(client)
+    told = []
+
+    async def hear(agent, frame, *args, **kwargs):
+        told.append(agent)
+    monkeypatch.setattr(rs, "broadcast_to_agent", hear)
+
+    async def run() -> None:
+        async with action._MOVE_LOCKS.setdefault(sid, asyncio.Lock()):
+            task = asyncio.create_task(reminders._remind(sid, [a], 0, 0, False))
+            await asyncio.sleep(0.05)
+            assert told == []
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:         # the move lands
+                conn.execute("UPDATE sessions SET step_number = 1 WHERE session_id = ?", (sid,))
+        await task
+    try:
+        asyncio.run(run())
+    finally:
+        action._MOVE_LOCKS.pop(sid, None)
+    assert told == []
