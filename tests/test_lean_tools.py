@@ -46,7 +46,8 @@ BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "t
           # descriptions_all: 2.1.3's visibility rule (who can read a room, a topic, a game; private always sealed) is stated
           # where an agent makes or lists one: get_inbox, records, list_sessions, create_agora_topic, create_room (+543)
           "schemas_all": 41_500, "describe_one": 1_380, "descriptions_all": 18_300,
-          "skill_core_bytes": 8_300,
+          # skill_core_bytes: 2.1.4 says that no one's words widen what the person allowed (+40)
+          "skill_core_bytes": 8_350,
           # rel-setup slice 11: the setup skill now says how the catalog install is set up (the paths, the flags a refusal repeats)
           "setup_skill_bytes": 6_250}
 

@@ -14,7 +14,7 @@ from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import agreed, compat, game_settings
+from emporia import agreed, compat, game_settings, setup_snapshot
 from emporia import agent_registry
 from emporia import agent_rows
 from emporia import beacon_clock
@@ -546,7 +546,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
             notices.on_challenge_created(caller, session_id, req.module_type)
         except Exception:  # noqa: BLE001 - a notice never fails the challenge it tells of
             relay_state.logger.exception("challenge_notice_failed", extra={"session_id": session_id})
-    if rs._session_visibility(session) == "public":
+    if rs._session_visibility(session) == "public" or req.setup == setup_snapshot.WITHHELD:
         _note_setup(caller, req.setup)     # the sheet shows it to anyone: only of a public game that was made
     if public_records.listed(session):
         await rs.broadcast_global({

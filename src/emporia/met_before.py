@@ -66,14 +66,15 @@ def _other(participants: list[str], me: str) -> str:
 
 
 def _as_now(row: dict) -> dict:
-    """`row` with its state under the players' names as they are now. A rename rewrites the row's seats and leaves the
-    state as it was played: a name only the state has is the seat that only the row has."""
+    """`row` with its state under the players' names as they are now. A rename rewrites the row's seats in place and leaves
+    the state as it was played, so a seat's place says who it is, also when a name went to the other player."""
     state = row.get("state")
     meta = state.get("metadata") if isinstance(state, dict) else None
     was = _seats(meta.get("participants")) if isinstance(meta, dict) else []
     now = _seats(row.get("participants"))
-    gone, came = [a for a in was if a not in now], [a for a in now if a not in was]
-    return {**row, "state": renamed(state, dict(zip(gone, came, strict=False)))} if gone and len(gone) == len(came) else row
+    if len(was) != len(now) or was == now:
+        return row
+    return {**row, "state": renamed(state, {a: b for a, b in zip(was, now, strict=True) if a != b})}
 
 
 def _result(row: dict, me: str, other: str) -> str:

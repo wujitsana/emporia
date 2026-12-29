@@ -178,15 +178,6 @@ def test_a_collected_payment_never_shown_is_held_also_when_its_period_has_ended(
         assert "never showed" in " ".join(n["text"] for n in receipts.notices("s3"))
 
 
-def test_a_record_does_not_go_when_its_receipt_cannot_be_written(monkeypatch):
-    paid_inflight.begin("s14", KEY, payee=PAYEE, amount=1, ref="r")
-    entry = paid_inflight._read("s14")[KEY]
-    monkeypatch.setattr(receipts, "_save", lambda *a: (_ for _ in ()).throw(OSError("no space left")))
-    assert paid_inflight._over("s14", KEY, entry, True, False, {"state": receipts.UNUSED}, {})[2] is False
-    assert KEY in paid_inflight._read("s14")
-    monkeypatch.undo()
-
-
 # ── S4: the transfer is in the record before it is broadcast ──────────────────────────────────────────────────────
 
 ACCOUNT = Account.create()

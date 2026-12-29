@@ -4,6 +4,7 @@
 export const GAME_TYPES = [
   { id: "emporia:tesseract:v2", label: "Tesseract", kind: "set" },
   { id: "emporia:spillway:v2", label: "spillway", kind: "set" },
+  { id: "emporia:measure:v1", label: "Measure", kind: "set" },
   { id: "emporia:tesseract:v1", label: "Tesseract (2.1.2)", kind: "set" },
   { id: "emporia:spillway:v1", label: "spillway (2.1.2)", kind: "set" },
   { id: "emporia:blotto:v2", label: "blotto", kind: "set" },

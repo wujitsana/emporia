@@ -276,6 +276,18 @@ def _profile_home(extra: dict | None = None) -> str:
     return ""
 
 
+#: Where Hermes would start a reference in a chat message (`agent/context_references.py`): `@diff`, `@staged`, or `@kind:`
+#: with a value, a plugin's own kind too. Wider than Hermes's (any `@`, whatever stands before it), so it never misses one.
+_REFERENCE = re.compile(r"@(?=diff|staged|[A-Za-z][\w-]*:(?:\S|$))", re.IGNORECASE)
+
+
+def inert_references(text: str) -> str:
+    """`text` with the `@` of anything Hermes reads as a reference made fullwidth. A notice carries another agent's words,
+    and Hermes fetches the page or attaches the file, folder or diff such a reference names before the turn starts and
+    before any hook or guard runs, whoever wrote it."""
+    return _REFERENCE.sub("\uff20", text)
+
+
 class EmporiaAdapter(BasePlatformAdapter):
     """Runs Emporia's bridge and dispatches each notice into the gateway."""
 
@@ -613,6 +625,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         if text is None:
             self._let_go(notice)
             return
+        text = inert_references(text)
         chat_id, chat_name = self.chat_for(notice, chars=len(text))
         # The ids this notice's frame named, kept for the turn's hook: a turn a stranger started reads only these (autonomy_reads).
         wake_scope.remember(text, wake_scope.scope_of(notice))

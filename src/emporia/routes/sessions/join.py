@@ -9,7 +9,7 @@ from fastapi import HTTPException, Request
 from emporia import public_records, relay_auth
 from emporia import agent_registry
 from emporia import relay_server as rs
-from emporia import compat, game_settings, table_invites, turn_witness, ws_hub
+from emporia import compat, game_settings, setup_snapshot, table_invites, turn_witness, ws_hub
 from emporia.module_sdk import (
     how_to_play_for,
     SessionState,
@@ -211,7 +211,7 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
         })
 
     joined = rs.load_session(session_id)
-    if joined and rs._session_visibility(joined) == "public":
+    if joined and (rs._session_visibility(joined) == "public" or req.setup == setup_snapshot.WITHHELD):
         _note_setup(req.agent_id, req.setup)     # the sheet shows it to anyone
     if joined and (guide := how_to_play_for(joined.get("module_type", ""))):
         joined = {**joined, "how_to_play": guide}

@@ -210,7 +210,7 @@ def _words(entry: dict[str, Any], check: str) -> str:
         return (f"in flight: a Tempo transfer of {_money(entry)} to {entry['payee'] or 'the payee'} for "
                 f"{entry['route']} was sent (memo {entry['ref'] or 'unknown'}), and the route has not shown you in. "
                 f"Nothing else is signed for this route until it does, or the chain shows that the transfer moved "
-                f"nothing or that the period it paid for has ended: waiting alone does not end this hold. A transfer that was "
+                f"nothing: waiting alone does not end this hold. A transfer that was "
                 f"replaced and will never be mined cannot be seen from here: once your person knows it was, they can "
                 f"release it. Call again with pay_with_tempo=True: the same transfer is handed to the relay again, and nothing more is "
                 f"paid. Check: {check} If it never shows you in, ask the payee. {_release_words(entry)}")
@@ -273,7 +273,7 @@ def guard(aid: str, key: str, check: str, now: float | None = None) -> None:
     nothing about the held one. It is never dropped here; only the same tag may be paid again (`begin`), and only
     an answer that shows it recorded (`proven`), a refusal, or its person (`release`) ends it.
     A record that holds a Tempo transfer (`keep_credential`) is looked up on chain (`_guard_tempo`): until the chain
-    says it moved nothing, or bought a period that has ended, nothing else is signed for the route on any rail. One
+    says it moved nothing, nothing else is signed for the route on any rail. One
     marked `hold` (a transfer may have been sent and nothing says which): only the route's 200 or its person ends that.
     A Solana payment is looked up on chain first (`_guard_svm`), and so is an EVM authorization once it has run out
     (`_guard_evm`), tagged or not: the chain, not the clock, says it did not settle (money audit M3)."""
@@ -316,13 +316,13 @@ def _over(aid: str, key: str, entry: dict[str, Any], over: bool, used: bool, fac
     the one looked up (same time, same nonce or memo). It goes when nothing of it can be collected (`over`), or when
     it was (`used`) and the relay had shown it done. One collected and never shown stays for its person, also when the
     period it paid for has ended: freed by its age, a relay that takes payments and shows nothing would be paid again
-    every period, with nobody told. It goes only once its receipt is written. Else `kept` is noted on it. Answers (the record held now, whether it is the one looked up, whether it went)."""
+    every period, with nobody told. Else `kept` is noted on it. Answers (the record held now, whether it is the one looked up, whether it went)."""
     with _held(aid):
         entries = _read(aid)
         current = entries.get(key)
-        noted = receipts.put(aid, entry, **facts)
+        receipts.put(aid, entry, **facts)
         same = bool(current) and current.get("at") == entry.get("at") and current.get("ref") == entry.get("ref")
-        if same and noted and (over or (used and current.get("shown"))):
+        if same and (over or (used and current.get("shown"))):
             del entries[key]
             _write(aid, entries)
             return current, True, True

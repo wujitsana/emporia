@@ -46,9 +46,9 @@ def pinned(topics: dict) -> list[str]:
 def _to_join(conn, agent_id: str) -> list[str]:
     from emporia import topic_list
     from emporia.routes.posts import public_topics
+    if not configured():        # set and empty: the operator wants none
+        return []
     pins = pinned(public_topics(conn))
-    if not pins:
-        return pins
     listed = topic_list.listed(conn)
     have = [s for s in pins if s in listed]
     more = [s for s in topic_list.short_for(conn, agent_id, listed)["topics"] if s not in have]

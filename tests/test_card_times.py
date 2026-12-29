@@ -139,6 +139,7 @@ def test_a_relay_that_lost_an_old_list_gets_a_new_time_not_the_old_one(relay, mo
     _start("ct_backup")
     at = _age("ct_backup", days=40)
     home, lost, sent = _card_of("ct_backup")["relay_list"], "http://lost.example", {}
+    monkeypatch.setenv("EMPORIA_BACKUP_RELAYS", lost)       # its person named it: the signer asks
     monkeypatch.setattr(mcp_server, "_backups", lambda: [lost])
     monkeypatch.setattr(federation, "_held_list", lambda relay, *a: {} if relay == lost else {**home, "backups": [lost]})
 

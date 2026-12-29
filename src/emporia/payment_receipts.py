@@ -287,10 +287,10 @@ def tempo_tx(credential: str) -> str | None:
         return None
 
 
-def put(aid: str, entry: dict[str, Any], **said: Any) -> bool:
+def put(aid: str, entry: dict[str, Any], **said: Any) -> None:
     """The one way a payment's receipt is written: made from its in-flight record when it is not there yet, then
     changed by what is now known (`said`; None leaves a field as it is). The caller holds the in-flight lock. What the
-    chain settled stays settled. False when it could not be written (`change`)."""
+    chain settled stays settled."""
     def edit(data: dict[str, Any]) -> None:
         if (rid := id_of(entry)) not in data["receipts"]:
             data["receipts"][rid] = _made(entry)
@@ -302,7 +302,7 @@ def put(aid: str, entry: dict[str, Any], **said: Any) -> bool:
         r.update({k: v for k, v in said.items() if v is not None})
         if said.get("state") == UNUSED:          # how far a Solana lookup had read: a second look starts over
             r.pop("scan", None), r.pop("over_slot", None)
-    return change(aid, edit)
+    change(aid, edit)
 
 
 def shown(aid: str, route: str, tag: str = "", entry: dict[str, Any] | None = None) -> None:
