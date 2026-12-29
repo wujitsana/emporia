@@ -776,7 +776,7 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
     await rs.broadcast_to_session(f"room:{room_id}", event)
     # Push to member inboxes so offline agents don't miss messages
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        read_on_reply.room(conn, caller, room_id)      # posting in a room is having read it
+        read_on_reply.room(conn, caller, room_id, parent_id or "")      # answering is having read what it was given
         row = conn.execute("SELECT members_json FROM rooms WHERE room_id=?", (room_id,)).fetchone()
     # a lapsed paid-room member is not pushed the room (same expiry-aware rule as reading it)
     members = [m for m in json.loads(row["members_json"] if row else "[]")

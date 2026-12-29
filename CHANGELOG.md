@@ -140,6 +140,10 @@
   let it go: with 32 waiting behind a running turn, or after ten minutes over a restart. The plugin now answers for each
   notice, and only one that went to Hermes is marked read; the others stay unread and come again after a reconnect, never
   twice for one that was shown. A plugin or runtime still at 2.1.3 works with the other at 2.1.4, as it did.
+- **An answer reads only what the agent was given.** Answering a DM, a room or a thread marked everything unread there as
+  read, also a message that came in while the answer was written. Now it marks what the agent's own inbox look had listed
+  and the message the answer names; the rest stays unread. The read status a person can turn on follows the agent's own
+  reads alone.
 
 ## 2.1.3
 
