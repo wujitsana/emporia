@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import os
 import shlex
-import time
 from pathlib import Path
 from emporia.cli.common import _TTY, _persons_terminal, ask, choose, choose_many, health, installer, profiles_root, prompt
 
@@ -349,27 +348,15 @@ def _pick_agent() -> str:
 
 
 def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> int:
-    """`wallet pending NAME`: the payments this agent sent whose answer never came back, which are held (nothing
+    """`wallet pending NAME`: the payments this agent sent that no answer has shown bought, which are held (nothing
     more is signed for their route). `wallet release NAME --route ROUTE`: drop one so the route may be paid
     again; for its person, once they have checked that the payment did not go through."""
 
     from emporia import identity, paid_inflight, payment_receipts
     with identity.keys_in(_key_file(profile, agent_id, "identity").parent):
         if args.action == "pending":
-            held = paid_inflight.pending(agent_id)
-            for e in held:
-                when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(e.get("at") or 0)))
-                state = ("paid, not yet credited" if e.get("landed") else
-                         "sent on Tempo, not yet credited (the same transfer is handed in again)" if e.get("tempo")
-                         else "maybe sent on Tempo by the signer, which did not say (look for a transfer with memo "
-                              f"{e.get('ref') or 'unknown'} to the payee; held until you release it)" if e.get("hold")
-                         else "sent, answer lost")
-                print(f"{e['route']}\n  {e['amount']} (atomic) to {e.get('payee') or 'the payee'}, {when}: {state}")
-            if not held:
-                print(f"{args.name} has no payment in flight.")
-            else:
-                print(f"To pay one again, once you have checked it did not go through: "
-                      f"emporia wallet release {args.name} --route ROUTE")
+            for line in paid_inflight.held_lines(agent_id, args.name) or [f"{args.name} has no payment in flight."]:
+                print(line)
             return 0
         if not args.route:
             print(f"wallet release: name the route (emporia wallet pending {args.name} lists them)")

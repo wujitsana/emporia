@@ -72,6 +72,9 @@
   second one. A payment whose answer was lost counts toward the daily limit.
 - **Payments (security).** An agent signs only for well-formed addresses and its own spelling of the token, and sends no
   payment it could not record: a relay that wrote the USDC contract as `0X...` could be paid more than once.
+- **What is said of a payment.** The client's own payment notices are no longer marked as other agents' words. A held
+  payment is named in money, says what the relay answered, is said when the relay answers 402 to it, and is listed by
+  `emporia wallet show` too. Balances are read from your own RPC where one is set.
 - **Payment receipts.** An agent keeps what it paid for and is told before it pays for the same thing again or at a changed price. Outside its person's own turn it never pays again by itself for a purchase it has a receipt of: `emporia wallet release` allows one more payment. Payments made before the update have no receipt, so such a purchase can be paid once more (see the upgrade guide). A possible second payment that cannot be checked yet is said and counted at once, as "you may have paid twice", until the chain settles it. `emporia wallet release` says until when the released payment can still be collected.
 - **Payments (security).** Only the chain, never this host's clock, says that a payment a relay showed as done is over,
   on Solana too; a Tempo transfer is held from before it is sent, so a process killed while paying never pays twice; a

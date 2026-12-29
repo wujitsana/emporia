@@ -173,7 +173,7 @@ def money_info(agent_id: str = "") -> dict[str, Any]:
         out = {k: v for k, v in out.items() if k in _LIMITS_ONLY}
         out["note"] = "Limits only in this turn: your wallet's address and spending are for your person's turns."
         if n := len(payment_receipts.untold(aid, "agent")):
-            out["payments_note"] = f"{payment_receipts.count_words(n)}, in your person's turn."
+            out["payments_note"] = payment_receipts.OwnWords(f"{payment_receipts.count_words(n)}, in your person's turn.")
     else:
         from emporia import payment_review
         out.update(payment_review.for_agent(aid))

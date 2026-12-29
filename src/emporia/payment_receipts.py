@@ -420,6 +420,30 @@ def told(aid: str, who: str, said: list[dict[str, str]]) -> None:
 
 # ── words: amounts, times and the ids the agent itself asked for ──────────────────────────────────────────────────────
 
+class OwnWords(str):
+    """A line this client wrote about its own payments. A relay's JSON never holds one, so `mcp_surface.shape` can tell
+    it from a stranger's text under the same name and keep it beside `untrusted_content`. Make one only of words made
+    here: ids through `plain_id`, amounts through `usd`."""
+
+
+def is_own(value: Any) -> bool:
+    """Whether every line in `value` (one, or a list or object of them) is this client's own (`OwnWords`)."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    return isinstance(value, OwnWords) or isinstance(value, list) and bool(value) and all(map(is_own, value))
+
+
+#: An id or a slug, and a route made of them: no space, so no sentence.
+_ID = r"[A-Za-z0-9_-]{1,90}"
+_ROUTE = rf"[A-Z]+ https?://[A-Za-z0-9.:\[\]-]+(/{_ID})*"
+
+
+def plain_id(value: Any, otherwise: str) -> str:
+    """`value` when it is shaped like an id (a nonce, a memo, an address, a slug), else `otherwise`: a relay or a
+    stranger may have chosen it, and no free text of theirs goes into this client's words."""
+    return value if isinstance(value, str) and re.fullmatch(_ID, value) else otherwise
+
+
 def usd(atomic: Any) -> str:
     text = f"{int(atomic) / 1e6:.6f}"
     return text[:-4] + text[-4:].rstrip("0")
@@ -442,9 +466,13 @@ def when(at: Any) -> str:
 
 
 def thing(r: dict[str, Any]) -> str:
-    """What was bought, by the id the agent asked for (never a name a relay gave)."""
-    kind, ident = r.get("kind"), plain_text(r.get("ident") or "", 80)
-    return f"the {kind} {ident}" if kind in ("room", "topic", "blessing") and ident else plain_text(r.get("route") or "?", 200)
+    """What was bought, by the id the agent asked for (never a name a relay gave). The agent may have been handed that
+    id by a stranger: one that is not shaped like an id is not repeated."""
+    kind, ident = r.get("kind"), r.get("ident")
+    if kind in ("room", "topic", "blessing") and ident:
+        return f"the {kind} {ident}" if plain_id(ident, "") else f"a {kind} (its id is not a plain one, so it is not shown)"
+    route = str(r.get("route") or "")
+    return route if len(route) <= 200 and re.fullmatch(_ROUTE, route) else "a purchase"
 
 
 def words(r: dict[str, Any]) -> str:

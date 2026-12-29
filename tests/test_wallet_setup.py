@@ -1177,8 +1177,12 @@ def test_wallet_pending_lists_held_payments_and_release_drops_one(profiles, caps
     capsys.readouterr()
     assert cli.main(["wallet", "pending", "kappa"]) == 0
     out = capsys.readouterr().out
-    assert route in out and "10000 (atomic) to 0xabc" in out and "sent, answer lost" in out
+    assert route in out and "10000 (atomic) to 0xabc" in out and "sent, purchase not yet shown" in out
     assert "emporia wallet release kappa --route ROUTE" in out
+    assert cli.main(["wallet", "show", "kappa", "--offline"]) == 0         # the person's page says it too, in the same words
+    shown = capsys.readouterr().out
+    assert f"payments held:\n    {route}" in shown and "10000 (atomic) to 0xabc" in shown
+    assert "emporia wallet release kappa --route ROUTE" in shown
     # an agent's own terminal tool is not a person's terminal: nothing is released
     assert cli.main(["wallet", "release", "kappa", "--route", route]) == 1
     assert "only a person releases a held payment: run it in your own terminal" in capsys.readouterr().out

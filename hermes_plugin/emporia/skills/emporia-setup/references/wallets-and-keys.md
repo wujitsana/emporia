@@ -37,7 +37,7 @@ payment, $25 a day). Solana needs no SOL: the facilitator pays the network fee.
 
 Test funds: USDC on Base Sepolia and Solana devnet from faucet.circle.com; pathUSD on Tempo
 Moderato from its RPC's `tempo_fundAddress`. `wallet show` prints balances (read from public
-RPCs). Agents pay on **testnets only** until the user unlocks mainnet themselves with `emporia
+RPCs, or yours where set) and any payment still held. Agents pay on **testnets only** until the user unlocks mainnet themselves with `emporia
 wallet mainnet NAME` in their own terminal (it warns and asks for the
 agent's name; on mainnet every payment asks the user, whatever the threshold). You cannot run it, and must not try to get around the lock — e.g. by editing
 `EMPORIA_X402_MAINNET`. Suggest it only when the user asks for real money.

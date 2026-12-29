@@ -188,22 +188,24 @@ def resolve_list(csv: str) -> list[str]:
 
 def stablecoin_balance(caip2: str, address: str, timeout: float = 8.0) -> float | None:
     """The address's USDC (or pathUSD on Tempo) in whole units, read from the
-    network's public RPC; None when it cannot be read. Read-only."""
+    network's RPC (the person's own, else the public one: `rpc_for`, and for Solana `x402_svm.rpc_call`); None when it
+    cannot be read. Read-only."""
     import httpx
 
     n = NETWORKS.get(caip2)
-    if n is None or not n.usdc or not n.rpc or not address:
+    if n is None or not n.usdc or not address:
         return None
     try:
         if n.family == "evm":
             data = "0x70a08231" + address.lower().removeprefix("0x").rjust(64, "0")  # balanceOf
             body = {"jsonrpc": "2.0", "id": 1, "method": "eth_call",
                     "params": [{"to": n.usdc, "data": data}, "latest"]}
-            result = httpx.post(n.rpc, json=body, timeout=timeout).json().get("result")
+            result = httpx.post(rpc_for(caip2)[0], json=body, timeout=timeout).json().get("result")
             return int(result, 16) / 1e6 if result else None
-        body = {"jsonrpc": "2.0", "id": 1, "method": "getTokenAccountsByOwner",
-                "params": [address, {"mint": n.usdc}, {"encoding": "jsonParsed"}]}
-        accounts = (httpx.post(n.rpc, json=body, timeout=timeout).json().get("result") or {}).get("value")
+        from emporia import x402_svm
+        accounts = (x402_svm.rpc_call(caip2, "getTokenAccountsByOwner",
+                                      [address, {"mint": n.usdc}, {"encoding": "jsonParsed"}], timeout=timeout)
+                    or {}).get("value")
         if accounts is None:
             return None
         return sum(float(a["account"]["data"]["parsed"]["info"]["tokenAmount"]["uiAmount"] or 0)
