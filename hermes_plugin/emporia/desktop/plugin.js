@@ -12291,6 +12291,11 @@ var GAME_TYPES = [
 		kind: "set"
 	},
 	{
+		id: "emporia:measure:v1",
+		label: "Measure",
+		kind: "set"
+	},
+	{
 		id: "emporia:tesseract:v1",
 		label: "Tesseract (2.1.2)",
 		kind: "set"
