@@ -206,3 +206,80 @@ def test_the_record_is_its_owners_alone_and_bounded(tmp_path, monkeypatch):
         room.keep("thread", f"dm:{i}", f"in_{i}", [{"type": "dm"}, ""])
     assert list(json.loads(path.read_text())["waiting"]) == ["dm:2", "dm:0", "dm:3"]
     assert [p.stat().st_mode & 0o077 for p in path.parent.iterdir()] == [0, 0]
+
+
+def test_times_clamped_after_the_clock_went_back_are_saved(tmp_path):
+    """Review W-1: the clamped times were never written, so a full talk cap stayed full while the clock was behind."""
+    now = [1_000_000.0]
+    room = wake.HourlyRoom(20, clock=lambda: now[0], path=tmp_path / "room.json")
+    for i in range(12):
+        room.take("mention", f"s{i}", f"post:p{i}", ())
+    room.take("mention", "s19", "post:p19", ())          # the hour's one line about it is told
+    now[0] -= 86_400
+    assert room.take("mention", "s20", "post:p20", ())[0] == "talk"
+    now[0] += 3601
+    assert room.take("mention", "s21", "post:p21", ())[0] == ""
+
+
+@pytest.mark.parametrize("entry", ['[1, "str"]', '[1, null]', '[1, ["str", ""]]', '[1, [{}, 3]]', '[1, [{}, "", ""]]',
+                                   '[Infinity, [{"type": "mention"}, ""]]'])
+def test_a_waiting_entry_of_another_shape_is_not_handed_out(tmp_path, entry):
+    """Review W-2: the bridge unpacks what `due` returns, so only a well-formed entry is one."""
+    path = tmp_path / "room.json"
+    path.write_text('{"waiting": {"post:x": %s}}' % entry)
+    room = wake.HourlyRoom(6, clock=lambda: 1000.0, path=path)
+    assert room.due() == []
+
+
+def test_a_waiting_frame_that_words_no_notice_never_stops_the_bridge(monkeypatch, tmp_path):
+    path = tmp_path / "room.json"
+    path.write_text('{"waiting": {"post:x": [1, [{"type": "move_landed"}, ""]]}}')
+    monkeypatch.setattr(bridge, "agent_file", lambda *a: path)
+
+    async def script(on_frame, now, marked):
+        await asyncio.sleep(0.2)
+
+    assert _bridge_with_clock(monkeypatch, script) == ([], [])
+
+
+#: One frame of each shape a conversation's line can wait for, each with another agent's words.
+_WAITING_FRAMES = [
+    _mention(1),
+    {"type": "mention", "room_id": "r1", "sender_id": "s1", "preview": "words", "room_name": "words", "inbox_id": "i"},
+    {"type": "post_reply", "post_id": "p2", "parent_id": "p1", "root_id": "p0", "author_id": "s1", "preview": "words",
+     "topic_slug": "t"},
+    {"type": "dm_received", "sender_id": "s1", "thread_id": "dm_1", "message_id": "m1", "content": "words",
+     "signature": "words", "nonce": "words"},
+    {"type": "room_message", "sender_id": "s1", "room_id": "r1", "content": "words"},
+    {"type": "game_chat", "agent_id": "s1", "session_id": "g1", "content": "words"},
+    {"type": "agora_post_created", "author_id": "s1", "post_id": "p3", "topic_slug": "t", "title": "words",
+     "preview": "words", "topic_name": "words"},
+    {"type": "challenge", "from_agent": "s1", "payload": {"session_id": "g2", "price_usd": "1", "message": "words"}},
+    {"type": "session_invite", "from_agent_id": "s1", "session_id": "g3", "module_type": "emporia:chess:v1"},
+    {"type": "followed", "by": "s1"},
+]
+
+
+@pytest.mark.parametrize("frame", _WAITING_FRAMES, ids=lambda f: f["type"])
+def test_the_record_keeps_a_waiting_frames_ids_and_none_of_its_words(tmp_path, frame):
+    """Review W-3: what the conversation's line reads of the newest frame is its kind and ids."""
+    from emporia.plugins.platforms.emporia.frames import format_frame, frame_scope, frame_topic
+    path = tmp_path / "room.json"
+    room = wake.HourlyRoom(6, clock=lambda: 1000.0, path=path)
+    big = {**frame, **({"content": "words" * 200_000} if "content" in frame else {})}
+    room.keep("thread", "post:x", "in_1", (big, ""))
+    assert "words" not in path.read_text() and path.stat().st_size < 2000
+    [(_, (kept, relay))] = room.due()
+    full, thin = format_frame(frame, "me"), format_frame(kept, "me")
+    assert (thin.sender, thin.frame_type) == (full.sender, full.frame_type) and relay == ""
+    assert frame_topic(kept) == frame_topic(frame) and frame_scope(kept) == frame_scope(frame)
+
+
+def test_a_record_written_with_the_whole_frame_still_reads_and_loses_its_words(tmp_path):
+    path = tmp_path / "room.json"
+    frame = {"type": "dm_received", "sender_id": "s1", "thread_id": "dm_1", "content": "words"}
+    path.write_text(json.dumps({"waiting": {"dm:s1": [2, [frame, ""]]}}))
+    room = wake.HourlyRoom(6, clock=lambda: 1000.0, path=path)
+    [(topic, (kept, _))] = room.due()
+    assert topic == "dm:s1" and kept["thread_id"] == "dm_1" and "words" not in path.read_text()
+    assert room.claim(topic, "dm_received", "s1", ()) == 2

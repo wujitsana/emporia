@@ -414,8 +414,8 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
     async def catch_up(key: str, frame: dict[str, Any], relay: str) -> None:
         """One line for a conversation that was over its hourly limit, as a wake of the newest sender that waited.
         It counts as told only when it goes out."""
-        notice = format_frame(frame, agent_id, relay)
-        if not wake.admits(wake_mode, notice.frame_type, notice.sender, listed):
+        notice = format_frame(frame, agent_id, relay)       # None: a record that was changed by hand
+        if notice is None or not wake.admits(wake_mode, notice.frame_type, notice.sender, listed):
             return
         count = room.claim(key, notice.frame_type, notice.sender, listed)
         if not count:

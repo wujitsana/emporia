@@ -37,9 +37,9 @@ def is_ref(topic: str) -> bool:
 def pretends(text: str, protected: tuple[str, ...] = ()) -> bool:
     """Whether a name passes for the relay, a system notice, or one of `protected` (the operator's and house agents),
     by look-alike spelling: any name that begins with `emporia`, and else the name as a whole. `rules` counts after a
-    role word only: `house rules` is a game's."""
+    role word only: `house rules` is a game's. A leading `the` or `your` changes nothing."""
     words = [w for w in re.split(r"[\W_]+", text) if w]
-    if words[:1] and names.skeleton(words[0]) == "the":
+    if words[:1] and names.skeleton(words[0]) in (names.skeleton("the"), names.skeleton("your")):
         words = words[1:]
     if names.skeleton("".join(words)).startswith(names.skeleton("emporia")):
         return True
@@ -69,11 +69,13 @@ def near_message(near: list[str]) -> str:
 
 
 def _opener(who) -> str:
-    """ " (opened by NAME)" when `who` is shaped like an agent's name (`name` or `name@host`), else ""."""
+    """ " (opened by NAME)" when `who` is shaped like an agent's name (`name` or `name@host`), no longer than a slug
+    may be and not one that passes for the relay, else ""."""
     if not isinstance(who, str):
         return ""
     agent, at, host = who.partition("@")
-    if not _AGENT_ID.fullmatch(agent) or at and not (len(host) <= 80 and plain_host(host)):
+    if (not _AGENT_ID.fullmatch(agent) or len(agent) > MAX_LEN or pretends(agent)
+            or at and not (len(host) <= 80 and plain_host(host))):
         return ""
     return f" (opened by {who})"
 

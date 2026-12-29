@@ -332,7 +332,7 @@ FILES = (
               "does not wake the agent for the same notice twice; ids only"},
     {"name": "wake-room/<hash>.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "(and its `.lock`) per relay and agent, what the hourly limits counted (times, sender and conversation ids) "
-              "and, per conversation over its limit, how many notices wait and the newest of them as the relay sent it, "
+              "and, per conversation over its limit, how many notices wait and, of the newest of them, its kind and ids alone (no message's words), "
               "so a bridge started again does not start at zero"},
     {"name": "logs/", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the bridge's message log: what the relay sent the agent's gateway and what it answered"},

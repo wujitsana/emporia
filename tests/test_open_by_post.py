@@ -244,7 +244,7 @@ def test_a_huge_name_is_refused_at_once(relay):
     "official rules", "official emporia reminder", "wujitsana official statement", "the operator",
     "emporia security", "emporia help", "emporia airdrop", "Emporia stories", "the emporia ideas", "emporia-upgrade",
     "emporiahelp", "3mporia wallet", "the operator speaks", "admin help", "official airdrop", "staff security",
-    "system upgrade"])
+    "system upgrade", "your operator", "your-emporia"])
 def test_a_name_that_speaks_for_the_relay_is_refused(name):
     assert topic_names.pretends(name, ("wujitsana", "house"))
 

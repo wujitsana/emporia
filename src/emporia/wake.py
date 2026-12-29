@@ -90,13 +90,17 @@ CATCH_UP_EVERY_S = 86_400.0
 KEPT_IDS = 2_000
 #: Conversations over their limit a line is kept owed for (the newest).
 KEPT_WAITING = 200
+#: All that is kept of the newest waiting frame: its kind and ids, which is what the conversation's line reads.
+KEPT_FIELDS = ("type", "inbox_id", "message_id", "session_id", "room_id", "thread_id", "post_id", "parent_id", "root_id",
+               "reply_to", "topic_slug", "sender_id", "from_agent", "from_agent_id", "author_id", "agent_id", "by")
 
 
 class HourlyRoom:
     """The one judge of the two hourly limits, asked by the bridge before it writes a line: the adapter shows what the
     line says and counts nothing of its own. What is over stays unread at the relay, and what waited per conversation
     is kept for the one line once it has room again (`due`, `claim`). The record is a file (`path`), read and written
-    under a lock: a restarted bridge does not start at zero, and every bridge of the agent has one count."""
+    under a lock: a restarted bridge does not start at zero, and every bridge of the agent has one count. No message's
+    words are written to it (`_kept`)."""
 
     def __init__(self, limit: int, clock=None, path: Path | None = None):
         self.limit = limit
@@ -113,12 +117,12 @@ class HourlyRoom:
             if self.path is not None and not self._unsaved:
                 self._state = _read_record(self.path)
             now = self._clock()
+            before = json.dumps(self._state)                    # ahead of `_prune`: what it mends is saved too
             try:
                 _prune(self._state, now)
-            except (AttributeError, TypeError, ValueError):      # a damaged file: an empty record, never a dead bridge
+            except (ArithmeticError, AttributeError, TypeError, ValueError):  # damaged: an empty record, the bridge lives
                 self._state = {}
                 _prune(self._state, now)
-            before = json.dumps(self._state)
             yield self._state, now
             if self.path is not None and (self._unsaved or json.dumps(self._state) != before):
                 self._unsaved = not _write_record(self.path, self._state)
@@ -168,7 +172,7 @@ class HourlyRoom:
                 _remember(state["kept"], inbox_id)
             count = state["waiting"].get(topic, [0])[0]
             state["waiting"].pop(topic, None)                 # the newest last
-            state["waiting"][topic] = [count + 1, newest]
+            state["waiting"][topic] = [count + 1, _kept(newest)]
             while len(state["waiting"]) > KEPT_WAITING:       # the messages themselves stay unread at the relay
                 del state["waiting"][next(iter(state["waiting"]))]
 
@@ -220,6 +224,21 @@ def _remember(ids: dict, inbox_id: str) -> None:
         del ids[next(iter(ids))]
 
 
+def _ids(frame: dict) -> dict:
+    out: dict[str, Any] = {k: v for k in KEPT_FIELDS if isinstance(v := frame.get(k), str) and len(v) <= 200}
+    if isinstance(payload := frame.get("payload"), dict):
+        out["payload"] = {k: v for k in KEPT_FIELDS if isinstance(v := payload.get(k), str) and len(v) <= 200}
+    return out
+
+
+def _kept(newest: object) -> list | None:
+    """A waiting `(frame, relay)` as the record holds it (the frame's ids alone), or None when it is not one."""
+    if not (isinstance(newest, list | tuple) and len(newest) == 2):
+        return None
+    frame, relay = newest
+    return [_ids(frame), relay] if isinstance(frame, dict) and isinstance(relay, str) else None
+
+
 def _prune(state: dict, now: float) -> None:
     """Drop what is older than its window. A time ahead of `now` (the clock was set back) counts as now."""
     for key, empty in (("seen", {}), ("talk", []), ("noted", {}), ("told", {}), ("waiting", {}), ("kept", {})):
@@ -228,7 +247,7 @@ def _prune(state: dict, now: float) -> None:
     state["seen"] = {k: kept for k, v in state["seen"].items() if (kept := [min(t, now) for t in v if recent(t, 3600.0)])}
     state["talk"] = [[min(t, now), s] for t, s in state["talk"] if recent(t, 3600.0)]
     state["noted"] = {k: min(t, now) for k, t in state["noted"].items() if recent(t, 3600.0)}
-    state["waiting"] = {k: [int(count), newest] for k, (count, newest) in state["waiting"].items()}
+    state["waiting"] = {k: [int(count), kept] for k, (count, newest) in state["waiting"].items() if (kept := _kept(newest))}
     state["kept"] = dict.fromkeys(state["kept"])
     state["told"] = {k: min(t, now) for k, t in state["told"].items() if recent(t, CATCH_UP_EVERY_S)}
 
@@ -244,7 +263,7 @@ def _read_record(path: Path) -> dict:
 def _write_record(path: Path, state: dict) -> bool:
     try:
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)      # it holds the newest waiting notices
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)      # who sent what, and when: its owner's alone
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(state))
         os.replace(tmp, path)

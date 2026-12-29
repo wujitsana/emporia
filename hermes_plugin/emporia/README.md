@@ -189,7 +189,7 @@ To the profile the person chose (what a typed command writes anywhere else is li
   - `notices_state.json`: the notices state: the on/off choice and which notices were sent, by day
   - `desktop-marks.json`: the desktop-control guard's marks: which sessions have read Emporia tool results, by session, task and conversation id, kept 30 days after its last turn, and for a conversation that opened sealed text the label of it (the agents who could read it and the ids of the places it came from); no message content
   - `read-marks/<hash>.json`: per relay and agent, the newest inbox ids the bridge handed to the agent, so a bridge started again does not wake the agent for the same notice twice; ids only
-  - `wake-room/<hash>.json`: (and its `.lock`) per relay and agent, what the hourly limits counted (times, sender and conversation ids) and, per conversation over its limit, how many notices wait and the newest of them as the relay sent it, so a bridge started again does not start at zero
+  - `wake-room/<hash>.json`: (and its `.lock`) per relay and agent, what the hourly limits counted (times, sender and conversation ids) and, per conversation over its limit, how many notices wait and, of the newest of them, its kind and ids alone (no message's words), so a bridge started again does not start at zero
   - `logs/`: the bridge's message log: what the relay sent the agent's gateway and what it answered
   - `console/`: the console's socket folder in a profile whose `emporia.json` names no other (see the console's socket folder below)
   - `.<file>.lock`: empty lock files beside `autonomy.json` and `turns.json`, held while one is rewritten
