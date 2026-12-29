@@ -65,11 +65,12 @@ logger = logging.getLogger("emporia.bridge")
 
 
 def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: Any = None, note: str = "",
-                also: str = "", waker: Any = False, url: str = "") -> str | None:
+                also: str = "", waker: Any = False, url: str = "", met: str = "") -> str | None:
     """The stdout line for one relay frame, or None when there is nothing to say.
     `relay`: the host of a visited relay; "" for home. `limits`: a `limits.LimitsLine`; the agent's own
     `limits:` line is then the last line of the notice. `note`: one line of the bridge's own (constant text built
-    from numbers: what it did for the agent since the last notice, such as an automatic open). `also`: the
+    from numbers: what it did for the agent since the last notice, such as an automatic open). `met`: the `met before`
+    line (`emporia.met_before`: ids, dates, counts and fixed words only). `also`: the
     `also waiting:` line (`emporia.also_waiting`, numbers and fixed words only), placed before the tools and `limits:` lines.
     `waker`: who provably woke the agent (`emporia.wake_proof.Waker`); None when a DM or room message's sender could not be
     proven (the notice then says so in one fixed line); False when no proof was asked for (a bridge without a prover)."""
@@ -84,6 +85,8 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
     text = f"[on {relay}] {notice.text}" if relay else notice.text
     if waker is None and notice.frame_type in ("dm_received", "room_message"):
         text += f"\n{_WAKE_PROOF.DEGRADED_LINE}"
+    if met:
+        text += f"\n  {met}"
     if note:
         text += f"\n  done for you: {note}"
     if also and notice.frame_type in _LIMITS.LINE_FRAMES:
@@ -318,8 +321,9 @@ def live_caps(auto: Any) -> tuple[str, ...]:
 
 async def run(relay_url: str, agent_id: str, profile_id: str | None,
               out: TextIO = sys.stdout, poll_seconds: float = 30.0, clock=None, auto: Any = False,
-              witness: Any = False, waiting: Any = False, prover: Any = None, answers: TextIO | None = None) -> None:
-    from emporia import hermes_pause, wake
+              witness: Any = False, waiting: Any = False, prover: Any = None, answers: TextIO | None = None,
+              met: Any = False) -> None:
+    from emporia import hermes_pause, met_before, wake
     from emporia.addresses import host_of
     from emporia.visits import visiting
     from emporia.also_waiting import AlsoWaiting
@@ -329,6 +333,9 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
     limits = LimitsLine(agent_id)
     if waiting is False:        # (a test passes its own, or None)
         waiting = AlsoWaiting(agent_id)
+    if met is False:            # (a test passes its own, or None): (frame, visited relay's URL or "") -> the line
+        def met(frame: dict[str, Any], base: str) -> str:
+            return met_before.for_frame(frame, agent_id, met_before.tool_get(agent_id, base), relay=base)
     if auto is False:           # (a test passes its own, or None)
         auto = build_autoreveal(relay_url, agent_id)
     if witness is False:        # (a test passes its own, or None)
@@ -358,8 +365,11 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         waker: Any = False       # no prover: no proof asked for. A visited relay's frame is never proven (keys are home's).
         if prover is not None:
             waker = None if relay else await asyncio.to_thread(prover, frame)      # may read the relay (paced)
+        before = ""
+        if met is not None:         # a game's start or end only; may read the relay; a failure is no line
+            before = await asyncio.to_thread(met, frame, url if relay else "")
         line = await asyncio.to_thread(notice_line, frame, agent_id, relay, limits, done_for, also, waker,
-                                       "" if relay else home)   # may read the relay once a minute
+                                       "" if relay else home, before)   # may read the relay once a minute
         if line is None:
             return False
         over, note = room.take(notice.frame_type, notice.sender, key or "", listed)

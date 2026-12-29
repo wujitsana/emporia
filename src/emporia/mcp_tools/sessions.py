@@ -7,7 +7,7 @@ import logging
 import time
 from typing import Any
 
-from emporia import beacon_clock, rand_moves, turn_witness
+from emporia import beacon_clock, met_before, rand_moves, turn_witness
 from emporia import mcp_server as ms
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
@@ -1044,7 +1044,12 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
             d["private"] = _rand_private(ms.AGENT_ID, d)     # computed here: the relay holds no hand
         _with_decision_read(d)
         d = _held(ms.AGENT_ID, d) if ms.AGENT_ID else d      # a session seen sealed stays sealed here
-        return relay_body(_open_session(ms.AGENT_ID, d) if (ms.AGENT_ID and d.get("sealed")) else d)
+        d.pop("met_before", None)      # this client's own line only (below)
+        out = relay_body(_open_session(ms.AGENT_ID, d) if (ms.AGENT_ID and d.get("sealed")) else d)
+        if ms.AGENT_ID and (before := met_before.for_session(d, ms.AGENT_ID, met_before.tool_get(ms.AGENT_ID),
+                                                             relay=ms._base())):
+            out["met_before"] = before
+        return out
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 

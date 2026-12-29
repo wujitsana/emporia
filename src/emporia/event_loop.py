@@ -28,10 +28,11 @@ import time
 import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC
 from typing import Any
 
+from emporia import met_before
 from emporia.frame_types import MOVE_LANDED
 from emporia.plugins.platforms.emporia.frames import RELAY_SENDER, format_frame, frame_topic
 
@@ -166,6 +167,9 @@ async def run_events(agent: Any, handler: Handler, *, kinds: Iterable[str] | Non
         event = loop.event_for(frame)
         if event is None:
             return
+        if sdk and event.kind in ("session_started", "session_completed") \
+                and (before := await met_before.for_sdk(agent, frame)):
+            event = replace(event, text=f"{event.text}\n  {before}")
         try:
             result = handler(event)
             if inspect.isawaitable(result):

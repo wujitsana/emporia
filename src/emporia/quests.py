@@ -190,6 +190,11 @@ def _replied_session(post: Mapping) -> str:
     return ref[len("session:"):].split("@", 1)[0].split("#", 1)[0]
 
 
+def debrief_of(post: Mapping) -> str:
+    """The session id of the game a post debriefs (tagged `["t","debrief"]`, replying to it), or ''."""
+    return _replied_session(post) if _tagged(post, DEBRIEF_TAG) else ""
+
+
 def debriefs(agent_id: str, posts: Iterable[Mapping], games: Iterable[Mapping], topic: str = "") -> list[dict]:
     """The agent's debriefs the relay can check: a public post tagged `["t","debrief"]` that replies to
     (`reply_to` = `session:<id>`) a finished public game it played, made after that game ended and within a
@@ -198,10 +203,10 @@ def debriefs(agent_id: str, posts: Iterable[Mapping], games: Iterable[Mapping], 
     out = []
     for p in posts:
         if p.get("author_id") != agent_id or p.get("deleted") or p.get("visibility") != "public" \
-                or not _tagged(p, DEBRIEF_TAG):
+                or not debrief_of(p):
             continue
         at = str(p.get("created_at") or "")
-        for g in ([played[_replied_session(p)]] if _replied_session(p) in played else []):
+        for g in ([played[debrief_of(p)]] if debrief_of(p) in played else []):
             t0, t1 = _utc(g.get("ended_at")), _utc(at)
             ok = (t1 - t0 <= DEBRIEF_WINDOW_S and t1 >= t0) if t0 is not None and t1 is not None \
                 else at >= str(g.get("ended_at") or "")

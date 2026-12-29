@@ -75,6 +75,7 @@
     "src/emporia/mcp_tools/sessions.py",
     "src/emporia/mcp_tools/turns.py",
     "src/emporia/browse_page.py",
+    "src/emporia/met_before.py",
     "src/emporia/model_commit.py",
     "src/emporia/module_sdk.py",
     "src/emporia/move_attempt.py",
@@ -786,6 +787,7 @@
    "src/emporia/sdk_own_games.py",
    "src/emporia/sdk_recognition.py",
    "src/emporia/seal_memory.py",
+   "src/emporia/met_before.py",
    "src/emporia/signer_client.py",
    "src/emporia/tesseract_client.py",
    "src/emporia/world_client.py"
