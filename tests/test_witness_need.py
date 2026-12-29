@@ -160,6 +160,34 @@ def test_a_relay_that_shows_a_false_table_gets_the_exact_round(lie):
     assert w["seen"] == 1045
 
 
+@pytest.mark.parametrize("told", ["emporia:spillway:v2", BARGAIN, TESSERACT2, "emporia:liars-dice:v1"])
+@pytest.mark.parametrize("action, payload", [("", None), ("drop", {"channel": 2})])
+def test_a_creator_that_signed_another_type_for_this_client_gains_nothing(told, action, payload):
+    """Creator and relay together: the table is a Spillway v1, and B was told and signed for another game from its first
+    join. A's drop named round 1010 and B first read it at 1015: nothing B signs (a move, a leave) may cover it."""
+    sess = table(SPILLWAY)
+    log = chained(sess, (A, "drop", drop(1010), T + 1))
+    now = {**sess, "module_type": told, "log_head": log[-1]["block_hash"]}
+    rec = {"head_seen": {log[-1]["block_hash"]: 1015}, turn_witness.GAME: told}
+    w = turn_witness.witness_for(rec, now, lambda: 10 ** 6, log=lambda: log, action=action, payload=payload)
+    assert not turn_witness.covers(w["seen"], 1010)
+    full = with_act(log, B, action or "leave", payload or {}, w)
+    full = with_act(full, A, "drop", drop(1200), {"prev": "e" * 64, "seen": T + 60})
+    assert beacon_game.witness_finding(cls_of(SPILLWAY)(), sess, full)[0] == beacon_game.UNCHECKED
+
+
+def test_a_tesseract_told_as_its_other_version_covers_no_late_act():
+    """The two versions take the same acts, and only the second names a round by its epoch."""
+    sess = table(TESSERACT2)
+    log = chained(sess, (A, "seal", {"commitment": "c", "epoch": 1}, T + 1))
+    named = cls_of(TESSERACT2)().witness_named(sess["state"]["data"], log)[0]
+    now = {**sess, "module_type": "emporia:tesseract:v1", "log_head": log[-1]["block_hash"]}
+    rec = {"head_seen": {log[-1]["block_hash"]: named + 5}, turn_witness.GAME: "emporia:tesseract:v1"}
+    for action, payload in (("", None), ("seal", {"commitment": "d", "epoch": 1})):
+        w = turn_witness.witness_for(rec, now, lambda: 10 ** 6, log=lambda: log, action=action, payload=payload)
+        assert not turn_witness.covers(w["seen"], named), (action, w)
+
+
 def _kept(rec):
     return lambda: contextlib.nullcontext(rec)
 
@@ -199,11 +227,13 @@ def test_a_sight_of_a_block_the_log_does_not_hold_stays_as_evidence():
 @pytest.mark.real_beacon
 @pytest.mark.parametrize("module_type", [g for g in F.GAMES if g != F.BLOTTO])
 def test_a_played_game_says_no_moment_and_reads_ok_everywhere(relay, monkeypatch, capsys, module_type):  # noqa: F811
-    """A whole game through the tools on the test relay: every round signed is one a check asks about (or 1)."""
+    """A whole game through the tools on the test relay: every round signed is one an act names, which a check of this
+    game or of another it could be taken for asks about, or 1: public numbers, never the moment."""
     played = F.honest(relay, module_type)
     sess, log = played.record["session"], played.record["log"]
     module = F.module_of(module_type)
-    named = set(module.witness_named(sess["state"]["data"], log).values())
+    named = {*module.witness_named(sess["state"]["data"], log).values(),
+             *(e["payload"]["round"] for e in log if isinstance((e.get("payload") or {}).get("round"), int))}
     asked = {1, *(r - 1 for r in {sess["state"]["data"]["rand"]["round"], *named})}
     said = {r for e in log if (w := turn_witness.of(e)) for _h, r in turn_witness.readings(w)}
     assert said and said <= asked, (said - asked, asked)

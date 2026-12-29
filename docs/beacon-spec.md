@@ -1458,7 +1458,9 @@ change a verdict, never a draw or a result.
   the witness's `prev` fixes: the hash chain up to it, made again by the client, whose first act names the table's start (its
   settings and commitments). A log that cannot be read, does not end at `prev`, is not tied to the served settings and
   commitments, or is of a game this release does not know leaves the exact round (as 2.1.3 signs), so a relay cannot have a
-  seat sign "in time" by showing it another round, limit or log. The form is unchanged (a round): 2.1.3 relays and readers
+  seat sign "in time" by showing it another round, limit or log. Nor by naming another game: `prev` does not fix the type, so
+  the rounds are those any game this release knows would read from the log, and which sights a game needs is taken from the
+  type the client noted when it signed for the game (two types for one game: exact from then on). The form is unchanged (a round): 2.1.3 relays and readers
   take it, and no reader changed.
 - **Enforced by:** client.
 - **Code:** `witness_need.py` (`asked`, `least`, `said`), `turn_witness.py` (`witness_for`, `log_from`).

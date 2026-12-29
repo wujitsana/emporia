@@ -17,12 +17,15 @@ round: how late it is decides whether a hold explains it.
 The rounds asked about are read ONLY from what the witness's own `prev` fixes: the hash chain up to it, whose first act names
 `turn_witness.start_hash` (the settings and the commitments). A relay that shows this client another round, limit or log to
 have it sign "in time" is found out here, or leaves a `prev` that fails in the record. When that cannot be shown (no log, an
-older client's first act, a game this release does not know) the witness stays exact. The value is an ordinary round, so 2.1.3
+older client's first act, a game this release does not know) the witness stays exact. The game's type is not fixed by
+`prev`, and its creator could sign one type for the record and another for this client: so the rounds are those that ANY
+game this release knows would read from the log (`_named`), whichever type it was told. The value is an ordinary round, so 2.1.3
 reads it as any other.
 """
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
@@ -50,6 +53,23 @@ def _chain_to(log: Any, head: str) -> list[dict[str, Any]] | None:
     return chain if verify_chain_entries(chain)[0] else None
 
 
+def _named(seats: list[str], config: dict[str, Any], chain: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    """The rounds the acts of `chain` name under the rules of each game this release knows. One that cannot start from
+    these settings is not the game that was."""
+    from emporia.beacon_game import BeaconGame
+    from emporia.module_sdk import MODULE_REGISTRY
+    out: set[tuple[int, int]] = set()
+    for cls in MODULE_REGISTRY.values():
+        if not issubclass(cls, BeaconGame):
+            continue
+        try:
+            module = cls()
+            out |= set(module.witness_named(module.initial_state(list(seats), copy.deepcopy(config)).data, chain).items())
+        except Exception:  # noqa: BLE001 - another game's settings: it asks nothing of this log
+            continue
+    return sorted(out)
+
+
 def asked(cls: Any, sess: Mapping[str, Any], log: Any, head: str, action: str = "", payload: Any = None) -> Asked | None:
     """What the checks of an act made on `head` ask of its rounds, from data `head` fixes; None when that cannot be shown."""
     start = turn_witness.start_of(sess)
@@ -65,13 +85,14 @@ def asked(cls: Any, sess: Mapping[str, Any], log: Any, head: str, action: str = 
         return None
     table, module = rand_confirm.table_round(commits), cls()
     # the table as its rules start it from the settings: never the state the relay serves, which `head` does not fix
-    data = module.initial_state(sorted(commits, key=lambda p: int(commits[p]["seat"])), dict(config)).data
+    seats = sorted(commits, key=lambda p: int(commits[p]["seat"]))
+    data = module.initial_state(seats, dict(config)).data
     if due_rounds.table_round(data) != table:
         return None
     act = {"action": action, "payload": turn_witness.without(payload)}
     full = [*chain, act] if action else chain
-    named = module.witness_named(data, full)
-    own = [r for i, r in named.items() if i == len(chain)]
+    named = sorted({*module.witness_named(data, full).items(), *_named(seats, dict(config), full)})
+    own = [r for i, r in named if i == len(chain)]
     if action and module.CLOCK_ROUNDS:
         acts = due_rounds._acts(module, full)
         if acts and acts[-1] is act:
@@ -79,7 +100,7 @@ def asked(cls: Any, sess: Mapping[str, Any], log: Any, head: str, action: str = 
             if due is None:
                 return None
             own.append(due)
-    return Asked([(-1, table), *((i, r) for i, r in named.items() if i < len(chain))], min(own, default=None),
+    return Asked([(-1, table), *((i, r) for i, r in named if i < len(chain))], min(own, default=None),
                  {start: -1, **{e["block_hash"]: i for i, e in enumerate(chain) if not e.get("genesis")}})
 
 
