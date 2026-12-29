@@ -1,5 +1,5 @@
-"""A conversation ends when it has been quiet or has grown large, not at midnight (`conversations.py`). No Hermes,
-no relay."""
+"""A conversation ends when it has been quiet or has grown large, not at midnight; a room's notice asks for only what
+is new (`conversations.py`, `frames_room.py`). No Hermes, no relay."""
 from __future__ import annotations
 
 import datetime as dt
@@ -119,3 +119,37 @@ def test_the_record_is_bounded_and_private(tmp_path):
     assert talk.path.stat().st_mode & 0o077 == 0
     talk.at("dm:z", 3 * conv.IDLE_S)
     assert list(json.loads(talk.path.read_text())) == ["dm:z"], "closed conversations are dropped"
+
+
+def test_a_rooms_notices_name_a_small_read_and_say_how_to_read_only_the_new():
+    from emporia.plugins.platforms.emporia import frames
+    base = {"sender_id": "bob", "room_id": "r1"}
+    for frame in ({"type": "room_message", "content": "hi"}, {"type": "room_message", "content": "x", "encrypted": True},
+                  {"type": "room_message", "content": "alice?", "mentions_you": True, "preview": "alice?"}):
+        text = frames.format_frame({**base, **frame}, "alice").text
+        assert 'get_room_messages(room_id="r1"' in text and "limit=10)" in text and "since=" in text, text
+
+
+@pytest.mark.parametrize("sent", [{"next_since": 12}, {}])          # today's relay, and one that says no more
+def test_the_named_read_and_since_say_when_there_is_more(monkeypatch, sent):
+    from emporia import mcp_server as ms
+    from emporia import identity, message_read
+    from emporia.mcp_tools import rooms
+    asked = []
+    rows = [{"message_id": f"m{i}", "sender_id": "bob", "seq": i, "created_at": f"t{i:02}"} for i in range(3, 13)]
+
+    def request(method, url, **kw):
+        asked.append(kw["params"])
+        return type("R", (), {"status_code": 200, "json": lambda self: {"messages": [dict(m) for m in rows], **sent}})()
+
+    monkeypatch.setattr(ms, "_bearer_request", request)
+    monkeypatch.setattr(ms, "_sender_public_key", lambda *a, **k: "")
+    monkeypatch.setattr(rooms, "acting_agent", lambda a: "alice")
+    monkeypatch.setattr(rooms, "_note_members_only", lambda *a: None)
+    monkeypatch.setattr(identity, "encryption_private_keys", lambda a: [])
+    monkeypatch.setattr(message_read, "annotate_messages", lambda *a, **k: None)
+    first = rooms.get_room_messages("r1", limit=10)
+    assert first["older"] == {"before": "t03", "before_seq": 3} and "after_seq" not in asked[-1]
+    after = rooms.get_room_messages("r1", limit=10, since=2)
+    assert asked[-1]["after_seq"] == 2 and asked[-1]["limit"] == 10 and asked[-1]["mark_read"] == 1
+    assert after["newer"] == {"since": sent.get("next_since")} and "older" not in after

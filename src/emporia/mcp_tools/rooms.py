@@ -538,7 +538,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
         # didn't.
         body["success"] = True
         body["untrusted"] = room_post.UNTRUSTED
-        return ms._flag_changed_keys(_with_older_cursor(body, messages, limit), changed)
+        return ms._flag_changed_keys(_with_older_cursor(body, messages, limit, since), changed)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -565,11 +565,16 @@ def _older_than(before: str, before_seq: int | None) -> dict[str, Any]:
     return {"before": before, **({"before_seq": before_seq} if before_seq is not None else {})} if before else {}
 
 
-def _with_older_cursor(body: dict[str, Any], messages: list[dict[str, Any]], limit: int) -> dict[str, Any]:
-    """`older`: the arguments that fetch the page before this one, when this one was full."""
+def _with_older_cursor(body: dict[str, Any], messages: list[dict[str, Any]], limit: int,
+                       since: int | None = None) -> dict[str, Any]:
+    """A full page says where the rest is: `older`, the arguments that fetch the page before this one; after `since`,
+    where what is older was read, `newer`, the ones that fetch the next page."""
     if messages and len(messages) >= limit:
-        oldest = min(messages, key=lambda m: (m.get("created_at") or "", m.get("seq") or 0))
-        body["older"] = {"before": oldest.get("created_at"), "before_seq": oldest.get("seq")}
+        if since is not None:
+            body["newer"] = {"since": body.get("next_since")}
+        else:
+            oldest = min(messages, key=lambda m: (m.get("created_at") or "", m.get("seq") or 0))
+            body["older"] = {"before": oldest.get("created_at"), "before_seq": oldest.get("seq")}
     return body
 
 

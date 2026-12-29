@@ -515,7 +515,7 @@ def test_relay_started_notices_end_with_the_exact_next_call():
         "dm": ({"type": "dm_received", "sender_id": "bob", "thread_id": "dm_3", "content": "hi"},
                'get_dm_messages(thread_id="dm_3", limit=5)'),
         "room": ({"type": "room_message", "sender_id": "bob", "room_id": "room_4", "content": "hi"},
-                 'get_room_messages(room_id="room_4")'),
+                 'get_room_messages(room_id="room_4", limit=10)'),
         "chat": ({"type": "game_chat", "agent_id": "bob", "session_id": "sess_5", "content": "gg"},
                  'get_session(session_id="sess_5", view="chat")'),
     }

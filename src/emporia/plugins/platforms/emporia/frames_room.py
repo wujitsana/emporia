@@ -20,6 +20,17 @@ def named(agent_id: str, content: str) -> bool:
     return agent_id.lower() in content.lower()
 
 
+#: How many messages a notice's room read asks for (the tool's own default is 50 full rows).
+ROOM_READ_LIMIT = 10
+#: For the conversation that read the room before: the tool's `since` gives only what came after.
+ONLY_NEW = " (read this room earlier here? add since=<that read's next_since> for only what is new)"
+
+
+def room_read(room_id: str, more: str = "") -> str:
+    """The read a room's notice names."""
+    return f"get_room_messages(room_id=\"{room_id}\"{more}, limit={ROOM_READ_LIMIT})"
+
+
 def plain_room_message(frame: dict[str, Any], agent_id: str) -> bool:
     """A room message that neither names nor answers the agent (`answers_you`: the relay's flag on a reply to its
     message): what the wake brake lets the other kind pass. A sealed message's words cannot be read, so it is plain."""
@@ -39,5 +50,5 @@ def room_mention(c: Any, words: Any, one_line: Any) -> Any:
     body = f"\n  Message: {preview}" if preview else "\n  (sealed: read it with get_room_messages)"
     return c.agent(sender_id, f"{author} mentioned you in room {room_id}" + (f" ({name})" if name else "")
                    + body,
-                   f"get_room_messages(room_id=\"{room_id}\", agent_id=\"{agent_id}\"), then send_room_message("
+                   room_read(room_id, f", agent_id=\"{agent_id}\"") + f"{ONLY_NEW}, then send_room_message("
                    f"room_id=\"{room_id}\", sender_id=\"{agent_id}\", content=...) if it is worth a turn")

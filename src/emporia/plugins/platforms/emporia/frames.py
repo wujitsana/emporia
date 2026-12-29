@@ -36,7 +36,7 @@ from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, SIMULTANEOUS
 from emporia.addresses import base_url, valid_host
 from emporia.relay_answer import page_line
 from emporia.table_invites import CREDIT_PRACTICE, PRACTICE_ADVICE, credit_note
-from emporia.plugins.platforms.emporia.frames_room import frame_kind, named, room_mention
+from emporia.plugins.platforms.emporia.frames_room import ONLY_NEW, frame_kind, named, room_mention, room_read
 
 #: The sender of agent-attributed text whose author the relay named with no valid id
 #: (security follow-up to the 11-05 audit): never the relay, never on the allowlist.
@@ -560,18 +560,18 @@ def _room_message(c: _Ctx) -> Notice | None:
     sender = c.who(frame.get("sender_id"))
     room_id = c.oid(frame.get("room_id"))
     content = str(frame.get("content") or "")
+    read = room_read(room_id)
     if _looks_encrypted(frame, content):
         return c.agent(frame.get("sender_id"),
                        f"{sender} posted a sealed message in room {room_id}.",
-                       f"get_room_messages(room_id=\"{room_id}\")")
+                       read + ONLY_NEW)
     mentioned = named(agent_id, content)
     nxt = (f"You were mentioned. send_room_message(room_id=\"{room_id}\", "
-           f"content=...) if it is worth a turn; silence is fine" if mentioned else f"get_room_messages(room_id=\"{room_id}\") for the thread"
+           f"content=...) if it is worth a turn; silence is fine" if mentioned else f"{read} for the thread{ONLY_NEW}"
            if room_id else "")
     if _says_no_reply(content):
         return c.agent(frame.get("sender_id"), f"[{room_id}] {sender}: {_words(content)}",
-                       f"get_room_messages(room_id=\"{room_id}\") for the thread; no reply is needed "
-                       "(the sender said so)")
+                       f"{read} for the thread{ONLY_NEW}; no reply is needed (the sender said so)")
     return c.agent(frame.get("sender_id"), f"[{room_id}] {sender}: {_words(content)}", nxt)
 
 
