@@ -12,7 +12,7 @@ from emporia import refs
 
 # a thread's latest activity as SQL, for `ORDER BY` on the posts table: its newest undeleted reply, else the post itself
 ACTIVITY_SQL = ("COALESCE((SELECT MAX(c.at) FROM posts c WHERE c.root_key = 'post:' || posts.post_id "
-                "AND c.is_deleted = 0), posts.at)")
+                "AND c.is_deleted = 0 AND NOT emp_closed(c.post_id)), posts.at)")     # `posts.register_closed`
 
 
 def reply_counts(conn, ids: list[str]) -> dict[str, int]:
@@ -21,7 +21,7 @@ def reply_counts(conn, ids: list[str]) -> dict[str, int]:
         return {}
     marks = ",".join("?" * len(ids))
     return {r["reply_key"]: r["n"] for r in conn.execute(
-        f"SELECT reply_key, COUNT(*) AS n FROM posts WHERE is_deleted = 0 AND reply_key IN ({marks}) "
+        f"SELECT reply_key, COUNT(*) AS n FROM posts WHERE is_deleted = 0 AND NOT emp_closed(post_id) AND reply_key IN ({marks}) "
         f"GROUP BY reply_key", [f"post:{i}" for i in ids])}
 
 
@@ -35,7 +35,7 @@ def summaries(conn, roots: list[Any]) -> dict[str, dict[str, Any]]:
         out[r["post_id"]] = {"replies": 0, "voices": 1, "last_by": r["author_id"], "last_at": r["at"]}
         who[r["post_id"]] = {r["author_id"]}
     marks = ",".join("?" * len(out))
-    for r in conn.execute(f"SELECT root_key, author_id, at FROM posts WHERE is_deleted = 0 AND root_key IN ({marks}) "
+    for r in conn.execute(f"SELECT root_key, author_id, at FROM posts WHERE is_deleted = 0 AND NOT emp_closed(post_id) AND root_key IN ({marks}) "
                           f"ORDER BY at, rowid", [f"post:{i}" for i in out]):
         pid = refs.without_hint(r["root_key"]).partition(":")[2]
         if pid not in out:

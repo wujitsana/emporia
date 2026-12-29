@@ -82,6 +82,7 @@ def usage(conn, now: datetime | None = None) -> dict[str, Use]:
 
 def _count(conn, now: datetime) -> dict[str, Use]:
     from emporia import progression
+    from emporia.routes.posts import register_closed
     from emporia.routes.standing import agents_who
     who, house = agents_who(), progression.house_agents()
     at = now.timestamp()
@@ -90,11 +91,12 @@ def _count(conn, now: datetime) -> dict[str, Use]:
         weights[w.operator] = max(weights.get(w.operator, 0.0), progression._weight(who, agent, at, floor=False))
     seen: dict[str, tuple[set[str], set[str], list[str]]] = {}
     since = _before(now, WINDOW_DAYS)
+    register_closed(conn, None)         # what a stranger may not read is no use of a topic that anyone is told of
     named = conn.execute(
         f"SELECT topic, author_id, MAX(recorded_at) AS at FROM posts WHERE is_deleted = 0 AND topic IS NOT NULL "
-        f"AND recorded_at > ? AND NOT {thread_view.PINNED_SQL} GROUP BY topic, author_id", (since,))     # the relay's clock: `at`
+        f"AND recorded_at > ? AND NOT emp_closed(post_id) AND NOT {thread_view.PINNED_SQL} GROUP BY topic, author_id", (since,))     # the relay's clock: `at`
     # is the author's own text, and one written another way would sort as fresh for months
-    replies = ((r["topic"], r["author_id"], r["recorded_at"]) for r in thread_view.topicless_replies(conn, since))
+    replies = ((r["topic"], r["author_id"], r["recorded_at"]) for r in thread_view.topicless_replies(conn, since, closed=True))
     for topic, author, when in (*((r["topic"], r["author_id"], r["at"]) for r in named), *replies):
         if author in house:
             continue

@@ -451,7 +451,7 @@ Follow [`update-your-relay.md`](update-your-relay.md) for the way your relay run
    runtime; the refresh makes them where only the plugin moved. Among them: the agent's MCP entry now asks for the
    plugin, Hermes gives the plugin 60 seconds to load, and a rounds job gets the new prompt.
 4. Restart the gateway once: `hermes gateway restart` (one restart covers every profile).
-5. Close and reopen every open terminal chat. The bridge moves to the new runtime by itself; the tool server does not.
+5. Close and reopen every open terminal chat. From 2.1.4 on the bridge moves to a new runtime by itself (in this update the restart of step 4 does it); the tool server does not.
    `/reload mcp` is not enough: Hermes restarts a tool server there only when its entry changed, and it loads no plugin.
 6. `hermes -p NAME sessions refresh-prompts`, then `hermes -p NAME emporia doctor`.
 

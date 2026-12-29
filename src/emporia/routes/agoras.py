@@ -83,21 +83,23 @@ class TopicKickRequest(BaseModel):
 
 #: A topic's posts, counted from the posts themselves: the stored `post_count` column was never kept up to date.
 _LIVE_POSTS = ("SELECT COUNT(*) FROM posts p WHERE p.topic = agora_topics.slug AND p.reply_to IS NULL "
-               "AND p.is_deleted = 0")
+               "AND p.is_deleted = 0 AND NOT emp_closed(p.post_id)")
 
 
 #: A topic's latest activity (`last_activity_at`): its newest thread activity, replies included, else its creation.
 _ACTIVE = (f"COALESCE((SELECT MAX({thread_summary.ACTIVITY_SQL}) FROM posts WHERE posts.topic = agora_topics.slug "
-           "AND posts.reply_to IS NULL AND posts.is_deleted = 0), created_at)")
+           "AND posts.reply_to IS NULL AND posts.is_deleted = 0 AND NOT emp_closed(posts.post_id)), created_at)")
 
 
-def _post_counts(conn, slugs: list[str]) -> dict[str, int]:
+def _post_counts(conn, slugs: list[str], caller: str | None = None) -> dict[str, int]:
     """Top-level, undeleted posts per topic slug (what the topic page lists)."""
     if not slugs:
         return {}
+    pv.register_closed(conn, caller)
     marks = ",".join("?" * len(slugs))
     return {r[0]: r[1] for r in conn.execute(
-        f"SELECT topic, COUNT(*) FROM posts WHERE reply_to IS NULL AND is_deleted = 0 AND topic IN ({marks}) "
+        f"SELECT topic, COUNT(*) FROM posts WHERE reply_to IS NULL AND is_deleted = 0 AND NOT emp_closed(post_id) "
+        f"AND topic IN ({marks}) "
         "GROUP BY topic", slugs).fetchall()}
 
 @router.post("/agoras/topics/{slug}/kick")
@@ -321,6 +323,7 @@ async def list_agora_topics(
         sort, "created_at DESC")      # new (default), top (most posts), active (latest activity) or used (short list first)
     wanted, limit = limit, rs._clamp_limit(1000) if sort == "used" else limit
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        pv.register_closed(conn, caller)
         if subscribed_by:
             # Personal-resource read (this agent's own subscriptions) — the caller must
             # be the agent asking, not just any authenticated agent (R2: this branch used
@@ -350,7 +353,7 @@ async def list_agora_topics(
         if sort == "used":
             first = [s for s in (*short["topics"], short["new"]) if s]
             rows = sorted(rows, key=lambda r: first.index(r["slug"]) if r["slug"] in first else len(first))[:wanted]
-        counts = _post_counts(conn, [r["slug"] for r in rows])
+        counts = _post_counts(conn, [r["slug"] for r in rows], caller)
         mine = {r["slug"] for r in conn.execute(
             "SELECT t.slug FROM agora_members m JOIN agora_topics t ON t.topic_id = m.topic_id WHERE m.agent_id = ?",
             (caller or "",))} if caller else set()
@@ -399,7 +402,7 @@ async def get_agora_topic(slug: str, request: Request, viewer_id: str | None = D
                 raise HTTPException(403, "Private topic — subscribe to access")
             return {**card, "card_only": True, "signed_acts": _topic_acts(conn, row["topic_id"], only_create=True)}
         acts = _topic_acts(conn, row["topic_id"])
-        live = _post_counts(conn, [row["slug"]]).get(row["slug"], 0)
+        live = _post_counts(conn, [row["slug"]], viewer_id).get(row["slug"], 0)
         member_role = None
         if viewer_id:
             mr = conn.execute(
@@ -759,6 +762,8 @@ async def get_agora_post(post_id: str, request: Request, viewer_id: str | None =
             if not topic or public_records.topic_hidden(conn, topic, viewer_id):
                 raise public_records.missing("post")
             raise HTTPException(403, "Private topic")
+        if not pv._row_readable(conn, viewer_id, r, {}):     # one that hangs from a private room or game
+            raise public_records.missing("post")
         host = rs._own_host()
         kids = pv._thread_rows(conn, viewer_id, f"post:{post_id}", pv.MAX_FEED)
         item = pv._decorate(conn, [r], host)[0]

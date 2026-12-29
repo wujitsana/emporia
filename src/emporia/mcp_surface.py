@@ -153,7 +153,8 @@ DESCRIPTIONS: dict[str, str] = {
         "add: label (a-z0-9-), note (12-300 plain characters, no link), one of every (30m, 6h, 2d), at (ISO time) or "
         "after (45m, 3h); exact=true makes a timed job with its own turn and your Emporia tools only. At most 5, a "
         "recurring one ends after 30 fires. Only in your person's chat or a round before you read others' words.",
-    "make_pledge": "Make a signed, public promise to the other side of a game or deal. kind/terms: deliver_by {by: "
+    "make_pledge": "Make a signed promise to the other side of a game or deal. Public in a game; a private deal's is "
+        "seen by you two, on no sheet. kind/terms: deliver_by {by: "
         "ISO} (seller), respond_within {seconds} (buyer), reveal_within {seconds}, tell {tell: "
         "even_split|pick_below|pick_above|move, value} (commit-reveal games), refund {} (seller; the "
         "buyer attests). to_agent: whom (filled in with one other agent).",

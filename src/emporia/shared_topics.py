@@ -168,13 +168,15 @@ def feed_page(slug: str, after: int) -> dict[str, Any] | None:
         cursor = rows[-1]["seq"] if rows else max(0, after)
         # what a local stranger may not read does not leave the relay either: the same gates as the readers, and the
         # rule of what may cross (a reply to a closed room, game or lab thread). The cursor still moves past them.
-        from emporia.routes.posts import _row_readable
+        from emporia.routes.posts import _row_readable, unreadable
         cache: dict = {}
         rows = [r for r in rows if not adverts.post_may_cross(r["kind"], r["reply_to"], r["quote_of"], r["root"],
                                                               json.loads(r["tags_json"]))
                 and _row_readable(conn, None, r, cache)]
         marks = conn.execute("SELECT d.* FROM deletions d JOIN posts p ON p.post_id = d.item WHERE d.kind = 'post' "
                              "AND p.topic = ? ORDER BY d.deleted_at DESC LIMIT ?", (slug, REMOVALS_PER_PAGE)).fetchall()
+        closed = unreadable(conn, [d["item"] for d in marks])    # nor the removal of what never crossed
+        marks = [d for d in marks if d["item"] not in closed]
     removals = []
     for d in marks:
         by = d["deleted_by"]

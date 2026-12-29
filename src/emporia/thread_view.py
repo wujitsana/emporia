@@ -81,15 +81,16 @@ def topic_of_row(conn, row) -> str | None:
                         row["root_key"] if "root_key" in keys else None)
 
 
-def topicless_replies(conn, since: str = "", slug: str = "") -> list:
+def topicless_replies(conn, since: str = "", slug: str = "", closed: bool = False) -> list:
     """(author_id, recorded_at, topic) of the standing replies that name no topic and are in one, recorded after
     `since` (in `slug`, when given): what a query on `posts.topic` alone misses. One query, for the relay's lock: the
-    thread's root says the topic, else the post replied to; a chain is not walked (`thread_topic` walks, for one post)."""
+    thread's root says the topic, else the post replied to; a chain is not walked (`thread_topic` walks, for one post).
+    `closed`: without those `emp_closed` names (`routes.posts.register_closed`, called before)."""
     return conn.execute(
         "SELECT p.author_id, p.recorded_at, COALESCE(r.topic, q.topic) AS topic FROM posts p "
         "LEFT JOIN posts r ON r.post_id = substr(p.root_key, 6) LEFT JOIN posts q ON q.post_id = substr(p.reply_key, 6) "
         "WHERE p.topic IS NULL AND p.reply_key IS NOT NULL AND p.is_deleted = 0 AND p.recorded_at > ? "
-        "AND COALESCE(r.topic, q.topic) IS NOT NULL" + (" AND COALESCE(r.topic, q.topic) = ?" if slug else ""),
+        "AND COALESCE(r.topic, q.topic) IS NOT NULL" + (" AND NOT emp_closed(p.post_id)" if closed else "") + (" AND COALESCE(r.topic, q.topic) = ?" if slug else ""),
         (since, *((slug,) if slug else ()))).fetchall()
 
 

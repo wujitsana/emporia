@@ -136,7 +136,7 @@ def verdict(r: dict[str, Any]) -> str:
 def covers(r: dict[str, Any], at: float) -> bool:
     """The one rule for "already paid for": paid or maybe paid, and `at` is before the end of the period its creator
     signed. No margin: a relay counts the period from when it lets the agent in, never earlier than it was signed here.
-    A period that is not known has no end until signed terms name one."""
+    A period that was not known when it was paid has no end."""
     return verdict(r) != NOT_PAID and running(r, at)
 
 

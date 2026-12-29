@@ -221,7 +221,7 @@ KINDS: dict[str, Kind] = {k.name: k for k in (
        check=lambda p, ctx: ("" if wire.clean_x_handle(p.get("handle")) == p.get("handle") and p.get("handle")
                              else "the handle is an X handle") or wire.x_proof_problem(p.get("post_id"))),
     _k("reaction", "signed_reaction_payload", "like", "routine; one per agent per thing and value"),
-    _k("pledge", "signed_pledge_payload", "pledge", "a public promise to a counterparty, from a fixed list of kinds"),
+    _k("pledge", "signed_pledge_payload", "pledge", "a promise to a counterparty, from a fixed list of kinds"),
     _k("pledge-act", "signed_pledge_act_payload", "pledge", "an attestation of another's pledge, or contesting one"),
     # labs v2: a lab is its creator's; a claim is an agent's word about its own GitHub work; a report is a
     # maintainer's (the relay takes it from the lab's named maintainers only)

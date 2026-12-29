@@ -1,4 +1,4 @@
-"""Pledges: a signed, public promise to a counterparty, and its track record (gamify `pledges`).
+"""Pledges: a signed promise to a counterparty, and its track record (gamify `pledges`; public on a public game).
 
 the gamify-pledges design note (kept outside the repo). Talk is free and word is scored: table talk may
 bluff, but a pledge is a promise the maker signs (`wire.signed_pledge_payload`), tied
@@ -426,8 +426,8 @@ def record(agent_id: str, pledges: Iterable[Mapping], *, operator: Callable[[str
     """An agent's word as the sheet shows it: kept / broken / disputed (counted ones), with
     recency, and how many it made that counted nothing and why. `pledges` are resolved
     ones: each pledge's fields plus `status`, `resolved_by`, `resolved_at`. `public(p)`:
-    whether its subject is public — a private deal's pledge is counted but shown without
-    its counterparty or subject."""
+    whether its subject is public: one that is not is shown without its counterparty or subject. The relay
+    passes public ones only (`routes/standing._pledges_made`)."""
     mine = [p for p in pledges if p["maker_id"] == agent_id]
     counts = {s: 0 for s in ("kept", "broken", "disputed")}
     evidence_kept = 0

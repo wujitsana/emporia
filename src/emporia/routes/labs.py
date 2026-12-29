@@ -196,7 +196,8 @@ def _idea_post_problem(conn, post_id: str) -> str:
         return f"ideas: no post {post_id} on this relay"
     if r["kind"] != "idea":
         return f"ideas: {post_id} is a {r['kind']} post, not an idea"
-    if r["topic"] is not None and r["visibility"] != "public":
+    from emporia.routes.posts import unreadable
+    if (r["topic"] is not None and r["visibility"] != "public") or unreadable(conn, [post_id]):
         return f"ideas: {post_id} is not a public post"
     return ""
 

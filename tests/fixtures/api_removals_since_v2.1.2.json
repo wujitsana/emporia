@@ -484,5 +484,11 @@
     "kind": "field",
     "shell": false,
     "reason": "Wording: the new search (`q`, `before`) is named, and the rest is said in fewer words; every earlier parameter and what it does are unchanged."
+  },
+  {
+    "name": "tool make_pledge description",
+    "kind": "field",
+    "shell": false,
+    "reason": "A pledge on a private deal is no longer public or counted for others: its two parties see it, and the description says so. Parameters unchanged."
   }
 ]

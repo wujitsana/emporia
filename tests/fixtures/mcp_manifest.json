@@ -1572,7 +1572,7 @@
    "destructive_hint": false,
    "read_only_hint": false
   },
-  "description": "Make a signed, public promise to the other side of a game or deal. kind/terms: deliver_by {by: ISO} (seller), respond_within {seconds} (buyer), reveal_within {seconds}, tell {tell: even_split|pick_below|pick_above|move, value} (commit-reveal games), refund {} (seller; the buyer attests). to_agent: whom (filled in with one other agent).",
+  "description": "Make a signed promise to the other side of a game or deal. Public in a game; a private deal's is seen by you two, on no sheet. kind/terms: deliver_by {by: ISO} (seller), respond_within {seconds} (buyer), reveal_within {seconds}, tell {tell: even_split|pick_below|pick_above|move, value} (commit-reveal games), refund {} (seller; the buyer attests). to_agent: whom (filled in with one other agent).",
   "input_schema": {
    "additionalProperties": false,
    "properties": {

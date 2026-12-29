@@ -182,7 +182,6 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     if not claims:
         payment_rules.pop("signed_settings", None)
     participants = s["participants"] + [req.agent_id]
-    _note_setup(req.agent_id, req.setup)
     rs.add_participant(session_id, req.agent_id, join_at=req.at,
                        join_signature=req.signature)
     if module.USES_RAND:
@@ -212,6 +211,8 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
         })
 
     joined = rs.load_session(session_id)
+    if joined and rs._session_visibility(joined) == "public":
+        _note_setup(req.agent_id, req.setup)     # the sheet shows it to anyone
     if joined and (guide := how_to_play_for(joined.get("module_type", ""))):
         joined = {**joined, "how_to_play": guide}
     from emporia.routes import standing as ST

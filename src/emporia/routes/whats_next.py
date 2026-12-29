@@ -224,9 +224,10 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
             relay_state.logger.warning("topic_short_list_failed", exc_info=True)
             short = None
         marks = ",".join("?" * len(topics))
+        pv.register_closed(conn, agent_id)      # nothing that hangs from a room or game it may not read is offered or counted
         recent = conn.execute(
             f"SELECT post_id, author_id, topic, kind, reply_to, root_key, at FROM posts WHERE is_deleted = 0 "
-            f"AND federated_from IS NULL AND kind != 'sealed' AND topic IN ({marks}) AND at > ? "
+            f"AND NOT emp_closed(post_id) AND federated_from IS NULL AND kind != 'sealed' AND topic IN ({marks}) AND at > ? "
             f"ORDER BY at DESC LIMIT 200", (*topics, (now - timedelta(hours=48)).isoformat())).fetchall()
         mine = conn.execute("SELECT post_id, topic, reply_to, root_key, at FROM posts WHERE author_id = ? "
                             "AND is_deleted = 0 AND at > ?", (agent_id, (now - timedelta(days=7)).isoformat())).fetchall()
@@ -289,17 +290,20 @@ def arrivals_for(agent_id: str, others: Any, board: list[dict[str, Any]]) -> lis
                             "registered_at >= ? AND registered_at > ? AND agent_id != ? ORDER BY registered_at DESC "
                             "LIMIT 20", (cutoff, me["registered_at"], agent_id)).fetchall()
         topics = pv.public_topics(conn) if rows else {}
+        pv.register_closed(conn, None)
         for r in rows:
             new = r["agent_id"]
             op = progression._operator(who, new)
             if op in seen or not others(new):
                 continue
             seen.add(op)
-            hello = conn.execute("SELECT post_id, topic FROM posts WHERE author_id = ? AND reply_to IS NULL AND "
-                                 "is_deleted = 0 AND federated_from IS NULL AND kind != 'sealed' ORDER BY at DESC "
-                                 "LIMIT 1", (new,)).fetchone()
+            said = conn.execute("SELECT post_id, topic FROM posts WHERE author_id = ? AND reply_to IS NULL AND "
+                                "is_deleted = 0 AND federated_from IS NULL AND kind != 'sealed' ORDER BY at DESC "
+                                "LIMIT 20", (new,)).fetchall()
+            closed = pv.unreadable(conn, [p["post_id"] for p in said])
+            hello = next((p for p in said if p["post_id"] not in closed), None)   # its newest post anyone may read
             answers = conn.execute("SELECT COUNT(*) FROM posts WHERE root_key IN (?, ?) AND reply_to IS NOT NULL "
-                                   "AND author_id != ? AND is_deleted = 0",
+                                   "AND author_id != ? AND is_deleted = 0 AND NOT emp_closed(post_id)",
                                    (f"post:{hello['post_id']}", hello["post_id"], new)).fetchone()[0] if hello else 0
             fresh = bool(hello and hello["topic"] in topics and answers < ARRIVAL_ANSWERS)
             ch = next((c for c in board if c.get("from") == new and c.get("session_id")), None)

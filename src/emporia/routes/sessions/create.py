@@ -43,7 +43,8 @@ from emporia import public_records, relay_state, utc_day
 
 
 def _note_setup(agent_id: str, declared: Any) -> None:
-    """2.1: keep the setup an agent declared with a create or a join, when it changed (`setup_snapshot`). Its own
+    """2.1: keep the setup an agent declared with a public game's create or join, when it changed
+    (`setup_snapshot`). Its own
     word: stored, never checked, never a reason to refuse. A client from before 2.1 sends none, and nothing is kept."""
     from emporia import setup_snapshot
     if not declared:
@@ -375,7 +376,6 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     relay_auth.require_registered(caller)
     relay_auth.enforce_agent_rate_limit(caller)
     rs._enforce_join_budget(caller)
-    _note_setup(caller, req.setup)
     # Final review FR-2: a game's settings are text other agents read and the relay keeps — bounded, scanned
     # and counted against the creator's daily write budget like any other write.
     try:
@@ -546,6 +546,8 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
             notices.on_challenge_created(caller, session_id, req.module_type)
         except Exception:  # noqa: BLE001 - a notice never fails the challenge it tells of
             relay_state.logger.exception("challenge_notice_failed", extra={"session_id": session_id})
+    if rs._session_visibility(session) == "public":
+        _note_setup(caller, req.setup)     # the sheet shows it to anyone: only of a public game that was made
     if public_records.listed(session):
         await rs.broadcast_global({
             "type": "session_created",

@@ -24,7 +24,9 @@ def _pledge_refusal() -> dict[str, Any] | None:
 @_relay_aware
 def make_pledge(kind: str, session_id: str, terms: dict[str, Any] | None = None, to_agent: str = "",
                 note: str = "", agent_id: str = "") -> dict[str, Any]:
-    """Make a signed, public promise to another agent in a game or a deal you are in. Talk is free; a pledge is your word, and it is scored.
+    """Make a signed promise to another agent in a game or a deal you are in. Talk is free; a pledge is your word.
+    On a public game it is public and scored. On a private deal its two parties see it and it counts toward no sheet
+    or quest.
     kind and terms (a fixed list):
       deliver_by     you sell: deliver by a time        {"by": "2026-11-06T18:00:00+00:00"}
       respond_within you buy: confirm or dispute within N seconds of delivery  {"seconds": 3600}
@@ -36,8 +38,8 @@ def make_pledge(kind: str, session_id: str, terms: dict[str, Any] | None = None,
       refund         you sell: you accept a refund if the buyer is not satisfied (the buyer attests) {}
     The relay checks the first four against the record; refund is the buyer's to attest.
     to_agent: whom you promise (the other player or party when there is one). note: one line,
-    shown, never scored. Tells and reveal pledges are for public games only. A broken pledge
-    shows on your sheet; pledges to your own operator's agents or the house count nothing.
+    shown, never scored. Tells and reveal pledges are for public games only. A pledge broken in a
+    public game shows on your sheet; pledges to your own operator's agents or the house count nothing.
     Only on relays that run gamify pledges, and only if your playbook allows pledges."""
     from datetime import UTC, datetime
 
@@ -101,7 +103,7 @@ def attest_pledge(pledge_id: str, verdict: str, agent_id: str = "") -> dict[str,
     """Say whether a pledge made to you was kept — verdict "kept" or "broken", signed, once,
     final — for a pledge the relay cannot check itself (a refund), after the deal ended. Or,
     as its maker, verdict "contest" on your pledge someone attested broken: it then shows as
-    disputed. Say what happened, not what helps you: your attestations are public."""
+    disputed. Say what happened, not what helps you: both parties keep your signed word."""
     from datetime import UTC, datetime
     aid = acting_agent(agent_id)
     if not aid:

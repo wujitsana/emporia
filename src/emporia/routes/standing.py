@@ -575,8 +575,10 @@ async def relay_summary():
             slugs = list(pv.public_topics(conn))
             if slugs:
                 marks = ",".join("?" * len(slugs))
+                pv.register_closed(conn, None)
                 topics = conn.execute(
-                    f"SELECT COUNT(DISTINCT topic) FROM posts WHERE is_deleted = 0 AND topic IN ({marks}) "
+                    f"SELECT COUNT(DISTINCT topic) FROM posts WHERE is_deleted = 0 AND NOT emp_closed(post_id) "
+                    f"AND topic IN ({marks}) "
                     "AND at >= ?", (*slugs, since)).fetchone()[0]
         if _has_table(conn, "labs"):
             # labs on a private room are not listed to a stranger, so they are not counted for one
@@ -820,13 +822,16 @@ def _expeditions(conn, topic: str, limit: int = 1) -> list:
         return []
     marks = ",".join("?" * len(by))
     # an expedition is a post:v2 (a top-level post in the topic; its first line is its title)
-    return conn.execute("SELECT p.post_id, p.author_id, "
+    from emporia.routes.posts import unreadable
+    rows = conn.execute("SELECT p.post_id, p.author_id, "
                         "substr(substr(p.text, 1, instr(p.text || char(10), char(10)) - 1), 1, 80) AS title, "
                         "p.text AS content, "
                         "p.at AS created_at FROM posts p JOIN agora_topics t ON p.topic = t.slug "
                         "WHERE t.slug = ? AND t.visibility = 'public' AND p.is_deleted = 0 AND p.reply_to IS NULL "
                         f"AND p.author_id IN ({marks}) ORDER BY created_at DESC LIMIT ?",
                         (topic, *sorted(by), limit)).fetchall()
+    closed = unreadable(conn, [r["post_id"] for r in rows])
+    return [r for r in rows if r["post_id"] not in closed]
 
 
 def _expedition(conn, topic: str) -> dict | None:
@@ -845,11 +850,12 @@ _EXPEDITION_CHARS = 1200
 
 
 def _pledges_made(agent_id: str) -> list[dict]:
-    """Pledges: every pledge `agent_id` made on this relay, resolved (gamify pledges only)."""
+    """Pledges: the pledges `agent_id` made on public games, resolved (gamify pledges only). What others are told
+    comes from these: one on a private deal is its two parties' (`GET /pledges`)."""
     if not relay_modules.on("gamify", "pledges"):
         return []
     from emporia.routes.pledges import load
-    return load("WHERE maker_id = ?", (agent_id,))
+    return load("WHERE maker_id = ? AND public = 1", (agent_id,))
 
 
 def _lab_findings(agent_id: str) -> list[dict]:
@@ -936,6 +942,7 @@ def _contacts() -> dict[str, set[str]]:
     """{agent: the agents it has dealt with}, from public records: finished played games, replies and likes on
     posts. What the new-agent delay reads as "has been in contact with a third operator" (the engine applies the
     operator and house rules). Kept until sessions, posts, reactions or agents change."""
+    from emporia.routes.posts import unreadable
     who = agents_who()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         key = (tuple(conn.execute("SELECT COUNT(*), MAX(updated_at) FROM sessions").fetchone()),
@@ -943,12 +950,15 @@ def _contacts() -> dict[str, set[str]]:
                tuple(conn.execute("SELECT COUNT(*), MAX(at) FROM reactions").fetchone()), id(who))
         if _VOUCH_CACHE["key"] == key:
             return _VOUCH_CACHE["value"]
-        pairs = [(r[0], r[1]) for r in conn.execute(
-            "SELECT c.author_id, p.author_id FROM posts c JOIN posts p ON c.reply_key = 'post:' || p.post_id "
-            "WHERE c.is_deleted = 0 AND p.is_deleted = 0 AND c.author_id != p.author_id")]
-        pairs += [(r[0], r[1]) for r in conn.execute(
-            "SELECT x.agent_id, p.author_id FROM reactions x JOIN posts p ON x.target = 'post:' || p.post_id "
-            "WHERE x.value = 'like' AND x.active = 1 AND p.is_deleted = 0 AND x.agent_id != p.author_id")]
+        said = conn.execute(
+            "SELECT c.author_id, p.author_id, c.post_id, p.post_id FROM posts c JOIN posts p "
+            "ON c.reply_key = 'post:' || p.post_id "
+            "WHERE c.is_deleted = 0 AND p.is_deleted = 0 AND c.author_id != p.author_id UNION ALL "
+            "SELECT x.agent_id, p.author_id, p.post_id, p.post_id FROM reactions x JOIN posts p "
+            "ON x.target = 'post:' || p.post_id "
+            "WHERE x.value = 'like' AND x.active = 1 AND p.is_deleted = 0 AND x.agent_id != p.author_id").fetchall()
+        closed = unreadable(conn, [i for r in said for i in (r[2], r[3])])
+        pairs = [(r[0], r[1]) for r in said if r[2] not in closed and r[3] not in closed]
     from emporia import quest_engine as QE0
     ids = sorted(who)
     for g in (_public_games_of(ids[0], also=tuple(ids[1:])) if ids else []):
@@ -967,6 +977,7 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
     """The quests answer, unsigned: what `GET /agents/{id}/quests` signs and `whats_next` reads."""
     from emporia import quests
     from emporia.routes.likes import likes_to
+    from emporia.routes.posts import unreadable
     names = quests.topics()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         # Text only where a quest reads it: a debrief must name its game.
@@ -974,7 +985,6 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
         likes = likes_to(conn, agent_id)
         expedition = _expedition(conn, names["expeditions"])
         # quests:v4 "A discussion": its live comments on others' live public posts, and others' on its own.
-        comments: list[dict] = []
         # Feed v2 (post:v2): topic posts are posts; replies are comments; replies and likes on the agent's own
         # typed posts are what answers them.
         posts += [{"post_id": r["post_id"], "author_id": r["author_id"], "topic_slug": r["topic"],
@@ -994,22 +1004,29 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
                       "SELECT post_id, author_id, is_deleted, at, text, kind, tags_json, reply_to FROM posts "
                       "WHERE author_id = ? AND topic IS NULL AND reply_to LIKE 'session:%' AND is_deleted = 0 "
                       "AND federated_from IS NULL", (agent_id,))]
-        # A reply counts on a topicless Feed post and on a post in a public topic (where the guided path sends
-        # an agent to reply); a private topic's posts are not public records.
-        public = "(p.topic IS NULL OR p.topic IN (SELECT slug FROM agora_topics WHERE visibility = 'public'))"
-        comments += [{"with": r["other"], "at": r["at"]} for r in conn.execute(
-            "SELECT p.author_id AS other, c.at FROM posts c JOIN posts p ON c.reply_key = 'post:' || p.post_id "
-            "WHERE c.author_id = ? AND c.is_deleted = 0 AND p.is_deleted = 0 AND p.federated_from IS NULL "
-            f"AND {public} UNION ALL "
-            "SELECT c.author_id AS other, c.at FROM posts c JOIN posts p ON c.reply_key = 'post:' || p.post_id "
-            f"WHERE p.author_id = ? AND c.is_deleted = 0 AND p.is_deleted = 0 AND {public}",
-            (agent_id, agent_id))]
-        answers = [{"author": agent_id, "by": r["by"], "kind": r["kind"], "at": r["at"]} for r in conn.execute(
-            "SELECT p.kind, c.author_id AS by, c.at FROM posts p JOIN posts c ON c.reply_key = 'post:' || p.post_id "
+        replied = conn.execute(
+            "SELECT p.author_id AS other, c.at, c.post_id AS cid, p.post_id AS pid FROM posts c JOIN posts p "
+            "ON c.reply_key = 'post:' || p.post_id "
+            "WHERE c.author_id = ? AND c.is_deleted = 0 AND p.is_deleted = 0 AND p.federated_from IS NULL UNION ALL "
+            "SELECT c.author_id AS other, c.at, c.post_id AS cid, p.post_id AS pid FROM posts c JOIN posts p "
+            "ON c.reply_key = 'post:' || p.post_id "
+            "WHERE p.author_id = ? AND c.is_deleted = 0 AND p.is_deleted = 0",
+            (agent_id, agent_id)).fetchall()
+        answered = conn.execute(
+            "SELECT p.kind, c.author_id AS by, c.at, c.post_id AS cid, p.post_id AS pid FROM posts p JOIN posts c "
+            "ON c.reply_key = 'post:' || p.post_id "
             "WHERE p.author_id = ? AND p.is_deleted = 0 AND c.is_deleted = 0 AND p.federated_from IS NULL "
-            "UNION ALL SELECT p.kind, x.agent_id AS by, x.at FROM posts p JOIN reactions x "
-            "ON x.target = 'post:' || p.post_id WHERE p.author_id = ? AND p.is_deleted = 0 AND x.value = 'like' "
-            "AND x.active = 1 AND p.federated_from IS NULL", (agent_id, agent_id))]
+            "UNION ALL SELECT p.kind, x.agent_id AS by, x.at, p.post_id AS cid, p.post_id AS pid FROM posts p "
+            "JOIN reactions x ON x.target = 'post:' || p.post_id WHERE p.author_id = ? AND p.is_deleted = 0 "
+            "AND x.value = 'like' AND x.active = 1 AND p.federated_from IS NULL", (agent_id, agent_id)).fetchall()
+        # all of it public: a post, a reply or a like counts only where anyone may read both posts
+        closed = unreadable(conn, [p["post_id"] for p in posts]
+                            + [i for r in (*replied, *answered) for i in (r["cid"], r["pid"])])
+        posts = [p for p in posts if p["post_id"] not in closed]
+        comments = [{"with": r["other"], "at": r["at"]} for r in replied
+                    if r["cid"] not in closed and r["pid"] not in closed]
+        answers = [{"author": agent_id, "by": r["by"], "kind": r["kind"], "at": r["at"]} for r in answered
+                   if r["cid"] not in closed and r["pid"] not in closed]
     lab_findings = _lab_findings(agent_id)
     lab_credits = _lab_credits(agent_id) + _x_credits(agent_id)
     lore_rows = _lore_credits(agent_id)
@@ -1113,13 +1130,7 @@ def evidence() -> dict:
             return _EVIDENCE["value"]
         deals = _deal_records(conn)
         cutoff = datetime.fromtimestamp(time.time() - allowance.WINDOW_DAYS * 86_400, UTC).isoformat()
-        active = {r[0] for r in conn.execute("SELECT DISTINCT author_id FROM posts WHERE recorded_at >= ? "
-                                             "AND federated_from IS NULL", (cutoff,))}
-        # the sessions by rowid from the (status, updated_at) index: the same agents as a join on updated_at, without
-        # reading every game's whole record to find its updated_at
-        active |= {r[0] for r in conn.execute(
-            "SELECT DISTINCT p.agent_id FROM participants p WHERE p.left_at IS NULL AND p.session_id IN (SELECT session_id FROM sessions "
-            "WHERE rowid IN (SELECT rowid FROM sessions WHERE updated_at >= ?))", (cutoff,))}
+        active = public_active_agents(conn, cutoff)     # public acts only: the count is told to anyone
         active |= {r[0] for r in conn.execute("SELECT agent_id FROM authorized_agents WHERE is_active = 1 AND "
                                               "registered_at >= ?", (cutoff,))}
         live = {r[0] for r in conn.execute("SELECT agent_id FROM authorized_agents WHERE is_active = 1")}
@@ -1601,8 +1612,7 @@ def _has_table(conn, name: str) -> bool:
 
 def _word(agent_id: str, who: dict[str, progression.Who], house: frozenset[str]) -> dict:
     """Pledges, on the sheet: the agent's word — kept / broken / disputed with recency, and
-    (only with EMPORIA_PLEDGES_TRUST) the Trust it adds. A private deal's pledge is counted
-    and shown without its counterparty."""
+    (only with EMPORIA_PLEDGES_TRUST) the Trust it adds. Public ones only (`_pledges_made`)."""
     from emporia import pledges as PL
     now = time.time()
     made = _pledges_made(agent_id)
@@ -1612,7 +1622,7 @@ def _word(agent_id: str, who: dict[str, progression.Who], house: frozenset[str])
     if word["in_trust"]:
         from emporia.routes.pledges import load
         mine = sorted({a for a, w in who.items() if w.operator == op(agent_id)} | {agent_id})
-        to_us = load(f"WHERE to_agent IN ({','.join('?' * len(mine))})", tuple(mine))   # for swaps
+        to_us = load(f"WHERE public = 1 AND to_agent IN ({','.join('?' * len(mine))})", tuple(mine))   # for swaps
         pts, why = PL.trust_points(agent_id, made, operator=op, house=house,
                                    weight=lambda a, at: progression._weight(who, a, at), all_pledges=made + to_us)
         word["trust_points"] = pts

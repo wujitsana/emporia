@@ -8,8 +8,8 @@ status is never stored: `pledges.resolve` computes it from its subject's record 
 time it is read, so anyone holding the records gets the same answer.
 
 Visibility follows the subject: a pledge on a public game is public; one
-on a private deal is shown to its maker and counterparty only (and counted, without
-names, on the maker's sheet). Rules in `emporia.pledges`.
+on a private deal is shown to its maker and counterparty only, and counts in nothing
+others are told (the sheet, quests). Rules in `emporia.pledges`.
 """
 
 from __future__ import annotations

@@ -85,8 +85,10 @@ def topic_news(conn, since: str, counts) -> list[dict[str, Any]]:
     if not topics:
         return []
     marks = ",".join("?" * len(topics))
+    pv.register_closed(conn, None)
     rows = conn.execute(
         f"SELECT topic AS place, author_id AS author, at, text, post_id AS id FROM posts WHERE is_deleted = 0 "
+        f"AND NOT emp_closed(post_id) "
         f"AND author_unverified = 0 AND topic IN ({marks}) AND at > ? AND NOT {pv.PINNED_SQL} ORDER BY at", (*topics, since)).fetchall()
     busy = _busy(rows, "place", counts, lambda r: r["text"])
     out = [{"in": {"kind": "topic", "id": slug, "name": topics[slug]["name"]}, "new_posts": b["n"],

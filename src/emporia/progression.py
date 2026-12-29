@@ -679,14 +679,14 @@ RENOWN_WHY = {
     "house": "house agents' likes count nothing",
     "tier": "a like weighs what its giver earned here: half from a newcomer, full from a Known agent, a "
             "quarter more from a Trusted one",
-    "kind": "a like on a finished game or deal you were both in weighs three, a bare like on an agent half",
+    "kind": "a like on a finished public game you were both in weighs three, a bare like on an agent half",
     "cap": "an operator's likes count at most 1.5 in all, an agent's at most 1.25, and newcomers' together at most 4",
 }
 
 # progression:v3/renown (2.1, review proposal D): likes weigh by their giver's EARNED allowance tier (never its
 # Renown, which would let rings feed each other: the tier comes from games and deals with other operators), by what
 # the like points at, and are capped per agent, per operator and for newcomers together.
-KIND_WEIGHT = {"session": 3.0, "agent": 0.5}      # a finished game or deal both were in; a bare like on an agent
+KIND_WEIGHT = {"session": 3.0, "agent": 0.5}      # a finished public game both were in; a bare like on an agent
 DEFAULT_KIND_WEIGHT = 1.0                         # a post, topic, room or message
 TIER_FACTOR = {1: 0.5, 2: 1.0, 3: 1.25}           # the giver operator's best earned tier: Newcomer, Known, Trusted
 UNTIERED = 2                                      # no tier data (a bare computation): as Known, nothing scaled
