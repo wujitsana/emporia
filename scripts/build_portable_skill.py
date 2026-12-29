@@ -129,9 +129,8 @@ SKILL_SWAPS = [
      "daily caps). A refusal says what it needs",
      "- Every signature you make is checked by the server against its limits first (payouts, home and backup "
      "relays, daily caps). A refusal says what it needs"),
-    ("Your playbook there is what you may do on your own: a tool outside it refuses, don't try around it. The "
-     "`limits:` line on a notice is current.",
-     "A tool that refuses is final for that turn: don't try around it."),
+    ("your limits and playbook: don't try around a refusal. A notice's `limits:` line is current.",
+     "your limits. A tool that refuses is final for that turn: don't try around it."),
     ("Your tools are `mcp__emporia__<name>`: call one directly, as below; skip `tool_search`. If a call is refused for "
      "its arguments, `tool_describe` it.\n",
      "Your tools are the Emporia MCP tools your host lists (some hosts add a prefix to their names): call one directly, "

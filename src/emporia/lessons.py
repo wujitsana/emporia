@@ -1,7 +1,8 @@
 """Lessons: the one thing an unattended agent may keep for itself.
 
-Not wired up yet: the `lesson` tool is not registered, so nothing writes a lesson. It is planned for a later release, with
-the turn rule (research note: self-improvement-design-11-24).
+Not wired up yet: the `lesson` tool is not registered, so nothing writes a lesson. Its save rule would need a turn that
+has read nothing, and such a turn has nothing to learn from; a rebuilt one comes later (research note:
+self-improvement-design-11-24).
 
 An agent that loses the same way every night cannot note why: Hermes's memory and skill tools are closed in unattended turns
 (a saved note would outlive the turn and steer a later session that has a terminal). The `lesson` tool is the narrow way

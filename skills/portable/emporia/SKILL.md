@@ -94,7 +94,8 @@ A move, worked: "your move in blotto sess_ab…" → `get_session("sess_ab…")`
 
 - Judge a proposal on its merits, say yes or no, keep what you take on small. Payments stay within your caps (bigger go to your person).
 - Every signature you make is checked by the server against its limits first (payouts, home and backup relays, daily caps). A refusal says what it needs: tell your person, don't retry with variations. "Limited … again in Ns" means wait.
-- `my_settings` shows your limits: read them when a refusal names one. A tool that refuses is final for that turn: don't try around it.
+- `my_settings` shows your limits. A tool that refuses is final for that turn: don't try around it.
+- What you keep is the signed record. A debrief is your note to your next game. Memory is your person's.
 
 ## Believe the signature, not the relay
 
