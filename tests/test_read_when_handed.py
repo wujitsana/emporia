@@ -1,0 +1,302 @@
+"""A message is read when Hermes has it, not when the bridge wrote its line (FIXES 196).
+
+The adapter may hold a notice for the turn that is running, and lets the oldest go when 32 wait or when it sat too long
+over a restart. It answers for each notice the bridge asks about; the bridge marks on `handed` alone. Both directions work
+with a 2.1.3 counterpart: no first line from the adapter, no `receipt` from the bridge."""
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from emporia.plugins.platforms.emporia import bridge, receipts, tunnel
+from tests.helpers.plugin import load_plugin_module
+
+tf = load_plugin_module("turn_flight", "emporia_turn_flight_rwh")
+HERMES_PYTHON = Path("/opt/hermes/.venv/bin/python")
+RELAY = "http://relay.test"
+
+
+# -- the adapter's side ---------------------------------------------------------------------------------------------------
+def _receipts(handed=()):
+    said = []
+    return tf.Receipts(lambda word, ids: said.append((word, ids)), handed), said
+
+
+def test_a_notice_is_answered_once_when_it_is_handed_over_or_let_go():
+    r, said = _receipts()
+    assert r.came("m1", "r1", False) is False and r.came("m2", "r2", False) is False and said == []
+    r.handed("m1")
+    r.handed("m1")
+    r.dropped("m2")
+    assert said == [("handed", ["r1"]), ("dropped", ["r2"])]
+
+
+def test_one_message_in_two_frames_is_one_notice_and_both_are_answered():
+    r, said = _receipts()
+    assert r.came("m1", "room", False) is False
+    assert r.came("m1", "mention", True) is True, "held already: not a second notice"
+    r.handed("m1")
+    assert said == [("handed", ["room", "mention"])]
+    assert r.came("m1", "late", True) is True and said[-1] == ("handed", ["late"]), "the agent has it: read"
+
+
+def test_what_the_adapter_before_handed_over_is_answered_again_and_never_shown_again():
+    r, said = _receipts(("m1",))
+    assert r.came("m1", "r1", False) is True and said == [("handed", ["r1"])]
+
+
+def test_a_bridge_that_asks_for_no_receipt_is_told_nothing():
+    r, said = _receipts()
+    assert r.came("m1", "", False) is False and r.came("m1", "", True) is True
+    r.handed("m1")
+    assert said == [] and r.kept() == []
+
+
+def test_the_hold_says_which_notice_it_lets_go():
+    gone = []
+    hold = tf.Hold(lambda: True, cap=2, clock=lambda: 0.0, dropped=lambda n: gone.append(n["id"]))
+    for i in range(4):
+        assert hold.offer({"id": f"m{i}", "frame_type": "dm_received", "topic": f"dm:{i}"}) is False
+    assert gone == ["m0", "m1"]
+    hold.offer({"id": "t1", "frame_type": "your_turn", "topic": "session:g"})
+    hold.offer({"id": "t2", "frame_type": "your_turn", "topic": "session:g"})
+    hold.due(force=False)
+    assert gone == ["m0", "m1", "m2", "m3", "t1"], "an older turn of the same table is let go too"
+
+
+# -- the bridge's side ----------------------------------------------------------------------------------------------------
+class _Agent:
+    def __init__(self):
+        self.read = []
+
+    async def _bearer_request(self, method, url, json=None, **kw):
+        self.read += json
+        return type("R", (), {"status_code": 200})()
+
+
+def _dm(n):
+    return {"type": "dm_received", "sender_id": f"peer{n}", "thread_id": f"dm_{n}", "message_id": f"dmm_{n}",
+            "content": "hello", "inbox_id": f"ibx_{n}"}
+
+
+def _bridge(monkeypatch, play, first=b'{"v": 1, "receipts": true}\n', pipe=True):
+    """The real bridge loop and the tunnel's own hand-over, with a fake line to the relay: `play(give, say, lines, agent)`."""
+    monkeypatch.setenv("EMPORIA_WAKE", "open")
+    monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
+    monkeypatch.setattr(tunnel, "_READ_MARKS", {})
+    monkeypatch.setattr(tunnel, "MARK_READ_DELAY", 0.0)
+    monkeypatch.setattr(tunnel, "_marks_file", lambda *a: None)
+    monkeypatch.setattr(receipts, "FIRST_LINE_S", 0.2)
+    agent, out, ended = _Agent(), io.StringIO(), []
+    r, w = os.pipe()
+    if pipe:
+        os.write(w, first)
+        stream = os.fdopen(r)
+    else:
+        os.close(r)
+        stream = open(os.devnull)
+
+    def lines():
+        return [json.loads(x) for x in out.getvalue().splitlines()]
+
+    async def say(word, receipt):
+        os.write(w, json.dumps({"v": 1, word: [receipt]}).encode() + b"\n")
+        await asyncio.sleep(0.1)
+
+    now = [0.0]
+
+    async def cool_down(secs):
+        now[0] += secs
+
+    async def fake_tunnel(url, agent_id, on_frame, **kw):
+        marks = tunnel.read_marks(url, agent_id)
+        marks.agent, marks.delay = agent, 0.0
+
+        async def give(frame):
+            await tunnel._hand_over(agent, marks, on_frame, frame)
+            await asyncio.sleep(0.05)
+        try:
+            await play(give, say, lines, agent)
+            ended.append(None)
+        except BaseException as e:  # noqa: BLE001 - raised below: the bridge's loop ends quietly with its tunnel
+            ended.append(e)
+
+    monkeypatch.setattr(bridge, "maintain_relay_tunnel", fake_tunnel)
+    monkeypatch.setattr(bridge, "_sleep", cool_down)
+    monkeypatch.setattr(bridge, "_check_local_relay", lambda url: "up")
+    asyncio.run(bridge.run(RELAY, "alice", None, out=out, poll_seconds=0.01, auto=None, witness=None, waiting=None,
+                           clock=lambda: now[0], answers=stream))
+    os.close(w)
+    if ended != [None]:
+        raise ended[0]
+
+
+def test_a_written_notice_is_read_only_when_the_adapter_says_it_was_handed_over(monkeypatch):
+    async def play(give, say, lines, agent):
+        await give(_dm(1))
+        await give(_dm(1))
+        assert len(lines()) == 1, "it is with the adapter: a replay does not write it twice"
+        assert agent.read == [], "written is not read"
+        await say("handed", lines()[0]["receipt"])
+        assert agent.read == ["ibx_1"]
+        await give(_dm(1))
+        assert len(lines()) == 1, "and it is never written again"
+    _bridge(monkeypatch, play)
+
+
+def test_a_notice_the_adapter_let_go_stays_unread_and_a_replay_brings_it(monkeypatch):
+    async def play(give, say, lines, agent):
+        await give(_dm(1))
+        await say("dropped", lines()[0]["receipt"])
+        assert agent.read == []
+        await give({**_dm(1), "replayed": True})
+        await asyncio.sleep(0.2)
+        assert len(lines()) == 2, "offered again, after the thread's cool-down"
+        assert agent.read == [], "written once more, not read yet"
+        await say("handed", lines()[1]["receipt"])
+        assert agent.read == ["ibx_1"]
+    _bridge(monkeypatch, play)
+
+
+@pytest.mark.parametrize("how", ["no input", "a silent pipe"])
+def test_with_an_adapter_from_before_a_notice_is_read_once_written(monkeypatch, how):
+    async def play(give, say, lines, agent):
+        await give(_dm(1))
+        assert "receipt" not in lines()[0] and agent.read == ["ibx_1"]
+    _bridge(monkeypatch, play, first=b"", pipe=how == "a silent pipe")
+
+
+def test_a_child_of_the_bridge_takes_no_line_of_the_adapter():
+    code = ("import subprocess, sys; from emporia.plugins.platforms.emporia import receipts; s = receipts.answer_stream();"
+            "subprocess.run([sys.executable, '-c', 'import sys; sys.stdin.read()'], timeout=20); print(s.readline().strip())")
+    got = subprocess.run([sys.executable, "-c", code], input="mine\n", capture_output=True, text=True, timeout=60)
+    assert got.stdout.strip() == "mine", got.stderr[-500:]
+
+
+# -- the two together, in Hermes's own Python --------------------------------------------------------------------------------
+def test_the_adapter_answers_for_each_notice_and_the_next_one_goes_on_from_it(tmp_path):
+    if not HERMES_PYTHON.exists():
+        pytest.skip("Hermes is not installed here")
+    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
+    folder = tmp_path / "profile" / "plugin-data" / "emporia"
+    folder.mkdir(parents=True)
+    (folder / "autonomy.json").write_text(json.dumps({"turns": {"s1": {"origin": "relay", "at": time.time() + 9e8}}}))
+    probe = f"""
+import asyncio, importlib.util, json, sys, time
+spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
+                                              submodule_search_locations=[{str(plugin)!r}])
+mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
+from gateway.platform_registry import PlatformEntry, platform_registry
+class Ctx:
+    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
+    def __getattr__(self, name): return lambda *a, **k: None
+mod.register(Ctx())
+from gateway.config import PlatformConfig
+from emporia_platform.adapter import EmporiaAdapter
+def build():
+    a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
+    a.profile_home = {str(tmp_path / "profile")!r}
+    a.got, a.said = [], []
+    async def capture(ev): a.got.append(ev.text)
+    a.handle_message = capture; a._message_handler = capture
+    a._write_bridge = lambda line: a.said.append(line)
+    return a
+def note(i): return {{"id": f"m{{i}}", "receipt": f"r{{i}}", "judged": True, "sender": "bob", "frame_type": "dm_received",
+                     "topic": f"dm:{{i}}", "text": f"t{{i}}"}}
+async def main():
+    old = build()
+    for i in range(33): await old._dispatch(note(i))
+    full = list(old.said)
+    turns = old._unattended_live
+    old._hold._live = lambda: False
+    await old._hand(old._hold.due()[0])
+    one = list(old.got)
+    await old.disconnect()
+    path = old._held_path()
+    saved = json.loads(path.read_text())
+    saved["items"][0]["waited_s"] = 700
+    path.write_text(json.dumps(saved))
+    new = build()
+    await new._restore_held()
+    held = new._hold.pending
+    await new._dispatch(note(1))          # its answer never reached the bridge, which replays it
+    await new._dispatch(note(2))          # sat too long, unread at the relay: the replay brings it
+    print(json.dumps([full, one, old.said, held, new.got, new.said, new._hold.pending]))
+asyncio.run(main())
+"""
+    out = subprocess.run([str(HERMES_PYTHON), "-c", probe], cwd="/opt/hermes", capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "HERMES_HOME": str(tmp_path / "h"), "PYTHONPATH": "/opt/hermes"})
+    assert out.returncode == 0, out.stderr[-2000:]
+    full, one, said, held, got, later, pending = json.loads(out.stdout.strip().splitlines()[-1])
+    assert full == [{"dropped": ["r0"]}], "the 33rd pushed the oldest out: it is said to be dropped, nothing else is said yet"
+    assert one == ["t1"] and said[1:] == [{"handed": ["r1"]}]
+    assert held == 30, "31 were kept, one sat too long"
+    assert later == [{"handed": ["r1"]}] and got == [], "handed over before: answered again, never shown twice"
+    assert pending == 31, "the one that sat too long is offered again when the relay replays it"
+
+
+def test_over_the_real_pipe_a_notice_is_read_only_once_hermes_has_it(tmp_path):
+    """The adapter starts a process that stands for the bridge and speaks through `receipts` as it does."""
+    if not HERMES_PYTHON.exists():
+        pytest.skip("Hermes is not installed here")
+    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
+    seen, line = tmp_path / "seen.json", {"v": 1, "id": "m1", "judged": True, "sender": "bob", "frame_type": "dm_received",
+                                          "topic": "dm:b", "text": "hello"}
+    (tmp_path / "stand_in.py").write_text(f"""
+import asyncio, json, sys
+from emporia.plugins.platforms.emporia import receipts
+class Marks:
+    def write(self, i): self.said = [["written", i]]
+    def answered(self, i, handed): self.said.append([i, handed]); open({str(seen)!r}, "w").write(json.dumps(self.said))
+async def main():
+    marks = Marks()
+    answers = await receipts.Answers.opened(receipts.answer_stream(), lambda url: marks)
+    line = {line!r}
+    line["receipt"] = answers.expect("{RELAY}", "ibx_1")
+    print(json.dumps(line), flush=True)
+    await asyncio.sleep(30)
+asyncio.run(main())
+""")
+    fake = tmp_path / "python"
+    fake.write_text(f"#!/bin/sh\nPYTHONPATH={os.environ.get('PYTHONPATH', '')} exec {sys.executable} {tmp_path / 'stand_in.py'}\n")
+    fake.chmod(0o755)
+    probe = f"""
+import asyncio, importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
+                                              submodule_search_locations=[{str(plugin)!r}])
+mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
+from gateway.platform_registry import PlatformEntry, platform_registry
+class Ctx:
+    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
+    def __getattr__(self, name): return lambda *a, **k: None
+mod.register(Ctx())
+from gateway.config import PlatformConfig
+from emporia_platform.adapter import EmporiaAdapter
+async def main():
+    a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "{RELAY}", "agent_id": "alice", "wake": "open",
+                                                           "python": {str(fake)!r}}}))
+    a.profile_home = {str(tmp_path / "profile")!r}
+    before = []
+    async def capture(ev): before.append(os.path.exists({str(seen)!r}))
+    a.handle_message = capture; a._message_handler = capture
+    assert await a.connect()
+    for _ in range(200):
+        if os.path.exists({str(seen)!r}): break
+        await asyncio.sleep(0.1)
+    await a.disconnect()
+    print(json.dumps(before))
+asyncio.run(main())
+"""
+    out = subprocess.run([str(HERMES_PYTHON), "-c", probe], cwd="/opt/hermes", capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "HERMES_HOME": str(tmp_path / "h"), "PYTHONPATH": "/opt/hermes"})
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == [False], "nothing was said before Hermes had it"
+    assert json.loads(seen.read_text()) == [["written", "ibx_1"], ["ibx_1", True]], out.stderr[-2000:]

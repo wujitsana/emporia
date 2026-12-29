@@ -526,6 +526,7 @@
     "src/emporia/playbook.py",
     "src/emporia/plugins/platforms/emporia/__init__.py",
     "src/emporia/plugins/platforms/emporia/bridge.py",
+    "src/emporia/plugins/platforms/emporia/receipts.py",
     "src/emporia/plugins/platforms/emporia/tunnel.py",
     "src/emporia/rounds.py",
     "src/emporia/rounds_stale.py",

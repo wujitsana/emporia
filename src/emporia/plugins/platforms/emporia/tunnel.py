@@ -192,6 +192,11 @@ def _marks_file(relay_url: str, agent_id: str) -> Path | None:
     return agent_file("read-marks", relay_url, agent_id)
 
 
+#: What `on_frame` answers for a frame written to an adapter that says itself what became of it (`receipts.py`): not read
+#: yet, and not to be written again meanwhile.
+WRITTEN = "written"
+
+
 class ReadMarks:
     """The inbox ids one tunnel handed over (P232: a frame handed over is read). They are marked read together, one
     POST for all that came in `MARK_READ_DELAY` seconds (the route has always taken a list), and remembered: a frame
@@ -208,6 +213,8 @@ class ReadMarks:
         self.path = path
         self.pending: list[str] = []
         self.seen: dict[str, None] = {}          # insertion-ordered: the oldest is forgotten first
+        self.written: dict[str, None] = {}       # written to the adapter, which has not said yet what became of them
+        self.agent: Any = None                   # the tunnel's own signed client (None before it signs in)
         self._task: asyncio.Task | None = None
         self._nudge: asyncio.Event | None = None
         if path is not None:
@@ -247,10 +254,22 @@ class ReadMarks:
             del self.pending[:-MARK_READ_MAX]
         self.kick(agent)
 
+    def write(self, inbox_id: str) -> None:
+        """A frame goes out to an adapter that answers for it: this process does not write it a second time."""
+        self.written[inbox_id] = None
+        while len(self.written) > DELIVERED_MEMORY:
+            self.written.pop(next(iter(self.written)))
+
+    def answered(self, inbox_id: str, handed: bool) -> None:
+        """The adapter's answer: handed to Hermes (now it is read), or dropped (unread still: a later replay may bring it)."""
+        self.written.pop(inbox_id, None)
+        if handed:
+            self.add(self.agent, inbox_id)
+
     def kick(self, agent: Any) -> None:
         """Send what waits after the delay; when sends are already under way, they take it too (and one waiting
         after a refusal is tried now)."""
-        if not self.pending:
+        if not self.pending or agent is None:
             return
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._flush_later(agent))
@@ -315,13 +334,16 @@ def read_marks(relay_url: str, agent_id: str) -> ReadMarks:
 async def _hand_over(agent: Any, marks: ReadMarks, on_frame: Callable[[dict[str, Any]], Awaitable[Any]],
                      frame: dict[str, Any]) -> None:
     """Give one frame to the agent's side; P232: a frame handed over is read (the agent has it), one it was not
-    shown stays unread for get_inbox. A frame this tunnel already handed over (a replay of one whose mark was
+    shown stays unread for get_inbox. One that is `WRITTEN` is read when the adapter says it went to Hermes. A frame this tunnel already handed over (a replay of one whose mark was
     refused) is not handed over again: only its mark is tried again."""
     inbox_id = str(frame.get("inbox_id") or "")
     if inbox_id and marks.delivered(inbox_id):
         marks.add(agent, inbox_id)
         return
-    if await on_frame(frame) and inbox_id:
+    if inbox_id in marks.written:
+        return
+    given = await on_frame(frame)
+    if given and given != WRITTEN and inbox_id:
         marks.add(agent, inbox_id)
 
 
@@ -407,6 +429,7 @@ async def maintain_relay_tunnel(
         public_key_hex="",
         profile_id=profile_id or agent_id,
     ) as agent:
+        marks.agent = agent
         while True:
             try:
                 # Raises when sign-in is refused (404 not registered, 429 too many), handled below with its
@@ -433,6 +456,7 @@ async def maintain_relay_tunnel(
                     logger.info("renewing the relay sign-in for %s before it expires", agent_id)
                     await agent._invalidate_bearer_and_remint()
             except asyncio.CancelledError:
+                marks.agent = None              # an answer that comes later waits for the next connection
                 await marks.close(agent)        # what waits is sent before the tunnel goes (best effort)
                 return
             except (ConnectionClosedError, OSError, InvalidHandshake) as e:

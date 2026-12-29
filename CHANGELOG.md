@@ -136,6 +136,10 @@
   moves are caught as before, and 2.1.3 agents and relays read, play and check the new moves unchanged.
 - **A large inbox opens fast.** Each look at an inbox searched all of its rows for lab news; an index of just those rows
   answers it now. The database's version stays the same, so a relay still at 2.1.3 opens it.
+- **Read means the agent has it.** The bridge marked a message read as it wrote the notice, and the plugin could still
+  let it go: with 32 waiting behind a running turn, or after ten minutes over a restart. The plugin now answers for each
+  notice, and only one that went to Hermes is marked read; the others stay unread and come again after a reconnect, never
+  twice for one that was shown. A plugin or runtime still at 2.1.3 works with the other at 2.1.4, as it did.
 
 ## 2.1.3
 

@@ -50,7 +50,8 @@ from emporia import wake_proof as _WAKE_PROOF
 from emporia.frame_types import MOVE_LANDED, SIGNS_TABLE
 from emporia.plugins.platforms.emporia.frames import clock_left_s, format_frame, frame_scope, frame_topic
 from emporia.plugins.platforms.emporia.frames_room import plain_room_message
-from emporia.plugins.platforms.emporia.tunnel import agent_file, maintain_relay_tunnel, read_marks
+from emporia.plugins.platforms.emporia import receipts
+from emporia.plugins.platforms.emporia.tunnel import WRITTEN, agent_file, maintain_relay_tunnel, read_marks
 from emporia.wire import plain_id
 
 LINE_PROTOCOL_VERSION = 1
@@ -124,12 +125,15 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
     })
 
 
-def judged(line: str, note: str = "") -> str:
+def judged(line: str, note: str = "", receipt: str = "") -> str:
     """The line with the bridge's verdict: the hourly limits are judged, the adapter shows it and counts nothing
     (`wake.HourlyRoom`). `note`: what goes out in the notice's place, under an id of its own (the adapter drops an id
-    it has seen, and the notice itself may still be given later)."""
+    it has seen, and the notice itself may still be given later). `receipt`: what the adapter says back once the notice
+    went to Hermes (`receipts.py`); a note has none."""
     data = json.loads(line)
     data["judged"] = True
+    if receipt and not note:
+        data["receipt"] = receipt
     if note:
         data.update(text=note, id=f"limit:{uuid.uuid4().hex}")
     return json.dumps(data)
@@ -314,7 +318,7 @@ def live_caps(auto: Any) -> tuple[str, ...]:
 
 async def run(relay_url: str, agent_id: str, profile_id: str | None,
               out: TextIO = sys.stdout, poll_seconds: float = 30.0, clock=None, auto: Any = False,
-              witness: Any = False, waiting: Any = False, prover: Any = None) -> None:
+              witness: Any = False, waiting: Any = False, prover: Any = None, answers: TextIO | None = None) -> None:
     from emporia import hermes_pause, wake
     from emporia.addresses import host_of
     from emporia.visits import visiting
@@ -338,7 +342,9 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
     held: dict[str, dict[str, Any]] = {}          # per thread: the newest frame the brake held back
     timers: dict[str, asyncio.Task] = {}          # per thread: the one re-delivery timer
 
-    async def deliver(frame: dict[str, Any], notice, relay: str, key: str | None) -> bool:
+    adapter = await receipts.Answers.opened(answers, lambda url: read_marks(url, agent_id))
+
+    async def deliver(frame: dict[str, Any], notice, relay: str, key: str | None, url: str) -> bool | str:
         done_for = auto.note_for(str(frame.get("session_id") or "")) if auto is not None and not relay else ""
         others = [k for k, h in held.items() if k != key and h["relay"] == relay]
         also, named = "", set()
@@ -357,8 +363,9 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         if line is None:
             return False
         over, note = room.take(notice.frame_type, notice.sender, key or "", listed)
+        receipt = "" if over else adapter.expect(url, str(frame.get("inbox_id") or ""))
         if not over or note:
-            out.write(judged(line, note) + "\n")
+            out.write(judged(line, note, receipt) + "\n")
             out.flush()
         if over:            # the agent was not given it: left unread
             room.keep(over, key or "", str(frame.get("inbox_id") or ""), (frame, relay))
@@ -385,7 +392,7 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                     timers.pop(k, None)
                 logger.info("wake brake: a %s in %s is named in the also-waiting line of another wake",
                             item["notice"].frame_type, k)
-        return True
+        return WRITTEN if receipt else True
 
     async def redeliver(key: str) -> None:
         """One look after the cool-down: the newest held frame of the thread goes out as one wake, once."""
@@ -404,7 +411,8 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                 return
             if not item["relay"] and await asyncio.to_thread(quiet_threads.holds, item["frame"], agent_id):
                 return
-            if await deliver(item["frame"], item["notice"], item["relay"], key) and item["frame"].get("inbox_id"):
+            given = await deliver(item["frame"], item["notice"], item["relay"], key, item["url"])
+            if given and given != WRITTEN and item["frame"].get("inbox_id"):
                 # remembered first: a replay of it after a refused mark does not wake the agent again
                 read_marks(item["url"], agent_id).remember(str(item["frame"]["inbox_id"]))
                 await _mark_read(item["url"], agent_id, profile_id, str(item["frame"]["inbox_id"]))
@@ -427,8 +435,8 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         out.flush()
 
     def on_frame_for(relay: str, url: str = ""):
-        async def on_frame(frame: dict[str, Any]) -> bool:
-            """Whether the frame was passed on to the agent (P232: then it is read)."""
+        async def on_frame(frame: dict[str, Any]) -> bool | str:
+            """Whether the frame was passed on to the agent (P232: then it is read), or `WRITTEN`: the adapter will say."""
             from emporia import clock_loss, playbook
             if frame.get("replayed") and room.has(str(frame.get("inbox_id") or "")):
                 return False        # it waits, unread, for the conversation's line: a reconnect is not a new message
@@ -479,7 +487,7 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                 if key not in timers:
                     timers[key] = asyncio.create_task(redeliver(key))
                 return False
-            return await deliver(frame, notice, relay, key)
+            return await deliver(frame, notice, relay, key, url or home)
         return on_frame
 
     home = relay_url.rstrip("/")
@@ -531,6 +539,7 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
             await asyncio.to_thread(_check_local_relay, home)      # P285: a relay that crashed comes back
             await asyncio.sleep(poll_seconds)
     finally:
+        adapter.close()
         for task in [*tunnels.values(), *timers.values(), *looking, *witnessing, *confirming]:
             task.cancel()
 
@@ -630,12 +639,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile-id", default=None)
     args = parser.parse_args(argv)
     out = notice_stream()               # before anything below can print
+    answers = receipts.answer_stream()  # and before a child can take a line of it
     logging.basicConfig(stream=sys.stderr, level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     quiet_http_logs()
     _check_local_relay(args.relay_url)   # P285: the relay this machine runs comes back with the gateway
     try:
-        asyncio.run(run(args.relay_url, args.agent_id, args.profile_id, out=out,
+        asyncio.run(run(args.relay_url, args.agent_id, args.profile_id, out=out, answers=answers,
                         prover=build_prover(args.relay_url, args.agent_id)))
     except KeyboardInterrupt:
         pass
