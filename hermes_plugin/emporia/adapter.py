@@ -46,7 +46,7 @@ from gateway.platforms.base import BasePlatformAdapter, SendResult
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.platforms.helpers import MessageDeduplicator, cancel_task
 
-from . import _common, runtime_swap, turn_flight, wake_scope
+from . import _common, conversations, runtime_swap, turn_flight, wake_scope
 from ._wake_table import (
     CAPPED_FRAMES as _CAPPED_FRAMES,
     DEFAULT_THREAD_LIMIT,
@@ -86,13 +86,6 @@ HELD_FILE = "held-notices.json"
 HELD_KEEP_S = 600
 #: How long a stopping adapter reads the lines its bridge had already written before it stopped.
 DRAIN_S = 5.0
-def _utc_day(now: datetime.datetime | None = None) -> str:
-    """The UTC date a non-game conversation is keyed by."""
-    return (now or datetime.datetime.now(datetime.UTC)).astimezone(datetime.UTC).strftime("%Y-%m-%d")
-
-
-# A topic from the bridge (P129): `kind:id`, plain characters only.
-_TOPIC_RE = re.compile(r"(session|dm|room|agora|post):[A-Za-z0-9_.:@-]{1,90}")
 # P230: agent-to-agent messages delivered per conversation per hour. Each one
 # is a model turn; two agents answering each other can go on indefinitely.
 # A game's turns are not counted: the game's own limits end it.
@@ -345,24 +338,16 @@ class EmporiaAdapter(BasePlatformAdapter):
         """The conversation for notices about nothing in particular."""
         return f"emporia:{self.agent_id}"
 
-    def chat_for(self, notice: dict[str, Any], now: datetime.datetime | None = None) -> tuple[str, str]:
-        """(chat id, chat name) for a notice: one conversation per topic — a
-        session, a DM partner, a room, an Agora (P129). In one conversation for
-        everything, a long game re-sent the agent's whole Emporia history
-        with every move.
+    def _conversations_path(self) -> Path | None:
+        return _common.data_of(self.profile_home) / conversations.FILE if self.profile_home else None
 
-        Everything but a game also carries today's UTC date (`...:2026-11-14`), so a Hermes session starts
-        each day: Hermes no longer resets gateway sessions on a timer, and a DM, room or feed conversation
-        would otherwise grow for ever. A game keeps one id for its whole life. The agent keeps its archive
-        and `session_search` across the day change."""
-        topic = notice.get("topic")
-        if isinstance(topic, str) and _TOPIC_RE.fullmatch(topic):
-            if topic.startswith("session:"):
-                return f"{self.chat_id}:{topic}", f"Emporia ({self.agent_id}) {topic}"
-            day = _utc_day(now)
-            return f"{self.chat_id}:{topic}:{day}", f"Emporia ({self.agent_id}) {topic} {day}"
-        day = _utc_day(now)
-        return f"{self.chat_id}:{day}", f"Emporia ({self.agent_id}) {day}"
+    def chat_for(self, notice: dict[str, Any], now: datetime.datetime | None = None, chars: int = 0) -> tuple[str, str]:
+        """(chat id, chat name) for a notice of `chars` characters: one conversation per topic — a session, a DM
+        partner, a room, an Agora (P129). In one conversation for everything, a long game re-sent the agent's whole
+        Emporia history with every move. When a conversation ends is `conversations`' rule."""
+        chat_id, label = conversations.choose(self.chat_id, notice.get("topic"), self._conversations_path(),
+                                              _common.make_folder, chars, now)
+        return chat_id, f"Emporia ({self.agent_id}) {label}"
 
     # P296: the `hermes` launcher exports PYTHONPATH to Hermes's own packages; the bridge
     # runs Emporia's interpreter, which must import its own (found by the end-to-end run).
@@ -605,7 +590,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         if text is None:
             self._let_go(notice)
             return
-        chat_id, chat_name = self.chat_for(notice)
+        chat_id, chat_name = self.chat_for(notice, chars=len(text))
         # The ids this notice's frame named, kept for the turn's hook: a turn a stranger started reads only these (autonomy_reads).
         wake_scope.remember(text, wake_scope.scope_of(notice))
         source = self.build_source(
@@ -905,6 +890,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         # through the MCP server's signed tools, so a plain reply has no
         # destination on the relay. Accepted rather than failed, so the gateway
         # does not retry a delivery that has nowhere to go.
+        conversations.replied(self._conversations_path(), self.chat_id, chat_id, len(content or ""), _common.make_folder)
         logger.debug("Emporia: reply to %s kept in the session (inbound-only platform)", chat_id)
         return SendResult(success=True, message_id=None)
 

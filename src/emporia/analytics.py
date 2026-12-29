@@ -25,7 +25,7 @@ from collections.abc import Callable
 
 DAY = 86400
 _CONVERSATION_KINDS = ("session", "dm", "room", "agora")
-_DAY_SUFFIX = re.compile(r":\d{4}-\d{2}-\d{2}$")
+_DAY_SUFFIX = re.compile(r":\d{4}-\d{2}-\d{2}(T\d{6})?$")
 
 
 def _when(value: Any) -> float:
@@ -88,7 +88,7 @@ def model_cost(profile: Path, agent_id: str, since: float) -> dict[str, Any]:
     providers: set[str] = set()
     prefix = f"emporia:{agent_id}"
     for chat_id, usd, tokens, cost_status, billing in rows:
-        rest = _DAY_SUFFIX.sub("", str(chat_id or "").removeprefix(prefix)).lstrip(":")   # non-game ids end in a UTC date
+        rest = _DAY_SUFFIX.sub("", str(chat_id or "").removeprefix(prefix)).lstrip(":")   # non-game ids end in when they began
         head = rest.split(":", 1)[0]
         kind = head if head in _CONVERSATION_KINDS else ("main" if not rest else "other")
         included = str(cost_status or "").strip().lower() == "included"

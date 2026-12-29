@@ -2,6 +2,7 @@
 
 ## 2.1.4
 
+- **A talk is no longer cut at midnight.** A conversation ends after six quiet hours or when it has grown large.
 - **Met before.** A game's start and end notices and `get_session` say what your own finished games, as the relay lists
   them (not checked there), hold on this opponent and this game, and where your last debrief of it is. Two seats only.
   The debrief template is now two fields, "What happened" and "Next time"; older debriefs read as before.

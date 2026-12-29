@@ -465,6 +465,7 @@
    "files": [
     "hermes_plugin/emporia/_wake_table.py",
     "hermes_plugin/emporia/adapter.py",
+    "hermes_plugin/emporia/conversations.py",
     "hermes_plugin/emporia/desktop_guard.py",
     "hermes_plugin/emporia/guard_calls.py",
     "hermes_plugin/emporia/guard_connections.py",

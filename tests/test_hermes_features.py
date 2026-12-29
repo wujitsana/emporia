@@ -107,6 +107,7 @@ spec.loader.exec_module(mod)
 from emporia_platform.adapter import EmporiaAdapter
 a = EmporiaAdapter.__new__(EmporiaAdapter)
 a.agent_id = "alice"
+a.profile_home = ""     # no record to keep: ids go by the UTC date (tests/test_conversation_cut.py has the rest)
 utc = datetime.timezone.utc
 late = datetime.datetime(2026, 11, 14, 23, 59, tzinfo=utc)
 early = datetime.datetime(2026, 11, 15, 0, 1, tzinfo=utc)
@@ -137,6 +138,7 @@ print(json.dumps(out))
 def test_the_cost_by_kind_views_read_a_dated_chat_id_as_the_same_kind(tmp_path):
     from emporia import analytics
     assert analytics._DAY_SUFFIX.sub("", "dm:bob:2026-11-14") == "dm:bob"
+    assert analytics._DAY_SUFFIX.sub("", "dm:bob:2026-11-14T235800") == "dm:bob"
     assert analytics._DAY_SUFFIX.sub("", ":2026-11-14").lstrip(":") == ""
     assert analytics._DAY_SUFFIX.sub("", "session:s1") == "session:s1"
 

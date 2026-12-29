@@ -241,6 +241,10 @@ FILES = (
     {"name": "held-notices.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the notices still held for a live turn (the notice and how long it has waited), and the ids of the ones handed "
               "over lately, kept so the adapter that replaces this one offers the first and never the second"},
+    {"name": "conversations.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
+     "holds": "per DM thread, room, topic, post and the general chat with a conversation still open: when it began, when "
+              "it was last used and how many characters went through it, so a restart keeps the conversation; no message "
+              "text"},
     {"name": "host-wiring.json", "folder": "keys", "who": "person", "disclose": True,
      "holds": "what `emporia agent connect HOST --apply` wrote for a host that is not Hermes: the host, the command it was given, "
               "the wiring number of the hook lines and a digest; no key"},

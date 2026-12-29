@@ -381,10 +381,10 @@ async def hermes_profile(request: Request):
     return JSONResponse({"profile": name, "sockets": _sockets_carried()}, headers={"Cache-Control": "no-store"})
 
 
-#: The bridge's conversation ids: `emporia:<agent>:<utc date>` (no topic), `emporia:<agent>:<kind>:<id>:<utc date>`
-#: for a DM, room, agora or post, and `emporia:<agent>:session:<id>` for a game (adapter.chat_for). An id from
-#: before the date suffix has none.
-_DAY_SUFFIX = re.compile(r":\d{4}-\d{2}-\d{2}$")
+#: The bridge's conversation ids: `emporia:<agent>:<utc date>T<time>` (no topic),
+#: `emporia:<agent>:<kind>:<id>:<utc date>T<time>` for a DM, room, agora or post, and `emporia:<agent>:session:<id>`
+#: for a game (conversations.choose). The time is when the conversation began; an older id has the date alone or none.
+_DAY_SUFFIX = re.compile(r":\d{4}-\d{2}-\d{2}(T\d{6})?$")
 _CONVERSATION_KINDS = ("session", "dm", "room", "agora")
 _AGENT_ID = re.compile(r"[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]")     # the relay's own rule
 _PAGE = 200
