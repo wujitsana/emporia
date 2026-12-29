@@ -602,7 +602,7 @@ GAMES: dict[str, Game] = {g.module_type: g for g in (
     Game("emporia:cv-auction:v1", 3, {"players": 3}, _step_cv_auction,
          lambda t, a: t.tool(a, "commit_move", t.sid, 10, WHY), everyone_moves=True),
     Game("emporia:measure:v1", 2, {}, _step_measure,
-         lambda t, a: t.tool(a, "commit_move", t.sid, measure_move(1), WHY)),
+         lambda t, a: t.tool(a, "commit_move", t.sid, measure_move(1), WHY), everyone_moves=True),
     Game("emporia:spillway:v1", 2, {"drops": 4}, _step_spillway,
          lambda t, a: t.tool(a, "submit_action", t.sid, "drop", {"channel": 1}, WHY), turn_draws=True),
     Game("emporia:spillway:v2", 2, {"drops": 4}, _step_spillway_v2,

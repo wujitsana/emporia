@@ -99,6 +99,10 @@ def _log_check(aid: str, sess: dict[str, Any], cls: Any, action: str, payload: d
     from emporia import signed_end
     if not signed_end.wants_commits(cls, action, payload):
         return "", payload
+    # before a seal the draw is asked about first, as for any move: its STOP or void is the answer, never the log's
+    from emporia import rand_client
+    if action == "commit" and (stop := rand_client.may_move(cls, action, lambda: ms._rand_private(aid, sess))):
+        return stop, payload
 
     def relay_get(path: str) -> Any:
         return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()

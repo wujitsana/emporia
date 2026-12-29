@@ -184,7 +184,7 @@ def test_a_create_carries_the_same_beacon_fields_on_both_paths(paths, game, conf
     if game in commit_games():
         commit = by_tool["rand_commit"]
         cls, secret = MODULE_REGISTRY[game], bytes.fromhex(SECRET)
-        first = cls.committed_secret(cls, secret) if cls.COMMIT_CHAIN else secret      # Measure: the chain's first link
+        first = cls.committed_secret(secret) if cls.COMMIT_CHAIN else secret      # Measure: the chain's first link
         assert commit["hash"] == rand.commit_hash(first, bytes.fromhex(NONCE)) == kept_by_tool["hash"]
         assert commit["beacon_round"] == round_gate.name("commit", paths.now)
         assert by_tool["rand_seen"]["seen"] == rand.seen_hash([], 0) and "weights_round" not in by_tool["config"]

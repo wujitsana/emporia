@@ -2690,6 +2690,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from emporia import signed_end
         if not signed_end.wants_commits(cls, action, payload):
             return payload
+        if action == "commit":      # the draw first, as for any move: its STOP or void is the answer, never the log's
+            from emporia import rand_client
+            if stop := await asyncio.to_thread(rand_client.may_move, cls, action, lambda: self._rand_private_sync(session)):
+                raise ValueError(stop)
         read: dict[str, Any] = {}
         for path in signed_end.paths(session):
             try:

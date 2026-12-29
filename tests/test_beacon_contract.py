@@ -267,7 +267,7 @@ class Relay:
 
     def act(self, sid: str, agent: str, action: str, payload: dict[str, Any], *, witness: bool = True):
         """A move signed by hand: what a player could send without the tools' checks. In a game that takes only
-        witnessed acts (`WITNESS_REQUIRED`: Tesseract v2) it carries the witness a client signs, the log head the table
+        witnessed acts (`WITNESS_REQUIRED`: Tesseract v2, Measure) it carries the witness a client signs, the log head the table
         shows and the round this machine's clock reads, so the case tests what it names and not the missing witness
         (`witness` False: none, the case of the missing witness)."""
         from emporia.module_sdk import get_interaction_module
@@ -838,7 +838,9 @@ def test_8_the_previous_release_plays_and_verifies_the_same_game(request, beacon
 #: How each game's acts are witnessed (B-WITNESS-1, B-WITNESS-7): every act of a game that draws carries a witness from a
 #: 2.1.3 client; "required": a relay refuses the act without one (no 2.1.2 client plays the game), "optional": it takes the
 #: act from an older client, and its record then reads "unverified". Every game is optional but Tesseract v2.
-WITNESSED: dict[str, str] = {TESSERACT2: "required"}
+WITNESSED: dict[str, str] = {TESSERACT2: "required", "emporia:measure:v1": "required"}
+# how a required game's seal is named, and what travels with its commitment
+SEALS: dict[str, tuple[str, dict[str, Any]]] = {TESSERACT2: ("seal", {"epoch": 1}), "emporia:measure:v1": ("commit", {})}
 
 
 def _witnessed(module_type: str) -> str:
@@ -858,7 +860,7 @@ def _played_unwitnessed(relay: Relay, game: BC.Game) -> list[dict[str, Any]]:
 def test_9_an_act_with_no_witness_is_refused_where_the_game_takes_none_and_taken_elsewhere(request, relay, monkeypatch,
                                                                                          module_type):
     """B-WITNESS-1, B-WITNESS-7: each game declares how its acts are witnessed (`WITNESSED` here, `WITNESS_REQUIRED` in the
-    module, `turn_witness.wants` for the game that carries one). In Tesseract v2 the relay refuses a seal that carries no
+    module, `turn_witness.wants` for the game that carries one). In Tesseract v2 and Measure the relay refuses a seal that carries no
     witness (400, whoever signs it); in every other game a client that cannot name a head plays the whole game, every act
     taken and none carrying a witness (an older client's game, which a verifier reads as unverified)."""
     game = _case(request, 9, "", module_type)
@@ -870,7 +872,8 @@ def test_9_an_act_with_no_witness_is_refused_where_the_game_takes_none_and_taken
         t.confirms = False
         t.open().deal()
         seal = commit_reveal.commitment({"push": {}}, os.urandom(32).hex())
-        got = relay.act(t.sid, t.agents[0], "seal", {"commitment": seal, "epoch": 1}, witness=False)
+        action, extra = SEALS[module_type]
+        got = relay.act(t.sid, t.agents[0], action, {"commitment": seal, **extra}, witness=False)
         assert got.status_code == 400 and "witness" in got.text, got.text[:400]
         return
     monkeypatch.setattr(turn_witness, "witness_for", lambda *args, **kwargs: None)
