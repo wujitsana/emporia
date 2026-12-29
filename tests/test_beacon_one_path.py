@@ -183,7 +183,9 @@ def test_a_create_carries_the_same_beacon_fields_on_both_paths(paths, game, conf
     assert kept_by_tool == kept_by_sdk, "and both keep the same secret record"
     if game in commit_games():
         commit = by_tool["rand_commit"]
-        assert commit["hash"] == rand.commit_hash(bytes.fromhex(SECRET), bytes.fromhex(NONCE)) == kept_by_tool["hash"]
+        cls, secret = MODULE_REGISTRY[game], bytes.fromhex(SECRET)
+        first = cls.committed_secret(cls, secret) if cls.COMMIT_CHAIN else secret      # Measure: the chain's first link
+        assert commit["hash"] == rand.commit_hash(first, bytes.fromhex(NONCE)) == kept_by_tool["hash"]
         assert commit["beacon_round"] == round_gate.name("commit", paths.now)
         assert by_tool["rand_seen"]["seen"] == rand.seen_hash([], 0) and "weights_round" not in by_tool["config"]
     else:
@@ -266,7 +268,8 @@ def test_a_drawn_first_move_names_the_same_round_on_both_paths(paths, monkeypatc
     assert by_tool["payload"] == {"channel": 2, "round": last + 1}
 
 
-@pytest.mark.parametrize("game", [g for g in commit_games() if g != SPILLWAY])
+# (Measure is not here: its secret is never sent whole, `tests/test_measure.py`)
+@pytest.mark.parametrize("game", [g for g in commit_games() if g not in (SPILLWAY, "emporia:measure:v1")])
 def test_the_secrets_reveal_carries_the_kept_secret_on_both_paths(paths, monkeypatch, game):
     """Both paths send the same kept secret once the end is signed (`signed_end.end_problem`, the one check both ask:
     its own tests, B-DRAW-6, read real logs; this fake table holds none, so the check answers "ended" here)."""

@@ -494,6 +494,8 @@ class AutoReveal:
                     self._again("reveal", relay, session_id)
                 return "failed"
             self._settled("reveal", relay, session_id)
+            if done == "opened":      # a sealed turn (Measure): there are more, so nothing is kept as done
+                return "done"
             if done == "sent":
                 self._remember(tag, (tag, "reveal", 0), "earlier, your secret reveal was done for you")
                 self._log("auto-reveal: table %s secret sent", session_id)
@@ -572,6 +574,13 @@ class AutoReveal:
         load_bundled_modules()
         return bool(getattr(MODULE_REGISTRY.get(str(module_type or "")), "AUTO_REVEAL", False))
 
+    @staticmethod
+    def _opens(module_type: Any) -> bool:
+        """Whether the bridge opens this game's sealed turns (`AUTO_OPEN`)."""
+        from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+        load_bundled_modules()
+        return bool(getattr(MODULE_REGISTRY.get(str(module_type or "")), "AUTO_OPEN", False))
+
     def frame(self, frame: dict[str, Any], relay: str = "") -> bool:
         """True when the relay's frame needs no model turn because the step it names was done here (a `move_landed` is
         always that: its read is the whole step). Otherwise only a `your_turn`
@@ -590,6 +599,8 @@ class AutoReveal:
         if isinstance(frame, dict) and frame.get("type") == "your_turn" and frame.get("reveal") is True \
                 and self._sends_reveal(frame.get("module_type")):       # the game is over and waits on the reveals
             return self.reveal_secret(str(frame.get("session_id") or ""), relay) == "done"
+        if isinstance(frame, dict) and frame.get("type") == "your_turn" and self._opens(frame.get("module_type")):
+            return self.reveal_secret(str(frame.get("session_id") or ""), relay) == "done"      # nothing sealed yet: the model's
         if not isinstance(frame, dict) or frame.get("type") != "your_turn" or frame.get("module_type") not in (TESSERACT, "emporia:tesseract:v2"):
             return False        # (a `your_turn` that goes on is noted by the bridge once it is handed over: `turn_handed`)
         return self.tesseract(str(frame.get("session_id") or ""), relay) == "done"

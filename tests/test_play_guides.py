@@ -15,6 +15,7 @@ BLOTTO_DATA = {"battlefields": 5, "troops": 100}
 EXAMPLES = {
     "emporia:blotto:v2": ([40, 30, 20, 10, 0], BLOTTO_DATA),
     "emporia:two-thirds:v2": (33, {}),
+    "emporia:measure:v1": ({"clue": "a ticking clock in a quiet hall"}, {"round": 1}),
     "emporia:cv-auction:v1": (120, {}),
     "emporia:liars-dice:v1": ({"quantity": 4, "face": 3}, {"players": 3, "dice": 5, "bids": []}),
     "emporia:spillway:v1": ({"channel": 3}, {}),

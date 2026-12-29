@@ -32,7 +32,7 @@ from typing import Any
 from emporia import due_rounds, rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Hidden, say_move, tie_log, tie_secrets
 from emporia.canonical import canonical_strict
-from emporia.game_kit import clock
+from emporia.game_kit import clock, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
@@ -489,7 +489,9 @@ tables whose limit outlasts the gap between your turns.
                 logged[("offer", offers)] = (offers, e.get("sender"), _as_dict(keep), [_as_dict(rest(pool, keep))],
                                              None if claim is None else {g: int(claim.get(g, 0)) for g in GOODS})
             elif e.get("action") in ("accept", "decline"):
-                logged[("end",)] = ("accepted" if e["action"] == "accept" else "declined", e.get("sender"), offers)
+                end = ("accepted" if e["action"] == "accept" else "declined", e.get("sender"), offers)
+                if why := sealed.once(logged, ("end",), end, str(e.get("sender")), "answer to the offer"):
+                    return why, 0
         tie_secrets(data, entries, stored, logged)
         return tie_log(stored, logged, say_move)
 

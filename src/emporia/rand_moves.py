@@ -114,12 +114,14 @@ def creation_round(cls: Any, config: dict[str, Any] | None, now: float) -> int |
 _RELAY_AHEAD: dict[str, int] = {}
 
 
-def _commit(saved: dict[str, Any], session_id: str, me: str, seat: int, now: float, sign: Sign) -> dict[str, Any]:
+def _commit(saved: dict[str, Any], session_id: str, me: str, seat: int, now: float, sign: Sign,
+            game: Any = None) -> dict[str, Any]:
     """A fresh commitment for `seat`, its secret kept in the open record `saved`. The commitment to send."""
     commit, rec = rand_client.make_commit(
         lambda sid, seat_, h, rnd, at: sign("rand-commit", sid, me, seat_, h, rnd, at), session_id, me, seat, now,
-        _RELAY_AHEAD.get(session_id, 0))
+        _RELAY_AHEAD.get(session_id, 0), game)
     saved.update(rec)
+    turn_witness.note_game(saved, getattr(game, "MODULE_TYPE", None))     # what the kept secret was made for
     return commit
 
 
@@ -138,11 +140,11 @@ DECLARE_CONFIRMATION = True
 
 
 def _enter(saved: dict[str, Any], session: dict[str, Any] | None, session_id: str, me: str, seat: int, now: float,
-           sign: Sign, confirm: bool = False) -> dict[str, Any]:
+           sign: Sign, confirm: bool = False, game: Any = None) -> dict[str, Any]:
     """The fields a create or join carries for `seat`: the commitment, and this agent's signed word of the
     commitments already in (`rand_client.bind_seen`; left out when it could not be signed), and with `confirm` the
     declaration that this seat signs the closed-table confirmation (kept in the secret record: `declared_confirm`)."""
-    body: dict[str, Any] = {"rand_commit": _commit(saved, session_id, me, seat, now, sign)}
+    body: dict[str, Any] = {"rand_commit": _commit(saved, session_id, me, seat, now, sign, game)}
     seen = rand_client.bind_seen(lambda sid, seat_, h, s: sign("rand-seen", sid, me, seat_, h, s),
                                  session_id, seat, saved, session, now)
     if seen:
@@ -164,7 +166,7 @@ def create_extras(cls: Any, config: dict[str, Any] | None, session_id: str, me: 
         out["config"] = {**(config or {}), "weights_round": rnd}
     if with_commit:
         with store() as saved:
-            out.update(_enter(saved, None, session_id, me, 0, now, sign, confirm))
+            out.update(_enter(saved, None, session_id, me, 0, now, sign, confirm, cls))
     return out
 
 
@@ -185,7 +187,7 @@ def join_plan(session: dict[str, Any] | None, session_id: str, me: str, now: flo
     seat = len(session.get("participants") or [])
     with store() as saved:
         before = dict(saved)          # put back if the relay does not take this join (nothing else replaces it)
-        body = _enter(saved, session, session_id, me, seat, now, sign, confirm)
+        body = _enter(saved, session, session_id, me, seat, now, sign, confirm, rand_client.module_of(session))
         if seat + 1 >= rand_client.need_of(session):
             saved["seen_all_at"] = now
     return Join(body, before)
@@ -490,6 +492,8 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
                     break
             kept = rand_client.reveal_payload(dict(saved))
             if kept is not None:
+                if why := rand_client.whole_secret_problem(dict(saved), session.get("module_type")):
+                    return Refusal(why)
                 if ended is None:
                     return Refusal("not revealed: nothing checked that the game's end is signed. Your secret was not sent")
                 if why := ended(dict(saved)):

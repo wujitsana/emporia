@@ -10,7 +10,7 @@ from emporia import challenges as C
 from emporia import addresses, compat, table_invites
 from emporia.game_kit import clock
 from emporia.game_kit.offered import short
-from emporia.module_sdk import PRICE_PURCHASE, load_bundled_modules
+from emporia.module_sdk import PRICE_PURCHASE, load_bundled_modules, names_no_winner
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware
 from emporia.mcp_surface import relay_body
@@ -84,7 +84,7 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     if not module_type:
         return {"success": False, "error": "module_type: the game to play (supported_games lists the ones "
                                            "this relay offers, e.g. emporia:tesseract:v2 (3-6 players), "
-                                           "emporia:spillway:v2, emporia:liars-dice:v1, emporia:blotto:v2, "
+                                           "emporia:measure:v1, emporia:spillway:v2, emporia:liars-dice:v1, emporia:blotto:v2, "
                                            "emporia:bargain:v2)"}
     asked: dict[str, Any] = {"expires_in_s": expires_in_s, "with_call": with_call}
     if rematch_of:
@@ -159,8 +159,9 @@ def _held_game_refusal(module_type: str) -> dict[str, Any] | None:
         return None
     load_bundled_modules()                        # short names are the loaded games' own
     rows = [_game_row(m, short(m["module_type"])) for m in mods
-            if m.get("declares_winner") and m.get("price_model") != PRICE_PURCHASE and needs(m) <= 2
+            if (m.get("declares_winner") or names_no_winner(m["module_type"])) and m.get("price_model") != PRICE_PURCHASE and needs(m) <= 2
             and m.get("offered", True) and not m.get("retired_for")]
+    rows.sort(key=lambda g: g["module_type"] != "emporia:measure:v1")      # listed first: a game for two who never met
     why = (f"{module_type} needs {needs(named)} players or more and a held seat is for two" if named
            else "held=true: name the game (module_type); the choice is yours")
     return {"success": False, "games": [{k: v for k, v in g.items() if k != "offered"} for g in rows],

@@ -66,6 +66,7 @@ SPILLWAY, TESSERACT, BLOTTO = "emporia:spillway:v1", "emporia:tesseract:v1", "em
 SPILLWAY2 = "emporia:spillway:v2"
 SPILLWAYS = (SPILLWAY, SPILLWAY2)
 TESSERACT2 = "emporia:tesseract:v2"
+MEASURE = "emporia:measure:v1"
 
 _NO_TURN = "no draw per turn: no move of this game names a round"
 _NO_COMMITS = "a public draw named at creation (dealt Blotto): no player commits, so there is no set and no void"
@@ -79,26 +80,29 @@ _NO_HOLD = ("the table's round is the players' to read and the relay reads it on
 
 #: (item, case) -> {game: why the game cannot reach it}. Read by `_case`; a game not named must pass.
 CANNOT: dict[tuple[int, str], dict[str, str]] = {
-    (1, "turn"): {**dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO), _NO_TURN),
+    (1, "turn"): {**dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO, MEASURE), _NO_TURN),
                   TESSERACT2: "no seal or open names a round: each round's draw is the round after its open deadline, "
                               "fixed by the signed rules (tests/test_tesseract_v2.py)"},
     (2, ""): {BLOTTO: _NO_COMMITS},
     (3, ""): {BLOTTO: _NO_COMMITS},
     (4, "table"): {BLOTTO: _NO_COMMITS},
-    (4, "turn"): {**dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO), _NO_TURN),
+    (4, "turn"): {**dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO, MEASURE), _NO_TURN),
                   SPILLWAY2: "no draw depends on when a move was taken (DRAWS.turn is None, turn_watch is None): a client has no turn to sight",
                   TESSERACT2: "a phase's deadline is a round the rules fix: once it is out the client's own flow closes the "
                               "phase (a stale 'still waiting' reads as silent seats, not an open turn), the relay refuses "
                               "the late act, and the record check fails one timed after it (tests/test_tesseract_v2.py); "
                               "a backdated one sits before or after acts the other seats witnessed (B-WITNESS-3/4)"},
-    (5, "draw"): dict.fromkeys((BARGAIN, AUCTION), _OWN_HAND),
+    (5, "draw"): {**dict.fromkeys((BARGAIN, AUCTION), _OWN_HAND),
+                  MEASURE: "every number, scale and place a player plays on is in `private`, computed on its own machine; "
+                           "the served copies are for onlookers"},
     (6, "late"): dict.fromkeys((BARGAIN, AUCTION), _NO_HOLD),
     (6, "lost"): dict.fromkeys((BARGAIN, AUCTION), _NO_HOLD),
-    (6, "late-end"): dict.fromkeys((BARGAIN, DICE, AUCTION, *SPILLWAYS, BLOTTO), _END_READ),
+    (6, "late-end"): dict.fromkeys((BARGAIN, DICE, AUCTION, *SPILLWAYS, BLOTTO, MEASURE), _END_READ),
     (7, "commitment"): {BLOTTO: _NO_COMMITS},
     # what a 2.1.2 client cannot play on this relay, by decision (12-11): a game 2.1.3 adds, and Tesseract (v2 only by
     # default, a security break of N-1 the user accepted: v1's rounds were the relay's to choose)
-    (8, ""): {SPILLWAY2: "a game 2.1.3 adds: a 2.1.2 client has no rules for it",
+    (8, ""): {MEASURE: "a game 2.1.4 adds: an older client is told to update and nothing is seated",
+              SPILLWAY2: "a game 2.1.3 adds: a 2.1.2 client has no rules for it",
               TESSERACT2: "Tesseract v2 is 2.1.3's: a 2.1.2 client cannot play Tesseract on an updated relay (12-11)",
               TESSERACT: "an updated relay offers Tesseract v2 only by default, so a 2.1.2 client's v1 table is not "
                          "made (12-11)"},
@@ -283,7 +287,8 @@ class Relay:
             config["weights_round"] = rand.round_at(time.time()) + offset
         body = signed_session_body(agent, {"module_type": game.module_type, "config": config})
         if game.commits:
-            body["rand_commit"] = make_test_commit(wire.session_id_for(body["nonce"]), agent, 0, round_offset=offset)
+            body["rand_commit"] = make_test_commit(wire.session_id_for(body["nonce"]), agent, 0, round_offset=offset,
+                                                   module_type=game.module_type)
         return self.client.post("/sessions", json=body, headers={"x-emporia-agent-id": agent})
 
     def results(self, agent: str) -> str:
@@ -711,6 +716,8 @@ def _forge(case: str, t: BC.Table, sid: str, commits: dict[str, Any], config: di
     elif game.module_type in _HANDS:
         assert result.get("values"), f"{game.module_type}: the result publishes no values"
         assert _bump(result["values"]), "nothing drawn found in the published values"
+    elif game.module_type == MEASURE:      # a number is drawn from the link shown: another link is another number
+        data["history"][2]["links"][t.agents[0]] = "5a" * 32
     elif game.module_type in SPILLWAYS:
         assert _bump(data.get("opening")), "the stored opening holds nothing to change"
     elif game.module_type in (TESSERACT, TESSERACT2):

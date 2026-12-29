@@ -35,6 +35,18 @@ def _seen_differs(held: dict[str, Any], seat: int, seen: str) -> bool:
     return seen != rand.seen_hash(held.values(), seat)
 
 
+def chain_commit(module: Any, commit: Any) -> Any:
+    """The commitment a create or join carries, for a game that commits to a hash chain (`COMMIT_CHAIN`): a client
+    that does not say it made one could never show a number, so it is told to update and nothing is seated. The
+    word `chain` is taken off before the commitment is read. Every other game's commitment is returned as it is."""
+    links = getattr(module, "COMMIT_CHAIN", 0)
+    if not links:
+        return commit
+    if not isinstance(commit, dict) or commit.get("chain") != links:
+        raise HTTPException(400, compat.NEEDS_2_1_4)
+    return {k: v for k, v in commit.items() if k != "chain"}
+
+
 def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[str, Any] | None,
                       seen: dict[str, Any] | None = None, held: dict[str, Any] | None = None) -> dict[str, Any]:
     """`emporia:rand:v1`: a player's signed commitment `sha256(s || nonce)` and the drand round it

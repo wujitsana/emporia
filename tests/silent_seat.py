@@ -183,6 +183,13 @@ def _cv_auction(c: Any, t: BC.Table, s: dict[str, Any], p: str, keep: bool) -> A
     return c.open(p)
 
 
+def _measure(c: Any, t: BC.Table, s: dict[str, Any], p: str, keep: bool) -> Any:
+    d = BC.data_of(s)
+    if d.get("ended") or p not in (d.get("pending") or []):
+        return None
+    return c.seal(p, BC.measure_move(d["round"])) if d.get("phase") == "commit" else c.open(p)
+
+
 def _spillway(c: Any, t: BC.Table, s: dict[str, Any], p: str, keep: bool) -> Any:
     d = BC.data_of(s)
     free = d.get("open") or []
@@ -242,6 +249,7 @@ MOVES: dict[str, Row] = {
     "emporia:bargain:v2": Row(_bargain, dict(_CLOCKS)),
     "emporia:liars-dice:v1": Row(_liars_dice, {"players": 2, **_CLOCKS}),
     "emporia:cv-auction:v1": Row(_cv_auction, {"players": 3, **_CLOCKS}),
+    "emporia:measure:v1": Row(_measure, {"move_time_limit_s": LIMIT_S}, secret=False),
     "emporia:spillway:v1": Row(_spillway, {"drops": 4, "move_time_limit_s": LIMIT_S}, secret=False),
     "emporia:spillway:v2": Row(_spillway_v2, {"drops": 4, **_CLOCKS}),
     "emporia:tesseract:v1": Row(_tesseract, {"players": 3, **_CLOCKS}),

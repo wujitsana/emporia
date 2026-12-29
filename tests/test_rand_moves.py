@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from emporia import rand, rand_client, rand_game, rand_moves, round_gate, wire
+from emporia import rand, rand_client, rand_game, rand_moves, round_gate, turn_witness, wire
 from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
 
 T = 1_800_000_000.0
@@ -219,8 +219,9 @@ def test_join_undone_puts_the_record_back_and_join_refused_says_when_the_table_c
     made = dict(kept.rec)
     rand_moves.join_undone(plan.before, kept)
     # the record is as it was, except that the secret of the commitment the join signed is kept under its hash
-    # (B-WITHHOLD-4): a join whose answer was lost may still have been taken
-    assert {k: v for k, v in kept.rec.items() if k != rand_client.SPARE} == {"s": "old"}
+    # (B-WITHHOLD-4): a join whose answer was lost may still have been taken. So the game it was signed for stays noted
+    assert {k: v for k, v in kept.rec.items() if k not in (rand_client.SPARE, turn_witness.GAME)} == {"s": "old"}
+    assert kept.rec[turn_witness.GAME] == DICE
     assert kept.rec[rand_client.SPARE] == {made["hash"]: made}
     untouched = Kept({"s": "mine"})
     rand_moves.join_undone(None, untouched)

@@ -334,7 +334,8 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
         try:
             from emporia.module_sdk import SessionState, get_interaction_module
             outcome = get_interaction_module(sess["module_type"]).is_terminal(SessionState.from_dict(sess["state"]))[1]
-            result = f"{counted_winner(outcome)} won" if counted_winner(outcome) else "a draw"
+            result = f"{counted_winner(outcome)} won" if counted_winner(outcome) else \
+                "no winner" if outcome.get("unscored") else "a draw"
             if outcome.get("termination"):
                 result += f" ({outcome['termination']})"
         except Exception:  # noqa: BLE001 — a record that cannot be read is still a finished game

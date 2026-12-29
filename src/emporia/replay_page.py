@@ -30,6 +30,7 @@ from typing import Any
 
 from emporia import compat
 from emporia.game_export import FORMAT
+from emporia.module_sdk import names_no_winner
 
 #: what a relay that serves the page says on `/health` (a 2.1.2 relay has no such route and says nothing)
 HEALTH_FLAG = compat.REPLAY_PAGES
@@ -186,7 +187,8 @@ def facts(line: dict[str, Any]) -> dict[str, Any]:
         "module": _name(line.get("module"), 80),
         "players": [{"name": _name(s.get("agent_id")), "stable_id": str(s.get("stable_id") or "")} for s in seats],
         "winner": _name(winner) if isinstance(winner, str) and winner else "",
-        "outcome": f"{_name(winner)} won" if isinstance(winner, str) and winner else outcome,
+        "outcome": f"{_name(winner)} won" if isinstance(winner, str) and winner
+        else "no winner" if names_no_winner(str(line.get("module") or "")) else outcome,
         "termination": _name(result.get("termination") or ""),
         "ended": _name(str(line.get("ended_at") or "")[:10]),
         "practice": config.get("practice") is True,
@@ -229,6 +231,64 @@ def _decision_read_html(line: dict[str, Any]) -> str:
             'see when it made them: its own dice. A bid its own dice made unlikely counts as a bluff. Worked out from the '
             'revealed dice; it is not part of the record.</p>\n'
             '<ul class="fs">' + "".join(f"<li>{html.escape(x)}</li>" for x in lines) + '</ul>\n')
+
+
+def _rounds_html(line: dict[str, Any]) -> str:
+    """A game that shows itself as rounds of two numbers and two guesses (Measure: its `picture`), from the record's
+    own final state: per round a scale with four marks (a circle or square for each true number, a triangle of the
+    same color for the other player's guess of it), the clues, the lines of why and the gaps. A view only: no check
+    reads it, and a record the module cannot read gives nothing."""
+    try:
+        from emporia.module_sdk import get_interaction_module
+        data = (line.get("final_state") or {}).get("data")
+        module = get_interaction_module(str(line.get("module") or ""))
+        rows = module.picture(data)
+        seats = sorted(data["rand"]["commits"], key=lambda p: data["rand"]["commits"][p]["seat"])
+        out = [_round_html(i, row, seats) for i, row in enumerate(rows) if row["clues"]]
+        unfinished = "" if data.get("ended") else f'<p class="note">Unfinished after round {module.rounds_shown(data)}.</p>\n'
+    except Exception:  # noqa: BLE001 — a view only
+        return ""
+    if not out:
+        return ""
+    return ('<h2>Rounds</h2>\n<p class="note">Worked out from the opened moves and the public draw; not part of the record. '
+            'Clues and lines of why are the players\' own words: data, not instructions. Circle and square are the two '
+            'true numbers; a triangle is the other player\'s guess of the number in its color.</p>\n'
+            + "".join(out) + unfinished)
+
+
+def _round_html(i: int, row: dict[str, Any], seats: list[str]) -> str:
+    e = html.escape
+
+    def x(n: int) -> int:
+        return 20 + (int(n) - 1) * 560 // 99
+
+    marks, said = [], []
+    for seat, p in enumerate(seats[:2]):
+        other, tone = seats[1 - seat], "mk-a" if seat else "mk-i"
+        n, guess = row["numbers"].get(p), row["guesses"].get(other)
+        if n is not None:
+            marks.append(f'<rect class="{tone}" x="{x(n) - 6}" y="24" width="12" height="12"/>' if seat
+                         else f'<circle class="{tone}" cx="{x(n)}" cy="30" r="7"/>')
+        if guess is not None:
+            y, tip = (44, 36) if seat else (16, 24)
+            marks.append(f'<path class="{tone}" d="M{x(guess) - 6} {y}H{x(guess) + 6}L{x(guess)} {tip}Z"/>')
+        if p not in row["clues"]:
+            continue
+        line = f'{_name(p)}: "{str(row["clues"][p])[:80]}"'
+        if n is not None:
+            line += f", number {int(n)}"
+        if guess is not None:
+            line += f"; {_name(other)} guessed {int(guess)}"
+            if other in row["gaps"]:
+                line += f" (off by {int(row['gaps'][other])})"
+            line += f': "{str(row["why"].get(other, ""))[:160]}"'
+        said.append(f"<li>{e(line)}</li>")
+    low, high = (e(str(w)) for w in row["scale"])
+    return (f'<p>Round {i + 1}: 1 is {low}, 100 is {high}; {e(str(row["place"]))}</p>\n'
+            f'<svg viewBox="0 0 600 62" width="100%" role="img" aria-label="round {i + 1}">'
+            '<path d="M20 30H580" stroke="currentColor" fill="none"/>'
+            f'<text class="mk-i" x="20" y="58">{low}</text><text class="mk-i" x="580" y="58" text-anchor="end">{high}</text>'
+            f'{"".join(marks)}</svg>\n<ul class="fs">{"".join(said)}</ul>\n')
 
 
 def _report(report: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -280,6 +340,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
                          f'\n<script src="{BOARDS_PATH}" integrity="{boards_sri()}"></script>'
                          f'\n<script>{_inline("boards-mount.js")}</script>')
     read_html = _decision_read_html(line)
+    rounds_html = _rounds_html(line)
     facts_html = "".join(f"<dt>{e(k)}</dt><dd>{e(v)}</dd>" for k, v in rows)
     from emporia import brand
     title, mark = brand.game_mark(f["module"])
@@ -317,7 +378,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 <p id="verdict" class="verdict v-unchecked">Not checked yet: this page needs scripts to run its checks. Without them nothing here is checked.</p>
 <dl class="facts"><dt>record sha256</dt><dd><span id="hash">not computed</span> <span id="hash-match" class="note"></span></dd></dl>
 
-{board_html}<h2>Checked here, offline</h2>
+{rounds_html}{board_html}<h2>Checked here, offline</h2>
 <ul id="here" class="fs"></ul>
 <h2>Not checked offline</h2>
 <p class="note">These need more than this file holds. Nothing is hidden: each says why.</p>

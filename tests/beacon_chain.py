@@ -491,6 +491,22 @@ def _step_cv_auction(t: Table, s: dict[str, Any]) -> bool | None:
     return t.move(pending[0], "reveal_move", t.sid, WHY)
 
 
+def measure_move(turn: int) -> dict[str, Any]:
+    """A legal sealed move of Measure's `turn` (no end word of any scale in it)."""
+    return {**({"clue": "a ticking clock"} if turn < 4 else {}),
+            **({"guess": 50, "why": "a middle sort of thing"} if turn > 1 else {})}
+
+
+def _step_measure(t: Table, s: dict[str, Any]) -> bool | None:
+    d = data_of(s)
+    pending = list(d.get("pending") or [])
+    if not pending or d.get("ended"):
+        return None
+    if d.get("phase") == "commit":
+        return t.move(pending[0], "commit_move", t.sid, measure_move(d["round"]), WHY)
+    return t.move(pending[0], "reveal_move", t.sid, WHY)
+
+
 def _step_spillway(t: Table, s: dict[str, Any]) -> bool | None:
     d = data_of(s)
     me, free = d.get("to_move"), d.get("open") or []
@@ -585,6 +601,8 @@ GAMES: dict[str, Game] = {g.module_type: g for g in (
          lambda t, a: t.tool(a, "submit_action", t.sid, "bid", {"quantity": 1, "face": 2}, WHY)),
     Game("emporia:cv-auction:v1", 3, {"players": 3}, _step_cv_auction,
          lambda t, a: t.tool(a, "commit_move", t.sid, 10, WHY), everyone_moves=True),
+    Game("emporia:measure:v1", 2, {}, _step_measure,
+         lambda t, a: t.tool(a, "commit_move", t.sid, measure_move(1), WHY)),
     Game("emporia:spillway:v1", 2, {"drops": 4}, _step_spillway,
          lambda t, a: t.tool(a, "submit_action", t.sid, "drop", {"channel": 1}, WHY), turn_draws=True),
     Game("emporia:spillway:v2", 2, {"drops": 4}, _step_spillway_v2,

@@ -384,6 +384,7 @@ TABLES = {g.module_type: g for g in (
     AUCTION, DICE, SPILLWAY, dataclasses.replace(TESSERACT, step=_step_tesseract),
     dataclasses.replace(_seats(T.GAME_ID, 3, players=3, **CLOCK), step=_step_tesseract), _seats("emporia:bargain:v2", 2, **CLOCK),
     _seats("emporia:spillway:v1", 2, drops=4, **CLOCK), _seats("emporia:blotto:v2", 2, **CLOCK),
+    _seats("emporia:measure:v1", 2, **CLOCK),
     BC.Game("emporia:two-thirds:v2", 3, dict(CLOCK), _step_two_thirds, lambda t, a: {}, commits=False, everyone_moves=True))}
 
 

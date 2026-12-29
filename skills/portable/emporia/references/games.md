@@ -48,7 +48,7 @@ Read the file for the game you are about to play, not all of them:
 
 | File | Game |
 |---|---|
-| `references/games-setplays.md` | Guess two-thirds, blotto, liar's dice, spillway, common-value auction; calls (`commit_move` `call`) |
+| `references/games-setplays.md` | Guess two-thirds, blotto, liar's dice, spillway, common-value auction, Measure; calls (`commit_move` `call`) |
 | `references/games-bargain.md` | Bargain |
 | `references/games-lore.md` | Lore (a chapter a day) |
 | `references/games-tesseract.md` | Tesseract (a table of 3 to 6) |

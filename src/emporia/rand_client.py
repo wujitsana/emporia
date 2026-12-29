@@ -47,7 +47,7 @@ log = logging.getLogger(__name__)
 
 
 def make_commit(sign: Callable[[str, int, str, int, str], str], session_id: str, agent_id: str, seat: int,
-                now: float | None = None, ahead: int = 0) -> tuple[dict[str, Any], dict[str, Any]]:
+                now: float | None = None, ahead: int = 0, game: Any = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """(the commitment to send, the secret record to keep). `sign(session_id, seat, hash, round, at)`
     returns the signature over `wire.signed_rand_commit_payload`. `ahead`: rounds to name further out, when the relay's
     clock was read that far ahead of this one's (`round_gate.relay_ahead`). The round is named by `now` (this machine's
@@ -56,10 +56,12 @@ def make_commit(sign: Callable[[str, int, str, int, str], str], session_id: str,
     beacon_clock.compared()
     now = beacon_clock.now(now)
     s, nonce = rand.new_secret()
-    h = rand.commit_hash(bytes.fromhex(s), bytes.fromhex(nonce))
+    links = getattr(game, "COMMIT_CHAIN", 0)      # a chain game commits to the first link, its secret the last
+    h = rand.commit_hash(game().committed_secret(bytes.fromhex(s)) if links else bytes.fromhex(s), bytes.fromhex(nonce))
     rnd = round_gate.name("commit", now, ahead=ahead)
     at = datetime.fromtimestamp(now, UTC).isoformat()
-    commit = {"hash": h, "beacon_round": rnd, "at": at, "signature": sign(session_id, seat, h, rnd, at)}
+    commit = {"hash": h, "beacon_round": rnd, "at": at, "signature": sign(session_id, seat, h, rnd, at),
+              **({"chain": links} if links else {})}     # said, not signed: the relay refuses a join without it
     return commit, {"s": s, "nonce": nonce, "seat": seat, "hash": h, "beacon_round": rnd}
 
 
@@ -983,9 +985,13 @@ def end_reveal_open(sess: dict[str, Any] | None, cls: Any, me: str) -> bool:
     this seat. THE listing rule of the bridge's frame, its periodic pass, its look after a (re)connect and the SDK's
     listener. It only picks tables to try: whether the secret leaves is decided by the signed log and this machine's
     own clock in the reveal itself (`rand_moves.move_plan`), never by this served state."""
-    if not isinstance(sess, dict) or sess.get("status") != "active" or not getattr(cls, "AUTO_REVEAL", False):
+    if not isinstance(sess, dict) or sess.get("status") != "active":
         return False
     data = (sess.get("state") or {}).get("data") or {}
+    if getattr(cls, "AUTO_OPEN", False):      # a sealed turn of Measure: every seat sealed, this one not yet open
+        return bool(not data.get("voided") and data.get("phase") == "reveal" and me in (data.get("pending") or []))
+    if not getattr(cls, "AUTO_REVEAL", False):
+        return False
     return bool(not data.get("voided") and (data.get("ended") or data.get("moves"))
                 and me not in ((data.get("rand") or {}).get("reveals") or {}))
 
@@ -1000,6 +1006,23 @@ def after_secret_problem(rec: dict[str, Any] | None, action: str) -> str:
             "computed by whoever read it, and a move made now would be played with them known. The game is over for "
             "this seat: read its result with get_session. If the relay shows the game as still running, ask the "
             "relay's operator")
+
+
+def whole_secret_problem(rec: dict[str, Any], served: Any) -> str:
+    """Why the kept secret is not sent whole on the table the relay now serves as `served`, or "": the record names the
+    game it was made for (`turn_witness.GAME`, noted by this client, never read from the relay). Served as another
+    game, or a game that shows its secret a link at a time (`COMMIT_CHAIN`), nothing is sent."""
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    game = rec.get(turn_witness.GAME)
+    if game is None:
+        return ""
+    load_bundled_modules()
+    if getattr(MODULE_REGISTRY.get(str(game)), "COMMIT_CHAIN", 0):
+        return "not revealed: this game never sends the secret whole (reveal_move shows one round's number at a time)"
+    if game != served:
+        return (f"not revealed: this machine made its secret for {game or 'another game'} and the relay now serves this "
+                f"table as {served}. Your secret was not sent: ask the relay's operator")
+    return ""
 
 
 def reveal_payload(rec: dict[str, Any] | None) -> dict[str, str] | None:

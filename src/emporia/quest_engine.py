@@ -666,6 +666,8 @@ def _rival(evs: Iterable[Mapping]) -> dict | None:
     for e in evs:
         if e.get("event") != "game":
             continue
+        if module_sdk.names_no_winner(e.get("module")):      # no result to tally
+            continue
         for opp in e.get("opponents") or []:
             t = tally.setdefault(opp, {"agent_id": opp, "games": 0, "won": 0, "lost": 0, "drawn": 0, "last": ""})
             t["games"] += 1

@@ -33,7 +33,7 @@ from collections.abc import Iterator, Mapping
 from datetime import datetime
 from typing import Any
 
-from emporia import commit_reveal, rand, rand_game, round_gate
+from emporia import commit_reveal, rand, rand_game, round_gate, turn_witness
 from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, Turn, replayed_problem, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock, leavers, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
@@ -947,10 +947,17 @@ Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200): a r
         logged open (same nonce, the same push once cleaned), and every logged seal and open is stored. `why` is ""
         when all of that holds; `n` counts the stored seals, opens, revealed secrets and a void tied to a logged one."""
         logged: dict[tuple[str, str, str], dict[str, Any]] = {}
+        first: dict[tuple[str, str, str], dict[str, Any]] = {}
         for e in entries:
             pl = e.get("payload")
             if e.get("action") in ("seal", "open") and isinstance(pl, dict) and "epoch" in pl:
-                logged[(e["action"], str(pl["epoch"]), str(e.get("sender", "")))] = pl
+                who, act = str(e.get("sender", "")), e["action"]
+                # a relay reads an opening before it logs it: a second seal after that is not blind, whatever the log's
+                # order says, so it is its signer's fault and never the one that counts
+                said = turn_witness.without(pl)
+                if why := sealed.once(first, (act, str(pl["epoch"]), who), said, who, f"{act} of round {pl['epoch']}"):
+                    return why, 0
+                logged[(act, str(pl["epoch"]), who)] = pl
         n = 0
         for action, key in (("seal", "seals"), ("open", "opens")):
             for ep, by in sorted((data.get(key) or {}).items()):

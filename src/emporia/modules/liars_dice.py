@@ -39,7 +39,7 @@ from typing import Any
 
 from emporia import due_rounds, rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, say_move, tie_log, tie_secrets
-from emporia.game_kit import clock, leavers, liars_read
+from emporia.game_kit import clock, leavers, liars_read, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
@@ -516,7 +516,9 @@ and scores -1. Not revealing forfeits (-1). No bridge to wake you? Join only tab
                 logged[("bid", len(bids))] = (len(bids), e.get("sender"), pl.get("quantity"), pl.get("face"))
             elif e.get("action") == "liar":
                 last = bids[-1]["by"] if bids else None
-                logged[("liar",)] = ("liar", e.get("sender"), len(bids) or None, last)
+                call = ("liar", e.get("sender"), len(bids) or None, last)
+                if why := sealed.once(logged, ("liar",), call, str(e.get("sender")), "call of liar"):
+                    return why, 0
         tie_secrets(data, entries, stored, logged)
         return tie_log(stored, logged, say_move)
 

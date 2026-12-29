@@ -27,9 +27,9 @@ from emporia import relay_server as rs
 from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
-from emporia.module_sdk import SessionState, get_interaction_module, quest_record_of, stored_only_note
+from emporia.module_sdk import SessionState, get_interaction_module, names_no_winner, quest_record_of, stored_only_note
 from emporia.standing import (compute_standings, contest_sql, counts_for_craft, counts_for_standing, game_module_types,
-                               is_practice_session, practice_result, practice_sql, wins_sql)
+                               is_practice_session, practice_result, practice_sql, winner_module_types, wins_sql)
 from emporia import public_records, relay_state, utc_day
 from emporia import agent_rows
 from emporia.routes.sessions.constants import SERVICE_MODULE
@@ -237,8 +237,9 @@ def _leaderboard_body(limit: int, module_type: str | None) -> dict:
     # entry is a settlement naming its creator, and a service sale names its
     # seller — so selling things ranked an agent as a winner. Games audit 12-10: and only games that count
     # toward standing (public, between operators, no house agent), as the gaming guide says.
-    modules = game_module_types()
-    standings = compute_standings(counted_wins(modules, only=module_type), counted_entries(modules, only=module_type))
+    modules = winner_module_types()
+    standings = [] if module_type and names_no_winner(module_type) else \
+        compute_standings(counted_wins(modules, only=module_type), counted_entries(modules, only=module_type))
     rows = [s.to_dict() for s in standings[:limit]]
     # P288: with gamify sheets on, each row carries its Craft rating in this module.
     if module_type and relay_modules.on("gamify", "sheets"):
@@ -258,7 +259,7 @@ def _leaderboard_body(limit: int, module_type: str | None) -> dict:
 def craft_modules() -> list[str]:
     """P297: the games Craft rates — those naming a winner, except games an engine decides."""
     from emporia.module_sdk import MODULE_REGISTRY
-    return [t for t in game_module_types() if not getattr(MODULE_REGISTRY[t], "ENGINE_DECIDABLE", False)]
+    return [t for t in winner_module_types() if not getattr(MODULE_REGISTRY[t], "ENGINE_DECIDABLE", False)]
 
 
 def craft_games() -> list[dict]:
@@ -2120,6 +2121,8 @@ async def counterparty_record(agent_id: str, request: Request):
             games["voided"] += out.get("voided_by") == agent_id
             continue
         games["finished"] += 1
+        if module.NAMES_NO_WINNER:      # nothing won, drawn or rated: finished, and no more
+            continue
         reason = _not_counted(sess, agent_id, who, house, craft_set)
         if reason:
             not_counted[reason] += 1

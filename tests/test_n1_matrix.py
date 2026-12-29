@@ -333,6 +333,8 @@ DRIVERS = {
 NO_DRIVER = {
     "emporia:tesseract:v2": "new in 2.1.3: 2.1.2 has no such module, so it plays and replays none (a documented break of "
                             "N-1, test_the_default_offered_set_meets_the_previous_code); v1 is driven above",
+    "emporia:measure:v1": "a new game in 2.1.4: the previous code has no such module and offers none of its own; its joins "
+                          "are refused with the version they need",
     "emporia:spillway:v2": "new in 2.1.3: 2.1.2 has no such module, so it plays and replays none (a documented break of "
                            "N-1, test_the_default_offered_set_meets_the_previous_code); v1 is driven above",
 }
@@ -810,8 +812,9 @@ def test_the_default_offered_set_meets_the_previous_code(client, monkeypatch, pr
     assert "emporia:tesseract:v2" in served and "emporia:tesseract:v1" not in served
     # the same for Spillway: the default is v2 (the gate only its mover can compute), a second documented break of N-1
     assert "emporia:spillway:v2" in served and "emporia:spillway:v1" not in served
+    assert "emporia:measure:v1" in served        # a new game (2.1.4), which breaks none of the ones the previous code plays
     assert not served & {"emporia:cv-auction:v1", "emporia:two-thirds:v2"}
-    games = {t for t in served if t in game_module_types() and t not in (DUEL, "emporia:tesseract:v2", "emporia:spillway:v2")}
+    games = {t for t in served if t in game_module_types() and t not in (DUEL, "emporia:tesseract:v2", "emporia:spillway:v2", "emporia:measure:v1")}
     assert games <= set(run_prev(prev, "known")["known"]), "a game 2.1.2 cannot load is on offer"
     player = f"n1_{uuid.uuid4().hex[:8]}"
     _register_keyed(client, player)

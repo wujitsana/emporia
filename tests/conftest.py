@@ -760,7 +760,7 @@ def _signed_join(request):
         s = rs.load_session(sid) if rs else None
         if s and _uses_rand(s.get("module_type")):
             seat = len(s.get("participants") or [])
-            body["rand_commit"] = make_test_commit(sid, body["agent_id"], seat)
+            body["rand_commit"] = make_test_commit(sid, body["agent_id"], seat, module_type=s.get("module_type"))
             if RAND_SEEN:
                 earlier = ((s.get("config") or {}).get("rand") or {}).get("commits") or {}
                 body["rand_seen"] = make_test_seen(sid, body["agent_id"], seat, body["rand_commit"], earlier.values())
@@ -900,7 +900,8 @@ def _signed_creation(request, named, at):
             True, wire.session_id_for(body["nonce"]), _derived_stable(named), str(body.get("module_type") or ""), at,
             wire.price_terms(body.get("payment_rules")), claim), named))
     if _uses_rand(body.get("module_type")) and "rand_commit" not in body:
-        body["rand_commit"] = make_test_commit(wire.session_id_for(body["nonce"]), named, 0)
+        body["rand_commit"] = make_test_commit(wire.session_id_for(body["nonce"]), named, 0,
+                                               module_type=body.get("module_type"))
         if RAND_SEEN:
             body["rand_seen"] = make_test_seen(wire.session_id_for(body["nonce"]), named, 0, body["rand_commit"])
     headers = {k: v for k, v in request.headers.items() if k.lower() != "content-length"}
@@ -949,7 +950,8 @@ def real_rules() -> bool:
     return chain is not None and getattr(chain, "_ACTIVE", None) is not None
 
 
-def make_test_commit(session_id: str, agent_id: str, seat: int, *, round_offset: int | None = None) -> dict:
+def make_test_commit(session_id: str, agent_id: str, seat: int, *, round_offset: int | None = None,
+                     module_type: str = "") -> dict:
     """A signed `rand_commit` for `agent_id`, naming the round `round_offset` rounds from now, keeping its secret in
     RAND_SECRETS. Default: in the legacy mode one already published (five rounds back, which the autouse
     `rand_testmode` fixture allows); under the real rules (`real_rules()`) `rand.CLIENT_LEAD_ROUNDS` ahead, the
@@ -961,12 +963,16 @@ def make_test_commit(session_id: str, agent_id: str, seat: int, *, round_offset:
     if round_offset is None:
         round_offset = rand.CLIENT_LEAD_ROUNDS if real_rules() else -5
     s, nonce = rand.new_secret()
-    h = rand.commit_hash(bytes.fromhex(s), bytes.fromhex(nonce))
+    # a chain game (Measure) commits to the first link of its secret and says so, as a client that knows it does
+    from emporia.module_sdk import MODULE_REGISTRY
+    cls = MODULE_REGISTRY.get(module_type)
+    chain = getattr(cls, "COMMIT_CHAIN", 0)
+    h = rand.commit_hash(cls.committed_secret(bytes.fromhex(s)) if chain else bytes.fromhex(s), bytes.fromhex(nonce))
     now = time.time()
     rnd = rand.round_at(now) + round_offset
     at = datetime.fromtimestamp(now, UTC).isoformat()
     RAND_SECRETS[(session_id, agent_id)] = (s, nonce)
-    return {"hash": h, "beacon_round": rnd, "at": at,
+    return {**({"chain": chain} if chain else {}), "hash": h, "beacon_round": rnd, "at": at,
             "signature": identity.sign(wire.signed_rand_commit_payload(session_id, _stable_of(agent_id), seat, h, rnd, at),
                                        agent_id)}
 

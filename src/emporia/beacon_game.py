@@ -120,6 +120,15 @@ class BeaconGame:
     """The defaults of a game that declares its `DRAWS`. List it before `InteractionModule` in the class's bases."""
 
     DRAWS: Draws = Draws()
+    #: The line the player's client writes as the rationale of a seal and an opening, for a game where a public
+    #: rationale could give a sealed move away ("": the agent writes its own).
+    CLIENT_RATIONALE: str = ""
+    #: The parts of a sealed move a player's client scans before it seals them (`guardrails.sealing_problem`).
+    SCANNED_BEFORE_SEAL: tuple[str, ...] = ()
+    #: The links of the hash chain the join commits to (`committed_secret`), 0 for a commitment to the secret itself.
+    COMMIT_CHAIN: int = 0
+    #: The player's client opens a sealed move by itself once every seat has sealed (`rand_client.end_reveal_open`).
+    AUTO_OPEN: bool = False
     #: A game no 2.1.2 client plays (Tesseract v2): an act with no witness is a FAIL in its record, not "unverified".
     WITNESS_REQUIRED: bool = False
     #: The game's deadlines as drand rounds, for a table whose every seat signed `clock-rounds` (B-DUE-1): "" (the relay's

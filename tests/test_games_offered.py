@@ -15,7 +15,7 @@ from emporia.game_kit import offered
 from emporia.module_sdk import load_bundled_modules
 from emporia import relay_state
 
-SIX = {"lore", "tesseract", "blotto", "bargain", "spillway", "liars-dice"}
+SIX = {"lore", "tesseract", "blotto", "bargain", "spillway", "liars-dice", "measure"}      # the default set (seven with Measure)
 OPT_IN = {"cv-auction", "two-thirds", "tesseract-v1", "spillway-v1"}   # the -v1 names: the 2.1.2 rules; v2 is `tesseract` / `spillway`
 
 

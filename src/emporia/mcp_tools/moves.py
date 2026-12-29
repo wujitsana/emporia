@@ -93,6 +93,23 @@ def _declared_row(cls: Any, sess: dict[str, Any], action_type: str) -> dict[str,
     return None if cls is not None else actions.row_of(declared_actions(sess.get("module_type", "")), "act", action_type)
 
 
+def _log_check(aid: str, sess: dict[str, Any], cls: Any, action: str, payload: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """`(why not, payload)`: a sealed move is signed, or opened, only when the signed log shows it is time
+    (`signed_end.commits_problem`); an opening comes back with the chain link it shows, for a game that has one."""
+    from emporia import signed_end
+    if not signed_end.wants_commits(cls, action, payload):
+        return "", payload
+
+    def relay_get(path: str) -> Any:
+        return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()
+    log, agents = signed_end.read(relay_get, sess)
+    with _commitments(ms._rand_file(aid, str(sess.get("session_id") or ""))) as kept:
+        rec = dict(kept)
+    if why := signed_end.commits_problem(cls, sess, rec, aid, log, agents, action):
+        return why, payload
+    return "", signed_end.with_link(cls, sess, rec, aid, payload) if action == "reveal" else payload
+
+
 def _shape_refusal(row: dict[str, Any] | None, sess: dict[str, Any], action_type: str, payload: Any) -> str:
     """Why a payload is not the shape the game's declared row asks for (before anything is signed), or ""."""
     from emporia.game_kit import actions
@@ -379,8 +396,15 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
     if call_pct is not None and rnd != "1":
         return fail("a call is sealed with your first move of the game only; commit this round "
                 "without one. Nothing was committed")
+    cls = _load_game_module(module_type)
+    if own := getattr(cls, "CLIENT_RATIONALE", ""):
+        rationale, say = own, ""
     path = ms._commitments_file(aid, session_id)
     held = (data.get("commitments") or {}).get(aid)
+    if not held:
+        why, _ = _log_check(aid, sess, cls, "commit", {})
+        if why:
+            return fail(why)
     # Review follow-up M5: the round's entry is write-once until the relay takes or refuses
     # it. Before, a retry with another move while the first commit was in flight replaced
     # its nonce; the relay kept the first, the reveal matched nothing, and the game was lost
@@ -475,6 +499,8 @@ def reveal_move(session_id: str, rationale: str = "", agent_id: str = "", say: s
         return handler.open(session_id, say, agent_id)
     if runner:
         return runner
+    cls = _load_game_module(sess.get("module_type", ""))
+    rationale = getattr(cls, "CLIENT_RATIONALE", "") or rationale
     if not rationale:
         return fail("session_id and rationale are required to reveal a move")
     data = (sess.get("state") or {}).get("data") or {}
@@ -504,17 +530,9 @@ def reveal_move(session_id: str, rationale: str = "", agent_id: str = "", say: s
                 "round": rnd, "success": False}
     payload = {"move": entry["move"], "nonce": entry["nonce"],
                **({"call_pct": entry.get("call_pct")} if entry.get("v") == 2 else {})}
-    from emporia import signed_end
-    cls = _load_game_module(sess.get("module_type", ""))
-    if signed_end.wants_commits(cls, "reveal", payload):          # B-DRAW-6: no bid is opened before every commit is signed
-
-        def relay_get(path: str) -> Any:
-            return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()
-        log, agents = signed_end.read(relay_get, sess)
-        with _commitments(ms._rand_file(aid, session_id)) as kept:
-            rec = dict(kept)
-        if why := signed_end.commits_problem(cls, sess, rec, aid, log, agents):
-            return {"success": False, "error": why}
+    why, payload = _log_check(aid, sess, _load_game_module(sess.get("module_type", "")), "reveal", payload)     # B-DRAW-6
+    if why:
+        return {"success": False, "error": why}
     result = ms._submit_simultaneous(session_id, "reveal", payload, rationale, aid, say=say)
     if result.get("receipt"):
         with _commitments(path) as saved:

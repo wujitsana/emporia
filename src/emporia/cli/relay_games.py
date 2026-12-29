@@ -17,6 +17,7 @@ ABOUT = {
     "spillway": "four in a line on six channels, a gate only the mover can compute",
     "spillway-v1": "the 2.1.2 Spillway (a public gate), for old tables and records",
     "liars-dice": "bluff over hidden dice, two to six players",
+    "measure": "say where your hidden number sits, two players",
     "cv-auction": "a sealed bid for a pot of unknown common value",
     "two-thirds": "guess two thirds of the average guess",
 }

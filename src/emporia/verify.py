@@ -433,6 +433,16 @@ def _replay(module, session: dict[str, Any], entries: list[dict[str, Any]],
     state = beacon_game.replay_start(module, session)
     outcome: dict[str, Any] | None = None
     for i, e in enumerate(entries):
+        # `apply_action` overwrites a seat's commitment: a second seal, or one after an opening, is its signer's fault
+        # and never silently the one that counts
+        who, data = str(e.get("sender", "")), getattr(state, "data", None)
+        if e.get("action") == "commit" and isinstance(data, dict) and "commitments" in data \
+                and (data.get("phase") != "commit" or who in data["commitments"]):
+            return "verdict", FAIL, f"the log's move {i}: {who} signed a second seal, or one after an opening"
+        # nor does it compare an opening with its seal: the relay did as it was played, and its word is not taken here
+        if e.get("action") == "reveal" and isinstance(data, dict) and hasattr(module, "opening_problem") \
+                and (why := module.opening_problem(data, who, turn_witness.as_played(e.get("payload", {})))):
+            return "verdict", FAIL, f"the log's move {i}: {who} opened something it may not: {why}"
         try:
             res = module.apply_action(state, SessionAction(agent_id=e.get("sender", ""),
                                                            action_type=e.get("action", ""),

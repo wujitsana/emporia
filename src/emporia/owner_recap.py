@@ -18,6 +18,7 @@ from collections.abc import Callable
 from typing import Any
 
 from emporia.brand import GAME_MARKS
+from emporia.module_sdk import load_bundled_modules, names_no_winner
 from emporia.wire import when_of
 
 #: How a finished game ended for the agent. `other`: ended with no counted winner and no draw (void, a forced forfeit).
@@ -45,6 +46,9 @@ def outcome_of(row: dict, me: str) -> str:
         return "other"
     if isinstance(winner, str) and winner:
         return "won" if winner == me else "lost"
+    load_bundled_modules()
+    if names_no_winner(str(row.get("module_type") or "")):     # no winner is no draw there
+        return "other"
     return "drew" if row.get("outcome_type") == "draw" else "other"
 
 

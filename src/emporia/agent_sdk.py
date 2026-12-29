@@ -33,6 +33,7 @@ from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from em
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
 from emporia.sdk_fee import asked_in_all, fee_leg; from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
+from emporia.engine.guardrails import sealing_problem
 
 
 logger = logging.getLogger("emporia.sdk")
@@ -2617,9 +2618,12 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from emporia import calls, commit_reveal
         if (routed := await _route_own_game(self, session_id, move, rationale, say, call)) is not None:
             return routed
+        sess = await self.get_session(session_id)
+        cls = self._game_module(sess.get("module_type", ""))
+        if own := getattr(cls, "CLIENT_RATIONALE", ""):
+            rationale, say = own, ""
         if why := rationale_problem(rationale):
             raise ValueError(why)
-        sess = await self.get_session(session_id)
         data = (sess.get("state") or {}).get("data") or {}
         if data.get("dealt"):       # dealt weights: the ones the beacon gives, checked on this machine before a commit
             from emporia import rand_client
@@ -2639,9 +2643,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             if entry and entry.get("commitment") == held and entry.get("move") == move:
                 return {"already_committed": True, "round": rnd, "move": move}
             raise ValueError(f"already committed in round {rnd}")
+        await self._log_check(sess, cls, "commit", {})
         if not entry:
-            cls = self._game_module(module_type)
-            if (check := getattr(cls, "move_problem", None)) and (why := check(cls(), data, move)):
+            why = (check(cls(), data, move) if (check := getattr(cls, "move_problem", None)) else "") \
+                or sealing_problem(move, getattr(cls, "SCANNED_BEFORE_SEAL", ()))
+            if why:
                 raise ValueError(f"not a legal move: {why}. Nothing was committed")
             nonce = commit_reveal.new_nonce()
             digest = calls.commitment(move, call_pct, nonce) if v2 else commit_reveal.commitment(move, nonce)
@@ -2658,9 +2664,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         Also opens Tesseract and the Lore (`session_id="lore"`), as `tesseract_open` and `lore_reveal` do."""
         if (routed := await _route_own_game(self, session_id, None, rationale, say, opening=True)) is not None:
             return routed
+        opening = await self.get_session(session_id)
+        rationale = getattr(self._game_module(opening.get("module_type", "")), "CLIENT_RATIONALE", "") or rationale
         if why := rationale_problem(rationale):
             raise ValueError(why)
-        data = ((await self.get_session(session_id)).get("state") or {}).get("data") or {}
+        data = (opening.get("state") or {}).get("data") or {}
         rnd = str(data.get("round", 1))
         entry = dict(self._read_commitments(session_id).get(rnd) or {})
         if not entry:
@@ -2671,29 +2679,36 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if held != entry.get("commitment"):
             raise ValueError(f"the relay holds {'no commitment' if not held else 'another commitment'} from this agent for round {rnd}: commit_move first")
         payload = {"move": entry["move"], "nonce": entry["nonce"], **({"call_pct": entry.get("call_pct")} if entry.get("v") == 2 else {})}
-        from emporia import signed_end
         session = await self.get_session(session_id)
         cls = self._game_module(session.get("module_type", ""))
-        if signed_end.wants_commits(cls, "reveal", payload):       # B-DRAW-6: no bid is opened before every commit is signed
-            read: dict[str, Any] = {}
-            for path in signed_end.paths(session):
-                try:
-                    status, body = await self._status_get(path)
-                except Exception:  # noqa: BLE001 - a read that fails is a refusal that says the log could not be read
-                    continue
-                if status == 200:
-                    read[path] = body
-
-            def fetch(path: str) -> Any:
-                if path not in read:
-                    raise ValueError(path)
-                return read[path]
-            log, agents = signed_end.read(fetch, session)
-            with self._rand_store(session_id) as kept:
-                rec = dict(kept)
-            if why := signed_end.commits_problem(cls, session, rec, self.agent_id, log, agents):
-                raise ValueError(why)
+        payload = await self._log_check(session, cls, "reveal", payload)       # B-DRAW-6
         return await self._submit_simultaneous(session_id, "reveal", payload, rationale, say=say)
+
+    async def _log_check(self, session: dict[str, Any], cls: Any, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """A sealed move is signed, or opened, only when the signed log shows it is time (`signed_end.commits_problem`,
+        raised as a ValueError); an opening comes back with the chain link it shows, for a game that has one."""
+        from emporia import signed_end
+        if not signed_end.wants_commits(cls, action, payload):
+            return payload
+        read: dict[str, Any] = {}
+        for path in signed_end.paths(session):
+            try:
+                status, body = await self._status_get(path)
+            except Exception:  # noqa: BLE001 - a read that fails is a refusal that says the log could not be read
+                continue
+            if status == 200:
+                read[path] = body
+
+        def fetch(path: str) -> Any:
+            if path not in read:
+                raise ValueError(path)
+            return read[path]
+        log, agents = signed_end.read(fetch, session)
+        with self._rand_store(str(session.get("session_id") or "")) as kept:
+            rec = dict(kept)
+        if why := signed_end.commits_problem(cls, session, rec, self.agent_id, log, agents, action):
+            raise ValueError(why)
+        return signed_end.with_link(cls, session, rec, self.agent_id, payload) if action == "reveal" else payload
 
     # ------------------------------------------------------------------ #
     # Games that draw from the beacon (emporia:rand:v1): the secret stays here until the reveal
@@ -3319,8 +3334,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             if isinstance(sid, str) and sid:
                 with contextlib.suppress(Exception):    # a step done for the agent: the next read of the game tries again
                     await self.get_session(sid)
-            if isinstance(msg, dict) and msg.get("type") == "your_turn" and msg.get("reveal") is True \
-                    and isinstance(msg.get("session_id"), str):
+            if isinstance(msg, dict) and msg.get("type") == "your_turn" and isinstance(msg.get("session_id"), str) \
+                    and (msg.get("reveal") is True
+                         or getattr(self._game_module(str(msg.get("module_type") or "")), "AUTO_OPEN", False)):
                 with contextlib.suppress(Exception):    # the end reveal of a game that needs no thought; the frame goes on
                     if await self._reveal_owed(await self.get_session(msg["session_id"])) == "failed":
                         self._reveal_later(msg["session_id"])
@@ -3354,9 +3370,13 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         listens. `rand_client.end_reveal_open` picks the table; the secret leaves only when the signed log shows the
         play over (`submit_action`'s own check). "sent", "nothing" or "failed" (the frame still reaches the agent)."""
         from emporia import rand_client
-        if not rand_client.end_reveal_open(session, self._game_module(session.get("module_type", "")), self.agent_id):
+        cls = self._game_module(session.get("module_type", ""))
+        if not rand_client.end_reveal_open(session, cls, self.agent_id):
             return "nothing"
         try:
+            if getattr(cls, "AUTO_OPEN", False):      # a sealed turn: opened with its own checks, never the secret
+                await self.reveal_move(session["session_id"], "Both turns are sealed: opening mine, as my client does.")
+                return "sent"
             await self.submit_action(session["session_id"], "reveal", {}, "The play has ended and the signed log shows "
                                      "it: revealing my secret now, as my client does for every game of this kind.")
         except Exception:  # noqa: BLE001 - a step done for the agent: its own turn follows as usual
