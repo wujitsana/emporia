@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -373,19 +374,22 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         if line is None:
             return False
         over, note = room.take(notice.frame_type, notice.sender, key or "", listed)
-        receipt = "" if over else adapter.expect(url, str(frame.get("inbox_id") or ""))
+        noted = None
+        if auto is not None and not relay and frame.get("type") == "your_turn":
+            noted = functools.partial(auto.turn_handed, str(frame.get("session_id") or ""))
+        receipt = "" if over else adapter.expect(url, str(frame.get("inbox_id") or ""), noted)
         if not over or note:
             out.write(judged(line, note, receipt) + "\n")
             out.flush()
         if over:            # the agent was not given it: left unread
             room.keep(over, key or "", str(frame.get("inbox_id") or ""), (frame, relay))
             return False
-        if auto is not None and not relay and frame.get("type") == "your_turn":
-            # B-DUE-3: the turn is handed to the model (the bridge's own gates, the playbook, the wake mode, the brake and the caps,
-            # are behind us): the one place a turn notice counts as delivered. The adapter reads the wake mode and the limits once more
-            # (the same rules, a setting changed meanwhile can still stop one) and its hold never drops a clock notice (`turn_flight`)
+        # B-DUE-3: the one place a turn notice counts as handed to the model, which lets the agent sign that a timeout was
+        # its own fault. An adapter that answers can still hold or lose the line: noted on its `handed` (`expect`). One
+        # from before never answers, so there the written line is all there is to know.
+        if noted and not receipt:
             try:        # best effort: a failure is no note (no lapse), never a stopped bridge
-                await asyncio.to_thread(auto.turn_handed, str(frame.get("session_id") or ""))
+                await asyncio.to_thread(noted)
             except Exception:
                 logger.debug("turn_handed failed", exc_info=True)
         brake.woke(notice.frame_type, key, plain_room_message(frame, agent_id))

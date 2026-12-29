@@ -87,7 +87,7 @@ def _dm(n):
             "content": "hello", "inbox_id": f"ibx_{n}"}
 
 
-def _bridge(monkeypatch, play, first=b'{"v": 1, "receipts": true}\n', pipe=True):
+def _bridge(monkeypatch, play, first=b'{"v": 1, "receipts": true}\n', pipe=True, auto=None):
     """The real bridge loop and the tunnel's own hand-over, with a fake line to the relay: `play(give, say, lines, agent)`."""
     monkeypatch.setenv("EMPORIA_WAKE", "open")
     monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
@@ -132,7 +132,7 @@ def _bridge(monkeypatch, play, first=b'{"v": 1, "receipts": true}\n', pipe=True)
     monkeypatch.setattr(bridge, "maintain_relay_tunnel", fake_tunnel)
     monkeypatch.setattr(bridge, "_sleep", cool_down)
     monkeypatch.setattr(bridge, "_check_local_relay", lambda url: "up")
-    asyncio.run(bridge.run(RELAY, "alice", None, out=out, poll_seconds=0.01, auto=None, witness=None, waiting=None,
+    asyncio.run(bridge.run(RELAY, "alice", None, out=out, poll_seconds=0.01, auto=auto, witness=None, waiting=None,
                            clock=lambda: now[0], answers=stream))
     os.close(w)
     if ended != [None]:
@@ -164,6 +164,53 @@ def test_a_notice_the_adapter_let_go_stays_unread_and_a_replay_brings_it(monkeyp
         await say("handed", lines()[1]["receipt"])
         assert agent.read == ["ibx_1"]
     _bridge(monkeypatch, play)
+
+
+class _Turns:
+    """The auto-reveal helper as far as a turn notice goes: which tables were noted as handed to the model."""
+
+    def __init__(self):
+        self.noted = []
+
+    def turn_handed(self, sid, relay=""):
+        self.noted.append(sid)
+
+    def frame(self, frame, relay=""):
+        return False
+
+    def note_for(self, sid):
+        return ""
+
+    def look(self):
+        return None
+
+    def confirm_table(self, sid, relay=""):
+        return ""
+
+
+def _turn(n):
+    return {"type": "your_turn", "session_id": f"sess_{n}", "module_type": "blotto", "inbox_id": f"ibx_t{n}"}
+
+
+@pytest.mark.parametrize("word", ["handed", "dropped"])
+def test_a_turn_is_noted_as_handed_only_when_the_adapter_says_so(monkeypatch, word):
+    auto = _Turns()
+
+    async def play(give, say, lines, agent):
+        await give(_turn(1))
+        assert lines()[0]["receipt"] and auto.noted == [], "a line written is not a turn the model has"
+        await say(word, lines()[0]["receipt"])
+        assert auto.noted == (["sess_1"] if word == "handed" else [])
+    _bridge(monkeypatch, play, auto=auto)
+
+
+def test_with_an_adapter_from_before_a_turn_is_noted_once_written(monkeypatch):
+    auto = _Turns()
+
+    async def play(give, say, lines, agent):
+        await give(_turn(1))
+        assert auto.noted == ["sess_1"]
+    _bridge(monkeypatch, play, first=b"", auto=auto)
 
 
 @pytest.mark.parametrize("how", ["no input", "a silent pipe"])
