@@ -22,10 +22,11 @@ def client():
     return TestClient(app, client=("127.0.0.1", 51218))
 
 
-def _game(client, config=None):
-    a, b = f"ba_{uuid.uuid4().hex[:8]}", f"bb_{uuid.uuid4().hex[:8]}"
-    _register_keyed(client, a)
-    _register_keyed(client, b)
+def _game(client, config=None, pair=None):
+    a, b = pair or (f"ba_{uuid.uuid4().hex[:8]}", f"bb_{uuid.uuid4().hex[:8]}")
+    if not pair:
+        _register_keyed(client, a)
+        _register_keyed(client, b)
     r = client.post("/sessions", json={"module_type": BLOTTO, "creator_agent_id": a,
                                        "config": config or {}},
                     headers={"x-emporia-agent-id": a})
@@ -392,3 +393,20 @@ def test_a_commit_that_copies_the_other_seats_sealed_commitment_is_refused(clien
     r = _act(client, sid, b, "commit", {"commitment": sealed})
     assert r.status_code == 400 and "another seat's" in r.text
     assert _act(client, sid, b, "commit", {"commitment": calls.commitment([20] * 5, None, commit_reveal.new_nonce())}).status_code == 200
+
+
+def test_a_rematch_shows_the_moves_the_relays_own_list_holds(client):
+    """The whole way: games played on the relay, read back from its list as an agent reads them."""
+    from emporia import met_before
+    splits = [([20, 20, 20, 20, 20], [40, 30, 20, 10, 0]), ([60, 10, 10, 10, 10], [0, 25, 25, 25, 25])]
+    pair = None
+    for mine, theirs in splits:
+        sid, *pair = _game(client, {"rounds": 1}, pair)
+        _round(client, sid, *pair, mine, theirs)
+        assert rs.load_session(sid)["status"] == "completed"
+    a, b = pair
+    now, *_ = _game(client, {"rounds": 1}, pair)
+    text = met_before.build(a, now, lambda path, params: client.get(path, params=params).json(),
+                            module=BLOTTO, participants=pair)
+    lines = text.split("newest last:")[1].strip().splitlines()
+    assert len(lines) == 2 and all(f"you {m}, {b} {t}" in line for (m, t), line in zip(splits, lines, strict=True)), text
