@@ -372,12 +372,12 @@ def test_an_honest_game_of_each_drawing_game_reads_ok_in_all_three_readers(relay
 @pytest.mark.real_beacon
 @pytest.mark.parametrize("module_type", list(F.GAMES))
 def test_a_2_1_2_style_record_reads_unverified_and_never_ok_or_fail(relay, monkeypatch, capsys, module_type):  # noqa: F811
-    """B-WITNESS-7, B-N1-4: a record whose acts carry no witness reads unverified (Tesseract v2: a failure, no 2.1.2
-    client plays it), never ok."""
+    """B-WITNESS-7, B-N1-4: a record whose acts carry no witness reads unverified (Tesseract v2 and Measure: a
+    failure, no 2.1.2 client plays them), never ok."""
     played = F.honest(relay, module_type)
     _resigned_without_witness(played)
     got = F.read_game(played.record)
-    want = F.FAIL if module_type == F.TESSERACT2 else F.UNVERIFIED
+    want = F.FAIL if module_type in (F.TESSERACT2, "emporia:measure:v1") else F.UNVERIFIED
     assert got.verdict == want, (module_type, got)
 
 

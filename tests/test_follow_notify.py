@@ -388,7 +388,9 @@ def test_follows_lists_followers_by_name_and_the_mutuals(client):
     assert r["following"] == [b] and r["following_count"] == 1 and r["mutuals"] == [b]
 
 
-def test_subscriptions_are_the_agents_own_and_show_its_private_topics(client):
+def test_subscriptions_are_the_agents_own_and_show_its_private_topics(client, monkeypatch):
+    from emporia import default_topics
+    monkeypatch.setenv(default_topics.SETTING, "")      # a new agent joins no topic by itself: only what it was given counts here
     a, b = _agent(client), _agent(client)
     open_slug = _topic(b, [a])
     closed = _topic(b, [a], visibility="private", gate="invite")

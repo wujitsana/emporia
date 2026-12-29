@@ -465,7 +465,8 @@ def test_the_tools_join_no_disagreeing_table_say_when_it_changed_and_note_the_ke
     assert out["success"] is False and out["error"] == rand_client.TABLE_CHANGED and "detail" not in out, out
     assert "call join_session again" in out["error"] and len(posted) == 1
     kept = kept_secret()
-    assert set(kept) == {rand_client.SPARE} and set(kept[rand_client.SPARE]) == {posted[0]["rand_commit"]["hash"]}
+    from emporia import turn_witness
+    assert set(kept) == {rand_client.SPARE, turn_witness.GAME} and set(kept[rand_client.SPARE]) == {posted[0]["rand_commit"]["hash"]}
     # joined again: taken, and the answer showed the signed set with the commitment
     out = m.join_session(SID, agent_id=me)
     assert out["success"] is True, out

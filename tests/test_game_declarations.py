@@ -11,7 +11,7 @@ from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
 from emporia.schema_sql import SCHEMA_SQL
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "emporia"
-DECLARED = {"bargain", "lore", "spillway", "tesseract"}
+DECLARED = {"bargain", "lore", "measure", "spillway", "tesseract"}
 TABLE = re.compile(r"CREATE TABLE IF NOT EXISTS (\w+)")
 INDEX = re.compile(r"CREATE INDEX IF NOT EXISTS (\w+)")
 
