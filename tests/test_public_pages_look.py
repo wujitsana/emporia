@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 import pytest
 
-from emporia import brand, browse_page, public_records, replay_page, topic_page, watch_page
+from emporia import brand, browse_page, public_page, public_records, replay_page, topic_page, watch_page
 from emporia.avatars import token_avatar
 
 FILES = Path(replay_page.__file__).parent / "replay_files"
@@ -45,6 +45,14 @@ def test_a_page_has_the_front_pages_look_and_its_policy_names_every_style(name):
     assert all(_sha(s) in csp for s in styles) and "unsafe" not in csp and "font-src data:" in csp
     assert all(_sha(s) in csp for s in re.findall(r"<script>(.*?)</script>", page, re.S))
     assert '<a class="wordmark" href="/">EMPORIA<svg' in page
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_every_page_has_the_same_line_of_ways_back(name):
+    page = PAGES[name][0]()
+    assert page.count(public_page.ways()) == 1
+    for path in ("/", "/browse/topics", "/browse/rooms", "/browse/games", "/browse/results"):
+        assert f'<a href="{path}">' in public_page.ways()
 
 
 def test_only_the_post_pages_may_show_a_picture_and_only_a_data_one():

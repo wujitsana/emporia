@@ -807,9 +807,22 @@ INDEX_KINDS = ("games", "results", "topics", "rooms")
 INDEX_MAX_PAGE = 40
 
 
+def _winner(s: dict[str, Any]) -> str:
+    """Who won a finished game, as the relay's own records count it; "" for a draw, a game under way or no result."""
+    from emporia.game_kit.outcome import counted_winner
+    from emporia.module_sdk import SessionState, get_interaction_module
+    if s["status"] != "completed":
+        return ""
+    try:
+        _, outcome = get_interaction_module(s["module_type"]).is_terminal(SessionState.from_dict(s["state"]))
+    except Exception:  # noqa: BLE001 - one row that cannot be read must not take the list away
+        return ""
+    return counted_winner(outcome) or ""
+
+
 def _game_row(s: dict[str, Any]) -> dict[str, Any]:
     return {"title": s["module_type"], "players": list(s.get("participants") or []), "session_id": s["session_id"],
-            "status": s["status"], "url": game_url(s)}
+            "status": s["status"], "url": game_url(s), "winner": _winner(s), "day": day_words(s["updated_at"])}
 
 
 def _games_page(done: bool, skip: int, n: int) -> list[dict[str, Any]]:

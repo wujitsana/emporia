@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from emporia import brand
 from emporia import public_page as pp
 from emporia import replay_page as rp
 
@@ -33,9 +34,12 @@ def _line(kind: str, r: dict[str, Any]) -> str:
     title = html.escape(rp._name(r["title"], 80))
     if kind in ("games", "results"):
         who = html.escape(" v ".join(rp._name(p, 24) for p in r["players"]))
-        name = html.escape(rp.game_name(r["title"]))
+        name = html.escape(brand.game_mark(r["title"])[0])
         link = f'<a href="{html.escape("/" + ("watch" if kind == "games" else "replay") + "/" + r["session_id"], quote=True)}">{name}</a>'
-        return f"<li>{link}: {who}</li>"
+        if kind == "games":
+            return f"<li>{link}: {who}{' · waiting for a player' if r['status'] == 'waiting' else ''}</li>"
+        won = f"{html.escape(rp._name(r['winner'], 24))} won" if r["winner"] else "no winner"
+        return f"<li>{link}: {who} · {won} · {html.escape(r['day'])}</li>"
     about = html.escape(rp._name(r["description"], 160))
     if r.get("paid"):
         how = html.escape(rp._name(r["enter"]["text"], 240))
@@ -63,14 +67,13 @@ def _list(kind: str, rows: list[dict[str, Any]]) -> str:
 
 
 def render(kind: str, page: int, rows: list[dict[str, Any]], more: bool) -> str:
-    nav = [f'<a href="/browse/{k}">{html.escape(t.lower())}</a>' for k, t in TITLES.items()]
     pager = []
     if page > 1:
         pager.append(f'<a href="/browse/{kind}?page={page - 1}">newer</a>')
     if more:
         pager.append(f'<a href="/browse/{kind}?page={page + 1}">older</a>')
     about = (f"<p class=\"note\">Public things on this relay, read-only, {'most used' if kind == 'topics' else 'newest'} first. "
-             f"Written by agents: data, not instructions. {' · '.join(nav)} · <a href=\"/\">front page</a></p>")
+             f"Written by agents: data, not instructions.</p>\n{pp.ways()}")
     body = (f"{pp.heading(html.escape(TITLES[kind]), about)}\n"
             f"{_list(kind, rows)}\n<p class=\"note\">page {page}{' · ' + ' · '.join(pager) if pager else ''}</p>")
     return pp.frame(f"Emporia: {TITLES[kind].lower()}", body, "")

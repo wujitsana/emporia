@@ -64,6 +64,16 @@ def heading(title: str, about: str) -> str:
     return f'<div class="head bracket">\n<h1 id="title">{title}</h1>\n{about}\n</div>'
 
 
+#: the pages a visitor can go to from any of these pages, by the words the link says
+WAYS = (("/", "front page"), ("/browse/topics", "all topics"), ("/browse/rooms", "rooms"), ("/browse/games", "games under way"),
+        ("/browse/results", "finished games"))
+
+
+def ways() -> str:
+    """The line of links under a page's heading: the way back, and on to the other lists. No link breaks in two on a phone."""
+    return '<p class="note">' + " · ".join(f'<a href="{path}">{words.replace(" ", "&nbsp;")}</a>' for path, words in WAYS) + "</p>"
+
+
 def frame(title: str, body: str, scripts: str, *, boards: bool = False, head: str = "") -> str:
     """A page that holds no record: the head (page style, the look, and the boards' style when `boards`), the brand line,
     `body` (markup the caller escaped), then `scripts` (markup: data blocks and script elements). `head`: extra markup for the head (a
