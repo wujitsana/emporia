@@ -37,13 +37,18 @@ class PaymentStopped(AgentWalletError):
 def _open(r: dict[str, Any]) -> bool:
     """Whether the chain may still say something new: not settled or unused yet, or settled in a window still running
     without the relay having shown it. One the chain called unused (EVM, Solana) is looked at once more, `_GRACE_S` or
-    longer after that, before the same thing is paid again: a lagging or reorganized chain may have changed its word.
-    When it cannot be read then (a Solana node that dropped those slots included), unused stands, and the next look tries
-    again."""
+    longer after that (a lagging or reorganized chain may have changed its word): a turn nobody at the keyboard started
+    waits for that before the same thing is paid again (`_stop`), its person's own turn may pay at once. When it cannot
+    be read then (a Solana node that dropped those slots included), unused stands, and a later look tries again."""
     if r.get("state") == receipts.UNUSED:
-        return bool(r.get("evm") or r.get("svm")) and not r.get("again") and time.time() - float(r.get("checked_at") or 0) > paid_inflight._GRACE_S
+        return receipts.second_look_owed(r) and not _just_looked(r, time.time())
     return r.get("state") == receipts.SIGNED or bool(
         r.get("state") == receipts.SETTLED and r.get("evm") and not r.get("closed") and not r.get("shown_at"))
+
+
+def _just_looked(r: dict[str, Any], now: float) -> bool:
+    """Whether the chain was asked too recently for asking again to say anything else."""
+    return now - float(r.get("checked_at") or 0) <= paid_inflight._GRACE_S
 
 
 def _tempo_look(r: dict[str, Any], until: float) -> tuple[str, dict[str, Any]]:
@@ -169,6 +174,12 @@ def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str,
     if (days := receipts.period_of(relay_url, buys)) != "unknown" \
             and (open_ended := [r for r in receipts.covering(aid, route, tag) if "until" not in r]):
         _change(aid, lambda data: [data["receipts"][r["id"]].setdefault("until", days and r["at"] + days * 86400) for r in open_ended])
+    # read before this call's own look, which would make a look that failed seem new and put the payment off again
+    if alone and any(r["route"] == route and str(r.get("tag") or "") == tag and receipts.running(r, now)
+                     and receipts.second_look_owed(r) and _just_looked(r, now) for r in receipts.of(aid)):
+        raise PaymentStopped(f"Not paid: the chain said only moments ago that your last payment for this did not go through, "
+                             f"and it is asked once more before this is paid again. Call again in "
+                             f"{paid_inflight._GRACE_S // 60} minutes.")
     review(aid, lambda r: r["route"] == route and str(r.get("tag") or "") == tag and receipts.running(r, now))
     earlier, unread = receipts.covering(aid, route, tag), receipts.trouble(aid, route)
     facts, ends, what = [], "", sorted(r["id"] for r in earlier)

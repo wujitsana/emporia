@@ -72,12 +72,30 @@ def _load(aid: str) -> dict[str, Any]:
 def _sound(rid: str, r: Any) -> bool:
     return isinstance(r, dict) and r.get("id") == rid and isinstance(r.get("route"), str) \
         and isinstance(r.get("at"), (int, float)) and isinstance(r.get("until"), (int, float, type(None))) \
-        and all(isinstance(r.get(k) or {}, dict) for k in ("evm", "svm", "notices"))
+        and all(isinstance(r.get(k) or {}, dict) for k in ("evm", "svm", "notices")) and _finite(r)
+
+
+def _finite(r: dict[str, Any]) -> bool:
+    """No NaN and no infinity anywhere in it: a time that is one neither runs nor ends."""
+    try:
+        json.dumps(r, allow_nan=False)
+        return True
+    except ValueError:
+        return False
+
+
+def second_look_owed(r: dict[str, Any]) -> bool:
+    """The chain called it unused and is asked once more before that stands for good (`payment_review`)."""
+    return r.get("state") == UNUSED and bool(r.get("evm") or r.get("svm")) and not r.get("again")
 
 
 def _save(aid: str, data: dict[str, Any]) -> None:
-    ranked = sorted(data["receipts"].items(), key=lambda kv: (_rank(kv[1]), -float(kv[1].get("at") or 0)))
-    kept = ranked[:max(KEEP, sum(not _rank(r) for _, r in ranked))]
+    kept = list(data["receipts"].items())
+    if len(kept) > KEEP:
+        unsaid = _unsaid(data["receipts"])
+        ranks = {rid: 0 if rid in unsaid else _rank(r) for rid, r in kept}
+        kept.sort(key=lambda kv: (ranks[kv[0]], -float(kv[1].get("at") or 0)))
+        kept = kept[:max(KEEP, sum(not rank for rank in ranks.values()))]
     p = path(aid)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -86,12 +104,20 @@ def _save(aid: str, data: dict[str, Any]) -> None:
     os.replace(tmp, p)
 
 
+def _unsaid(by_id: dict[str, Any]) -> set[str]:
+    """The receipts a notice its person was not told yet is made from."""
+    return {rid for n in _notices(sorted(by_id.values(), key=lambda r: float(r["at"])))
+            if "person" not in (by_id[n["of"]].get("notices") or {}).get(n["id"], [])
+            for rid in (n["of"], n.get("with")) if rid}
+
+
 def _rank(r: dict[str, Any]) -> int:
-    """What the cap may drop, the highest first. 0, never: it is unsettled, or still covers something. 1: settled, its
+    """What the cap may drop, the highest first. 0, never: it is unsettled, still covers something or is owed its second
+    look (as is one with a notice still to be told, `_unsaid`). 1: settled, its
     period ended, never shown (a notice to say). 2: nothing about it can matter to a later payment: unused, or settled,
     shown, and its period ended or a blessing (`tag`), which is given once under its own id."""
     if verdict(r) == NOT_PAID:
-        return 2
+        return 0 if second_look_owed(r) else 2
     if verdict(r) == PAID and r.get("shown_at") and (r.get("tag") or not running(r, time.time())):
         return 2
     return 1 if verdict(r) == PAID and not running(r, time.time()) else 0
@@ -327,17 +353,23 @@ def allowed(aid: str, route: str, tag: str) -> bool:
 # ── what is worth a look: worked out from the receipts each time, told once to each ───────────────────────────────
 
 def notices(aid: str) -> list[dict[str, str]]:
-    """[{id, of (the receipt it is kept on), route, text}]. Only the chain's word and this agent's own record count.
+    """[{id, of (the receipt it is kept on), route, text, with (the earlier one of a pair)}]. Only the chain's word and this agent's own record count.
     A second payment made while an earlier one covers it is said once the chain has both ("twice"), and before that as
     "may have" (a chain not read, a leg that can still be collected); a chain's "unused" for either ends it."""
+    return _notices(of(aid))
+
+
+def _notices(records: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """`notices` of these receipts, oldest first."""
     out, now, before = [], time.time(), {}
-    for r in of(aid):
+    for r in records:
         if verdict(r) == NOT_PAID:
             continue
-        held, said = before.setdefault((r.get("route"), r.get("tag")), []), []
+        held, said, pair_of = before.setdefault((r.get("route"), r.get("tag")), []), [], {}
         if earlier := [p for p in held if covers(p, float(r["at"]))]:
             both = [p for p in earlier if verdict(p) == PAID] if verdict(r) == PAID else []
             first = (both or earlier)[-1]
+            pair_of = {"with": first["id"]}
             pair = (f"paid twice for {thing(r)}: {amount(first)} {when(first['at'])} and {amount(r)} "
                     f"{when(r['at'])}.")
             said.append(("twice", f"You have now {pair} Both are on the blockchain. Tell your person.") if both else
@@ -354,7 +386,8 @@ def notices(aid: str) -> list[dict[str, str]]:
             if len({int(v) for v in sums.values()}) > 1:
                 said.append(("amounts", f"The amounts do not match: {', '.join(f'{k} {usd(v)}' for k, v in sums.items())} "
                                         f"{coin(r)} ({thing(r)}, {when(r['at'])})."))
-        out += [{"id": f"{what}:{r['id']}", "of": r["id"], "route": r["route"], "text": text} for what, text in said]
+        out += [{"id": f"{what}:{r['id']}", "of": r["id"], "route": r["route"], "text": text,
+                 **(pair_of if what.endswith("twice") else {})} for what, text in said]
     return out
 
 

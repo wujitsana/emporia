@@ -1208,3 +1208,77 @@ def test_a_release_says_until_when_the_released_payment_can_be_collected(chain, 
     out = capsys.readouterr().out
     line = f"can still be collected until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(until))}"
     assert (line in out) is said, out
+
+
+def test_the_cap_keeps_an_unused_payment_still_owed_its_second_look(monkeypatch):
+    """Review P-1: a chain that lagged would have nothing to change its word on."""
+    monkeypatch.setattr(receipts, "KEEP", 2)
+    now = time.time()
+    for ref, leg in (("evm", {"evm": {"legs": []}}), ("svm", {"svm": {"memo": "m"}})):
+        with paid_inflight._held("rc_cap"):
+            receipts.put("rc_cap", {"route": ref, "ref": ref, "at": now - 100, **leg}, state="unused")
+    for n in range(4):
+        _receipt("rc_cap", f"new_{n}", now + n, state="settled", shown_at=1, until=now - 1)
+    assert {"evm", "svm"} <= {r["ref"] for r in receipts.of("rc_cap")}
+    with paid_inflight._held("rc_cap"):            # looked at again: nothing is owed any more
+        receipts.put("rc_cap", {"route": "evm", "ref": "evm", "at": now - 100}, again=True)
+    _receipt("rc_cap", "last", now + 9, state="settled", shown_at=1, until=now - 1)
+    kept = {r["ref"] for r in receipts.of("rc_cap")}
+    assert "svm" in kept and "evm" not in kept
+
+
+def test_the_cap_keeps_what_the_person_was_not_told_yet(monkeypatch):
+    """Review P-1: a notice went with its receipt before anybody heard it; a "twice" needs both of its payments."""
+    monkeypatch.setattr(receipts, "KEEP", 2)
+    now = time.time()
+    twice = {"route": "POST http://relay/twice", "tag": ""}
+    for n, until in enumerate((now - 1000, now - 1)):
+        with paid_inflight._held("rc_cap"):
+            receipts.put("rc_cap", {**twice, "ref": f"t{n}", "at": now - 2000 + 100 * n}, state="settled", shown_at=1,
+                         until=until + 500 if n == 0 else until)
+    (note,) = receipts.notices("rc_cap")
+    assert note["id"].startswith("twice:")
+    for n in range(4):
+        _receipt("rc_cap", f"new_{n}", now + n, state="settled", shown_at=1, until=now - 1)
+    assert receipts.notices("rc_cap") == [note], "both payments are kept while the person was not told"
+    with paid_inflight._held("rc_cap"):
+        receipts.told("rc_cap", "person", [note])
+    for n in (8, 9):
+        _receipt("rc_cap", f"last_{n}", now + n, state="settled", shown_at=1, until=now - 1)
+    assert not {"t0", "t1"} & {r["ref"] for r in receipts.of("rc_cap")}
+
+
+@pytest.mark.parametrize("field", ["until", "at"])
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e999"])
+def test_a_receipt_with_a_number_that_is_none_cannot_be_read(field, number):
+    """Review P-4: `"until": NaN` counted as sound and covered nothing."""
+    _receipt("rc_nan", "one", 1000.0, state="settled", until=2000.0)
+    p = receipts.path("rc_nan")
+    text = p.read_text().replace(f'"{field}": {1000.0 if field == "at" else 2000.0}', f'"{field}": {number}')
+    assert number in text
+    p.write_text(text)
+    assert receipts.of("rc_nan") == [] and "1 of the records of past payments" in receipts.trouble("rc_nan")
+
+
+@pytest.mark.parametrize("second", ["still unused", "cannot be read", "landed after all"])
+def test_a_turn_nobody_started_waits_for_the_second_look_and_no_longer(chain, clock, monkeypatch, second):
+    """Review P-2: the chain's "unused" was seconds old and the next payment was signed on it at once."""
+    from emporia import autonomy
+    monkeypatch.setattr(autonomy, "current", lambda *a: autonomy.Turn(True, "rounds"))
+    relay = Relay(chain, days=30, settles=False)
+    join(relay)
+    nonce = decode(relay.got[0])["payload"]["authorization"]["nonce"]
+    clock.ahead = LATER
+    out = join(relay)                               # the guard's look says unused, just now
+    assert _stops(out) and "only moments ago" in out["error"] and "Call again" in out["error"]
+    assert relay.signed() == 1 and only()["state"] == "unused"
+    assert _stops(join(relay)) and relay.signed() == 1, "not at once either"
+    chain.down = second == "cannot be read"
+    if second == "landed after all":
+        chain.used.add(nonce)
+    clock.ahead += paid_inflight._GRACE_S + 1
+    out = join(relay)
+    if second == "landed after all":
+        assert _stops(out) and "you already paid 0.50" in out["error"] and relay.signed() == 1
+    else:
+        assert out["success"] is True and relay.signed() == 2, out
