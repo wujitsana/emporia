@@ -150,7 +150,9 @@ def test_every_beacon_game_is_created_with_a_commitment_and_a_reveal_carries_the
             with a._rand_store_of(sid)() as saved:
                 payload = rand_client.reveal_payload(dict(saved))
             assert set(payload) == {"s", "nonce"}, g
-            assert rand.commit_hash(bytes.fromhex(payload["s"]), bytes.fromhex(payload["nonce"])) == \
+            cls, secret = MODULE_REGISTRY[g], bytes.fromhex(payload["s"])
+            first = cls().committed_secret(secret) if cls.COMMIT_CHAIN else secret      # Measure: the chain's first link
+            assert rand.commit_hash(first, bytes.fromhex(payload["nonce"])) == \
                 rand_client._commits(tess.state(sid))[name]["hash"]
         return made
     assert len(asyncio.run(scenario())) == len(games)
