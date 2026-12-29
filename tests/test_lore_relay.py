@@ -39,7 +39,7 @@ def mk(monkeypatch):
 
     def make(operators: int = 6, per_op: int = 1, *, epoch: int = DAY, age_days: float | list = 100,
              join: bool = True, house: bool = False, tag: str | None = None):
-        tag = tag or uuid.uuid4().hex[:5]
+        tag = tag or uuid.uuid4().hex[:10]
         client = TestClient(rs.app, client=("127.0.0.1", 51600 + len(worlds)))
         base = int(time.time() // DAY) * DAY
         w = E.World(client, epoch_s=epoch, start=base - (30 + 40 * next(_timeline)) * DAY)
