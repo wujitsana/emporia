@@ -132,6 +132,24 @@ def test_a_relay_that_lost_the_list_or_holds_another_keys_list_gets_a_valid_one(
     assert mcp_server._relay_list_ok(_card(client, "ct_lost"))
 
 
+def test_a_relay_that_lost_an_old_list_gets_a_new_time_not_the_old_one(relay, monkeypatch):
+    """Home holds a copy 40 days old and a backup relay holds none: the backup is not given the old time, from which a
+    forward would already be most of the way to its end."""
+    from emporia.mcp_tools import federation
+    _start("ct_backup")
+    at = _age("ct_backup", days=40)
+    home, lost, sent = _card_of("ct_backup")["relay_list"], "http://lost.example", {}
+    monkeypatch.setattr(mcp_server, "_backups", lambda: [lost])
+    monkeypatch.setattr(federation, "_held_list", lambda relay, *a: {} if relay == lost else {**home, "backups": [lost]})
+
+    def post(method, url, json=None, **kw):
+        sent[url.split("/agents/")[0]] = json["updated_at"]
+        return httpx.Response(200)
+    monkeypatch.setattr(mcp_server, "_bearer_request", post)
+    mcp_server._publish_relay_list("ct_backup")
+    assert sent[lost] > at and sent[lost].startswith(datetime.now(UTC).date().isoformat())
+
+
 def test_a_changed_list_is_signed_again(relay, monkeypatch):
     client, sent = relay
     _start("ct_change")
