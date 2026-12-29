@@ -638,8 +638,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--agent-id", required=True)
     parser.add_argument("--profile-id", default=None)
     args = parser.parse_args(argv)
-    out = notice_stream()               # before anything below can print
-    answers = receipts.answer_stream()  # and before a child can take a line of it
+    answers = receipts.answer_stream()  # before a child can take a line of it; first: with no input at all, the copy
+    out = notice_stream()               # made here takes its number. And this before anything below can print.
     logging.basicConfig(stream=sys.stderr, level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     quiet_http_logs()

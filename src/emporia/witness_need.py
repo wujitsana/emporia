@@ -91,7 +91,7 @@ def least(witness: dict[str, Any], need: Asked) -> dict[str, Any]:
 
     def told(rnd: int, at: int) -> int:
         """The first round from which every cover asked of a head at place `at` has the answer it has at `rnd`."""
-        return max((r - margin for i, r in need.named if i <= at and r - margin <= rnd), default=1)
+        return max(1, max((r - margin for i, r in need.named if i <= at and r - margin <= rnd), default=1))
 
     last = max(need.place.values())
     out = {"prev": witness["prev"], "seen": seen if need.own is not None and seen >= need.own else told(seen, last)}

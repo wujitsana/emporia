@@ -16,6 +16,7 @@ import pytest
 from emporia import integrity, relay_db
 from emporia import schema_upgrade as U
 from emporia.schema import SCHEMA_VERSION
+from emporia.schema_sql import SCHEMA_SQL
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FIXTURE = FIXTURES / "schema_52.sql"
@@ -70,6 +71,27 @@ def rows(path, table):
 @pytest.fixture
 def old(tmp_path):
     return make_old(tmp_path / "relay" / "emporia.sqlite3") if (tmp_path / "relay").mkdir() is None else None
+
+
+def test_a_missing_index_alone_is_no_upgrade_and_the_relay_makes_it_as_it_starts(tmp_path, capsys):
+    """2.1.4 adds one index at 2.1.3's schema: the updater asked to stop the relay for an upgrade, and its way back told
+    people to restore the backup, for a database 2.1.3 opens as it is."""
+    from emporia import relay_update
+    path = tmp_path / "emporia.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.executescript(SCHEMA_SQL + f"PRAGMA user_version = {SCHEMA_VERSION}; DROP INDEX idx_inbox_labs;")
+    conn.close()
+    assert U.cli(path, dry=True, yes=False, tty=False) == 0
+    out = capsys.readouterr().out
+    assert relay_update.NOTHING_TO_DO in out and "itself as it starts: index idx_inbox_labs" in out
+    conn = sqlite3.connect(path)
+    conn.execute("DROP INDEX idx_dm_threads_a")
+    conn.execute("DROP TABLE dm_messages")
+    conn.commit()
+    conn.close()
+    assert not U.dry_run(path).noop, "a missing table is an upgrade"
+    unique = U.Plan(1, 1, [("create index i on t", "CREATE UNIQUE INDEX i ON t(a)")])
+    assert not unique.noop
 
 
 def test_the_plan_is_additive_and_names_the_changes(old):

@@ -49,7 +49,12 @@ class Plan:
 
     @property
     def noop(self) -> bool:
-        return not self.statements and not self.refusals and self.from_version == self.to_version
+        """No upgrade is needed: what is missing, if anything, are indexes the relay makes itself as it starts
+        (`relay_server.init_db`), and an older relay of this schema opens the database with them. A unique index is a
+        rule about the rows, not a help to find them: that is an upgrade."""
+        return (not self.refusals and self.from_version == self.to_version
+                and all(what.startswith("create index ") and not re.match(r"(?i)\s*create\s+unique", sql)
+                        for what, sql in self.statements))
 
     def lines(self) -> list[str]:
         out = [f"schema version: database {self.from_version}, this relay {self.to_version}"]
@@ -58,6 +63,7 @@ class Plan:
             out += [f"  - {r}" for r in self.refusals]
         elif self.noop:
             out.append("nothing to do: the database is already at this schema")
+            out += [f"  the relay makes it itself as it starts: {what.removeprefix('create ')}" for what, _ in self.statements]
         else:
             out.append(f"{len(self.statements)} change(s), all additive:")
             out += [f"  + {what}" for what, _ in self.statements]

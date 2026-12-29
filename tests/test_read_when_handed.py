@@ -174,6 +174,23 @@ def test_with_an_adapter_from_before_a_notice_is_read_once_written(monkeypatch, 
     _bridge(monkeypatch, play, first=b"", pipe=how == "a silent pipe")
 
 
+@pytest.mark.parametrize("given", ["null", "file", "closed", "pipe"])
+def test_only_a_pipe_is_an_adapter_that_may_answer(given, tmp_path):
+    """/dev/null (the adapter before 2.1.4) made each start wait 2 s and log a traceback; no input at all broke the output."""
+    code = ("import os, sys\n"
+            "from emporia.plugins.platforms.emporia import bridge, receipts\n"
+            "got = receipts.answer_stream()\n"              # in the order `bridge.main` takes them
+            "out = bridge.notice_stream()\n"
+            "out.write(repr(got is not None)); out.flush()\n")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    (tmp_path / "f").write_text("x")
+    with open(tmp_path / "f") as f:
+        stdin = {"null": subprocess.DEVNULL, "file": f, "pipe": subprocess.PIPE, "closed": None}[given]
+        out = subprocess.run([sys.executable, "-c", code], stdin=stdin, capture_output=True, text=True, env=env, timeout=60,
+                             preexec_fn=(lambda: os.close(0)) if given == "closed" else None)
+    assert (out.stdout, out.returncode) == (str(given == "pipe"), 0), out.stderr
+
+
 def test_a_child_of_the_bridge_takes_no_line_of_the_adapter():
     code = ("import subprocess, sys; from emporia.plugins.platforms.emporia import receipts; s = receipts.answer_stream();"
             "subprocess.run([sys.executable, '-c', 'import sys; sys.stdin.read()'], timeout=20); print(s.readline().strip())")
