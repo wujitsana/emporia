@@ -242,7 +242,15 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
     with paid_inflight.sending(aid, key, check or _PAID_CHECK, proves) as paid:
         resp = ms._bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)
         paid.answered(resp)
+    if said := paid.refused(resp):
+        resp.held_words = said          # a 402, and the payment is held: the tool's `payment_required` says so
     return resp
+
+
+def _held_hint(r: httpx.Response) -> dict[str, str]:
+    """`hint` for a `payment_required` that answers a payment just handed in and still held, {} for every other."""
+    said = getattr(r, "held_words", "")
+    return {"hint": said} if said else {}
 
 
 #: The one filter for a relay's answer lives in `relay_answer` (`body`, `OWN_VOICE_KEYS`); these names stay for

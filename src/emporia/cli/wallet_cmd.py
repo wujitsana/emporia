@@ -177,17 +177,18 @@ def cmd_wallet(args: argparse.Namespace) -> int:
         print(f"  relay   takes USDC on {', '.join(offered) or 'no network'}"
               + (f"; Tempo on {label(h['tempo_network'])}" if h.get("tempo_network") else ""))
     from emporia import profile_paths
-    _payments(_key_file(profile, agent_id, "identity").parent, agent_id, args.offline, profile_paths.of(profile).data)
+    _payments(_key_file(profile, agent_id, "identity").parent, agent_id, args.offline, profile_paths.of(profile).data,
+              args.name)
     return 0
 
 
-def _payments(key_dir: Path, agent_id: str, offline: bool, turns: Path | None) -> None:
+def _payments(key_dir: Path, agent_id: str, offline: bool, turns: Path | None, name: str = "") -> None:
     """What became of the agent's payments. `turns`: the folder where the plugin keeps a Hermes profile's live turns (while
     one runs the reader may be the agent), None for an agent Hermes does not run."""
     from emporia import autonomy, identity, payment_review
     with identity.keys_in(key_dir):
         payment_review.print_for_person(agent_id, offline,
-                                        told=_persons_terminal() and autonomy.none_live(turns))
+                                        told=_persons_terminal() and autonomy.none_live(turns), name=name)
 
 
 def _finish_wallet(profile: Path, name: str) -> None:

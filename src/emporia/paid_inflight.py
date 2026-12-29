@@ -175,6 +175,24 @@ def _release_words(entry: dict[str, Any]) -> str:
     return f"Your person can {see or 'release it with '}`emporia wallet release NAME --route '{entry['route']}'`."
 
 
+def _money(entry: dict[str, Any], atomic: Any = None) -> str:
+    """An amount of a held payment (`atomic`, else the record's own) as money, in the receipts' words; the atomic number
+    where the coin's decimals are not known: a record that names no rail, or an EVM token this client does not know."""
+    from emporia.networks import known_token
+    n = str(entry.get("amount") if atomic is None else atomic)
+    if not n.isdigit():
+        return "an unknown amount"
+    rail = "tempo" if entry.get("tempo") or entry.get("hold") else (entry.get("receipt") or {}).get("rail")
+    evm = entry.get("evm")
+    known = all(known_token(evm.get("network") or "", leg.get("asset")) for leg in evm.get("legs") or []) \
+        if isinstance(evm, dict) else bool(rail or entry.get("svm"))
+    return receipts.amount({"signed": n, "rail": rail}) if known else f"{n} (atomic)"
+
+
+#: What is true of any held payment, whether its answer was lost, showed nothing or refused it.
+_SENT = "was sent, and no answer has shown the purchase"
+
+
 def _words(entry: dict[str, Any], check: str) -> str:
     if entry.get("svm"):
         return _svm_words(entry, "open", None, check)
@@ -184,13 +202,13 @@ def _words(entry: dict[str, Any], check: str) -> str:
                 f"{entry['ref'] or 'unknown'}) and the relay showed it done. It can be collected until {until}, so until "
                 "then only that same payment is handed to the relay, never a new one: try again after that.")
     if entry.get("tempo"):
-        return (f"in flight: a Tempo transfer of {entry['amount']} (atomic) to {entry['payee'] or 'the payee'} for "
+        return (f"in flight: a Tempo transfer of {_money(entry)} to {entry['payee'] or 'the payee'} for "
                 f"{entry['route']} was sent (memo {entry['ref'] or 'unknown'}), and the route has not shown you in. "
                 f"Nothing else is signed for this route, however long it takes, so you do not pay twice. Call again "
                 f"with pay_with_tempo=True: the same transfer is handed to the relay again, and nothing more is "
                 f"paid. Check: {check} If it never shows you in, ask the payee. {_release_words(entry)}")
     if entry.get("hold"):
-        return (f"in flight: a Tempo transfer of {entry['amount']} (atomic) to {entry['payee'] or 'the payee'} for "
+        return (f"in flight: a Tempo transfer of {_money(entry)} to {entry['payee'] or 'the payee'} for "
                 f"{entry['route']} may have been sent (memo {entry['ref'] or 'unknown'}), and nothing "
                 f"here says which transaction it was, so it cannot be handed to the relay from here. "
                 f"Nothing more is signed for this route, on any rail, until the route shows you in or your person "
@@ -200,16 +218,16 @@ def _words(entry: dict[str, Any], check: str) -> str:
     same = (" Calling again hands the relay the same authorization, which can be paid only once, so you do not pay "
             "twice.") if entry.get("evm") else ""
     if entry.get("tag"):
-        return (f"in flight: the payment for {entry['tag']} may have gone through. A payment of {entry['amount']} (atomic) "
-                f"to {entry['payee'] or 'the payee'} for {entry['route']} was sent and its answer never came back "
+        return (f"in flight: the payment for {entry['tag']} may have gone through. A payment of {_money(entry)} "
+                f"to {entry['payee'] or 'the payee'} for {entry['route']} {_SENT} "
                 f"(authorization {entry['ref'] or 'unknown'}). Only {entry['tag']} is paid on this route until it is "
                 f"answered: {check} {_ends(entry)}{same}")
     after = time.strftime('%H:%M:%S UTC', time.gmtime(entry['expires']))
     ends = (f"or, after {after}, the chain shows the authorization was never used (then calling again pays again)."
             if entry.get("evm") else
             f"or the authorization has run out, after {after}, with you still not in (then calling again pays again).")
-    return (f"in flight: the payment may have gone through. A payment of {entry['amount']} (atomic) to "
-            f"{entry['payee'] or 'the payee'} for {entry['route']} was sent and its answer never came back "
+    return (f"in flight: the payment may have gone through. A payment of {_money(entry)} to "
+            f"{entry['payee'] or 'the payee'} for {entry['route']} {_SENT} "
             f"(authorization {entry['ref'] or 'unknown'}). Check before paying again: {check} "
             f"Nothing more is signed for this route until the check shows you are in (then you owe nothing) "
             f"{ends}{same}")
@@ -218,8 +236,8 @@ def _words(entry: dict[str, Any], check: str) -> str:
 def _svm_words(entry: dict[str, Any], state: str, detail: str | None, check: str) -> str:
     """What a held Solana payment says, by what the chain showed. None of them says that calling again pays
     again: a Solana record is held until the chain shows it cannot land, or its person releases it."""
-    head = (f"in flight: a payment of {entry['amount']} (atomic) to {entry['payee'] or 'the payee'} for "
-            f"{entry['route']} was sent and its answer never came back (memo {entry['ref'] or 'unknown'}). ")
+    head = (f"in flight: a payment of {_money(entry)} to {entry['payee'] or 'the payee'} for "
+            f"{entry['route']} {_SENT} (memo {entry['ref'] or 'unknown'}). ")
     release = _release_words(entry)
     if entry.get("shown"):
         why = {"partial": f"only part of it went through: {detail}",
@@ -493,7 +511,7 @@ def _evm_settle(aid: str, key: str, entry: dict[str, Any], until: float | None =
 
 def _evm_words(entry: dict[str, Any], state: str, detail: str, check: str) -> str:
     """What a held EVM payment past its authorization's deadline says, by what the chain showed."""
-    what = (f"a payment of {entry['amount']} (atomic) to {entry['payee'] or 'the payee'} for {entry['route']} "
+    what = (f"a payment of {_money(entry)} to {entry['payee'] or 'the payee'} for {entry['route']} "
             f"(authorization {entry['ref'] or 'unknown'})")
     release = _release_words(entry)
     if state == "used":
@@ -545,6 +563,38 @@ def pending(aid: str) -> list[dict[str, Any]]:
     """The records an agent has in flight (route, payee, amount, memo or authorization, when), oldest first."""
     held = [e for e in _read(aid, strict=False).values() if not e.get("shown")]      # shown: nothing is in flight
     return sorted(held, key=lambda e: float(e.get("at") or 0))
+
+
+def held_lines(aid: str, name: str = "") -> list[str]:
+    """The payments held, in words for their person: `wallet pending` and `wallet show` print these, and nothing else
+    words them. `name`: what `wallet release` takes; "" leaves out the line that says how to release one."""
+    known = {r["id"]: r for r in receipts.of(aid)}
+    lines = []
+    for e in pending(aid):
+        when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(e.get("at") or 0)))
+        lines.append(f"{e['route']}\n  {_money(e)} to {e.get('payee') or 'the payee'}, {when}: "
+                     f"{_held_state(e, known.get(receipts.id_of(e), {}))}")
+    if lines and name:
+        lines.append(f"To pay one again, once you have checked it did not go through: "
+                     f"emporia wallet release {name} --route ROUTE")
+    return lines
+
+
+def _held_state(entry: dict[str, Any], receipt: dict[str, Any]) -> str:
+    """What became of a held payment, as far as is known here: by its record, and by what the chain showed (its receipt)."""
+    settled = receipt.get("state") == receipts.SETTLED
+    if settled and receipt.get("part") in ("fee", "payee"):
+        moved = _money(entry, receipt.get("moved"))
+        return (f"only the relay's fee moved ({moved}); the payee was not paid" if receipt["part"] == "fee"
+                else f"only the payee was paid ({moved}); the relay's fee was not collected")
+    if entry.get("landed"):
+        return "paid, not yet credited"
+    if entry.get("tempo"):
+        return "sent on Tempo, not yet credited (the same transfer is handed in again)"
+    if entry.get("hold"):
+        return (f"maybe sent on Tempo by the signer, which did not say (look for a transfer with memo "
+                f"{entry.get('ref') or 'unknown'} to the payee; held until you release it)")
+    return "paid, not yet credited" if settled else "sent, purchase not yet shown"
 
 
 def release(aid: str, route: str) -> bool:
@@ -862,7 +912,7 @@ class sending:
         and a relay that settled and then refused would otherwise be paid again (money audit M3); `guard` asks the
         chain. Any other refusal closes the record."""
         if resp.status_code >= 500:
-            raise PaymentInFlight(self._words())
+            raise PaymentInFlight(f"{self._words()} (The relay answered {resp.status_code} to it just now.)")
         entry = _read(self.aid).get(self.key) or {}
         if resp.status_code == 200:
             if proven(resp, self.proves):
@@ -885,7 +935,16 @@ class sending:
             raise PaymentInFlight(f"not paid: the relay answered {resp.status_code} to the payment already made for "
                                   f"{self.key}, and the chain shows that nothing more of it can be collected. Nothing is held now: call "
                                   "again if you want a new entry.")
-        raise PaymentInFlight(f"{self._words()} (The relay answered {resp.status_code} to it just now.)")
+        raise PaymentInFlight(self._answered_words(resp))
+
+    def refused(self, resp: Any) -> str:
+        """The words for a relay's 402 to a payment just signed and handed in, while its record is held (`answered` keeps
+        one the chain can be asked about): the caller's `payment_required` says them. "" when nothing is held."""
+        held = resp.status_code == 402 and self.key in _read(self.aid, strict=False)
+        return self._answered_words(resp) if held else ""
+
+    def _answered_words(self, resp: Any) -> str:
+        return f"{self._words()} (The relay answered {resp.status_code} to it just now.)"
 
     def _words(self) -> str:
         entry = _read(self.aid, strict=False).get(self.key) or {"route": self.key, "payee": "", "amount": "?", "ref": "",

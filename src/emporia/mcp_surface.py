@@ -327,6 +327,7 @@ from emporia.relay_answer import OWN_VOICE_KEYS, body as relay_body, ok_dict  # 
 _PLAIN = re.compile(r"[\w.:+@/|=,#-]{0,40}")
 _CURSOR = re.compile(r"[\w.:+@/|=,#-]{0,120}")
 _CURSOR_KEYS = frozenset({"since", "next_since"})
+_PAYMENT_KEYS = frozenset({"payments", "payment_notice", "payments_note"})
 
 
 def _relay_fact(value: Any, depth: int = 0) -> bool:
@@ -350,6 +351,9 @@ def _stays(key: str, value: Any) -> bool:
     if key == "first_steps":                # Emporia's own hint lines, word for word: not other agents' text
         from emporia import first_steps
         return first_steps.is_own(value)
+    if key in _PAYMENT_KEYS:                # this client's own words on its own payments; a relay's under these names move
+        from emporia import payment_receipts
+        return payment_receipts.is_own(value)
     return key in ("success", "error", "untrusted") or (key in RELAY_KEYS and _relay_fact(value))
 
 

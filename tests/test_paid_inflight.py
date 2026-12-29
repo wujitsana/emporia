@@ -224,7 +224,7 @@ def _timeout(headers):
 
 def test_a_timed_out_tempo_entry_is_in_flight_and_a_repeat_sends_no_second_transfer(wallet_env):  # noqa: F811
     transfers: list = []
-    with pytest.raises(paid_inflight.PaymentInFlight, match="in flight: a Tempo transfer of 1000000"):
+    with pytest.raises(paid_inflight.PaymentInFlight, match="in flight: a Tempo transfer of 1.00 in stablecoin"):
         _tempo_retry(_timeout, transfers, check="list_rooms shows it.")
     with pytest.raises(paid_inflight.PaymentInFlight, match="list_rooms shows it"):
         _tempo_retry(_timeout, transfers, check="list_rooms shows it.")

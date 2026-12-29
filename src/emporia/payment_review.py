@@ -100,7 +100,7 @@ def review(aid: str, wanted: Callable[[dict[str, Any]], bool] = lambda r: True) 
             state = "unknown"
         if state == "by hand":
             unsaid.append(f"{receipts.words(r)}: it cannot be checked from here: look for a transfer with memo "
-                          f"{r.get('ref') or 'unknown'} to {r.get('payee') or 'the payee'}.")
+                          f"{receipts.plain_id(r.get('ref'), 'unknown')} to {receipts.plain_id(r.get('payee'), 'the payee')}.")
         elif state == "unknown" and r["state"] != receipts.UNUSED:
             unsaid.append(f"{receipts.words(r)}: not checked: the chain could not be read just now. Nothing is assumed "
                           "either way.")
@@ -109,16 +109,22 @@ def review(aid: str, wanted: Callable[[dict[str, Any]], bool] = lambda r: True) 
 
 def for_agent(aid: str) -> dict[str, Any]:
     """`money_info`'s part: {} when there is nothing to say."""
-    said = {"not_checked": review(aid), "trouble": receipts.trouble(aid), "needs_a_look": tell(aid, "agent")}
+    said = {"not_checked": [receipts.OwnWords(x) for x in review(aid)], "trouble": receipts.OwnWords(receipts.trouble(aid)),
+            "needs_a_look": [receipts.OwnWords(x) for x in tell(aid, "agent")]}
     return {"payments": found} if (found := {k: v for k, v in said.items() if v}) else {}
 
 
-def print_for_person(aid: str, offline: bool = False, told: bool = False) -> None:
-    """`emporia wallet show`'s part. `told`: it is the person who reads it (their own terminal, no turn live)."""
+def print_for_person(aid: str, offline: bool = False, told: bool = False, name: str = "") -> None:
+    """`emporia wallet show`'s part. `told`: it is the person who reads it (their own terminal, no turn live). `name`:
+    what `wallet release` takes for this agent, "" for one Hermes does not run."""
     unsaid = [] if offline else review(aid)
     found = [n["text"].removesuffix(" Tell your person.").replace(", then tell your person.", ".") for n in receipts.notices(aid)]
     for line in [*found, *unsaid, *filter(None, [receipts.trouble(aid)])]:
         print(f"  payment {line}")
+    if held := paid_inflight.held_lines(aid, name):
+        print("  payments held:")
+        for line in held:                       # `wallet pending`'s own lines, set in under the heading
+            print("    " + line.replace("\n", "\n    "))
     if told:
         tell(aid, "person")
 
@@ -145,7 +151,7 @@ def after_paying(aid: str, route: str) -> dict[str, str]:
         if any(receipts.covers(r, float(mine[-1]["at"])) for r in mine[:-1]):
             review(aid, lambda r: r["route"] == route)
         said = " ".join(tell(aid, "agent", route))
-        return {"payment_notice": said} if said else {}
+        return {"payment_notice": receipts.OwnWords(said)} if said else {}
     except Exception as e:  # noqa: BLE001 - what is said about a payment never undoes the answer to it
         logger.warning("payment_notice_not_made", extra={"error": type(e).__name__})
         return {}
