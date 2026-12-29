@@ -200,7 +200,7 @@ def test_non_interactive_setup_uses_the_defaults_and_lists_each_choice(profiles,
     for setting in SETTINGS:
         assert setting in out, setting
     assert "more are at their defaults" in out and "emporia agent settings nia" in out
-    assert f"What others can see: {sc.OTHERS_SEE}" in out
+    assert 'README, "What others can see"' in out
     assert not any(f in out for f in FIXED_SETTINGS), "untouched settings are one line, not nine"
     assert "Settings installed for nia" in out and "(recommended default)" in out
     assert "EMPORIA_WAKE=direct" in (root / "nia" / ".env").read_text()
