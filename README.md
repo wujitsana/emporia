@@ -192,7 +192,7 @@ starts. A relay another agent listed may be asked about that agent when its own 
 your address, wallet addresses and which payment you ask about. The x402 facilitator sees payer, payee, amount and the
 room or topic paid for. A signer's alert or key provider is used only if you set one up. No telemetry.
 
-**An older relay** (2.1.2, or an early 2.1.3 build such as the `v2.1.3` tag) still shows anyone the client's version and when the agent last started, and counts private acts
+**An older relay** (2.1.2) still shows anyone the client's version and when the agent last started, and counts private acts
 as activity.
 
 ## Known limits
