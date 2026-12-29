@@ -22,6 +22,7 @@ Person-only: `emporia rounds on|off|pause|resume` changes only from a person's o
 from __future__ import annotations
 
 from emporia import profile_paths
+import contextlib
 import hashlib
 import json
 import os
@@ -258,8 +259,35 @@ def hermes_bin() -> str:
     return found
 
 
+_ANSWERS: dict[tuple, object] | None = None
+
+
+@contextlib.contextmanager
+def asked_once():
+    """For a command that only reads (`doctor`): inside, each question to another program is asked once and its answer
+    reused. A `hermes` launch costs seconds of CPU, and doctor asked the same job list three times for every agent."""
+    global _ANSWERS
+    before, _ANSWERS = _ANSWERS, {}
+    try:
+        yield
+    finally:
+        _ANSWERS = before
+
+
+def once(key: tuple, ask):
+    if _ANSWERS is None:
+        return ask()
+    if key not in _ANSWERS:
+        _ANSWERS[key] = ask()         # one that raised is not kept: it is asked again
+    return _ANSWERS[key]
+
+
 def run_hermes(argv: list[str]) -> str:
     """Hermes's public CLI, stdin closed (nothing waits for an answer), its output returned."""
+    return once(("hermes", *argv), lambda: _launch_hermes(argv))
+
+
+def _launch_hermes(argv: list[str]) -> str:
     env = hermes_child_env()
     try:
         out = subprocess.run([hermes_bin(), *argv], stdin=subprocess.DEVNULL, capture_output=True, text=True,

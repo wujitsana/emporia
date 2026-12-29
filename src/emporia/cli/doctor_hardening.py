@@ -210,7 +210,13 @@ def doctor_labs(rep: Report) -> None:
 
 
 def _read_only(argv: list[str]) -> tuple[int, str]:
-    """(exit code, output) of a read-only command run for doctor; (127, "") when it is not installed."""
+    """(exit code, output) of a read-only command run for doctor; (127, "") when it is not installed. Run once per
+    doctor: every agent's labs lines ask the same."""
+    from emporia import rounds
+    return rounds.once(("read", *argv), lambda: _run_read_only(argv))
+
+
+def _run_read_only(argv: list[str]) -> tuple[int, str]:
     try:
         p = subprocess.run(argv, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
@@ -454,6 +460,12 @@ class _RelayAs:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
+    from emporia import rounds
+    with rounds.asked_once():
+        return _doctor(args)
+
+
+def _doctor(args: argparse.Namespace) -> int:
     rep = Report(compact=not getattr(args, "all", False))
     agents = [(p, e) for p, e in _agent_profiles(Path(args.profiles_root) if args.profiles_root
                                                   else profiles_root())
