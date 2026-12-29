@@ -393,7 +393,9 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
         """`(why, n)`: the sealed bids (each player's commitment and, once opened, its bid), the secrets' reveals and
         a void the record stores against the signed log (`beacon_game.stored_moves`), both directions. A stored bid
-        is the bid its player opened in the log, a logged bid is stored, and none is stored without a signed one."""
+        is the bid its player opened in the log, a logged bid is stored, and none is stored without a signed one. Each
+        logged bid is the one its player sealed: a record is not replayed (`USES_RAND`), so this is where a reader
+        sees a bid changed after the others were shown."""
         if why := self.witness_order_problem(entries):     # a second bid never silently the one that counts
             return why, 0
         stored: dict[Any, Any] = {}
@@ -409,6 +411,9 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
                 logged[("commit", who)] = pl.get("commitment")
             elif e.get("action") == "reveal" and "s" not in pl:
                 logged[("bid", who)] = pl.get("move")
+                seal = logged.get(("commit", who))     # none: `tie_log` says so
+                if seal is not None and not commit_reveal.matches(seal, pl.get("move"), pl.get("nonce")):
+                    return f"{who}'s opened bid is not what it sealed", 0
         tie_secrets(data, entries, stored, logged)
         return tie_log(stored, logged, say_move)
 

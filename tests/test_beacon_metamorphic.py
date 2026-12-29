@@ -3,8 +3,8 @@
 (a) A change that keeps the record's meaning keeps every reader's verdict: the order of the keys of the JSON, a player
     renamed after the game (its stable id kept), the same game exported to JSON text and read back.
 (c) The witness (B-WITNESS-1 to 7): an honest record whose every move carries one reads ok in all three readers; taking
-    every witness out (each move signed again by its player) turns ok into "unverified", never into a failure (Tesseract
-    v2, which no 2.1.2 client plays: a failure); and a record signed again move by move after an edit, with every
+    every witness out (each move signed again by its player) turns ok into "unverified", never into a failure (a game
+    no 2.1.2 client plays, `WITNESS_REQUIRED`: a failure); and a record signed again move by move after an edit, with every
     signature good, still fails (the follower's `prev` names the block that held the entry before the edit).
 (b) Removing a field never turns a worse verdict into ok (B-VERIFY-2): every key path of a record is a place a field can be
     taken out. A full walk is a thousand reads of a record, so each run takes every guard path of the spec (the signed
@@ -37,7 +37,7 @@ N_HONEST, N_FORGED, N_UNVERIFIED, N_LINE = 25, 25, 25, 15
 #: The field each game is forged in for the second walk: one whose forgery is consistent and signed by nobody.
 FORGED_IN = {F.DICE: "commit_seat", F.BARGAIN: "stored_move", F.AUCTION: "commit_seat", F.SPILLWAY: "stored_move",
              F.SPILLWAY2: "stored_move",
-             F.TESSERACT: "stored_move", F.TESSERACT2: "stored_move", F.BLOTTO: "stored_move"}
+             F.TESSERACT: "stored_move", F.TESSERACT2: "stored_move", F.BLOTTO: "stored_move", F.MEASURE: "stored_move"}
 
 
 def _reordered(value, rng: random.Random):
@@ -120,14 +120,14 @@ def test_taking_every_witness_out_turns_ok_into_unverified_and_never_into_a_fail
                                                                                      module_type):
     """B-WITNESS-1, B-WITNESS-7: the honest record carries a witness on every move and reads ok; the same game with every
     witness taken out (what a 2.1.2 client's game is) reads "unverified" in `verify_game`, `verify_line` and
-    `scripts/verify_beacon.py`: never ok, and never a failure (Tesseract v2: a failure, no older client plays it)."""
+    `scripts/verify_beacon.py`: never ok, and never a failure (`WITNESS_REQUIRED`: a failure, no older client plays it)."""
     played = F.honest(relay, module_type)
     assert all(turn_witness.of(e) for e in played.record["log"] if "step_number" in e), "a move without its witness"
     base = F.read_all(played.record, played.line, played, monkeypatch, capsys)
     assert base["game"].verdict == F.OK and base["line"].verdict == F.OK, (base["game"].why, base["line"].why)
     stripped = F.forge(played, relay.chain, F.WITNESS_FIELDS["witness_stripped"])
     got = _verdicts(F.read_all(stripped.rec, stripped.line, played, monkeypatch, capsys))
-    want = F.FAIL if module_type == F.TESSERACT2 else F.UNVERIFIED
+    want = F.says_stripped(module_type)
     assert got == {r: want for r in F.READERS}, got
 
 

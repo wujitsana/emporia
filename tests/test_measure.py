@@ -204,9 +204,11 @@ def test_a_second_seal_and_a_log_out_of_order_name_their_signer_and_fail():
 
 def test_a_second_sealed_bid_in_the_auction_does_not_replace_the_first():
     module = get_interaction_module("emporia:cv-auction:v1")
-    log = [{"sender": p, "action": "commit", "payload": {"commitment": p * 4}} for p in ("ann", "bob")]
-    log += [{"sender": p, "action": "reveal", "payload": {"move": 10, "nonce": "n"}} for p in ("ann", "bob")]
-    data = {"commitments": {"ann": "annannannann", "bob": "bobbobbobbob"}, "revealed": {"ann": 10, "bob": 10}}
+    nonce = "0" * 64
+    sealed = commit_reveal.commitment(10, nonce)
+    log = [{"sender": p, "action": "commit", "payload": {"commitment": sealed}} for p in ("ann", "bob")]
+    log += [{"sender": p, "action": "reveal", "payload": {"move": 10, "nonce": nonce}} for p in ("ann", "bob")]
+    data = {"commitments": {"ann": sealed, "bob": sealed}, "revealed": {"ann": 10, "bob": 10}}
     assert module.stored_moves_problem(data, log)[0] == ""
     second = {"sender": "bob", "action": "commit", "payload": {"commitment": "other"}}
     for forged in ([*log[:2], second, *log[2:]], [*log[:3], second, log[3]]):

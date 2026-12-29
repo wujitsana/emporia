@@ -103,6 +103,29 @@ def test_every_field_of_the_matrix_is_forged_somewhere_and_the_blind_spots_are_n
         assert module_type in F.GAMES and name in F.FIELDS
 
 
+def _last_bid(side: F.Side) -> tuple[dict, str]:
+    entry = [e for e in side.log if e.get("action") == "reveal" and "move" in (e.get("payload") or {})][-1]
+    return entry, entry["sender"]
+
+
+@pytest.mark.parametrize("module_type", [F.AUCTION, F.MEASURE])
+def test_an_opening_that_is_not_the_sealed_move_is_not_a_stored_move(relay, module_type):  # noqa: F811
+    """B-REPLAY-3: the state and the log agree on another move than the one sealed (what a player that signs its opening
+    again would give). A game with commitments is not replayed, so the tie of stored moves to the log says it. Tesseract's
+    check is in its `rand_problem`; the games that are replayed have `opening_problem`."""
+    side = F.Forge(F.honest(relay, module_type), relay.chain).sides[0]
+    module = F.module_of(module_type)
+    assert module.stored_moves_problem(side.data, side.log)[0] == ""
+    entry, who = _last_bid(side)
+    if module_type == F.AUCTION:
+        entry["payload"]["move"] = side.data["revealed"][who] = entry["payload"]["move"] + 1
+    else:
+        other = {**entry["payload"]["move"], "guess": 1 if entry["payload"]["move"]["guess"] > 50 else 100}
+        entry["payload"]["move"] = side.data["history"][3]["moves"][who] = other
+    why, _ = module.stored_moves_problem(side.data, side.log)
+    assert "sealed" in why, why
+
+
 # ── the witness forgeries (2.1.3, B-WITNESS-1 to 7): what a relay working with one player can do to the log ────
 
 def _witness_cases():
@@ -130,7 +153,7 @@ def test_a_relay_working_with_one_player_cannot_make_any_reader_say_ok_of_a_log_
     act), B-WITNESS-4 (a Tesseract seal moved after an open of its round), B-WITNESS-7 (every witness stripped; 6g:
     `unconfirmed` stamped on a played game): in every game that draws from the beacon, `verify_game`, `verify_line` and
     `scripts/verify_beacon.py` each give the verdict the field owes: FAIL, except a record whose acts all lost their
-    witness, which reads "unverified" (Tesseract v2, which no 2.1.2 client plays: FAIL), never ok."""
+    witness, which reads "unverified" (`WITNESS_REQUIRED`, which no 2.1.2 client plays: FAIL), never ok."""
     field = F.WITNESS_FIELDS[name]
     played, forged = _forged_witness(relay, module_type, name)
     readings = F.read_all(forged.rec, forged.line, played, monkeypatch, capsys)

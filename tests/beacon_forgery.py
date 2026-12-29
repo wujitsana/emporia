@@ -53,6 +53,7 @@ SPILLWAYS = (SPILLWAY, SPILLWAY2)
 #: Tesseract v2: seals and opens name no round, the rules fix every deadline and draw (`tesseract.round_deadlines`)
 TESSERACT2 = "emporia:tesseract:v2"
 TESS = (TESSERACT, TESSERACT2)
+MEASURE = "emporia:measure:v1"
 GAMES = tuple(BC.GAMES)
 HANDS = (DICE, BARGAIN, AUCTION)
 
@@ -302,7 +303,7 @@ class Side:
     def derive(self) -> None:
         """What the game stores that is computed from what the field changed, computed again from the forged state."""
         fn = {TESSERACT: _derive_tesseract, TESSERACT2: _derive_tesseract, SPILLWAY: _derive_spillway, SPILLWAY2: _derive_spillway,
-          BLOTTO: _derive_blotto}.get(self.f.module_type)
+          BLOTTO: _derive_blotto, MEASURE: _derive_measure}.get(self.f.module_type)
         if fn is None:
             return
         try:
@@ -404,6 +405,12 @@ def _derive_blotto(side: Side) -> None:
     for h in data.get("history") or []:
         if isinstance(h, dict) and "weights" in h:
             h["weights"] = list(want)
+
+
+def _derive_measure(side: Side) -> None:
+    from emporia.modules import measure
+    if "rounds" in side.data:
+        side.data["rounds"] = measure.picture(side.data)
 
 
 class Forge:
@@ -521,7 +528,25 @@ def _reveal_needed(f: Forge) -> str:
     return "" if ((f.sides[0].data.get("rand") or {}).get("reveals") or {}).get(f.victim) else NO_REVEAL
 
 
+def _measure_entry(s: Side, f: Forge, action: str, turn: int) -> dict[str, Any]:
+    return s.log_entry(action, f.victim, lambda e: (e.get("payload") or {}).get("round") == turn)
+
+
+def _measure_chain(f: Forge) -> None:
+    """Other numbers for one player: a secret of the relay's choosing, its three links put wherever one is shown (the
+    reveal, each opening), so the chain hashes through; only the player's signed commitment is to the old one."""
+    from emporia.modules import measure
+    links = [x.hex() for x in measure.chain(bytes.fromhex("5a" * 32))]
+    for s in f.sides:
+        s.data["rand"]["reveals"][f.victim]["s"] = links[0]
+        for turn, link in enumerate(links, start=2):
+            s.data["history"][turn - 1]["links"][f.victim] = link
+            _measure_entry(s, f, "reveal", turn)["payload"]["link"] = link
+
+
 def _reveal_secret(f: Forge) -> None:
+    if f.module_type == MEASURE:
+        return _measure_chain(f)
     for s in f.sides:
         rev = s.data["rand"]["reveals"][f.victim]
         rev["s"] = new = "5a" * 32 if rev["s"] != "5a" * 32 else "5b" * 32
@@ -580,11 +605,85 @@ def _sm_blotto(f: Forge, s: Side) -> None:
     move[1] -= 1 if move[1] > 0 else -1
 
 
+def _measure_move(s: Side, f: Forge, turn: int, change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+    """The victim's opened move of `turn` changed, in the state and in its logged opening alike; the logged entry."""
+    move = s.data["history"][turn - 1]["moves"][f.victim]
+    change(move)
+    entry = _measure_entry(s, f, "reveal", turn)
+    entry["payload"]["move"] = dict(move)
+    return entry
+
+
+def _other_guess(move: dict[str, Any]) -> None:
+    move["guess"] = 1 if move["guess"] > 50 else 100       # the gap to the other's number, the one thing a round shows
+
+
+def _sm_measure(f: Forge, s: Side) -> None:
+    _measure_move(s, f, 4, _other_guess)
+
+
 def _stored_move(f: Forge) -> None:
     fn = {DICE: _sm_dice, BARGAIN: _sm_bargain, AUCTION: _sm_auction, TESSERACT: _sm_tesseract, TESSERACT2: _sm_tesseract,
-          SPILLWAY: _sm_spillway, SPILLWAY2: _sm_spillway, BLOTTO: _sm_blotto}[f.module_type]
+          SPILLWAY: _sm_spillway, SPILLWAY2: _sm_spillway, BLOTTO: _sm_blotto, MEASURE: _sm_measure}[f.module_type]
     for s in f.sides:
         fn(f, s)
+
+
+def _measure_needed(f: Forge) -> str:
+    return "" if f.module_type == MEASURE else "only Measure has a clue, a why and a chain of numbers"
+
+
+def _stored_clue(f: Forge) -> None:
+    """The last clue reworded: what the other player's last guess was an answer to."""
+    for s in f.sides:
+        _measure_move(s, f, 3, lambda m: m.update(clue="a flood over the roofs"))
+
+
+def _stored_why(f: Forge) -> None:
+    for s in f.sides:
+        _measure_move(s, f, 4, lambda m: m.update(why="words the player never wrote"))
+
+
+def _stored_link(f: Forge) -> None:
+    """The number shown for the last round changed alone: a link that does not hash to the one before it."""
+    for s in f.sides:
+        s.data["history"][3]["links"][f.victim] = "5a" * 32
+        _measure_entry(s, f, "reveal", 4)["payload"]["link"] = "5a" * 32
+
+
+def _state_lists(f: Forge) -> None:
+    """The lists the state says the scales and places were drawn from: other lists, other draws."""
+    for s in f.sides:
+        s.data["lists"] = "5a" * 32
+
+
+def _opening_resigned_needed(f: Forge) -> str:
+    if reason := _measure_needed(f):
+        return reason
+    acts = moves_of(f.sides[0])
+    assert acts[-1]["sender"] == f.victim and acts[-1]["action"] == "reveal", "the victim's opening is not the last act"
+    return ""
+
+
+def _opening_resigned(f: Forge) -> None:
+    """The relay with ONE player's key: the game's last act, that player's opening of its last guess, made another guess
+    after the true number was on the table, signed again by the player and chained. No later entry's witness names it, so
+    only the seal it must open says it is not the sealed move."""
+    for s in f.sides:
+        resign_move(_measure_move(s, f, 4, _other_guess), f.sid)
+
+
+def _sealed_again(f: Forge) -> None:
+    """The same, the seal made again too (to the new guess) and signed again by the player: the pair agrees. The entry
+    after the seal was signed over the head that held the old one."""
+    from emporia import commit_reveal
+    for s in f.sides:
+        entry = _measure_move(s, f, 4, _other_guess)
+        hashed = commit_reveal.commitment(entry["payload"]["move"], entry["payload"]["nonce"])
+        seal = _measure_entry(s, f, "commit", 4)
+        seal["payload"]["commitment"] = s.data["history"][3]["commitments"][f.victim] = hashed
+        resign_move(seal, f.sid)
+        resign_move(entry, f.sid)
 
 
 def _beacon_sig(f: Forge) -> None:
@@ -676,6 +775,7 @@ def _config_practice(f: Forge) -> None:
 RULE_KEYS: dict[str, tuple[str, Any]] = {
     BARGAIN: ("max_offers", 3), DICE: ("ones_wild", True), AUCTION: ("spread", 20), SPILLWAY: ("drops", 5), SPILLWAY2: ("drops", 5),
     TESSERACT: ("move_time_limit_s", 777), TESSERACT2: ("move_time_limit_s", 777), BLOTTO: ("battlefields", 7),
+    MEASURE: ("move_time_limit_s", 777),
 }
 
 
@@ -783,6 +883,12 @@ _ALL = (
     Field("reveal_dropped", _reveal_dropped, _reveal_needed),
     Field("stored_move", _stored_move),
     Field("beacon_sig", _beacon_sig),
+    Field("stored_clue", _stored_clue, _measure_needed),
+    Field("stored_why", _stored_why, _measure_needed),
+    Field("stored_link", _stored_link, _measure_needed),
+    Field("state_lists", _state_lists, _measure_needed),
+    Field("opening_resigned", _opening_resigned, _opening_resigned_needed),
+    Field("sealed_again", _sealed_again, _measure_needed),
     Field("turn_round", _turn_round, _turn_needed),
     Field("turn_at", _turn_at, _turn_at_needed),
     Field("result_winner", _result_winner, readers=("game", "line"), derive=False, results=False),
@@ -1070,9 +1176,10 @@ def _says_unverified(module_type: str) -> str:
     return UNVERIFIED
 
 
-def _says_stripped(module_type: str) -> str:
-    """A record of acts without a witness is unverified; in Tesseract v2, which no 2.1.2 client plays, a failure."""
-    return FAIL if module_type == TESSERACT2 else UNVERIFIED
+def says_stripped(module_type: str) -> str:
+    """A record of acts without a witness is unverified; in a game that takes no act without one (`WITNESS_REQUIRED`: no
+    2.1.2 client plays it), a failure."""
+    return FAIL if getattr(module_of(module_type), "WITNESS_REQUIRED", False) else UNVERIFIED
 
 
 #: The witness forgeries, asked of every game by `tests/test_beacon_forger.py` (each reader owes the field's `says`).
@@ -1081,7 +1188,7 @@ WITNESS_FIELDS: dict[str, Field] = {fl.name: fl for fl in (
     Field("witness_prev_elsewhere", _prev_elsewhere, derive=False, results=False, rule="just before it"),
     Field("witness_sight_ahead", _sight_ahead, derive=False, results=False, rule="sight of a block"),
     Field("witness_seal_after_open", _seal_after_open, _seal_needed, derive=False, results=False, rule="after an open"),
-    Field("witness_stripped", _witness_stripped, derive=False, results=False, says=_says_stripped, rule="no witness"),
+    Field("witness_stripped", _witness_stripped, derive=False, results=False, says=says_stripped, rule="no witness"),
     Field("witness_leave_moved", _leave_moved, derive=False, results=False, rule="just before it"),
     Field("witness_stripped_under_guard", _witness_stripped_under_guard, derive=False, results=False, rule="no witness"),
     Field("unknown_table_act", _unknown_act, derive=False, results=False, says=_says_unverified,

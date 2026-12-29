@@ -377,7 +377,7 @@ def test_a_2_1_2_style_record_reads_unverified_and_never_ok_or_fail(relay, monke
     played = F.honest(relay, module_type)
     _resigned_without_witness(played)
     got = F.read_game(played.record)
-    want = F.FAIL if module_type in (F.TESSERACT2, "emporia:measure:v1") else F.UNVERIFIED
+    want = F.says_stripped(module_type)
     assert got.verdict == want, (module_type, got)
 
 

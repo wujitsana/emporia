@@ -458,7 +458,8 @@ the gap between your turns.
 
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
         """The log is in the rules' order, every stored seal and opening is one its player signed, and the other
-        way round."""
+        way round. Each logged opening is the move its seal holds: a record is not replayed (`USES_RAND`), and nothing
+        else stops a player from sealing one guess and opening another once the number is shown."""
         if why := self.witness_order_problem(entries):
             return why, 0
         stored: dict[Any, Any] = {}
@@ -479,6 +480,9 @@ the gap between your turns.
                 logged[("seal", who)] = pl.get("commitment")
             elif e.get("action") == "reveal":
                 logged[("opening", who)] = (pl.get("move"), pl.get("link"), pl.get("link_nonce"))
+                seal = logged.get(("seal", who))     # none: `tie_log` says so
+                if seal is not None and not commit_reveal.matches(seal, pl.get("move"), pl.get("nonce")):
+                    return f"the opening of {who} is not the move it sealed", 0
             elif e.get("action") == "void":
                 logged[("void",)] = e.get("sender")
         return tie_log(stored, logged, say_move)

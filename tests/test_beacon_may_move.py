@@ -21,7 +21,7 @@ WAIT = {"round": 9, "wait_s": 4.5, "note": "the draw is made when this drand rou
 OK = {"round": 9, "values": {"silk": 1}}
 ERROR = {"error": "the beacon round could not be read from the relay or drand; try again"}
 
-#: The five games, each verb an agent's tools send, and whether the check ran on it before the rule was shared:
+#: Each game, each verb an agent's tools send, and whether the check ran on it before the rule was shared:
 #: the verb list was ("offer", "accept", "decline", "bid", "liar", "commit", "drop"), and Tesseract's client checked
 #: its own seal. Every other verb here went out unchecked, by design (a reveal still goes, a void is the way out).
 GAMES = {
@@ -30,6 +30,7 @@ GAMES = {
     "emporia:cv-auction:v1": {"commit": True, "reveal": False, "void": False},
     "emporia:spillway:v1": {"drop": True, "void": False},
     T.GAME_ID: {"seal": True, "open": False, "reveal": False, "void": False},
+    "emporia:measure:v1": {"commit": True, "reveal": False, "void": False},
 }
 
 

@@ -31,10 +31,13 @@ import e2e_tesseract as ET
 from emporia import calls, commit_reveal
 from emporia import relay_server as rs
 from emporia.modules import lore as C
+from emporia.modules import measure as M
 from emporia.modules import tesseract as T
+from tests import beacon_chain as BC
 from tests import test_blotto as BL
 from tests import test_games_pack as GP
 from tests import test_two_thirds as TT
+from tests.test_beacon_contract import relay  # noqa: F401  (the fixture: an in-process relay on the test beacon)
 from tests.test_lore_relay import (  # noqa: F401  (mk is a fixture: the Lore tests' relay world)
     _to,
     chapter,
@@ -291,6 +294,47 @@ def tesseract_sealed(tess) -> Scene:
 
 def tesseract_opening(tess) -> Scene:
     return _tesseract_round_one(tess, 2)
+
+
+# ── measure (two sealed clues, then a chain of numbers shown one link at a time) ─────────────────────────
+
+
+def test_a_measure_table_mid_turn_shows_nothing_still_sealed(relay, monkeypatch):  # noqa: F811
+    """Turn 2 with one seal opened: the other seat's move, both players' numbers of this round and the next, and the
+    secret they come from are on no public read."""
+    secrets: list[bytes] = []
+    plain = M.MeasureModule.committed_secret
+
+    def keeping(secret: bytes) -> bytes:
+        secrets.append(secret)
+        return plain(secret)
+    monkeypatch.setattr(M.MeasureModule, "committed_secret", staticmethod(keeping))
+    t = relay.table(BC.GAMES[M.MeasureModule.MODULE_TYPE]).open().deal()
+    a, b = t.agents
+    for p in (a, b):
+        assert t.move(p, "commit_move", t.sid, BC.measure_move(1), BC.WHY)
+    for p in (a, b):
+        assert t.move(p, "reveal_move", t.sid, BC.WHY)
+    moves = {p: {"clue": f"{word} under the old stairs", "guess": 50, "why": f"the {word} of it"}
+             for p, word in ((a, "lantern"), (b, "kettle"))}
+    for p in (a, b):
+        assert t.move(p, "commit_move", t.sid, moves[p], BC.WHY)
+    links = {x.hex() for s in secrets for x in M.chain(s)}
+    assert len(links) >= 6, "the players' secrets were not seen"
+    hidden = {f"a sealed clue of {p}": moves[p]["clue"] for p in (a, b)}
+    hidden |= {f"a number's link {i}": x for i, x in enumerate(sorted(links))}
+    control = BC.data_of(t.state())["commitments"][a]
+
+    def scene(name, hidden, control):
+        return walk(relay.client, _scene(name, M.MeasureModule.MODULE_TYPE, t.sid, t.agents, hidden=hidden,
+                                         control=control))
+    assert not (problems := scene("measure, turn 2 sealed", hidden, control)), "\n".join(problems)
+
+    assert t.move(a, "reveal_move", t.sid, BC.WHY)
+    shown = BC.data_of(t.state())["links"][a]
+    assert shown in links
+    hidden = {k: v for k, v in hidden.items() if v not in (shown, moves[a]["clue"])}
+    assert not (problems := scene("measure, one move of turn 2 opened", hidden, shown)), "\n".join(problems)
 
 
 # ── the Lore ─────────────────────────────────────────────────────────────────────────────────────────────
