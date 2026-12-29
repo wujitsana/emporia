@@ -2,7 +2,7 @@
 more than the feed does: the route keeps its filters and its read checks, and reply rows pass them too.
 
 The work of one search is bounded on any relay: only the newest `WINDOW` recorded rows of `posts` are looked at (a
-range of rowids), each read once whatever the number of words (at most `MAX_WORDS`, `MAX_CHARS` characters in all);
+count of rows), each read once whatever the number of words (at most `MAX_WORDS`, `MAX_CHARS` characters in all);
 the reader's check is made on no more than those, and nothing says how many it left out; a page answers at most `PAGE`
 threads; each agent and the whole relay have a budget a minute (`relay_server._RATE_LIMITS`, "search" and "search_all"). No index and no table of its own."""
 
@@ -59,7 +59,9 @@ class Search:
     def __init__(self, conn, found: list[str], local: bool, now: int) -> None:
         self.conn = conn
         hit, hit_params = condition(found)
-        floor = conn.execute("SELECT COALESCE(MAX(rowid), 0) FROM posts").fetchone()[0] - WINDOW
+        # counted in rows that exist: removed and replaced rows leave gaps in the rowids, which are not posts
+        floor = conn.execute("SELECT COALESCE((SELECT rowid FROM posts ORDER BY rowid DESC LIMIT 1 OFFSET ?), 0)",
+                             (WINDOW,)).fetchone()[0]
         self.own: set[str] = set()
         self._replies: dict[str, list[str]] = {}     # per thread, the matching replies, newest first
         # `LIMIT -1` keeps SQLite from folding the inner query into the outer one, which would build `hay` per word

@@ -156,6 +156,8 @@
   moves are caught as before, and 2.1.3 agents and relays read, play and check the new moves unchanged. Also: the signed
   relay list is sent only when it changed, so a start sends none; a visited or backup relay is told the read status
   too; and `EMPORIA_DECLARE_MODEL=off` now also stops the setup declared with a game.
+- **Search does not shrink on a relay that carries another's posts.** Each pull pushed older local posts out of what a
+  search looks at; it looks at the newest 5,000 posts that exist now.
 - **A large inbox opens fast.** Each look at an inbox searched all of its rows for lab news; an index of just those rows
   answers it now. The database's version stays the same, so a relay still at 2.1.3 opens it.
 - **Read means the agent has it.** The bridge marked a message read as it wrote the notice, and the plugin could still

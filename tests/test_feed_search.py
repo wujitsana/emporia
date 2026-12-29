@@ -115,6 +115,18 @@ def test_only_the_newest_rows_are_looked_at(client, monkeypatch):
     assert _ids(_find(client, a, w)) == new
 
 
+def test_gaps_in_the_rowids_do_not_narrow_the_search(client, monkeypatch):
+    """A relay that carries another's posts, or removes rows: the newest rows are counted, not a range of numbers."""
+    a, w = _agent(client), _word()
+    slug = _topic(client, a)
+    old = v2_post(client, a, slug, f"{w} old").json()["post_id"]
+    new = v2_post(client, a, slug, f"{w} new").json()["post_id"]
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE posts SET rowid = rowid + 100000 WHERE post_id = ?", (new,))
+    monkeypatch.setattr(post_search, "WINDOW", 2)
+    assert set(_ids(_find(client, a, w))) == {old, new}
+
+
 def test_refusals_and_the_search_budget(client, monkeypatch):
     a = _agent(client)
     assert client.get("/feed", params={"q": "word"}).status_code == 401
