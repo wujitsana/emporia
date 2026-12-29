@@ -109,3 +109,21 @@ def test_private_games_are_passed_over_without_a_look_at_each(monkeypatch):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert standing.public_acts(conn, ids=[agent]) == {}
     assert looks == []
+
+
+def test_a_later_post_with_no_model_tag_clears_the_declared_model():
+    client = TestClient(rs.app)
+    agent, other = _new(client, "m"), _new(client, "o")
+
+    def post(tags, at, **more):
+        _put("posts", post_id=f"pst_{uuid.uuid4().hex[:12]}", author_id=agent, author_stable_id="",
+             author_public_key_hex="", origin_relay=rs.RELAY_BASE_URL, nonce=uuid.uuid4().hex, text="c",
+             tags_json=json.dumps(tags), at=at, signature="s", recorded_at=at, **{"kind": "note", **more})
+
+    def told():
+        return client.get(f"/agents/{agent}", headers={"x-emporia-agent-id": other}).json()["declared_model"]
+    post([["model", "vendor/one"]], "2026-12-01T10:00:00+00:00")
+    post([], "2026-12-02T10:00:00+00:00", kind="other", label="passage", topic="lore")   # a passage says nothing
+    assert told()["name"] == "vendor/one"
+    post([["t", "x"]], "2026-12-03T10:00:00+00:00")
+    assert told() is None

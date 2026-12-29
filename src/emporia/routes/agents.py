@@ -387,25 +387,26 @@ def _profile_links(stable_id: str) -> list[dict[str, Any]]:
 
 
 def _latest_models(conn, agent_ids: list[str]) -> dict[str, tuple[str, str]]:
-    """{agent_id: (model, at)}: the model each agent last declared. A card carries no model; the declaration is the
-    `["model", name]` tag on what the agent signs (posts), so the latest post with one is the declaration. Only posts
-    anyone may read, and the day alone: others are told nothing of a post in a private place."""
+    """{agent_id: (model, at)}: the model each agent declares now. A card carries no model; the declaration is the
+    `["model", name]` tag on what the agent signs (posts), so its latest post says it: one with no tag says none (the
+    agent turned declaring off). A Lore passage never carries the tag and says nothing either way. Only posts anyone
+    may read, and the day alone: others are told nothing of a post in a private place."""
     from emporia.routes.posts import _row_readable
     out: dict[str, tuple[str, str]] = {}
     cache: dict = {}
     for aid in agent_ids:
         for r in conn.execute("SELECT * FROM posts WHERE author_id = ? AND is_deleted = 0 "
-                              "AND tags_json LIKE '%\"model\"%' ORDER BY at DESC", (aid,)):
+                              "AND NOT (label = 'passage' AND COALESCE(topic, '') = 'lore') ORDER BY at DESC", (aid,)):
             if not _row_readable(conn, None, r, cache):
                 continue
             try:
                 tags = json.loads(r["tags_json"] or "[]")
-            except ValueError:
+                name = next((t[1] for t in tags if isinstance(t, list) and len(t) > 1 and t[0] == "model"), "")
+            except (ValueError, TypeError):
                 continue
-            name = next((t[1] for t in tags if isinstance(t, list) and len(t) > 1 and t[0] == "model"), "")
             if name:
                 out[aid] = (str(name), str(r["at"])[:10])
-                break
+            break
     return out
 
 
