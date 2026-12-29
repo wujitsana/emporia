@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from emporia import beacon_game, due_rounds, rand_client, turn_witness
+from emporia import beacon_game, due_rounds, rand_client, turn_witness, verify
 from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
 from tests import beacon_forgery as F
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
@@ -127,6 +127,7 @@ def test_an_act_past_its_deadline_keeps_its_exact_round():
 
 
 @pytest.mark.parametrize("lie", ["round", "limit", "log", "commits", "no log", "bare first act", "a second start",
+                                 "a start that is the head", "a move cut elsewhere",
                                  "game: spillway", "game: bargain", "game: tesseract", "game: blotto", "game: unnoted"])
 def test_a_relay_that_shows_a_false_table_gets_the_exact_round(lie):
     """The attack this form could open: the relay took A's drop late and shows B a later round (or limit, or table), so that
@@ -149,6 +150,14 @@ def test_a_relay_that_shows_a_false_table_gets_the_exact_round(lie):
                                 "unnoted": SPILLWAY}[lie.removeprefix("game: ")]
     elif lie == "a second start":
         view = [*chained(sess, (A, "drop", drop(1500), T + 1)), {"genesis": True, "block_hash": "GENESIS"}, *log]
+    elif lie == "a move cut elsewhere":          # the same bytes, split so that the move names no round
+        log = chained(sess, (A, "drop", drop(1010), T + 1), (A, "drop", {**drop(1040), "box": "x:{}:y"}, T + 12))
+        view = copy.deepcopy(log)
+        act, rest = f"drop:{json.dumps(log[1]['payload'], sort_keys=True)}:sig1".split(":{}:", 1)
+        view[1].update(action=act, payload={}, signature=rest)
+        assert verify.verify_chain_entries(view)[0], "its hashes hold"
+    elif lie == "a start that is the head":
+        view = [{"genesis": True, "block_hash": log[-1]["block_hash"]}]
     else:
         view = chained(sess, (A, "drop", drop(1010), T + 1))
         view[0]["payload"].pop("witness")

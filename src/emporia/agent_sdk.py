@@ -297,6 +297,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         relay from before 2.1 ignores the field, and a part that cannot be read is left out, not guessed."""
         from emporia import setup_snapshot
         try:
+            if self._model == "":                  # this agent declares none, whatever the process's own setting says
+                return {"setup": dict(setup_snapshot.WITHHELD)}
             declared = setup_snapshot.build()
             if name := self.declared_model():      # the SDK's own model setting wins over what the host recorded
                 declared["model"] = name

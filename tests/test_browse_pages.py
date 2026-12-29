@@ -202,3 +202,21 @@ def test_a_row_without_a_winner_or_with_a_hostile_one_is_words_only():
     row = {"title": "emporia:blotto:v2", "players": ["a", "b"], "session_id": "sess_1", "status": "completed", "winner": "", "day": "Dec 25"}
     page = browse_page.render("results", 1, [row, {**row, "winner": "<img src=x>"}], False)
     assert "a v b · no winner · Dec 25" in page and "&lt;img src=x&gt; won" in page and "<img" not in page
+
+
+def test_an_odd_time_in_one_post_does_not_break_the_topics_page(client):
+    """A post's `at` is its author's own signed text; the page reads when the relay took it in."""
+    from datetime import UTC, datetime
+
+    from emporia import topic_list
+    owner = f"br_t_{_tag()}"
+    _register(client, owner)
+    slug = _topic(owner, "Odd times")
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, nonce, "
+                     "kind, text, topic, at, recorded_at, signature, tags_json) VALUES (?, ?, '', '', '', ?, 'note', 'w', ?, "
+                     "'2026-12-29Z17:43:04+00:00', ?, 's', '[]')", (f"pst_{slug}", owner, slug, slug, datetime.now(UTC).isoformat()))
+    topic_list._CACHE.clear()
+    got = client.get("/browse/topics")
+    assert got.status_code == 200 and "Odd times" in got.text and "active " in got.text
+    assert public_records._ago("2026-12-29Z17:43:04+00:00") == ""

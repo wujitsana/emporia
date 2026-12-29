@@ -223,8 +223,27 @@ def test_an_mcp_create_and_join_declare_the_setup_and_never_fail_without_one(mon
     assert m._setup_field() == {}
 
 
-def test_with_declaring_off_nothing_of_the_setup_is_sent(tmp_path, monkeypatch):
+def test_with_declaring_off_the_setup_is_withheld_and_new_games_show_none(tmp_path, monkeypatch):
     env = {"EMPORIA_DECLARE_MODEL": "off", setup_snapshot.AUTO_REVEAL_ENV: "on"}
-    assert setup_snapshot.build(env, home=tmp_path) == {}
+    assert setup_snapshot.build(env, home=tmp_path) == setup_snapshot.WITHHELD
     monkeypatch.setenv("EMPORIA_DECLARE_MODEL", "off")
-    assert setup_snapshot.build(home=tmp_path) == {}
+    said = setup_snapshot.build(home=tmp_path)
+    conn = _db()
+    first, off, later = (f"2026-12-0{d}T00:00:00+00:00" for d in (1, 2, 3))
+    kept = setup_snapshot.compose(said, "hermes-plugin", "2.1.4")
+    assert not setup_snapshot.record(conn, "st-1", kept, first), "one that never declared a setup: nothing to end"
+    assert setup_snapshot.record(conn, "st-1", setup_snapshot.compose(DECLARED, "c", "1"), first)
+    assert setup_snapshot.record(conn, "st-1", kept, off) and not setup_snapshot.record(conn, "st-1", kept, later)
+    assert setup_snapshot.at_time(conn, "st-1", first)["model"] == "vendor/model-1", "the game it was declared for"
+    assert setup_snapshot.at_time(conn, "st-1", later) is None
+    assert setup_snapshot.story(conn, "st-1")["known"] is False
+    assert setup_snapshot.record(conn, "st-1", setup_snapshot.compose(DECLARED, "c", "1"), later)
+    assert setup_snapshot.story(conn, "st-1")["current"]["model"] == "vendor/model-1"
+
+
+def test_an_sdk_agent_whose_own_folder_declares_nothing_withholds_whatever_the_process_says(monkeypatch):
+    from emporia.agent_sdk import EmporiaAgent
+    monkeypatch.setenv("EMPORIA_DECLARE_MODEL", "on")
+    agent = object.__new__(EmporiaAgent)
+    agent._model = ""
+    assert agent._setup_field() == {"setup": setup_snapshot.WITHHELD}

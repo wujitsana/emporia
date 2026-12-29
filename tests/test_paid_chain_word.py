@@ -156,81 +156,35 @@ def test_every_answer_but_a_proven_200_says_the_payment_is_held(status):
     assert said.value.response.status_code == status and KEY in paid_inflight._read("s2")
 
 
-# ── S3: a paid period that has ended no longer blocks the renewal ─────────────────────────────────────────────────
+# ── S3: a payment that was collected and never let the agent in waits for its person ───────────────────────────────
 
-def _collected(aid, monkeypatch, until, legs=1, spent=1):
+@pytest.mark.parametrize("until", [-3600, 3600, None, "unknown"])
+@pytest.mark.parametrize("legs,spent", [(1, 1), (2, 1)])
+def test_a_collected_payment_never_shown_is_held_also_when_its_period_has_ended(monkeypatch, until, legs, spent):
+    """Freed by its age, a relay that takes payments and shows nothing was paid again every period, and nobody was told."""
+    until = time.time() + until if isinstance(until, int) else until
     end = int(time.time()) - 3600
     signed = [{"asset": TOKEN, "from": WHO, "nonce": "0x%064x" % i, "valid_before": end, "value": "1"} for i in range(legs)]
     facts = {"kind": "room", "ident": "r1", **({} if until == "unknown" else {"until": until})}
-    paid_inflight.begin(aid, KEY, payee=PAYEE, amount=1, ref=signed[0]["nonce"], valid_before=end, receipt=facts,
+    paid_inflight.begin("s3", KEY, payee=PAYEE, amount=1, ref=signed[0]["nonce"], valid_before=end, receipt=facts,
                         evm={"network": "eip155:84532", "valid_before": end, "legs": signed, "headers": {}})
-    entries = paid_inflight._read(aid)
+    entries = paid_inflight._read("s3")
     entries[KEY]["expires"] = 1.0           # its authorization's own end is long past: the chain is asked
-    paid_inflight._write(aid, entries)
+    paid_inflight._write("s3", entries)
     monkeypatch.setattr(paid_inflight, "_evm_read",
                         lambda net, asset, who, nonce, until=None: (int(nonce, 16) < spent, int(time.time())))
+    assert _held("s3") and _held("s3")
+    if spent == legs:
+        assert "never showed" in " ".join(n["text"] for n in receipts.notices("s3"))
 
 
-@pytest.mark.parametrize("until,legs,spent,held", [
-    (-3600, 1, 1, False),        # the period ended: the renewal is paid
-    (3600, 1, 1, True),          # it still runs
-    (None, 1, 1, True),          # no end
-    ("unknown", 1, 1, True),     # not known
-    (-3600, 2, 1, True),         # only one leg was collected: it bought no period
-])
-def test_a_collected_payment_is_over_only_when_its_own_period_has_ended(monkeypatch, until, legs, spent, held):
-    until = time.time() + until if isinstance(until, int) else until
-    _collected("s3", monkeypatch, until, legs, spent)
-    assert _held("s3") is held
-    if not held:
-        assert receipts.notices("s3") == [], "no notice that the relay never showed it"
-        assert [r["state"] for r in receipts.of("s3")] == ["settled"]
-
-
-@pytest.mark.parametrize("chain_after,host_after,held", [
-    (0, 31 * 86400, True),           # this host's clock is 31 days ahead, the chain's time is not
-    (31 * 86400, -86400, False),     # the chain is past the period's end, this host's clock is behind
-])
-def test_a_period_ends_on_the_chains_time_never_this_hosts(monkeypatch, chain_after, host_after, held):
-    now = time.time()
-    _collected("s3r", monkeypatch, now + 30 * 86400)
-    monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a, **k: (True, int(now) + chain_after))
-    with patch.object(paid_inflight.time, "time", lambda: now + host_after):
-        assert _held("s3r") is held
-        assert _held("s3r") is held          # and once the record is marked landed, the time is still read
-
-
-def test_a_period_is_not_ended_when_the_chains_time_cannot_be_read(monkeypatch):
-    _collected("s3n", monkeypatch, time.time() - 3600)
-    monkeypatch.setattr(paid_inflight, "_chain_time", lambda *a: None)
-    assert _held("s3n")
-
-
-def test_a_solana_periods_end_is_read_from_the_finalized_slot(monkeypatch):
-    from emporia import x402_svm
-    asked: list = []
-    monkeypatch.setattr(x402_svm, "rpc_call", lambda net, method, params, url=None: asked.append((method, params)) or 77)
-    paid_inflight.begin("s3s", KEY, payee="p", amount=1, ref="m", receipt={"kind": "room", "until": 70.0})
-    entry = {**paid_inflight._read("s3s")[KEY], "svm": {"network": "solana:x"}}
-    assert paid_inflight._chain_time("s3s", entry) == 77
-    assert asked == [("getSlot", [{"commitment": "finalized"}]), ("getBlockTime", [77])]
-
-
-def test_an_unreadable_receipt_never_ends_a_record_by_its_period(monkeypatch):
-    _collected("s3u", monkeypatch, time.time() - 3600)
-    receipts.path("s3u").write_text("{not json")
-    assert _held("s3u")
-
-
-def test_a_tempo_transfer_seen_mined_is_over_when_its_period_has_ended_by_the_chain(chain):
-    _sent("s3t", until=chain.at + 3600, mined=True)
-    with patch.object(paid_inflight.time, "time", lambda: chain.at + 31 * 86400):
-        assert _held("s3t"), "this host's clock ends nothing"
-    chain.down = True
-    chain.at += 7200
-    assert _held("s3t"), "a time that cannot be read ends nothing"
-    chain.down = False
-    assert not _held("s3t")
+def test_a_record_does_not_go_when_its_receipt_cannot_be_written(monkeypatch):
+    paid_inflight.begin("s14", KEY, payee=PAYEE, amount=1, ref="r")
+    entry = paid_inflight._read("s14")[KEY]
+    monkeypatch.setattr(receipts, "_save", lambda *a: (_ for _ in ()).throw(OSError("no space left")))
+    assert paid_inflight._over("s14", KEY, entry, True, False, {"state": receipts.UNUSED}, {})[2] is False
+    assert KEY in paid_inflight._read("s14")
+    monkeypatch.undo()
 
 
 # ── S4: the transfer is in the record before it is broadcast ──────────────────────────────────────────────────────

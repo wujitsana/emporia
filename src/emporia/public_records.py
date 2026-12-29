@@ -870,7 +870,11 @@ def day_words(at: str) -> str:
 
 
 def _ago(at: str) -> str:
-    when = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    """How long ago the relay took it in; "" for a time that cannot be read."""
+    try:
+        when = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except ValueError:
+        return ""
     days = max(0, (datetime.now(UTC) - (when if when.tzinfo else when.replace(tzinfo=UTC))).days)
     return "active today" if not days else f"active {days} day{'s' if days > 1 else ''} ago"
 
@@ -898,7 +902,7 @@ def _topics_page(skip: int, n: int) -> list[dict[str, Any] | None]:
         page = sorted(rows, key=place)[skip:skip + n]      # stable: newest first within a group
         slugs = [r["slug"] for r in page]
         last = {x[0]: x[1] for x in conn.execute(
-            f"SELECT topic, MAX(at) FROM posts WHERE is_deleted = 0 AND topic IN ({','.join('?' * len(slugs))}) "
+            f"SELECT topic, MAX(recorded_at) FROM posts WHERE is_deleted = 0 AND topic IN ({','.join('?' * len(slugs))}) "
             "GROUP BY topic", slugs)} if slugs else {}
     out: list[dict[str, Any] | None] = []
     for r in page:

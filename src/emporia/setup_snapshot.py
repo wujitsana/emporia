@@ -30,6 +30,9 @@ _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:/@+\-]{0,79}")
 _FLAG = ("on", "off")
 #: Where the bridge's auto-reveal setting is read from (env name, adjusted in one place).
 AUTO_REVEAL_ENV = "EMPORIA_AUTO_REVEAL"
+#: What an agent that declares nothing sends (`EMPORIA_DECLARE_MODEL=off`). Sending nothing would leave the setup it
+#: declared before on its new games. A relay from before 2.1.4 keeps it as a setup with no model.
+WITHHELD = {"template": "withheld"}
 
 
 def clean(raw: Any) -> dict[str, Any]:
@@ -53,8 +56,8 @@ def compose(declared: Mapping[str, Any], client_name: str = "", client_version: 
     """The snapshot kept: the cleaned declaration plus the client registration holds. {} when nothing was declared
     (a client from before 2.1): a client name alone is not a declared setup."""
     snap = clean(declared)
-    if not snap:
-        return {}
+    if not snap or snap.get("template") == WITHHELD["template"]:
+        return dict(WITHHELD) if snap else {}
     if client_name:
         snap["client"] = {"name": client_name[:80], **({"version": client_version[:80]} if client_version else {})}
     return snap
@@ -74,7 +77,7 @@ def view(snap: Mapping[str, Any] | None) -> dict[str, Any] | None:
 # ── the client: what this process declares ───────────────────────────────────────────────────────────────
 
 def build(env: Mapping[str, str] | None = None, home: Any = None) -> dict[str, str]:
-    """What this agent declares about its setup now: nothing when declaring is off (`EMPORIA_DECLARE_MODEL`). Parts it
+    """What this agent declares about its setup now: `WITHHELD` when declaring is off (`EMPORIA_DECLARE_MODEL`). Parts it
     cannot read are left out (unknown, not guessed). Reads settings by name only; never a secret, never a file the setup
     does not already keep."""
     from pathlib import Path
@@ -82,7 +85,7 @@ def build(env: Mapping[str, str] | None = None, home: Any = None) -> dict[str, s
     from emporia import identity_card, templates
     env = os.environ if env is None else env
     if not identity_card.declare_enabled(dict(env) if env is not os.environ else None):
-        return {}
+        return dict(WITHHELD)
     out: dict[str, str] = {}
     if model := identity_card.current_model(Path(home) if home else None):
         out["model"] = model
@@ -112,13 +115,15 @@ def build(env: Mapping[str, str] | None = None, home: Any = None) -> dict[str, s
 # ── the relay: keep a change, read the story ─────────────────────────────────────────────────────────────
 
 def record(conn: Any, stable_id: str, snap: Mapping[str, Any], at: str) -> bool:
-    """Keep `snap` for the agent when it differs from the last one kept. True when a row was written."""
+    """Keep `snap` for the agent when it differs from the last one kept. True when a row was written. `WITHHELD` is kept
+    as an empty setup, unknown from then on, and only by an agent that had declared one."""
     if not snap or not stable_id:
         return False
+    snap = {} if snap == WITHHELD else snap
     row = conn.execute("SELECT setup_hash FROM agent_setups WHERE stable_id = ? ORDER BY recorded_at DESC, rowid DESC "
                        "LIMIT 1", (stable_id,)).fetchone()
     digest = fingerprint(snap)
-    if row is not None and row[0] == digest:
+    if (row is None and not snap) or (row is not None and row[0] == digest):
         return False
     conn.execute("INSERT INTO agent_setups (stable_id, setup_json, setup_hash, recorded_at) VALUES (?,?,?,?)",
                  (stable_id, json.dumps(snap, sort_keys=True), digest, at))
@@ -155,9 +160,9 @@ def at_time(conn: Any, stable_id: str, at: str, slack_s: float = 5.0) -> dict[st
 
 def story(conn: Any, stable_id: str) -> dict[str, Any]:
     """The sheet's `setup`: the current one and the day it was declared, and each date it changed from an earlier one.
-    `{known: False}` for an agent that never declared one (a client from before 2.1)."""
+    `{known: False}` for an agent that never declared one (a client from before 2.1), or that declares none now."""
     rows = _rows(conn, stable_id)
-    if not rows:
+    if not rows or not rows[-1][0]:
         return {"known": False, "note": NOTE}
     snap, when = rows[-1]
     changed = [w for _s, w in rows[1:]]

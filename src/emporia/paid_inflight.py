@@ -310,59 +310,19 @@ def _svm_legs(svm: dict[str, str]) -> list[tuple[str, str]]:
     return legs
 
 
-def _period_over(aid: str, entry: dict[str, Any], chain_now: float) -> bool:
-    """Whether the period this payment's own receipt says it paid for has ended by `chain_now`. A receipt with no end,
-    with a period not known, or that cannot be read: not ended."""
-    receipt = receipts.get(aid, receipts.id_of(entry))
-    return bool(receipt) and not receipts.running(receipt, chain_now)
-
-
-def _chain_time(aid: str, entry: dict[str, Any], until: float | None = None) -> int | None:
-    """The chain's own time, read by a look that found `entry` collected whole: what its paid period is ended by, never
-    this host's clock. None when its receipt names no end, or the chain cannot be read: the period has not ended."""
-    receipt = receipts.get(aid, receipts.id_of(entry))
-    if not receipt or receipt.get("until") is None:
-        return None
-    until = time.monotonic() + _READ_DEADLINE_S if until is None else until
-    try:
-        if evm := entry.get("evm"):
-            leg = evm["legs"][0]
-            return _evm_read(evm["network"], leg["asset"], leg["from"], leg["nonce"], until)[1]
-        if svm := entry.get("svm"):
-            from emporia import x402_svm
-            ends = x402_svm.READ_UNTIL.set(until)
-            try:
-                return x402_svm.chain_time(svm["network"])
-            finally:
-                x402_svm.READ_UNTIL.reset(ends)
-        network = str(receipt["network"])
-        chain_id = int(network.split(":", 1)[1])
-        seen = []
-        for url in _tempo_urls(network, chain_id):
-            if int(_evm_rpc(url, "eth_chainId", [], until), 16) != chain_id:
-                return None
-            seen.append(int(_evm_rpc(url, "eth_getBlockByNumber", ["latest", False], until)["timestamp"], 16))
-        return min(seen) if seen else None
-    except Exception:  # noqa: BLE001 - a time that cannot be read ends nothing
-        return None
-
-
 def _over(aid: str, key: str, entry: dict[str, Any], over: bool, used: bool, facts: dict[str, Any],
-          kept: dict[str, Any], chain_now: int | None = None) -> tuple[dict[str, Any] | None, bool, bool]:
+          kept: dict[str, Any]) -> tuple[dict[str, Any] | None, bool, bool]:
     """What a look at the chain changes, written in one hold: the receipt (`facts`), and the record, only if it is still
-    the one looked up (same time, same nonce or memo). It goes when nothing of it can be collected (`over`); when it
-    was (`used`) and the relay had shown it done; or when the period it paid for has ended by `chain_now`, which a look
-    gives only for one collected whole (`_chain_time`; no notice then says the relay never showed it). Else `kept` is
-    noted on it. Answers (the record held now, whether it is the one looked up, whether it went)."""
+    the one looked up (same time, same nonce or memo). It goes when nothing of it can be collected (`over`), or when
+    it was (`used`) and the relay had shown it done. One collected and never shown stays for its person, also when the
+    period it paid for has ended: freed by its age, a relay that takes payments and shows nothing would be paid again
+    every period, with nobody told. It goes only once its receipt is written. Else `kept` is noted on it. Answers (the record held now, whether it is the one looked up, whether it went)."""
     with _held(aid):
         entries = _read(aid)
         current = entries.get(key)
-        receipts.put(aid, entry, **facts)
+        noted = receipts.put(aid, entry, **facts)
         same = bool(current) and current.get("at") == entry.get("at") and current.get("ref") == entry.get("ref")
-        ran_out = same and chain_now is not None and not current.get("shown") and _period_over(aid, current, chain_now)
-        if ran_out:
-            receipts.put(aid, entry, ran_out=True)
-        if same and (over or ran_out or (used and current.get("shown"))):
+        if same and noted and (over or (used and current.get("shown"))):
             del entries[key]
             _write(aid, entries)
             return current, True, True
@@ -437,15 +397,14 @@ def _svm_settle(aid: str, key: str, entry: dict[str, Any], until: float | None =
     facts = {**{k: v for k, v in updates.items() if k != "part"}, **_svm_facts(entry, state, detail, updates),
              "checked_at": time.time(), "again": True if state == "absent" and entry.get("state") == receipts.UNUSED else None}
     return state, detail, *_over(aid, key, entry, state == "absent", state == "landed", facts,
-                                 {**updates, **({"landed": detail} if state == "landed" else {})},
-                                 _chain_time(aid, entry, until) if state == "landed" else None)
+                                 {**updates, **({"landed": detail} if state == "landed" else {})})
 
 
 def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     """A Solana payment is held until the chain says it did not settle (absent: the record goes and the route may
     be paid again). Landed, partial, open and unknown all refuse, and a landed one is kept, fail closed, until the
-    route shows the purchase (`proven`) or its person releases it, unless the relay had shown it done (`shown`) or the
-    period it paid for has ended: then it is over, and the route asks for a new one. The lookup is made outside the file
+    route shows the purchase (`proven`) or its person releases it, unless the relay had shown it done (`shown`):
+    then it is over, and the route asks for a new one. The lookup is made outside the file
     lock; the record is changed or removed only if it is still the one that was looked up (same memo, same start)."""
     state, detail, current, same, gone = _svm_settle(aid, key, entry)
     if gone or not current:
@@ -564,8 +523,7 @@ def _evm_settle(aid: str, key: str, entry: dict[str, Any], until: float | None =
     state, detail, facts = _evm_look(entry, until)
     facts = {**facts, "checked_at": time.time(), "again": True if state == entry.get("state") == receipts.UNUSED else None}
     return state, detail, *_over(aid, key, entry, state == "unused", state in _COLLECTED, facts,
-                                 {"landed": True} if landed and state == "used" else {},
-                                 _chain_time(aid, entry, until) if state == "used" else None)
+                                 {"landed": True} if landed and state == "used" else {})
 
 
 def _evm_words(entry: dict[str, Any], state: str, detail: str, check: str) -> str:
@@ -575,8 +533,8 @@ def _evm_words(entry: dict[str, Any], state: str, detail: str, check: str) -> st
     release = _release_words(entry)
     if state == "used":
         return (f"in flight: {what} went through on chain, but the route has not shown you in. Nothing more is "
-                f"signed for this route, so you do not pay twice. It is held while the period it paid for runs, or when "
-                f"that period is not known here. Check: {check} If your paid access has since ended, that is why the "
+                f"signed for this route, so you do not pay twice, also after the period it paid for. "
+                f"Check: {check} If your paid access has since ended, that is why the "
                 f"route asks again; if it never showed you in, ask the payee. {release}")
     if state == "partial":
         return (f"in flight: only part of {what} went through on chain: {detail}, and its time to be collected has "
@@ -593,8 +551,8 @@ def _guard_evm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     """An EVM x402 record past its deadline: dropped only when the chain shows no leg's nonce used and the deadline
     passed on the chain's own clock (the route may then be paid again). Used, partial, open and unknown all refuse; a used
     one is marked `landed` and kept until the route shows the purchase or its person releases it, unless the relay had
-    shown it done (`shown`) and nothing of it can be collected any more, or it was collected whole and the period it
-    paid for has ended: then it is over, and the route asks for a new one. The chain is read outside the file lock; the record is changed only if it is still the one read (same time,
+    shown it done (`shown`) and nothing of it can be collected any more: then it is over, and the route asks for a new
+    one. The chain is read outside the file lock; the record is changed only if it is still the one read (same time,
     same nonce)."""
     state, detail, current, same, gone = _evm_settle(aid, key, entry, landed=True)
     if gone or not current:
@@ -673,7 +631,7 @@ def _tempo_settle(aid: str, key: str, entry: dict[str, Any], until: float | None
         else:
             state, facts = _tempo_look(r, until)
     return state, *_over(aid, key, entry, state == "unused", state == "used", {**facts, "checked_at": time.time()},
-                         {}, _chain_time(aid, entry, until) if state == "used" else None)
+                         {})
 
 
 def _guard_tempo(aid: str, key: str, entry: dict[str, Any], check: str) -> None:

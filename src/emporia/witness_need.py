@@ -48,7 +48,11 @@ def _chain_to(log: Any, head: str) -> list[dict[str, Any]] | None:
         return None
     end = next((i for i, e in enumerate(log) if e.get("block_hash") == head), None)
     chain = None if end is None else log[:end + 1]
-    if not chain or any(e.get("genesis") for e in chain[1:]):      # a second start would let false acts stand before it
+    # An entry marked as a start is not hashed: a second one would let false acts stand before it, and one that is the
+    # head itself would stand for the whole log. The text a block hashes joins its parts with ":" and no lengths, so a
+    # name or an action that holds one could be cut elsewhere
+    if not chain or any(e.get("genesis") for e in chain[1:]) or chain[-1].get("genesis") \
+            or any(":" in str(e.get(k) or "") for e in chain for k in ("sender", "action")):
         return None
     return chain if verify_chain_entries(chain)[0] else None
 

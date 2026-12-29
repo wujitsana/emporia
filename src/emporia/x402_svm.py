@@ -317,12 +317,6 @@ def window_over(network: str, last_valid_height: int, rpc_url: str | None = None
     return height > int(last_valid_height) + LAST_VALID_MARGIN, slot
 
 
-def chain_time(network: str, rpc_url: str | None = None) -> int:
-    """The finalized chain's own time: the block time of its finalized slot."""
-    slot = rpc_call(network, "getSlot", [{"commitment": "finalized"}], rpc_url)
-    return int(rpc_call(network, "getBlockTime", [int(slot)], rpc_url))
-
-
 class LookupIncomplete(SvmPayError):
     """A lookup read its pages and went no further: `cursor` is the last signature it read, to resume from."""
 

@@ -13,7 +13,6 @@ credential (its transaction's hash only), and no name a relay gave. The room or 
   at (signed), until (the period's end from the terms its creator signed; null: no end; absent: not known)
   listed, asked, signed, fee, moved: atomic units, as text
   evm / svm: what the chain is asked about it (`paid_inflight`); tx
-  ran_out: its record ended because the period it paid for ended
   state: "signed" (may have settled), "settled" or "unused" (both the chain's word); shown_at: the relay showed it
   notices: {what was found: who was told}
 
@@ -288,10 +287,10 @@ def tempo_tx(credential: str) -> str | None:
         return None
 
 
-def put(aid: str, entry: dict[str, Any], **said: Any) -> None:
+def put(aid: str, entry: dict[str, Any], **said: Any) -> bool:
     """The one way a payment's receipt is written: made from its in-flight record when it is not there yet, then
     changed by what is now known (`said`; None leaves a field as it is). The caller holds the in-flight lock. What the
-    chain settled stays settled."""
+    chain settled stays settled. False when it could not be written (`change`)."""
     def edit(data: dict[str, Any]) -> None:
         if (rid := id_of(entry)) not in data["receipts"]:
             data["receipts"][rid] = _made(entry)
@@ -303,7 +302,7 @@ def put(aid: str, entry: dict[str, Any], **said: Any) -> None:
         r.update({k: v for k, v in said.items() if v is not None})
         if said.get("state") == UNUSED:          # how far a Solana lookup had read: a second look starts over
             r.pop("scan", None), r.pop("over_slot", None)
-    change(aid, edit)
+    return change(aid, edit)
 
 
 def shown(aid: str, route: str, tag: str = "", entry: dict[str, Any] | None = None) -> None:
@@ -388,7 +387,7 @@ def _notices(records: list[dict[str, Any]]) -> list[dict[str, str]]:
         held.append(r)
         if r.get("state") == SETTLED:
             late = r.get("closed") if r.get("evm") else now > float(r["at"]) + WINDOW_S
-            if late and not r.get("shown_at") and not r.get("ran_out"):
+            if late and not r.get("shown_at"):
                 place = r.get("kind") in ("room", "topic")
                 paid = (f"Only the fee of {amount(r)} for {thing(r)} went through, not the price" if r.get("part") == "fee"
                         else f"Your {amount(r)} for {thing(r)} went through")
