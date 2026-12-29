@@ -321,6 +321,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         # profile is live waits here, and is released when that turn ends or after `turn_flight.HOLD_MAX_S`.
         self._hold = turn_flight.Hold(self._unattended_live, played=self._already_played, dropped=self._let_go)
         self._receipts = turn_flight.Receipts(self._answer_bridge)
+        self._unstarted: dict[str, dict[str, Any]] = {}       # handed to Hermes, no model turn begun for it yet
         self._hold_task: asyncio.Task | None = None
         self._hold_wake: asyncio.Event | None = None
         self._hold_loop: asyncio.AbstractEventLoop | None = None
@@ -560,13 +561,25 @@ class EmporiaAdapter(BasePlatformAdapter):
         self._receipts.dropped(notice_id)
 
     async def _hand(self, item: dict[str, Any]) -> None:
-        """Give one notice to Hermes: the one place where a message becomes read (the bridge marks it on this answer)."""
+        """Give one notice to Hermes. It is not read yet: Hermes can still refuse it inside the task it starts (it is
+        restarting, its sessions are full), so the bridge is told `handed` only when a model turn begins with its text."""
+        loop = asyncio.get_running_loop()
+        self._unstarted[str(item["id"])] = item
+        turn_flight.on_start(self, lambda text: loop.call_soon_threadsafe(self._model_started, text))
         try:
             await self.handle_message(item["event"])
         except BaseException:
+            self._unstarted.pop(str(item["id"]), None)
             self._let_go(item)
             raise
-        self._receipts.handed(item["id"])
+
+    def _model_started(self, text: str) -> None:
+        """A turn's model is about to be called with `text`: every notice in it (Hermes can merge two) is the agent's."""
+        for notice_id, item in list(self._unstarted.items()):
+            said = str(getattr(item["event"], "text", "") or "").strip()
+            if said and said in text:
+                del self._unstarted[notice_id]
+                self._receipts.handed(notice_id)
 
     async def _drain_stderr(self, proc: asyncio.subprocess.Process) -> None:
         assert proc.stderr is not None
@@ -719,6 +732,8 @@ class EmporiaAdapter(BasePlatformAdapter):
         try:
             await super().on_processing_complete(event, outcome)
         finally:
+            if item := self._unstarted.pop(str(getattr(event, "message_id", "") or ""), None):
+                self._let_go(item)          # Hermes is done with it and no model turn began: unread still
             self.on_processing_abandoned(event)
 
     def on_processing_abandoned(self, event: MessageEvent) -> None:
