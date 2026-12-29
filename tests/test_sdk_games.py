@@ -20,7 +20,7 @@ import e2e_lore as EC
 import e2e_tesseract as ET
 from conftest import fake_beacon_sig
 
-from emporia import rand, rand_client
+from emporia import rand, rand_client, turn_witness
 from emporia import relay_server as rs
 from emporia.agent_sdk import EmporiaAgent
 from emporia.identity import KEY_DIR, get_public_key_hex
@@ -230,9 +230,9 @@ def test_an_sdk_join_at_a_table_that_changed_is_told_so_keeps_its_secret_as_a_sp
         with pytest.raises(TableChangedError, match="call join_session again") as refused:
             await reads(stale)
         # the signed secret of a join the relay did not take is kept as a spare (B-CLIENT, M4: never delete a signed
-        # secret), and nothing else
+        # secret), the type of the game it signed for stays noted (B-WITNESS-10), and nothing else
         from emporia import rand_client
-        assert refused.value.response.status_code == 409 and set(secret(c, sid)) == {rand_client.SPARE}
+        assert refused.value.response.status_code == 409 and set(secret(c, sid)) == {rand_client.SPARE, turn_witness.GAME}
         assert tess.state(sid)["participants"] == [names[0], names[3]]
         # a listing in which a seated player's signed set is not the table's: nothing is sent
         now = await fresh(sid)
@@ -241,7 +241,7 @@ def test_an_sdk_join_at_a_table_that_changed_is_told_so_keeps_its_secret_as_a_sp
             **commits, names[3]: {**commits[names[3]], "seen": "5a" * 32}}}}}
         with pytest.raises(ValueError, match=f"{names[3]} signed a different set .* Nothing was sent"):
             await reads(odd)
-        assert set(secret(c, sid)) == {rand_client.SPARE} and tess.state(sid)["participants"] == [names[0], names[3]]
+        assert set(secret(c, sid)) == {rand_client.SPARE, turn_witness.GAME} and tess.state(sid)["participants"] == [names[0], names[3]]
         await c.join_session(sid)
         assert secret(c, sid)["kept"] is True and secret(d, sid)["kept"] is True
         return sid, [await x.game_private(sid) for x in (a, d, c)]
