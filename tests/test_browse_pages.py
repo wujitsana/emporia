@@ -172,3 +172,33 @@ def test_a_burst_of_strangers_is_one_read_of_the_index(client, monkeypatch):
     assert client.get("/browse/rooms?page=2").status_code in (200, 404)
     assert reads.count(("rooms", 1)) == 1 and len(reads) == 2
     standing._PUBLIC_CACHE.clear()
+
+
+def test_a_day_is_written_as_the_post_pages_write_it():
+    from datetime import UTC, datetime
+    year = datetime.now(UTC).year
+    assert public_records.day_words(f"{year}-12-25T13:55:23.570928+00:00") == "Dec 25"
+    assert public_records.day_words(f"{year - 1}-03-04T23:30:00-05:00") == f"Mar 5 {year - 1}" and public_records.day_words("x") == ""
+
+
+def test_a_finished_game_says_who_won_and_the_day_and_a_table_that_waits_says_so(fresh_relay_db, client):
+    from datetime import UTC, datetime
+
+    from tests.helpers.challenges import _challenge
+    from tests.test_games_export import _finished
+    sid, players = _finished(client)
+    now = datetime.now(UTC)
+    row = next(x for x in client.get("/browse/results").text.splitlines() if f"/replay/{sid}" in x)
+    assert re.fullmatch(rf"<li><a href=\"/replay/{sid}\">Liar&#x27;s dice</a>: {players[0]} v {players[1]} · "
+                        rf"({players[0]}|{players[1]}) won · {now:%b} {now.day}</li>", row), row
+    host = f"br_h_{_tag()}"
+    _register(client, host)
+    assert _challenge(client, host).status_code == 200
+    assert f"Blotto</a>: {host} · waiting for a player</li>" in client.get("/browse/games").text
+
+
+def test_a_row_without_a_winner_or_with_a_hostile_one_is_words_only():
+    from emporia import browse_page
+    row = {"title": "emporia:blotto:v2", "players": ["a", "b"], "session_id": "sess_1", "status": "completed", "winner": "", "day": "Dec 25"}
+    page = browse_page.render("results", 1, [row, {**row, "winner": "<img src=x>"}], False)
+    assert "a v b · no winner · Dec 25" in page and "&lt;img src=x&gt; won" in page and "<img" not in page

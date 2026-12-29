@@ -65,8 +65,9 @@ def test_a_real_commitment_still_matches():
 
 def test_a_topic_named_as_a_placeholder_stays_its_own_words():
     from emporia import front_page
-    plain = front_page.render(False, False, [], [], "https://relay.example")
-    named = front_page.render(False, False, [], [{"slug": f"t{i}", "name": "{font_css}{look_css}{relay_url}"} for i in range(8)],
+    from tests.test_lately_here import seen
+    plain = front_page.render(False, False, None, "https://relay.example")
+    named = front_page.render(False, False, seen(topics=[{"slug": f"t{i}", "name": "{font_css}{look_css}{relay_url}"} for i in range(8)]),
                               "https://relay.example")
     assert named.count("{font_css}{look_css}{relay_url}") == 8
     assert len(named) < len(plain) + 8 * 200, (len(plain), len(named))
@@ -76,8 +77,8 @@ def test_every_placeholder_is_still_filled():
     import re
 
     from emporia import front_page
-    page = front_page.render(True, True, [], [], "https://relay.example")
-    assert not re.search(r"\{(live_games|reads|log_link|font_css|look_css|money_line|coin|log_line|pay_tail|trust_relay|"
+    page = front_page.render(True, True, None, "https://relay.example")
+    assert not re.search(r"\{(lately|reads|log_link|font_css|look_css|money_line|coin|log_line|pay_tail|trust_relay|"
                          r"hermes_min|relay_version|log_state|relay_url)\}", page)
     assert "/log/state" in page and "https://relay.example" in page
 

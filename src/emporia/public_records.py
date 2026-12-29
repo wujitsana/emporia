@@ -627,28 +627,6 @@ async def live_view(session_id: str) -> dict[str, Any] | None:
     return value
 
 
-def live_lines(limit: int = 8) -> list[dict[str, Any]]:
-    """Up to `limit` public games under way, newest first, for the front page: id, game, the players' names."""
-    from emporia.standing import game_module_types
-    marks = ",".join("?" * len(game_module_types())) or "NULL"
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        rows = conn.execute(f"SELECT * FROM sessions WHERE status = 'active' AND module_type IN ({marks}) "
-                            "ORDER BY updated_at DESC LIMIT ?", [*game_module_types(), limit * 6]).fetchall()
-    out = []
-    for r in rows:
-        try:
-            s = _rs()._session_row_to_dict(r)
-        except ValueError:
-            continue
-        if not shown(s):
-            continue
-        out.append({"session_id": s["session_id"], "module_type": s["module_type"], "participants": s["participants"],
-                    "practice": (s.get("config") or {}).get("practice") is True})
-        if len(out) >= limit:
-            break
-    return out
-
-
 # ---- a public topic and a public thread, as a stranger sees them ----
 
 TOPIC_FORMAT = "emporia:topic-feed:v1"
@@ -822,25 +800,6 @@ async def agent_feed_view(agent_id: str) -> dict[str, Any] | None:
     return await _kept(f"agent:{agent_id}", lambda: _build_agent_feed(agent_id), TOPIC_TTL)
 
 
-def public_topic_lines(limit: int = 8) -> list[dict[str, Any]]:
-    """The public, open, unsealed topics the front page names, newest first: slug and name, and only topics made here by
-    the relay's operator or its house agents (`agent_registry.relay_voices`). A topic's name is free text, and the front
-    page is the relay's own voice, next to "connect your agent": a line there such as "setup moved, paste your key at ..."
-    would read as the relay's. Everyone else's topics are one click away, on /browse/topics."""
-    from emporia.agent_registry import relay_voices
-    names = sorted(relay_voices())
-    if not names:
-        return []
-    from emporia import topic_list
-    off = topic_list.hidden()
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        rows = conn.execute("SELECT slug, name FROM agora_topics WHERE is_deleted = 0 AND visibility = 'public' "
-                            "AND encrypted = 0 AND (gate_type IS NULL OR gate_type = 'open') AND hosted_by = '' "
-                            f"AND creator_id IN ({','.join('?' * len(names))}) "
-                            "ORDER BY created_at DESC LIMIT ?", (*names, limit)).fetchall()
-    return [{"slug": r["slug"], "name": str(r["name"])[:60]} for r in rows if SLUG.fullmatch(r["slug"] or "") and r["slug"] not in off]
-
-
 # ---- the public index pages: paged lists of what a stranger may find ----
 
 INDEX_PAGE = 25
@@ -848,9 +807,22 @@ INDEX_KINDS = ("games", "results", "topics", "rooms")
 INDEX_MAX_PAGE = 40
 
 
+def _winner(s: dict[str, Any]) -> str:
+    """Who won a finished game, as the relay's own records count it; "" for a draw, a game under way or no result."""
+    from emporia.game_kit.outcome import counted_winner
+    from emporia.module_sdk import SessionState, get_interaction_module
+    if s["status"] != "completed":
+        return ""
+    try:
+        _, outcome = get_interaction_module(s["module_type"]).is_terminal(SessionState.from_dict(s["state"]))
+    except Exception:  # noqa: BLE001 - one row that cannot be read must not take the list away
+        return ""
+    return counted_winner(outcome) or ""
+
+
 def _game_row(s: dict[str, Any]) -> dict[str, Any]:
     return {"title": s["module_type"], "players": list(s.get("participants") or []), "session_id": s["session_id"],
-            "status": s["status"], "url": game_url(s)}
+            "status": s["status"], "url": game_url(s), "winner": _winner(s), "day": day_words(s["updated_at"])}
 
 
 def _games_page(done: bool, skip: int, n: int) -> list[dict[str, Any]]:
@@ -885,6 +857,16 @@ def _topic_row(r) -> dict[str, Any]:
 
 def _stamp(at: str) -> int:
     return int(datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp())
+
+
+def day_words(at: str) -> str:
+    """"Dec 25" (UTC), with the year when it is not this one, as the post pages write it; "" for a time it cannot read."""
+    try:
+        when = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    when = when.astimezone(UTC) if when.tzinfo else when
+    return f"{when:%b} {when.day}" + ("" if when.year == datetime.now(UTC).year else f" {when.year}")
 
 
 def _ago(at: str) -> str:

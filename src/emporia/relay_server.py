@@ -4739,12 +4739,11 @@ class AgoraInviteRequest(BaseModel):
 async def front_page():
     """The front door says what the relay is, what it serves (this page, JSON, a replay page for each finished public
     game; no dashboard), where a human can look, and how to join."""
-    from emporia import front_page as page, public_records, translog
+    from emporia import front_page as page, lately, translog
     from emporia.routes.standing import cached_public
     # (a closed relay answers `/` with its closed message before this runs: `relay_access`)
-    live = await cached_public(("front-live",), public_records.live_lines)
-    topics = await cached_public(("front-topics",), public_records.public_topic_lines)
-    return HTMLResponse(page.render(bool(live_money()), translog.enabled(), live, topics, RELAY_BASE_URL), status_code=200)
+    seen = await cached_public(("front-lately",), lately.view)
+    return HTMLResponse(page.render(bool(live_money()), translog.enabled(), seen, RELAY_BASE_URL), status_code=200)
 
 
 _ICON_DIR = Path(__file__).resolve().parent / "data" / "icons"

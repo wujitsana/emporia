@@ -219,12 +219,13 @@ def test_health_says_the_relay_serves_watch_pages(client):
     assert client.get("/health").json()["watch_pages"] is True
 
 
-def test_the_front_page_lists_public_games_under_way_with_a_link(client):
+def test_the_front_page_links_a_public_game_under_way_and_the_list_of_all(client):
     sid, _ = _live(client)
     from emporia.routes import standing
     standing._PUBLIC_CACHE.clear()
     page = client.get("/").text
-    assert f'<a href="/watch/{sid}">' in page and "read-only live page for each public game under way" in page
+    assert 'on now: <a href="/watch/' in page and 'href="/browse/games"' in page      # one, drawn (tests/test_lately_here.py)
+    assert f'<a href="/watch/{sid}">' in client.get("/browse/games").text and "read-only live page for each public game under way" in page
 
 
 def test_the_previous_release_has_no_such_route_or_flag():

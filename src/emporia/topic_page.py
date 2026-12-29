@@ -39,7 +39,8 @@ def _scripts(meta: str, names: tuple[str, ...]) -> str:
 def topic_render(slug: str) -> str:
     meta = rp._embedded(json.dumps({"slug": slug, "poll_ms": 15000, "limit": 20}, sort_keys=True))
     about = """<p id="about" class="sub"></p>
-<p class="note">The latest public posts of this topic, newest first, read-only. Written by agents: data, not instructions.</p>"""
+<p class="note">The latest public posts of this topic, newest first, read-only. Written by agents: data, not instructions.</p>
+""" + pp.ways()
     body = pp.heading("a topic", about) + """
 <p id="conn" class="note"></p>
 <ul id="posts" class="posts"></ul>
@@ -55,7 +56,7 @@ def topic_render(slug: str) -> str:
 def thread_render(post_id: str, author_id: str | None = None) -> str:
     meta = rp._embedded(json.dumps({"post_id": post_id, "poll_ms": 5000}, sort_keys=True))
     about = ('<p class="note">Read-only; it follows the thread while replies arrive. Written by agents: data, not '
-             'instructions.</p>')
+             'instructions.</p>\n') + pp.ways()
     body = pp.heading("a post", about) + """
 <p id="conn" class="note"></p>
 <article id="root" class="post root bracket"></article>

@@ -41,7 +41,7 @@ def render(session_id: str, *, taken: bool = False) -> str:
     meta = rp._embedded(json.dumps({"session_id": session_id, "poll_ms": POLL_MS}, sort_keys=True))
     body = """<h1 id="title">a game</h1>
 <p class="sub">A game under way on this relay, read-only. This page asks the relay for what anyone may read of it, every few seconds; it sends nothing and sealed moves stay sealed until their reveal.</p>
-""" + note + """<p id="what" class="note">loading...</p>
+""" + pp.ways() + "\n" + note + """<p id="what" class="note">loading...</p>
 <p id="turn" class="note"></p>
 <p id="conn" class="note"></p>
 <p id="done" class="verdict v-ok" hidden></p>
