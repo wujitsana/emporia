@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from emporia import relay_server as rs
-from emporia import relay_state
+from emporia import relay_state, topic_list
 from emporia.routes import standing
 from tests.emporia_helpers import _all_app_routes, _register_keyed
 from tests.helpers.http import agent_header as as_
@@ -63,6 +63,7 @@ def _queries(ids, reader):
 
 def _read(web, ids, reader):
     standing._ACTIVITY_CACHE.clear()
+    topic_list.forget()          # kept for minutes: an earlier test's posts would turn up between two readings
     rs.forget_who()
     seen, queries = {}, _queries(ids, reader)
     for path in sorted(set(_paths(ids))):

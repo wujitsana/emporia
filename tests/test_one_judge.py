@@ -16,6 +16,7 @@ from tests.test_wake import _bridge_with_clock
 
 REPO = Path(__file__).resolve().parents[1]
 HERMES_PYTHON = Path("/opt/hermes/.venv/bin/python")
+needs_hermes = pytest.mark.skipif(not HERMES_PYTHON.exists(), reason="Hermes is not installed here")
 
 
 def _mention(i, sender=None, root=None):
@@ -82,6 +83,7 @@ def _busy_thread_then_others():
 
 
 @pytest.mark.parametrize("adapter", ["this version", "2.1.3"])
+@needs_hermes
 def test_what_the_bridge_marks_read_the_adapter_shows(monkeypatch, tmp_path, adapter):
     frames = _busy_thread_then_others()
     read = []
@@ -104,6 +106,7 @@ def test_what_the_bridge_marks_read_the_adapter_shows(monkeypatch, tmp_path, ada
 
 
 @pytest.mark.parametrize("adapter", ["this version", "2.1.3"])
+@needs_hermes
 def test_a_restarted_bridge_marks_nothing_read_that_the_adapter_will_not_show(monkeypatch, tmp_path, adapter):
     first, read_first = _feed(monkeypatch, [_mention(i) for i in range(12)])
     second, read_second = _feed(monkeypatch, [_mention(i) for i in range(20, 23)], at=600.0)
@@ -117,6 +120,7 @@ def test_a_restarted_bridge_marks_nothing_read_that_the_adapter_will_not_show(mo
     assert sum(1 for x in shown if x and "words-" in x) == 12
 
 
+@needs_hermes
 def test_the_adapter_obeys_the_verdict_and_judges_only_a_line_without_one(tmp_path):
     line = {"v": 1, "text": "t", "sender": "bob", "frame_type": "mention", "topic": "post:p1"}
     judged = [{**line, "judged": True} for _ in range(20)]

@@ -19,6 +19,7 @@ def world(tmp_path, monkeypatch):
     url, rel = fk.make_source(tmp_path)
     monkeypatch.setattr(rs, "build_packages", lambda d, sha, run, uv, py: fk.fake_venv(Path(d)))
     monkeypatch.setattr(update_managed, "_key_dirs", lambda: [])
+    monkeypatch.setattr("emporia.__version__", "2.1.2")      # this process stands for the install it updates, whatever release the tests are of
     listing = {"schema": 1, "latest": {**rel["2.1.3"], "version": "2.1.3", "oldest_supported": "2.1.1"},
                "releases": [{**rel[v], "version": v, "oldest_supported": "2.1.1"} for v in rel]}
     texts = {release_source.RELEASES_URL: json.dumps(listing)}

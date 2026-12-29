@@ -342,7 +342,8 @@ def test_tampered_signature_and_other_signers_are_invalid():
     ch = FakeChain()
     ch.owners[AGENT] = addr
     good = sign(key, 84532, REG, AGENT, addr, FX["stable_id"])
-    flipped = good[:-4] + ("0000" if good[-4:] != "0000" else "1111")
+    at = len(good) // 2      # inside r and s: the last byte alone has two spellings of one signature
+    flipped = good[:at] + ("0" if good[at] != "0" else "1") + good[at + 1:]
     assert erc8004.verify(make_link(key, addr, sig=flipped), ch)["status"] == "invalid"
     # a stranger's signature claiming the owner's address
     forged = sign(other_key, 84532, REG, AGENT, addr, FX["stable_id"])
