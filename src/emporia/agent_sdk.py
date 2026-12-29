@@ -861,7 +861,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         sid = session_id_for(nonce)
         if claim:
             claim = game_settings.create_settings(claim, self._sign, sid, self.agent_id, module_type, at, terms)
-            turn_witness.note_claim(self._rand_store_of(sid), claim)       # owed from here on (B-WITNESS-8)
+            turn_witness.note_claim(self._rand_store_of(sid), claim, module_type)       # owed from here on (B-WITNESS-8)
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions",
             json={
@@ -1094,12 +1094,12 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if isinstance(plan, rand_moves.Refusal):
             raise ValueError(plan.why)
         body.update(plan.body)
-        turn_witness.note_claim(store, body.get("settings"))       # owed from here on (B-WITNESS-8)
+        turn_witness.note_claim(store, body.get("settings"), (before or {}).get("module_type", ""))       # owed from here on (B-WITNESS-8)
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions/{_seg(session_id)}/join", json=body,
         )
         if resp.status_code != 200:
-            turn_witness.note_claim(store, body.get("settings"), False)       # this join was not taken: nothing owed
+            turn_witness.note_claim(store, body.get("settings"), (before or {}).get("module_type", ""), False)       # this join was not taken: nothing owed
         if resp.status_code != 200:
             if plan.committed:
                 rand_moves.join_undone(plan.before, store)       # put back: the relay did not take this join

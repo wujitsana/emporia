@@ -316,7 +316,7 @@ def test_heads_read_since_the_last_act_ride_along_as_sights():
     ("emporia:liars-dice:v1", 99, False), ("emporia:blotto:v2", 120, False), ("emporia:not-known-here:v1", 99, True)])
 def test_when_this_machine_first_read_a_move_is_signed_only_where_a_check_reads_it(module_type, seen, sights):
     """A first sight is a read receipt with a time on it (Duet's review, 12-28): B-WITNESS-3 names who needs one."""
-    rec: dict = {}
+    rec: dict = {turn_witness.GAME: module_type}
     sess = {"log_head": block(3), "module_type": module_type}
     for n, rnd in ((1, 90), (2, 95), (3, 99)):
         turn_witness.note(rec, {**sess, "log_head": block(n)}, lambda rnd=rnd: rnd)

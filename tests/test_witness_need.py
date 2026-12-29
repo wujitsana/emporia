@@ -7,6 +7,7 @@ the two sides: the moment is gone, and every verdict (each cheat's too) is the o
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
@@ -15,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from emporia import beacon_game, due_rounds, turn_witness
+from emporia import beacon_game, due_rounds, rand_client, turn_witness
 from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
 from tests import beacon_forgery as F
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
@@ -59,7 +60,7 @@ def signed(sess: dict[str, Any], log: list[dict[str, Any]], sights: dict[str, in
     """What a client that first read the log's head at `seen` signs, through the one function every act path calls."""
     head = log[-1]["block_hash"] if log else turn_witness.GENESIS
     now = {**sess, "log_head": head}
-    rec = {"head_seen": {**sights, turn_witness.head_of_session(now): seen}}
+    rec = {"head_seen": {**sights, turn_witness.head_of_session(now): seen}, turn_witness.GAME: sess["module_type"]}
     return turn_witness.witness_for(rec, now, lambda: 10 ** 6, log=lambda: log, action=action, payload=payload)
 
 
@@ -125,7 +126,8 @@ def test_an_act_past_its_deadline_keeps_its_exact_round():
     assert signed(sess, [], {}, T + K + 7, "offer", {"keep": {}})["seen"] == T + K + 7
 
 
-@pytest.mark.parametrize("lie", ["round", "limit", "log", "commits", "no log", "bare first act", "a second start"])
+@pytest.mark.parametrize("lie", ["round", "limit", "log", "commits", "no log", "bare first act", "a second start",
+                                 "game: spillway", "game: bargain", "game: tesseract", "game: blotto", "game: unnoted"])
 def test_a_relay_that_shows_a_false_table_gets_the_exact_round(lie):
     """The attack this form could open: the relay took A's drop late and shows B a later round (or limit, or table), so that
     B's client would sign "read in time". The rounds are read only from what `prev` fixes, so B signs what it read."""
@@ -142,6 +144,9 @@ def test_a_relay_that_shows_a_false_table_gets_the_exact_round(lie):
         shown["config"]["rand"]["commits"][A]["beacon_round"] = 5000
     elif lie == "no log":
         view = None
+    elif lie.startswith("game"):
+        shown["module_type"] = {"spillway": "emporia:spillway:v2", "bargain": BARGAIN, "tesseract": TESSERACT2, "blotto": "emporia:blotto:v2",
+                                "unnoted": SPILLWAY}[lie.removeprefix("game: ")]
     elif lie == "a second start":
         view = [*chained(sess, (A, "drop", drop(1500), T + 1)), {"genesis": True, "block_hash": "GENESIS"}, *log]
     else:
@@ -150,9 +155,36 @@ def test_a_relay_that_shows_a_false_table_gets_the_exact_round(lie):
         F.rechain(view)
         log = view
     now = {**shown, "log_head": log[-1]["block_hash"]}
-    rec = {"head_seen": {log[-1]["block_hash"]: 1045}}
+    rec = {"head_seen": {log[-1]["block_hash"]: 1045}, **({} if lie == "game: unnoted" else {turn_witness.GAME: SPILLWAY})}
     w = turn_witness.witness_for(rec, now, lambda: 10 ** 6, log=lambda: view, action="drop", payload=drop(1100))
     assert w["seen"] == 1045
+
+
+def _kept(rec):
+    return lambda: contextlib.nullcontext(rec)
+
+
+@pytest.mark.parametrize("path", ["joined twice", "refused, then joined", "the secret of a lost join taken back"])
+def test_a_game_signed_for_as_two_types_is_known_as_neither(path):
+    """The relay shows a seated player its table as another game (its creator signs that too) and has it join again: the
+    first type is not replaced, and no refusal or restored record takes the doubt back."""
+    claim, rec = {"guards": ["witness"], "sha256": "a" * 64}, {"hash": "1" * 64, "s": "2" * 64}
+    before = copy.deepcopy(rec)
+    turn_witness.note_claim(_kept(rec), claim, SPILLWAY)
+    assert rec[turn_witness.GAME] == SPILLWAY
+    if path != "joined twice":
+        rand_client.shelve(rec, before)
+        turn_witness.note_claim(_kept(rec), claim, SPILLWAY, False)
+        assert rec[turn_witness.GAME] == SPILLWAY and not turn_witness.owed(rec)
+    rec.update({"hash": "3" * 64, "s": "4" * 64})
+    turn_witness.note_claim(_kept(rec), claim, BARGAIN)
+    if path.startswith("the secret"):
+        assert rand_client.claim_spare(rec, {"hash": "1" * 64}) and rec["s"] == "2" * 64
+    assert rec[turn_witness.GAME] == ""
+    turn_witness.note_claim(_kept(rec), claim, SPILLWAY)
+    assert rec[turn_witness.GAME] == "", "for good"
+    for served in (SPILLWAY, BARGAIN, ""):
+        assert turn_witness._sight_read({"module_type": served}, rec) == (None, True, True)
 
 
 def test_a_sight_of_a_block_the_log_does_not_hold_stays_as_evidence():

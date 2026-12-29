@@ -269,7 +269,7 @@ def _create_session(
             body["settings"] = game_settings.create_settings(
                 claim, lambda *parts: ms.signing.sign(aid, *parts), made_id, aid, module_type, body["at"],
                 price_terms(body["payment_rules"]))
-            turn_witness.note_claim(_rand_store(aid, made_id), claim)       # owed from here on (B-WITNESS-8)
+            turn_witness.note_claim(_rand_store(aid, made_id), claim, module_type)       # owed from here on (B-WITNESS-8)
         try:
             act.sent(session_id=made_id)
             r = ms._bearer_request("post", f"{ms._base()}/sessions", agent_id=aid, json=body, timeout=10)
@@ -286,7 +286,7 @@ def _create_session(
             else:
                 status = r.status_code
                 if status not in (200, 201):
-                    turn_witness.note_claim(_rand_store(aid, made_id), body.get("settings"), False)
+                    turn_witness.note_claim(_rand_store(aid, made_id), body.get("settings"), module_type, False)
             if status in (200, 201):
                 if "rand_commit" in body:
                     rand_moves.join_done(d, aid, _rand_store(aid, str(d.get("session_id") or "")))
@@ -1142,7 +1142,7 @@ def join_session(
     if isinstance(plan, rand_moves.Refusal):
         return fail(plan.why)
     body.update(plan.body)
-    turn_witness.note_claim(_rand_store(aid, session_id), body.get("settings"))       # owed from here on (B-WITNESS-8)
+    turn_witness.note_claim(_rand_store(aid, session_id), body.get("settings"), joining)       # owed from here on (B-WITNESS-8)
     try:
         r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/join", agent_id=aid,
                             json=body, timeout=10)
@@ -1157,7 +1157,7 @@ def join_session(
             return {"success": True, **relay_body(d), **({"next": page} if page else {}),
                     **ms._counterparties(session, aid)}
         _restore_rand(aid, session_id, plan.before)
-        turn_witness.note_claim(_rand_store(aid, session_id), body.get("settings"), False)
+        turn_witness.note_claim(_rand_store(aid, session_id), body.get("settings"), joining, False)
         if why := rand_moves.join_refused(r.status_code, d, session_id, beacon_clock.now(), plan.committed):
             return fail(why)
         return fail(f"Relay {r.status_code}", detail=d)

@@ -254,17 +254,17 @@ def test_h1_the_client_keeps_the_hash_of_the_settings_it_signed():
     config = {"move_time_limit_s": 900, "drops": 8, "rand": {"commits": {"x": 1}}, "chat": True}
     claim = game_settings.claim_of(config, ["commit", "witness"])
     store = _Store({"s": "aa" * 32, "nonce": "bb" * 32})
-    turn_witness.note_claim(store, claim)
+    turn_witness.note_claim(store, claim, "emporia:spillway:v2")
     assert store.rec[game_settings.KEPT_KEY] == game_settings.settings_sha256(config) and turn_witness.owes(store)
     assert game_settings.kept_settings(store.rec, config) == {"move_time_limit_s": 900, "drops": 8}
     # what the relay writes into the config (the commitments, chat) is not a setting; a changed limit is
     assert game_settings.kept_settings(store.rec, {**config, "rand": {"commits": {"x": 1, "y": 2}}}) is not None
     assert game_settings.kept_settings(store.rec, {**config, "move_time_limit_s": 30}) is None
     assert game_settings.kept_settings({}, config) is None and game_settings.kept_settings(store.rec, None) is None
-    turn_witness.note_claim(store, claim, False)             # the join was not taken
+    turn_witness.note_claim(store, claim, "emporia:spillway:v2", False)             # the join was not taken
     assert game_settings.KEPT_KEY not in store.rec and not turn_witness.owes(store)
     plain = _Store()                                         # a game with no kept secret gets no record written for it
-    turn_witness.note_claim(plain, game_settings.claim_of(config, ["creation"]))
+    turn_witness.note_claim(plain, game_settings.claim_of(config, ["creation"]), "emporia:spillway:v2")
     assert plain.rec == {}
 
 

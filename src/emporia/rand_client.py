@@ -145,8 +145,10 @@ def shelve(saved: dict[str, Any], before: dict[str, Any] | None) -> None:
     spare.update((before or {}).get(SPARE) or {})
     if saved.get("hash") and saved.get("s"):
         spare[saved["hash"]] = {k: v for k, v in saved.items() if k != SPARE}
+    game = saved.get(turn_witness.GAME)
     saved.clear()
     saved.update(before or {})
+    turn_witness.note_game(saved, game)         # what this client signed for stays known, whichever join was taken
     if spare:
         saved[SPARE] = spare
 
@@ -168,6 +170,7 @@ def claim_spare(rec: dict[str, Any], mine: Any) -> bool:
     rec.update(new)
     if turn_witness.owed(old):          # the secret changes, the guard this client signed for the game does not
         turn_witness.owe(rec)
+    turn_witness.note_game(rec, old.get(turn_witness.GAME))
     if rest:
         rec[SPARE] = rest
     return True

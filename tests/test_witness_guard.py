@@ -192,11 +192,11 @@ def test_a_seat_that_did_not_sign_the_guard_behaves_as_before():
 def test_the_guard_is_owed_from_the_clients_own_claim_and_not_from_what_a_relay_serves():
     """B-WITNESS-8: `note_claim` sets it from the claim this client signs, and clears it when the join is not taken."""
     store = _Store()
-    turn_witness.note_claim(store, {"guards": ["commit", "seen"]})
+    turn_witness.note_claim(store, {"guards": ["commit", "seen"]}, "emporia:tesseract:v2")
     assert not turn_witness.owes(store)
-    turn_witness.note_claim(store, {"guards": ["commit", "seen", "witness"]})
+    turn_witness.note_claim(store, {"guards": ["commit", "seen", "witness"]}, "emporia:tesseract:v2")
     assert turn_witness.owes(store)
-    turn_witness.note_claim(store, {"guards": ["witness"]}, False)
+    turn_witness.note_claim(store, {"guards": ["witness"]}, "emporia:tesseract:v2", False)
     assert not turn_witness.owes(store)
 
 

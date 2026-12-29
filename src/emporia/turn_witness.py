@@ -495,18 +495,34 @@ def note(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[
         note_play(rec, sess, now_round)
 
 
-def _sight_read(sess: Any) -> tuple[Any, bool, bool]:
+#: The key of this client's own record of a game that names its type: noted with the claim it signs (`note_claim`), where a
+#: joiner has just checked the creator's signature over it. The start hash does not fix the type, so a relay that serves
+#: another one later (whose acts name no round to wait for) could have this client sign "in time" for a late act.
+#: A game never changes its type: once two have been signed for one game the note is "" for good, and the witness exact.
+GAME = "game_type"
+
+
+def note_game(saved: dict[str, Any], game: Any) -> None:
+    """Note that this client signed for this game as a `game` (None: nothing to note). Never taken back: a join the relay
+    says it did not take may still have been taken."""
+    if game is not None:
+        saved[GAME] = game if saved.get(GAME, game) == game else ""
+
+
+def _sight_read(sess: Any, rec: Any) -> tuple[Any, bool, bool]:
     """`(the game's class or None, first sight, earlier sights)`: which of them any check of this game reads. When a machine
     first read a move is its person's business, so it is signed only for a check that needs it, and then only what that
     check asks (`witness_need`):
     * both, where an act names a round someone could have waited for (`witness_named`: another seat's sight covers it);
     * the first sight alone, where it answers for a deadline (`CLOCK_ROUNDS`) or a closed table (`Draws.commits`);
     * neither in any other game (Blotto): its acts say the round they were signed at, which their own time shows too.
-    A game this release does not know is signed with both."""
+    A game this release does not know, or one served as another type than this client's own record (`GAME`) names, or that
+    the record does not name, is signed with both."""
     from emporia.beacon_game import BeaconGame
     from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
     load_bundled_modules()
-    cls = MODULE_REGISTRY.get(str(sess.get("module_type") or "")) if isinstance(sess, Mapping) else None
+    game = str(sess.get("module_type") or "") if isinstance(sess, Mapping) else ""
+    cls = MODULE_REGISTRY.get(game) if isinstance(rec, Mapping) and game and rec.get(GAME) == game else None
     if cls is None or not issubclass(cls, BeaconGame):
         return None, True, True
     named = cls.DRAWS.turn is not None or cls.witness_named is not BeaconGame.witness_named
@@ -514,8 +530,9 @@ def _sight_read(sess: Any) -> tuple[Any, bool, bool]:
 
 
 def tells_sight(sess: Any) -> bool:
-    """Whether a witness of this game says when its signer first read the head (else the log is not needed for it)."""
-    return _sight_read(sess)[1]
+    """Whether a witness of the game as served says when its signer first read the head (else the log is not needed for it;
+    without a log the witness is exact, so a false type gains nothing here)."""
+    return _sight_read(sess, {GAME: str(sess.get("module_type") or "")} if isinstance(sess, Mapping) else None)[1]
 
 
 def log_from(get: Callable[[str], Any], sess: Any) -> Callable[[], Any]:
@@ -550,7 +567,7 @@ def witness_for(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Cal
     seen = kept.get(head) if rand.is_hex(head, 32) else None
     if not is_round(seen):
         return None
-    cls, first, earlier = _sight_read(sess)
+    cls, first, earlier = _sight_read(sess, rec)
     if not first:
         return {"prev": head, "seen": max(seen, int((now_round or newest)()))}
     sights = {h: r for h, r in list(kept.items())[-(SIGHTS_MAX + 1):] if h != head and is_round(r)} if earlier else {}
@@ -607,9 +624,9 @@ def owed(rec: Any, sess: Any = None, me: str = "") -> bool:
     return (isinstance(rec, dict) and rec.get(OWED) is True) or served(sess, me)
 
 
-def note_claim(store: Callable[[], Any], claim: Any, on: bool = True) -> None:
-    """Record in this game's record (`store()`) the settings `claim` this client signs (its hash, `game_settings.note_signed`)
-    and that it carries the `witness` guard (`on` False: the claim was not taken, so nothing is kept or owed). Called before the create or join is sent, never from what the
+def note_claim(store: Callable[[], Any], claim: Any, game: str, on: bool = True) -> None:
+    """Record in this game's record (`store()`) the type of the `game` (`GAME`), the settings `claim` this client signs for it
+    (its hash, `game_settings.note_signed`) and that it carries the `witness` guard (`on` False: the claim was not taken, so nothing is kept or owed). Called before the create or join is sent, never from what the
     relay serves: the client's own signed claim decides whether it signs a witness on every act (B-WITNESS-8)."""
     if not isinstance(claim, dict):
         return
@@ -619,6 +636,7 @@ def note_claim(store: Callable[[], Any], claim: Any, on: bool = True) -> None:
             game_settings.note_signed(saved, claim, on)
         if "witness" in (claim.get("guards") or []):
             owe(saved, on)
+            note_game(saved, game)
 
 
 def owes(store: Callable[[], Any], sess: Any = None, me: str = "") -> bool:
