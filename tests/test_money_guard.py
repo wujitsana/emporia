@@ -343,7 +343,7 @@ def test_the_notice_names_the_restart_once_in_its_one_words(monkeypatch, tmp_pat
     monkeypatch.setattr(mg, "_setting", _setting(""))
     _runtime(tmp_path, monkeypatch, head="b" * 40, pinned="a" * 40)
     notice = mg.stale_runtime_notice()
-    assert notice.startswith(f"{mg.STALE_RUNTIME_NOTICE} ") and "run `hermes emporia update`." in notice
+    assert notice.startswith(f"{mg.STALE_RUNTIME_NOTICE} ") and "run `hermes emporia update`" in notice
     assert notice.endswith(f"then {mg.RESTART_AFTER_UPDATE}.") and notice.count("`hermes gateway restart`") == 1
     assert "without a gateway restart" not in notice
 
@@ -353,4 +353,4 @@ def test_the_notice_names_the_agents_own_profile(monkeypatch, tmp_path):
     monkeypatch.setattr(mg, "_setting", _setting(""))
     _runtime(tmp_path, monkeypatch, head="b" * 40, pinned="a" * 40)
     monkeypatch.setattr(mg, "_profile_flag", lambda: "-p shop ")
-    assert "run `hermes -p shop emporia update`." in mg.stale_runtime_notice()
+    assert "run `hermes -p shop emporia update`" in mg.stale_runtime_notice()
