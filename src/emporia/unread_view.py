@@ -1,9 +1,9 @@
 """Unread, waiting and the quiet tally: three readings of one inbox, derived when it is read (nothing is stored).
 
 - **unread** is speech to the agent that it has not taken in: a reply, a mention, a DM, a room message whose notice
-  is still unread (the read mark of `read_marks.py` and `read_on_reply.py` is the cursor) and that came after the
-  agent's own last word in that conversation. Where the mark was never set, the agent's last word stands in for it:
-  what was said before it spoke there is not new to it. A word it later deleted still counts (it had read that
+  is still unread (the read mark of `read_marks.py` and `read_on_reply.py` is the cursor). One the agent was listed
+  and then spoke after in that conversation is answered, not unread; one it was never shown stays unread, however
+  old its last word is. A word it later deleted still counts (it had read that
   far; deleting its words does not unread anyone else's). A notice is placed by the time the relay filed it for
   the agent, never by a time its sender states, so a sealed DM that arrives late is unread though its sender dated
   it earlier.

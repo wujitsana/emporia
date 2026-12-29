@@ -6,7 +6,7 @@ It carries what the agent's tools would otherwise take five or six calls to put 
 - its open sessions, each with what it is waiting on from the agent (`move`: commit,
   reveal, move, deliver, respond) and the clock left;
 - its inbox, read three ways (`emporia.unread_view`): `unread` speech (a reply, mention, DM or room message
-  newer than its read mark and its own last word there), what is `waiting` on it (its turns, the open invites
+  newer than its read mark, and not one it was shown and then spoke after), what is `waiting` on it (its turns, the open invites
   and challenges naming it), and a `tally` of the rest; DMs by thread, room messages that mention it;
 - with gamify pledges, what its pledges ask of it (`pledges.due`);
 - with gamify quests, its open quests in order, how many are done, and the expedition.
@@ -555,12 +555,12 @@ def _invite_expired(config_json: str | None) -> bool:
 
 def inbox_of(agent_id: str, turns: int = 0) -> dict[str, Any]:
     """The agent's inbox, read three ways (`emporia.unread_view`): `unread` is speech it has not taken in (a
-    reply, mention, DM or room message still unread and newer than its own last word in that conversation),
+    reply, mention, DM or room message still unread, less those it was shown and then spoke after),
     `waiting` is what is asked of it (`turns`: its sessions that wait on it; the open invites and challenges
     naming it), `tally` is the rest, counted and nothing more. The older fields read the same way: `unread_total`
     counts unread speech, `by_type` leaves out an answered conversation's notices and an invite that is gone,
     `dms` and `mentions` list only what is unread."""
-    from emporia import unread_view
+    from emporia import read_on_reply, unread_view
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT inbox_id, event_type, payload_json, created_at FROM agent_inbox WHERE agent_id = ? "
                             "AND is_read = 0 ORDER BY created_at DESC LIMIT ?", (agent_id, _INBOX)).fetchall()
@@ -577,6 +577,7 @@ def inbox_of(agent_id: str, turns: int = 0) -> dict[str, Any]:
             parsed.append((r, payload if isinstance(payload, dict) else {}))
         spoken = unread_view.answered(conn, agent_id, [(r["inbox_id"], r["event_type"], p, r["created_at"])
                                                        for r, p in parsed if r["event_type"] in _REPLY_EVENTS])
+        spoken &= read_on_reply.shown(agent_id)          # never shown: unread, or it is missed for good
         by_type: dict[str, int] = {}
         speech: dict[str, int] = {}
         tally: dict[str, int] = {}

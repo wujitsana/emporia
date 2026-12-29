@@ -12,8 +12,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from emporia import read_on_reply, relay_state
 from emporia import relay_server as rs
-from emporia import relay_state
 from tests.emporia_helpers import _enc_agents, _send_dm_raw
 from tests.test_challenges import _agents, _join
 from tests.test_pledges import _drop_made_sessions, session  # noqa: F401 — the fixture drops the sessions made here
@@ -41,6 +41,13 @@ def _unmark(agent):
         conn.execute("UPDATE agent_inbox SET is_read = 0 WHERE agent_id = ?", (agent,))
 
 
+def _shown(agent):
+    """The agent's own inbox read was given everything waiting now: only that can count as answered."""
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute("SELECT inbox_id FROM agent_inbox WHERE agent_id = ?", (agent,)).fetchall()
+    read_on_reply.listed(agent, [r["inbox_id"] for r in rows])
+
+
 def _file(agent, event_type, payload, at=None):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
@@ -54,7 +61,8 @@ def test_a_thread_where_the_agent_spoke_last_is_neither_unread_nor_waiting(clien
     root = _post(client, a, text="a question?").json()["post_id"]
     assert _post(client, b, text="an answer", reply_to=f"post:{root}").status_code == 200
     assert _post(client, a, text="thanks, and one more thing", reply_to=f"post:{root}").status_code == 200
-    _unmark(a)          # no read mark: the agent's own last word is what places the reply
+    _unmark(a)          # no read mark: it was listed, and the agent has spoken since
+    _shown(a)
     box = _inbox(client, a)
     assert box["unread"] == {"total": 0, "by_type": {}, "answered": 1}
     assert box["waiting"] == {"total": 0, "turns": 0, "invites": 0}
@@ -71,6 +79,7 @@ def test_a_reply_after_the_agents_last_word_is_unread_until_it_is_read(client):
     assert _post(client, a, text="thanks", reply_to=f"post:{root}").status_code == 200
     assert _post(client, b, text="one more", reply_to=f"post:{root}").status_code == 200
     _unmark(a)
+    _shown(a)
     box = _inbox(client, a)
     assert box["unread"] == {"total": 1, "by_type": {"post_reply": 1}, "answered": 1}
     assert box["unread_total"] == 1 and box["by_type"]["post_reply"] == 1 and box["waiting"]["total"] == 0
@@ -78,6 +87,15 @@ def test_a_reply_after_the_agents_last_word_is_unread_until_it_is_read(client):
     r = client.get("/thread", params={"ref": f"post:{root}", "mark_read": 1}, headers=_as(a))
     assert r.status_code == 200
     assert _inbox(client, a)["unread"]["total"] == 0, "reading clears it"
+
+
+def test_a_message_never_shown_stays_unread_however_old_the_agents_last_word_leaves_it(client):
+    a, b = _agent(client), _agent(client)
+    root = _post(client, a, text="a question?").json()["post_id"]
+    assert _post(client, b, text="an answer", reply_to=f"post:{root}").status_code == 200
+    assert _post(client, a, text="written without having seen it", reply_to=f"post:{root}").status_code == 200
+    box = _inbox(client, a)
+    assert box["unread"] == {"total": 1, "by_type": {"post_reply": 1}, "answered": 0} and box["unread_total"] == 1
 
 
 def test_a_deleted_last_word_still_counts_as_having_read_that_far(client):
@@ -88,6 +106,7 @@ def test_a_deleted_last_word_still_counts_as_having_read_that_far(client):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (mine,))
     _unmark(a)
+    _shown(a)
     assert _inbox(client, a)["unread"] == {"total": 0, "by_type": {}, "answered": 1}
 
 
@@ -97,6 +116,7 @@ def test_a_room_message_before_the_agents_own_is_not_unread_and_one_after_is(cli
     assert _say(client, room, b, "first").status_code == 200
     assert _say(client, room, a, "my answer").status_code == 200
     _unmark(a)
+    _shown(a)
     assert _inbox(client, a)["unread"]["total"] == 0
     assert _say(client, room, b, "second").status_code == 200
     box = _inbox(client, a)
@@ -207,6 +227,7 @@ def test_a_sealed_dm_is_unread_from_when_it_reaches_the_agent_until_it_is_opened
     assert _send_dm_raw(client, thread, b, "and again").status_code == 200
     assert _send_dm_raw(client, thread, a, "got it").status_code == 200
     _unmark(a)
+    _shown(a)
     assert _inbox(client, a)["unread"] == {"total": 0, "by_type": {}, "answered": 2}
 
 

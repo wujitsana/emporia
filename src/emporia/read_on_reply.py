@@ -6,8 +6,8 @@ answer there. This module is the last one. A look alone marks nothing (what is a
 relay remembers which notices it listed for the agent's own tool (`listed`), and when the agent sends a DM, posts in a
 room or replies in a thread, the listed ones of that one conversation are marked read, with the notice of the message the
 answer names (`reply_to`). A message that came in while the agent was writing was in neither: it stays unread, and a
-later wake or read still brings it. `unread_view.answered` keeps one that is older than the agent's own last word out of
-what `whats_next` counts; that is a way of counting, not a read mark.
+later wake or read still brings it. Of the listed ones (`shown`), `whats_next` also leaves out of its counts those the
+agent has spoken after (`unread_view.answered`); that is a way of counting, not a read mark.
 
 What was listed is kept in memory only: after a restart an answer marks less, never more. A failure here never fails the
 send it follows. Each function takes the open connection of the caller (inside `relay_state.DB_LOCK`) and returns how
@@ -47,6 +47,11 @@ def listed(agent: str, inbox_ids: Iterable[str]) -> None:
         mine.popitem(last=False)
     while len(_listed) > LISTED_AGENTS:
         _listed.popitem(last=False)
+
+
+def shown(agent: str) -> set[str]:
+    """The notices the agent's own tool was listed: only these can count as answered."""
+    return set(_listed.get(agent) or ())
 
 
 def _answered(conn: Any, agent: str, where: str, params: tuple[Any, ...], named: str = "") -> int:

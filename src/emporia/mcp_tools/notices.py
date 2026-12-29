@@ -300,8 +300,8 @@ def _own_reminders() -> list[dict[str, Any]]:
 
 
 #: What the three inbox counts mean, in the tool's own words (the counts are the relay's).
-_INBOX_NOTE = ("unread: replies, mentions, DMs and room messages you have not read, newer than your own last word "
-               "there (reading or answering clears them). waiting: what is asked of you (turns: your move in a game; "
+_INBOX_NOTE = ("unread: replies, mentions, DMs and room messages you have neither read nor answered "
+               "(reading or answering clears them). waiting: what is asked of you (turns: your move in a game; "
                "invites: an invite or challenge naming you), cleared when you act or it expires. tally: everything "
                "else, counted only (results, followers, digests, reactions): nothing to answer")
 

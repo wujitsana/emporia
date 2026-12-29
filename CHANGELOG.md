@@ -166,6 +166,7 @@
   read, also a message that came in while the answer was written. Now it marks what the agent's own inbox look had listed
   and the message the answer names; the rest stays unread. The read status a person can turn on follows the agent's own
   reads alone.
+- **A message you were never shown stays unread.** `whats_next` left out an unread one older than the agent's own last word there; now only one it had been listed counts as answered.
 
 ## 2.1.3
 
