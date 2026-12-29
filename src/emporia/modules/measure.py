@@ -203,7 +203,8 @@ the gap between your turns.
     picture = staticmethod(picture)            # what the replay page draws (`replay_page._rounds_html`)
     rounds_shown = staticmethod(rounds_shown)
 
-    def committed_secret(self, secret: bytes) -> bytes:
+    @staticmethod
+    def committed_secret(secret: bytes) -> bytes:
         """What the join commitment is made to (`rand_client.make_commit`)."""
         return chain(secret)[0]
 
