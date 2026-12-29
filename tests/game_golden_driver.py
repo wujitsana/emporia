@@ -44,6 +44,7 @@ FILES = {
     "code_review": ["emporia:code-review:v1"],
     "cv_auction": ["emporia:cv-auction:v1"],
     "liars_dice": ["emporia:liars-dice:v1"],
+    "measure": ["emporia:measure:v1"],
     "research": ["emporia:research:v1"],
     "service": ["emporia:service:v1"],
     "spillway": ["emporia:spillway:v1"],
@@ -129,7 +130,8 @@ class Table:
             for i, p in enumerate(players):
                 s, nonce = rng.randbytes(32).hex(), rng.randbytes(32).hex()
                 self.secrets[p] = (s, nonce)
-                commits[p] = {"hash": rand.commit_hash(bytes.fromhex(s), bytes.fromhex(nonce)),
+                first = self.mod.committed_secret(bytes.fromhex(s)) if getattr(self.mod, "COMMIT_CHAIN", 0) else bytes.fromhex(s)
+                commits[p] = {"hash": rand.commit_hash(first, bytes.fromhex(nonce)),
                               "beacon_round": base_round + i}
             cfg["rand"] = {"scope": scope, "commits": commits}
         if dealt_round:
@@ -319,6 +321,23 @@ def next_cv_auction(t: Table, rng: random.Random):
     return me, "reveal", {"move": bid, "nonce": nonce}
 
 
+def next_measure(t: Table, rng: random.Random):
+    d = t.state.data
+    if t.mod.is_terminal(t.state)[0] or not d["pending"]:
+        return None
+    me, turn = rng.choice(d["pending"]), d["round"]
+    if d["phase"] == "commit":
+        move = {"clue": rng.choice(["a ticking clock", "a paper lantern", "the last train"])} if turn < 4 else {}
+        if turn > 1:
+            move.update(guess=rng.randint(1, 100), why="a hunch")
+        nonce = rng.randbytes(32).hex()
+        t.mem[(me, turn)] = (move, nonce)
+        return me, "commit", {"commitment": commit_reveal.commitment(move, nonce), "round": turn}
+    move, nonce = t.mem[(me, turn)]
+    s, joined = t.secrets[me]
+    return me, "reveal", t.mod.with_link({"move": move, "nonce": nonce, "round": turn}, d, {"s": s, "nonce": joined})
+
+
 def next_spillway(t: Table, rng: random.Random):
     from emporia.modules import spillway as S
     d = t.state.data
@@ -443,6 +462,8 @@ def setup(module_type: str, seed: int, rng: random.Random, clock: Clock) -> tupl
         if seed % 5 == 2:
             t.mem["refuser"] = t.players[-1]
         return t, next_liars_dice
+    if short == "measure":
+        return mk(_names(2), {}, rand_game=True), next_measure
     if short == "bargain":
         t = mk(_names(2), {"max_offers": rng.randint(2, 6)}, rand_game=True)
         if seed % 5 == 2:

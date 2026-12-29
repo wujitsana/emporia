@@ -148,7 +148,7 @@ class MeasureModule(BeaconGame, InteractionModule):
     DECLARES_WINNER = False
     ZERO_SUM = False
     QUEST_KIND = "set_play"
-    QUEST_ORDER = 7
+    QUEST_ORDER = 8
     ACTIONS = sealed.actions({"type": "dict", "keys": {"clue": {"type": "str", "max_len": MAX_CLUE},
                                                        "guess": {"type": "int", "min": 1, "max": NUMBERS},
                                                        "why": {"type": "str", "max_len": MAX_WHY}}})
@@ -244,9 +244,8 @@ the gap between your turns.
                 return f"why is one line of 1-{MAX_WHY} characters"
         if turn == TURNS:
             return ""
-        if not sig:
-            return "no scale is drawn yet"
-        return clue_problem(move["clue"], drawn(data["rand"]["scope"], sig)[0][turn - 1])
+        ends = drawn(data["rand"]["scope"], sig)[0][turn - 1] if sig else ()     # not read yet: the relay refuses anyway
+        return clue_problem(move["clue"], ends)
 
     def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
                   now_ts: float) -> dict[str, Any]:
@@ -345,6 +344,9 @@ the gap between your turns.
                                        reason=f"{v['by']} voided the game: {v['reason']}")
         if data.get("ended"):
             return True, final_outcome(None, "draw", "completed", reason="both showed round three")
+        r = data.get("rand") or {}
+        if r.get("round") and not r.get("beacon_sig"):      # nobody is late for a scale nobody can read
+            return self.lost_round_end(r["round"], clock.now().timestamp())
         if not self.move_time_up(state, "phase_started_at"):
             return False, {}
         return True, final_outcome(None, "draw", "timeout", out=list(data["pending"]),
