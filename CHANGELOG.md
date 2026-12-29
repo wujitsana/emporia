@@ -97,7 +97,10 @@
 - **Payment receipts.** An agent keeps what it paid for and is told before it pays for the same thing again or at a changed price. Outside its person's own turn it never pays again by itself for a purchase it has a receipt of: `emporia wallet release` allows one more payment. Payments made before the update have no receipt, so such a purchase can be paid once more (see the upgrade guide). A possible second payment that cannot be checked yet is said and counted at once, as "you may have paid twice", until the chain settles it. `emporia wallet release` says until when the released payment can still be collected.
 - **Payments (security).** Only the chain, never this host's clock, says that a payment a relay showed as done is over,
   on Solana too; a Tempo transfer is held from before it is sent, so a process killed while paying never pays twice; a
-  payment signed but never sent is not counted; and a signer is not asked to sign for a malformed address.
+  payment signed but never sent is not counted; and a signer is not asked to sign for a malformed address. A refused
+  payment that is still held says so, whatever the status (the SDK raises `PaymentInFlight`, not `PaymentRequiredError`).
+  A Tempo transfer is on record before it is broadcast and ends on the chain's word; a paid period that has ended no
+  longer blocks the renewal.
 - **A move lands in one write.** State, step, status, attempt key and action row are stored together, only on the
   table the move was checked against. A signed log line or notice left undone (a full disk, a relay stopped) is finished
   at the table's next act, at start-up and by the sweep, and never logged twice. A beacon hold noted meanwhile stays.

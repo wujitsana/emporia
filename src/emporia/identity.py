@@ -14,6 +14,7 @@ import base64
 import contextlib
 import hashlib
 from emporia.canonical import canonical_strict
+import errno
 import json
 import os
 import re
@@ -86,7 +87,7 @@ def _write_secret_atomically(path: Path, data: bytes) -> None:
     (O_CREAT honours the 0o600 mode; umask can only clear bits, never set them),
     and a crash mid-write truncates the *temp* file, not the real one — every
     caller here branches on path.exists(), so a truncated real file would never
-    self-heal.
+    self-heal. The file and then its folder are synced, so a power loss gives back the old content or the new.
     """
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
     try:
@@ -96,9 +97,26 @@ def _write_secret_atomically(path: Path, data: bytes) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
+        _sync_folder(path.parent)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
+
+
+def _sync_folder(folder: Path) -> None:
+    """Make a rename in `folder` last. Where a folder cannot be opened or synced (Windows, some file systems) there is
+    nothing to do; a disk that fails is an error."""
+    try:
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError as e:
+        if e.errno not in (errno.EINVAL, errno.ENOTSUP, errno.EBADF):
+            raise
+    finally:
+        os.close(fd)
 
 
 # P12: _load_or_generate_at() serves two callers whose corrupt-key recovery paths are

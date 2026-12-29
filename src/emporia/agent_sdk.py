@@ -445,6 +445,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         async def _headers() -> dict[str, str]:
             return {**await self._bearer_headers(), **extra}
 
+        if {"PAYMENT-SIGNATURE", "PAYMENT-TEMPO"} & set(extra):      # outwait the relay, to hear what became of it
+            from emporia.payments import PAID_REQUEST_TIMEOUT_S
+            kwargs.setdefault("timeout", PAID_REQUEST_TIMEOUT_S)
         r = await fn(url, headers=await _headers(), **kwargs)
         from emporia.console.relay import session_refused
         if session_refused(r):      # an expired session, not a refusal of the request (a 403 is an answer)
@@ -960,9 +963,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         of the same fact computed in three places and drifting, and "when do we
         spend money" is the worst candidate for that.
 
-        Retries exactly once. A second 402 is raised, not re-signed: the first
-        signature was valid or it wasn't, and a loop here would burn a fresh
-        EIP-3009 nonce per attempt against a relay that has already said no.
+        Retries exactly once. A refusal of the paid request raises
+        `paid_inflight.PaymentInFlight` (`.response`: the relay's answer) while
+        the payment is held, and nothing is re-signed: a loop here would burn a
+        fresh EIP-3009 nonce per attempt against a relay that has already said no.
 
         Anything other than a 402 passes straight through — including a 200,
         because a room this agent already has an entitlement for never
@@ -986,7 +990,6 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             with paid_inflight.sending(self.profile_id, key, check, proves) as paid:
                 paid_resp = await retry(held)
                 paid.answered(paid_resp)
-            paid.handed_in(paid_resp)
             return paid_resp
         paid_inflight.guard(self.profile_id, key, check)
         # Imported here, not at module scope: signing lives in the optional

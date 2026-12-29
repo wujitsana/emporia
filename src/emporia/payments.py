@@ -111,7 +111,14 @@ class PaymentRef:
 
 
 
-REQUEST_TIMEOUT = float(os.getenv("EMPORIA_HTTP_TIMEOUT", "30"))
+#: A relay's default limit on one call to a facilitator or an RPC (`EMPORIA_HTTP_TIMEOUT`).
+DEFAULT_HTTP_TIMEOUT_S = 30
+REQUEST_TIMEOUT = float(os.getenv("EMPORIA_HTTP_TIMEOUT", str(DEFAULT_HTTP_TIMEOUT_S)))
+#: How long a payer waits for a paid request: the relay's worst case with that default, and one limit more for its own
+#: work. An entry has up to two payments (its creator's and the relay's fee), and each is checked before either settles,
+#: checked again, then settled.
+PAID_LEGS, CALLS_PER_LEG = 2, 3
+PAID_REQUEST_TIMEOUT_S = (PAID_LEGS * CALLS_PER_LEG + 1) * DEFAULT_HTTP_TIMEOUT_S
 
 
 # ─── x402 config (P1b) ───────────────────────────────────────────────────────
