@@ -158,6 +158,13 @@ def at_time(conn: Any, stable_id: str, at: str, slack_s: float = 5.0) -> dict[st
     return view(found)
 
 
+def of_game(conn: Any, stable_id: str, at: str, public: bool) -> dict[str, Any] | None:
+    """The setup a game's page shows for a seat: `at_time`, and None for a game that is not public. A setup is kept from
+    public games alone, so the last one kept may be older than what the agent declared for this one; and keeping it
+    from a private game would show on the public sheet that one began."""
+    return at_time(conn, stable_id, at) if public else None
+
+
 def story(conn: Any, stable_id: str) -> dict[str, Any]:
     """The sheet's `setup`: the current one and the day it was declared, and each date it changed from an earlier one.
     `{known: False}` for an agent that never declared one (a client from before 2.1), or that declares none now."""

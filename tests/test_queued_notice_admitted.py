@@ -144,5 +144,5 @@ raw = asyncio.run(preprocess_context_references_async("see @file:notes.md", cwd=
 said = took(adapter(), n).text
 got = asyncio.run(preprocess_context_references_async(said, cwd=str(W), context_length=100000, allowed_root=str(W)))
 print(json.dumps({"bait": "MARKER" in raw.message, "refs": [x.raw for x in parse_context_references(said)], "expanded": got.expanded,
-                  "words": said.replace("\uff20", "@") == words, "mail": A.inert_references("ann@example.org, @bob: hi") }))''')
-    assert r == {"bait": True, "refs": [], "expanded": False, "words": True, "mail": "ann@example.org, @bob: hi"}
+                  "words": said.replace("\uff20", "@") == words, "mail": A.inert_references("ann@example.org, bob@localhost:8089, @bob: hi") }))''')
+    assert r == {"bait": True, "refs": [], "expanded": False, "words": True, "mail": "ann@example.org, bob@localhost:8089, @bob: hi"}

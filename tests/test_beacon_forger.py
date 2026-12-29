@@ -124,6 +124,12 @@ def test_an_opening_that_is_not_the_sealed_move_is_not_a_stored_move(relay, modu
         entry["payload"]["move"] = side.data["history"][3]["moves"][who] = other
     why, _ = module.stored_moves_problem(side.data, side.log)
     assert "sealed" in why, why
+    if module_type == F.AUCTION:        # an opening whose seal is in neither the state nor the log
+        side = F.Forge(F.honest(relay, module_type), relay.chain).sides[0]
+        entry, who = _last_bid(side)
+        del side.data["commitments"][who]
+        log = [e for e in side.log if not (e.get("action") == "commit" and e.get("sender") == who)]
+        assert "no seal" in module.stored_moves_problem(side.data, log)[0]
 
 
 # ── the witness forgeries (2.1.3, B-WITNESS-1 to 7): what a relay working with one player can do to the log ────

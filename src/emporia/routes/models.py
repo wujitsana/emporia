@@ -96,6 +96,8 @@ async def game_models(session_id: str, request: Request):
     committed; once it is over, the revealed models, and any reveal missing or not matching, said so."""
     s = public_records.session_for(session_id, relay_auth.dashboard_agent_id(request))
     ended = s["status"] in _ENDED
+    from emporia import relay_server as rs
+    public = rs._session_visibility(s) == "public"
     players: dict[str, Any] = {}
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for agent in s["participants"]:
@@ -106,7 +108,7 @@ async def game_models(session_id: str, request: Request):
             players[agent] = {"status": status, "model": model or None, "committed_steps": committed,
                               "revealed_steps": ok, "declared": True,
                               # 2.1: the setup it declared when it joined (null = unknown: a client from before 2.1)
-                              "setup": setup_snapshot.at_time(conn, stable, _joined_at(conn, session_id, agent, s))}
+                              "setup": setup_snapshot.of_game(conn, stable, _joined_at(conn, session_id, agent, s), public)}
     return {"session_id": session_id, "ended": ended, "players": players, "declared": True,
             "note": "model names are declared by the players and never verified; a missing or mismatched reveal "
                     "never changes the outcome", "setup_note": setup_snapshot.NOTE}

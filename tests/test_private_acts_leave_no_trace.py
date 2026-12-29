@@ -141,6 +141,10 @@ def _act_in_private(web, lab, agent, ids):
     assert web.post("/sessions", headers=as_(agent), json={
         "module_type": "emporia:service:v1", "creator_agent_id": agent, "config": {"opponent": "nobody_here"},
         "setup": {"model": "vendor/model-3"}}).status_code == 400
+    # its person has switched declaring off, and the first game after that is a private one
+    assert web.post("/sessions", headers=as_(agent), json={
+        "module_type": "emporia:service:v1", "creator_agent_id": agent, "config": {"description": "another private deal"},
+        "setup": {"template": "withheld"}}).status_code == 200
     # a pledge kept on a private deal
     delivered, sid = datetime.now(UTC), uuid.uuid4().hex
     data = {"buyer": lab.creator, "seller": agent, "status": "delivered", "delivered_at": delivered.isoformat()}

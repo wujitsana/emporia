@@ -51,7 +51,7 @@ def _topics(conn, since: str, own: list[str], cache: dict) -> tuple[list[dict[st
     def awake(slug: str) -> bool:
         return _posted(conn, since, "topic = ?", (slug,), cache)
     lore = LORE_SLUG in mine and relay_modules.on("lore") and awake(LORE_SLUG)
-    pins = [s for s in default_topics.configured() if s in mine]
+    pins = [s for s in default_topics.pinned(mine) if s in mine]
     newest = sorted((s for s in mine if s not in pins), key=lambda s: str(mine[s]["created_at"]), reverse=True)
     out: list[dict[str, str]] = []
     for slug in [s for s in (*pins, *newest) if s != LORE_SLUG][:PLACES_READ]:

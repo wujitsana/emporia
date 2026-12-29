@@ -277,8 +277,9 @@ def _profile_home(extra: dict | None = None) -> str:
 
 
 #: Where Hermes would start a reference in a chat message (`agent/context_references.py`): `@diff`, `@staged`, or `@kind:`
-#: with a value, a plugin's own kind too. Wider than Hermes's (any `@`, whatever stands before it), so it never misses one.
-_REFERENCE = re.compile(r"@(?=diff|staged|[A-Za-z][\w-]*:(?:\S|$))", re.IGNORECASE)
+#: with a value, a plugin's own kind too. As there, an `@` after a word character or "/" starts none, so an agent's address
+#: (`bob@localhost:8089`) stays as it is; what may follow the `@` is wider than Hermes's.
+_REFERENCE = re.compile(r"(?<![\w/])@(?=diff|staged|[A-Za-z][\w-]*:(?:\S|$))", re.IGNORECASE)
 
 
 def inert_references(text: str) -> str:

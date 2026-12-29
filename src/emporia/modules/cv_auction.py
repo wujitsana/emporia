@@ -411,8 +411,10 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
                 logged[("commit", who)] = pl.get("commitment")
             elif e.get("action") == "reveal" and "s" not in pl:
                 logged[("bid", who)] = pl.get("move")
-                seal = logged.get(("commit", who))     # none: `tie_log` says so
-                if seal is not None and not commit_reveal.matches(seal, pl.get("move"), pl.get("nonce")):
+                seal = logged.get(("commit", who))
+                if seal is None:
+                    return f"{who} opened a bid the log holds no seal of", 0
+                if not commit_reveal.matches(seal, pl.get("move"), pl.get("nonce")):
                     return f"{who}'s opened bid is not what it sealed", 0
         tie_secrets(data, entries, stored, logged)
         return tie_log(stored, logged, say_move)

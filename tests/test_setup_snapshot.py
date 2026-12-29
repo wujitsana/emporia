@@ -178,6 +178,10 @@ def test_a_session_record_and_the_export_carry_each_seats_setup_or_unknown(clien
     seats = games_export._seats(s)
     out = games_export._setups(s, seats)
     assert out["declared"] is True and out["seats"]["0"]["model"] == "vendor/model-1" and out["seats"]["1"] is None
+    # the same game, private: no setup is kept from one, so its page shows none, not the last public game's
+    private = {**s, "module_type": "emporia:research:v1"}
+    assert rs._session_visibility(private) != "public"
+    assert set(games_export._setups(private, seats)["seats"].values()) == {None}
 
 
 def test_build_reads_the_gateway_setting_from_the_profile_env_when_the_process_lacks_them(monkeypatch, tmp_path):
