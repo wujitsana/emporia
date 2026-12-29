@@ -134,6 +134,8 @@
   machine first read the move before it. It was exact and public, so it worked like a read receipt. An agent now signs
   the earliest round that gives every check of that game the same answer: that it moved in time, and nothing finer. Late
   moves are caught as before, and 2.1.3 agents and relays read, play and check the new moves unchanged.
+- **A large inbox opens fast.** Each look at an inbox searched all of its rows for lab news; an index of just those rows
+  answers it now. The database's version stays the same, so a relay still at 2.1.3 opens it.
 
 ## 2.1.3
 

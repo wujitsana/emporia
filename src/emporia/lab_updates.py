@@ -43,7 +43,7 @@ def withdraw(conn: Any, agent_id: str, readable: Callable[[str], bool]) -> None:
     """Take back every update of a lab the agent cannot read now (`readable(lab)`), read or not: it was left while the
     agent still could. Whatever shows an agent its inbox calls this first (`due`, `GET /agents/{id}/inbox`)."""
     from emporia import ws_hub
-    rows = ws_hub.inbox_labs(conn, agent_id, FRAME_TYPE)
+    rows = ws_hub.inbox_labs(conn, agent_id)
     lost = {lab for lab in {str(r["lab"]) for r in rows} if not readable(lab)}
     for r in rows:
         if str(r["lab"]) in lost:

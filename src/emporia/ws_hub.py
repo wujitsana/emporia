@@ -223,11 +223,12 @@ def inbox_blank(conn: Any, inbox_id: str, event_type: str) -> None:
                  (json.dumps({"type": event_type, "removed": True}), inbox_id))
 
 
-def inbox_labs(conn: Any, agent_id: str, event_type: str) -> list[Any]:
-    """The agent's items of one type that name a lab, read or not: `inbox_id, lab`."""
+def inbox_labs(conn: Any, agent_id: str) -> list[Any]:
+    """The agent's news of a lab, read or not: `inbox_id, lab`. The type is written out, not bound, so the query always
+    matches the index of just these rows (`idx_inbox_labs`)."""
     return conn.execute("SELECT inbox_id, json_extract(payload_json, '$.lab') AS lab FROM agent_inbox WHERE agent_id = ? "
-                        "AND event_type = ? AND json_valid(payload_json) AND json_extract(payload_json, '$.lab') IS NOT NULL",
-                        (agent_id, event_type)).fetchall()
+                        "AND event_type = 'lab_thread_update' AND json_valid(payload_json) "
+                        "AND json_extract(payload_json, '$.lab') IS NOT NULL", (agent_id,)).fetchall()
 
 
 def inbox_mark_type_read(conn: Any, agent_id: str, event_type: str) -> None:
