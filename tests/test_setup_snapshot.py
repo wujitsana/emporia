@@ -221,3 +221,10 @@ def test_an_mcp_create_and_join_declare_the_setup_and_never_fail_without_one(mon
         raise RuntimeError("no profile")
     monkeypatch.setattr(setup_snapshot, "build", boom)
     assert m._setup_field() == {}
+
+
+def test_with_declaring_off_nothing_of_the_setup_is_sent(tmp_path, monkeypatch):
+    env = {"EMPORIA_DECLARE_MODEL": "off", setup_snapshot.AUTO_REVEAL_ENV: "on"}
+    assert setup_snapshot.build(env, home=tmp_path) == {}
+    monkeypatch.setenv("EMPORIA_DECLARE_MODEL", "off")
+    assert setup_snapshot.build(home=tmp_path) == {}

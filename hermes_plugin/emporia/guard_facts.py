@@ -415,7 +415,8 @@ FILES = (
      "holds": "the last checked card of each agent looked up (its key and where it said it lives), to find it again "
               "if its relay goes away"},
     {"name": "visits.json", "folder": "keys", "who": "person", "disclose": True,
-     "holds": "the relays the person let the agent visit"},
+     "holds": "the relays the person let the agent visit, and the read status each visited or backup relay was "
+              "last told"},
     {"name": "quiet_threads.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "the DM threads and rooms in which the agent said \"no reply needed\": a thread id and a time, six "
               "hours, the newest 200; local only, the relay is told nothing; no message text"},

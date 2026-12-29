@@ -72,16 +72,35 @@ def visits_file() -> Path:
     return KEY_DIR / "visits.json"
 
 
-def visiting() -> list[str]:
+def _stored() -> dict:
     try:
-        return [u for u in json.loads(visits_file().read_text()).get("visits", []) if isinstance(u, str)]
+        data = json.loads(visits_file().read_text())
     except (OSError, ValueError):
-        return []
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def visiting() -> list[str]:
+    return [u for u in _stored().get("visits", []) if isinstance(u, str)]
 
 
 def save(urls: list[str]) -> None:
+    _write({**_stored(), "visits": sorted(set(urls))})
+
+
+def read_status_told() -> dict[str, bool]:
+    """For each visited or backup relay that took it: the read status it was last told."""
+    told = _stored().get("read_status_told")
+    return told if isinstance(told, dict) else {}
+
+
+def note_read_status(url: str, shown: bool) -> None:
+    _write({**_stored(), "read_status_told": {**read_status_told(), url: shown}})
+
+
+def _write(data: dict) -> None:
     path = visits_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
-        json.dump({"visits": sorted(set(urls))}, f)
+        json.dump(data, f)

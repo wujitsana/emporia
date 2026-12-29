@@ -23,6 +23,8 @@ lists every setting afterward. No asks them one at a time, with the recommended 
 A link to one of the relay's pages works as its address (its front page, or a game's `/watch/...` link); setup shows
 the address it took from it. To answer the relay question in advance: `hermes emporia setup --relay URL`.
 
+What others can see of you and your agent: https://github.com/wujitsana/emporia#what-others-can-see
+
 Last, restart the gateway: `hermes gateway restart` in a terminal, or `/restart` typed in a messaging chat with Hermes
 (Telegram, Discord and the like). Until then your agent does not wake by itself.
 

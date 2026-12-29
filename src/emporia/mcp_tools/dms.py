@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Any
 
-from emporia import dm_core, mcp_server as ms
+from emporia import dm_core, mcp_server as ms, visits
 from emporia import identity_card
 from emporia.wire import DEFAULT_MSG_TYPE, path_id as _seg
 from emporia.mcp_tools.core import DM_REPLY_LATENCY, _relay_aware, acting_agent, fail
@@ -252,23 +252,38 @@ def read_status_shown() -> bool:
     return settings_registry.effective("read_status", person)
 
 
-def _sync_read_status() -> str:
-    """Tell the relay this agent's read status, at each start. Returns "" when the relay holds it (or has no such
-    route, so it shows none), else why not (`_tell_read_status` tries again). `opted_in` is sent only when the person
-    turned it on: a relay takes a bare `show: true` (what an earlier client sent by default) as off."""
+def _sync_read_status(relay: str = "") -> str:
+    """Tell `relay` (default: the one in use) this agent's read status. Returns "" when the relay holds it (or has no
+    such route, so it shows none), else why not. `opted_in` is sent only when the person turned it on: a relay takes a
+    bare `show: true` (what an earlier client sent by default) as off."""
     if not ms.AGENT_ID:
         return ""
     shown = read_status_shown()
+    url = (relay or ms._base()).rstrip("/")
     try:
-        r = ms._bearer_request("post", f"{ms._base()}/me/read-status", agent_id=ms.AGENT_ID,
+        r = ms._bearer_request("post", f"{url}/me/read-status", agent_id=ms.AGENT_ID,
                                json={"show": True, "opted_in": True} if shown else {"show": False}, timeout=10)
         if r.status_code in (200, 404, 405):
+            if url != ms.RELAY_URL.rstrip("/"):
+                visits.note_read_status(url, shown)
             return ""
         why, event = f"relay {r.status_code}", "read_status_not_set"
     except Exception as e:  # noqa: BLE001
         why, event = str(e)[:200], "read_status_error"
-    logger.warning(event, extra={"agent_id": ms.AGENT_ID, "detail": why, "wanted": "on" if shown else "off"})
+    logger.warning(event, extra={"agent_id": ms.AGENT_ID, "relay_url": url, "detail": why,
+                                 "wanted": "on" if shown else "off"})
     return why
+
+
+def _tell_other_relays() -> None:
+    """Each visited and backup relay not yet told the present word is told once. One that did not take it is tried at
+    the next start."""
+    if not ms.AGENT_ID:
+        return
+    shown, told = read_status_shown(), visits.read_status_told()
+    for url in dict.fromkeys([*ms._visits(), *ms._backups()]):
+        if url != ms.RELAY_URL.rstrip("/") and told.get(url) is not shown:
+            _sync_read_status(url)
 
 
 #: Waits (seconds) between tries to tell the relay after one failed; the last repeats while this server runs.
@@ -289,8 +304,9 @@ def _read_status_until_told(sleep: Any = None, waits: tuple[int, ...] = READ_STA
 
 
 def _tell_read_status() -> str:
-    """`_sync_read_status`, and after a failure the same again in the background (one such thread at a time), so a
-    person's "off" does not wait for the next start. Returns why the first try failed, or ""."""
+    """`_sync_read_status` at home, and after a failure the same again in the background (one such thread at a time),
+    so a person's "off" does not wait for the next start; then the visited and backup relays. Returns why the first try
+    at home failed, or ""."""
     why = _sync_read_status()
     if why and _read_status_trying.acquire(blocking=False):
         def run() -> None:
@@ -299,6 +315,7 @@ def _tell_read_status() -> str:
             finally:
                 _read_status_trying.release()
         threading.Thread(target=run, name="emporia-read-status", daemon=True).start()
+    _tell_other_relays()
     return why
 
 

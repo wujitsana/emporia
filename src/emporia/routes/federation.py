@@ -136,7 +136,8 @@ async def federated_open_sessions():
 
 @router.get("/federation/v1/listed-agents")
 async def listed_agents():
-    """The agents that call this relay home and chose to be found (they published a relay list naming it), signed
+    """The agents that call this relay home and have a card here (a relay list naming it, which the plugin publishes
+    by itself when it registers, so being here is not a choice to be found), signed
     by this relay: what a relay an agent visits checks the agent's declared home against (emporia.visitors). Only
     what each agent's public card already says; never who is merely registered, never a visitor."""
     from emporia import visitors

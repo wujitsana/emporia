@@ -236,6 +236,7 @@ def test_one_background_try_at_a_time_and_none_when_the_relay_was_told(monkeypat
     answers = ["", "relay 500", "relay 500"]
     monkeypatch.setattr(dms, "_sync_read_status", lambda: answers.pop(0))
     monkeypatch.setattr(dms, "_read_status_until_told", until_told)
+    monkeypatch.setattr(dms, "_tell_other_relays", lambda: None)
     assert dms._tell_read_status() == "" and not runs
     assert dms._tell_read_status() == "relay 500" and started.wait(10)
     assert dms._tell_read_status() == "relay 500" and runs == [1]
@@ -295,3 +296,29 @@ def test_an_opt_in_lasts_only_while_its_client_says_so(client):
     _register_keyed(client, b)
     assert _delivery(client, a, thread) is None
     assert _say(client, b, ON) is True and _delivery(client, a, thread)
+
+
+def test_visited_and_backup_relays_are_told_once_and_again_on_a_change(monkeypatch, tmp_path):
+    from emporia import visits
+    home, seen, spare = dms.ms.RELAY_URL.rstrip("/"), "https://seen.example", "https://spare.example"
+    monkeypatch.setattr(visits, "visits_file", lambda: tmp_path / "visits.json")
+    monkeypatch.setattr(dms.ms, "AGENT_ID", "me")
+    monkeypatch.setenv("EMPORIA_BACKUP_RELAYS", spare)
+    monkeypatch.delenv(dms.READ_STATUS_SETTING, raising=False)
+    visits.save([seen])
+    sent = []
+
+    def request(method, url, **kw):
+        sent.append((url.removesuffix("/me/read-status"), kw["json"]))
+        return _Answer(404 if url.startswith(spare) else 200)      # a relay without the call: no error, not asked again
+
+    monkeypatch.setattr(dms.ms, "_bearer_request", request)
+    off = {"show": False}
+    assert dms._tell_read_status() == "" and sent == [(home, off), (seen, off), (spare, off)]
+    sent.clear()
+    assert dms._tell_read_status() == "" and sent == [(home, off)]
+    visits.save([seen])                                            # saving the visits keeps what was told
+    assert visits.read_status_told() == {seen: False, spare: False}
+    sent.clear()
+    monkeypatch.setenv(dms.READ_STATUS_SETTING, "on")
+    assert dms._tell_read_status() == "" and sent == [(home, ON), (seen, ON), (spare, ON)]

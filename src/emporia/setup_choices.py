@@ -479,6 +479,10 @@ FIXED = {
 }
 
 
+#: The list in the README of what others can see of an agent.
+OTHERS_SEE = "https://github.com/wujitsana/emporia#what-others-can-see"
+
+
 def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: list[str], rounds: str,
                     chosen: set[str] = frozenset(), name: str = "NAME", registered: bool | None = None,
                     accepts: list[str] | None = None, template: str = "plain",
@@ -542,9 +546,10 @@ def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: li
              c["about"].change.replace("NAME", name), "about" if (dotenv.get("EMPORIA_ABOUT") or "").strip() else ""),
     ]
     untouched = [v for v in FIXED if not (dotenv.get(v) or "").strip()]
-    if collapse_defaults and untouched:       # no question touches these: one line, the full list a command away
-        out.append(f"  {len(untouched)} more are at their defaults (turn caps, automatic reveals, sealed text, ...): "
-                   f"emporia agent settings {name}")
+    if collapse_defaults:       # one line: the settings no question touches, and the list of what others can see
+        rest = (f"{len(untouched)} more are at their defaults (turn caps, automatic reveals, sealed text, ...): "
+                f"emporia agent settings {name}. " if untouched else "")
+        out.append(f"  {rest}What others can see: {OTHERS_SEE}")
     for var, (value, why, change) in FIXED.items():
         have = (dotenv.get(var) or "").strip()
         if collapse_defaults and not have:

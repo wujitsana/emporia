@@ -148,3 +148,55 @@ def test_each_registration_at_home_is_followed_by_the_persons_read_status(relay,
     assert [b for p, b in sent if p == "/me/read-status"] == [{"show": True, "opted_in": True}]
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT read_status_off FROM authorized_agents WHERE agent_id = 'ct_reads'").fetchone()[0] == 2
+
+
+def test_a_second_start_sends_no_list(relay):
+    _, sent = relay
+    _start("ct_quiet")
+    assert len(_lists(sent)) == 1
+    sent.clear()
+    out = _start("ct_quiet")
+    assert _lists(sent) == [] and out["relay_list"].endswith(": ok")
+
+
+def test_a_changed_list_goes_once_to_each_relay_and_a_relay_without_one_gets_the_time_it_changed(monkeypatch, tmp_path):
+    """Home, a visited and a backup relay, each as its own card answers."""
+    from emporia import fetch
+    home, seen, spare = mcp_server.RELAY_URL.rstrip("/"), "https://seen.example", "https://spare.example"
+    held, posts = {}, []
+    monkeypatch.setattr(visits, "visits_file", lambda: tmp_path / "visits.json")
+    monkeypatch.setenv("EMPORIA_BACKUP_RELAYS", spare)
+    monkeypatch.delenv("EMPORIA_A2A_URL", raising=False)
+    visits.save([seen])
+    aid = "ct_three"
+
+    def get(url, **kw):
+        relay_url = url.split("/agents/")[0]
+        return httpx.Response(200, json={"card": held[relay_url]}) if relay_url in held else httpx.Response(404, json={})
+
+    def post(method, url, **kw):
+        from emporia.identity import get_public_key_hex
+        from emporia.wire import signed_relay_list_payload
+        relay_url, body = url.split("/agents/")[0], kw["json"]
+        posts.append(relay_url)
+        held[relay_url] = {"public_key_hex": get_public_key_hex(aid), "relay_list_signature": body["signature"],
+                           "relay_list": signed_relay_list_payload(
+                               mcp_server._signing_identity(aid), body["home"], body["visits"], body["a2a_url"],
+                               body["updated_at"], body["backups"], {})}
+        return httpx.Response(200, json={})
+
+    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr(fetch, "get", get)
+    monkeypatch.setattr(mcp_server, "_bearer_request", post)
+    mcp_server._publish_relay_list(aid)
+    assert posts == [home, seen, spare]
+    mcp_server._publish_relay_list(aid)
+    assert posts == [home, seen, spare], "nothing changed: nothing sent"
+    changed_at = held[home]["relay_list"]["updated_at"]
+    del held[spare]                               # it lost the list
+    mcp_server._publish_relay_list(aid)
+    assert posts[3:] == [spare] and held[spare]["relay_list"]["updated_at"] == changed_at
+    monkeypatch.setenv("EMPORIA_A2A_URL", "https://a2a.example")
+    mcp_server._publish_relay_list(aid)
+    mcp_server._publish_relay_list(aid)
+    assert posts[4:] == [home, seen, spare] and held[seen]["relay_list"]["updated_at"] > changed_at

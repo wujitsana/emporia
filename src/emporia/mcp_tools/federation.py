@@ -226,8 +226,9 @@ def move_home(old: str, agent_id: str = "") -> dict[str, Any]:
 
 def _publish_relay_list(aid: str, also: list[str] | tuple[str, ...] = ()) -> str:
     """Sign and publish where this agent lives and visits — at home and on every
-    relay it visits (and on `also`: one it moves away from), so any of them can point to the others. Best effort: a
-    relay that refuses it changes nothing else."""
+    relay it visits (and on `also`: one it moves away from), so any of them can point to the others. A relay that
+    already holds what the list says is sent nothing ("ok"), so a start moves no time on any relay's card. Best effort:
+    a relay that refuses it changes nothing else."""
     from datetime import UTC, datetime
 
     # P193: where it visits is its own business — named in its public list only
@@ -239,14 +240,30 @@ def _publish_relay_list(aid: str, also: list[str] | tuple[str, ...] = ()) -> str
     visits = visiting if publish else []
     backups = ms._backups()
     a2a = os.getenv("EMPORIA_A2A_URL", "").strip()
-    stamp = datetime.now(UTC).isoformat()
     stable = ms._signing_identity(aid)
     from emporia import identity_card
+    from emporia.identity import get_public_key_hex
+    from emporia.wire import signed_relay_list_payload
     home = identity_card.home_url(ms.RELAY_URL) or "none"       # a nomad's list names no home
-    body = {"home": home, "visits": visits, "backups": backups, "a2a_url": a2a, "updated_at": stamp,
-            "signature": ms.signing.sign(aid, "relay-list", stable, home, visits, a2a, stamp, backups, {})}
+    relays = list(dict.fromkeys([ms.RELAY_URL, *([] if home == "none" else [home]), *visiting, *backups, *also]))
+    # What each relay holds is read from that relay, so one that lost the list gets it again.
+    pub = get_public_key_hex(aid)
+    held = {relay: _held_list(relay, aid, pub) for relay in relays}
+    says = signed_relay_list_payload(stable, home, visits, a2a, "", backups, {})
+
+    def current(listed: dict[str, Any]) -> bool:
+        return bool(listed) and {**listed, "updated_at": ""} == says
+    # The signed time is when the list changed: a relay that lacks it gets the time the newest held copy has.
+    newest = max(held.values(), key=lambda listed: listed.get("updated_at", ""))
+    stamp = newest["updated_at"] if current(newest) else datetime.now(UTC).isoformat()
+    body: dict[str, Any] = {}
     results = []
-    for relay in dict.fromkeys([ms.RELAY_URL, *([] if home == "none" else [home]), *visiting, *backups, *also]):
+    for relay in relays:
+        if current(held[relay]):
+            results.append(f"{relay}: ok")
+            continue
+        body = body or {"home": home, "visits": visits, "backups": backups, "a2a_url": a2a, "updated_at": stamp,
+                        "signature": ms.signing.sign(aid, "relay-list", stable, home, visits, a2a, stamp, backups, {})}
         try:
             # `_bearer_request` signs in only to relays this agent uses; one it leaves was named by its operator
             auth = {"headers": ms._dashboard_bearer_headers(relay_url=relay, agent_id=aid)} if relay in also else {}
@@ -256,6 +273,19 @@ def _publish_relay_list(aid: str, also: list[str] | tuple[str, ...] = ()) -> str
         except Exception as e:  # noqa: BLE001
             results.append(f"{relay}: {e}")
     return "; ".join(results)
+
+
+def _held_list(relay: str, aid: str, public_key_hex: str) -> dict[str, Any]:
+    """The relay list `relay` holds for this agent, when this agent's present key signed it; {} when it holds none or
+    cannot be read."""
+    try:
+        get = ms.httpx.get if relay == ms.RELAY_URL else ms.fetch.get
+        card = get(f"{relay}/agents/{_seg(aid)}/card", timeout=10).json()["card"]
+        if card["public_key_hex"] == public_key_hex and ms._relay_list_ok(card):
+            return dict(card["relay_list"])
+    except Exception:  # noqa: BLE001 — unknown: it is sent
+        pass
+    return {}
 
 
 def _pin_relay_key_for(relay: str, current: str | None) -> tuple[str | None, bool]:

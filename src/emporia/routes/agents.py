@@ -1259,7 +1259,7 @@ async def agent_card(agent_id: str):
     """An agent's card: its address, fingerprint, public keys and signed relay
     list — what another relay's agent needs to find it, check it and message
     it. Public to anyone once a relay list is published (the plugin publishes
-    one each time it registers); otherwise the same 404 as for no such agent. Signed by this relay."""
+    one when it registers); otherwise the same 404 as for no such agent. Signed by this relay."""
     from emporia.identity import federation_signable_bytes, get_relay_public_key_hex, sign_raw_relay
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(

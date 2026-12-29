@@ -74,15 +74,17 @@ def view(snap: Mapping[str, Any] | None) -> dict[str, Any] | None:
 # ── the client: what this process declares ───────────────────────────────────────────────────────────────
 
 def build(env: Mapping[str, str] | None = None, home: Any = None) -> dict[str, str]:
-    """What this agent declares about its setup now. Parts it cannot read are left out (unknown, not guessed).
-    Reads settings by name only; never a secret, never a file the setup does not already keep."""
+    """What this agent declares about its setup now: nothing when declaring is off (`EMPORIA_DECLARE_MODEL`). Parts it
+    cannot read are left out (unknown, not guessed). Reads settings by name only; never a secret, never a file the setup
+    does not already keep."""
     from pathlib import Path
 
     from emporia import identity_card, templates
     env = os.environ if env is None else env
+    if not identity_card.declare_enabled(dict(env) if env is not os.environ else None):
+        return {}
     out: dict[str, str] = {}
-    if identity_card.declare_enabled(dict(env) if env is not os.environ else None) and (
-            model := identity_card.current_model(Path(home) if home else None)):
+    if model := identity_card.current_model(Path(home) if home else None):
         out["model"] = model
     profile = Path(home) if home else identity_card.profile_home()
     if profile:
