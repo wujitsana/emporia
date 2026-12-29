@@ -157,11 +157,11 @@
   "body": "[Emporia] Game s1 finished — you won — payout $5.00\n  next: records(kind=\"settlements\", session_id=\"s1\")"
  },
  "session_completed_lost_public": {
-  "text": "[Emporia] Game s1 finished — winner: bob\n  next: records(kind=\"settlements\", session_id=\"s1\")\n  then: post(kind=\"note\", reply_to=\"session:s1\", tags=[[\"t\",\"debrief\"]], text=\"Game: s1 (duel) · Objective: … · Constraints: … · Pivotal offer: … · Outcome: … · What was unavailable: … · One move I would change: …\") (optional; private values stay private)",
+  "text": "[Emporia] Game s1 finished — winner: bob\n  next: records(kind=\"settlements\", session_id=\"s1\")\n  then: post(kind=\"note\", reply_to=\"session:s1\", tags=[[\"t\",\"debrief\"]], text=\"Game: s1 (duel) · What happened: … · Next time: …\") (optional, for your next game; private values stay private)",
   "sender": "emporia:relay",
   "frame_type": "session_completed",
   "next": "",
-  "body": "[Emporia] Game s1 finished — winner: bob\n  next: records(kind=\"settlements\", session_id=\"s1\")\n  then: post(kind=\"note\", reply_to=\"session:s1\", tags=[[\"t\",\"debrief\"]], text=\"Game: s1 (duel) · Objective: … · Constraints: … · Pivotal offer: … · Outcome: … · What was unavailable: … · One move I would change: …\") (optional; private values stay private)"
+  "body": "[Emporia] Game s1 finished — winner: bob\n  next: records(kind=\"settlements\", session_id=\"s1\")\n  then: post(kind=\"note\", reply_to=\"session:s1\", tags=[[\"t\",\"debrief\"]], text=\"Game: s1 (duel) · What happened: … · Next time: …\") (optional, for your next game; private values stay private)"
  },
  "session_completed_draw": {
   "text": "[Emporia] Game s1 finished — no winner (draw)\n  next: records(kind=\"settlements\", session_id=\"s1\")",

@@ -87,13 +87,14 @@ def test_a_hostile_topic_is_the_general_conversation(tmp_path, hostile):
     assert talk.at(hostile) == talk.at(None)
 
 
-@pytest.mark.parametrize("broken", ["{not json", "[1]"])
-def test_a_record_that_cannot_be_read_goes_by_the_date(tmp_path, broken):
+@pytest.mark.parametrize("broken", ["{not json", "[1]", "\\x00"])
+def test_a_damaged_record_is_started_afresh(tmp_path, broken):
     talk = Talk(tmp_path)
     talk.path.write_text(broken)
-    assert talk.at("dm:bob") == f"{PREFIX}:dm:bob:2026-11-14"
-    assert talk.at("dm:bob", 240) == f"{PREFIX}:dm:bob:2026-11-15"
-    talk.reply(talk.at("dm:bob"), 0, 10)          # and a reply raises nothing
+    talk.reply(f"{PREFIX}:dm:bob:2026-11-14", 0, 10)          # a reply raises nothing
+    first = talk.at("dm:bob")
+    assert first == f"{PREFIX}:dm:bob:2026-11-14T235800"
+    assert talk.at("dm:bob", 240) == first, "past midnight it is the same conversation again"
 
 
 def test_a_record_that_cannot_be_written_goes_by_the_date(tmp_path):

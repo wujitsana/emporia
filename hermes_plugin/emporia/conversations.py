@@ -5,8 +5,8 @@ particular. A game keeps one id for its whole life. Any other ends after `IDLE_S
 `MAX_CHARS` have gone through it, whichever comes first: never at midnight. Which place a conversation is for comes
 from the notice's validated topic alone; the rest of the id is this machine's clock.
 
-The open conversations are kept in `FILE` (in the plugin's data), so a restart or an update keeps them. A record that
-cannot be read or written gives the id by UTC date, as before the record existed. Stdlib only.
+The open conversations are kept in `FILE` (in the plugin's data), so a restart or an update keeps them. A damaged record
+is started afresh; one that cannot be opened or written gives the id by UTC date, as before the record existed. Stdlib only.
 """
 from __future__ import annotations
 
@@ -44,13 +44,17 @@ def _join(prefix: str, key: str, stamp: str = "") -> str:
 
 
 def _read(path: Path) -> dict[str, dict]:
-    """The kept rows that are whole. No file: none. Raises OSError or ValueError on a file that cannot be read."""
+    """The kept rows that are whole. No file, or a damaged one: none (the next write replaces it). Raises OSError on a
+    file that cannot be opened."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
+    except ValueError:
+        data = None
     if not isinstance(data, dict):
-        raise ValueError("not a table of conversations")
+        logger.warning("Emporia: %s was damaged: started afresh, so each conversation begins anew once", FILE)
+        return {}
     return {key: row for key, row in data.items()
             if isinstance(row, dict) and _STAMP_RE.fullmatch(str(row.get("stamp")))
             and all(isinstance(row.get(n), (int, float)) for n in ("last", "chars"))}
