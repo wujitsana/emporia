@@ -724,7 +724,8 @@ def _remove_profile(name: str) -> None:
         print(f"  ! The profile {name} was made but not finished; remove it with: hermes profile delete {name}")
         return
     r = subprocess.run(cmd, timeout=_TIMEOUT_S, env=_child_env())
-    print(f"  Removed the profile {name} this setup had just made" if r.returncode == 0
+    # Hermes answers 0 after "Cancelled" too: only a profile that is gone was removed
+    print(f"  Removed the profile {name} this setup had just made" if r.returncode == 0 and not _profile_exists(name)
           else f"  ! The profile {name} was made but not finished: hermes profile delete {name}")
 
 
@@ -1138,6 +1139,23 @@ def _unclassified_notice() -> str:
     return " ".join(lines)
 
 
+def _older_runtime_notice(rt: Path | None) -> str:
+    """Which running processes are not on the runtime the link names, told from the files they have mapped
+    (`runtime_swap.in_use`): the bridge, a tool server or a relay started before the update. "" when none."""
+    if rt is None or not from_catalog(rt):
+        return ""
+    current = runtime_swap.current_folder(rt.parent)
+    if current is None:
+        return ""
+    older = [p.name for p in sorted(rt.parent.glob(f"{runtime_swap.PREFIX}*"))
+             if not p.is_symlink() and p.resolve() != current.resolve() and runtime_swap.in_use(p)]
+    if not older:
+        return ""
+    return (f"an Emporia process (bridge, tool server or relay) still runs {', '.join(older)}, not {current.name} that "
+            f"`runtime` names: {_sibling('money_guard').RESTART_AFTER_UPDATE} (a relay run here: "
+            "`hermes emporia relay restart`).")
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     """This profile's checks (found by the end-to-end run: it checked every profile,
     and refused the `--all` its own last line suggests)."""
@@ -1147,7 +1165,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return 1
     name = profile_name()
     scope = [] if name == "default" else ["--profile", name]
-    for line in (_stale_notice(), _update_notice(rt), _unclassified_notice()):      # first, so a stale runtime is read before the checks that follow from it
+    for line in (_stale_notice(), _update_notice(rt), _older_runtime_notice(rt), _unclassified_notice()):      # first, so a stale runtime is read before the checks that follow from it
         if line:
             print(f"Notice: {line}")
     return _emporia(rt, "doctor", *scope, *(["--all"] if getattr(args, "all", False) else []))
@@ -1182,16 +1200,19 @@ def cmd_update(args: argparse.Namespace) -> int:
         print(f"Runtime already at {sha[:12]} (verified): nothing to do.")
         return 0
     print(f"Runtime at {sha[:12]} (verified). To use it:")
-    if _relay_is_local():
-        print("  1. This machine runs your relay: restart it first (until then `doctor` says it runs older code):")
-        print("       hermes emporia relay restart")
-    else:
-        print("  1. If this machine also runs your relay, restart it first: hermes emporia relay restart")
-    print("  2. Restart the shared gateway once (it interrupts live turns on every profile that uses it):")
-    print("       hermes gateway restart   (on a busy gateway it asks first; -y interrupts running turns)")
-    print("     Do it now: until then your running agents mix the old version with the new and may answer with errors.")
-    print("     Then close and reopen open terminal chats: they load the plugin again only then.")
-    print("  3. So sessions that are already open load the new skills (history is kept):")
+    step = 1
+    if _relay_build(_setting("EMPORIA_RELAY_URL")) != sha[:8]:      # a relay that already runs this needs no line
+        if _relay_is_local():
+            print("  1. This machine runs your relay: restart it first (until then `doctor` says it runs older code):")
+            print("       hermes emporia relay restart")
+        else:
+            print("  1. If this machine also runs your relay, restart it first: hermes emporia relay restart")
+        step = 2
+    restart = _sibling("money_guard").RESTART_AFTER_UPDATE
+    print(f"  {step}. {restart[:1].upper()}{restart[1:]}.")
+    print("     Do it now: until then your agents mix the old version with the new and may answer with errors.")
+    print("     A busy gateway asks first; -y interrupts running turns, on every profile that uses it.")
+    print(f"  {step + 1}. So sessions that are already open load the new skills (history is kept):")
     for name in _profiles_running(rt) or [profile_name()]:
         print(f"       hermes {'' if name == 'default' else f'-p {name} '}sessions refresh-prompts")
     return 0
@@ -1219,7 +1240,8 @@ def _rollback(rt: Path | None) -> int:
         return 1
     if not went:
         print("There is no earlier runtime kept to go back to (an update keeps exactly one). To hold a plugin release: "
-              "`hermes plugins install emporia --ref <commit>`, then `hermes emporia update`.")
+              "`hermes plugins install emporia --ref <the plugin's commit> --force`, `hermes emporia update`, then "
+              f"{_sibling('money_guard').RESTART_AFTER_UPDATE}.")
         return 1
     state = runtime_swap.read_state(root)
     print(f"Runtime back at {(state.get('current') or {}).get('version') or 'the previous release'}. Restart the relay "
@@ -1227,6 +1249,18 @@ def _rollback(rt: Path | None) -> int:
           "the runtime is older than the plugin, and mainnet payments wait.")
     print(SCHEMA_ROLLBACK_NOTE)
     return 0
+
+
+def _relay_build(url: str) -> str:
+    """The short commit the relay at `url` says it runs (`/health`), "" when it does not say."""
+    if not url.startswith(("https://", "http://")):
+        return ""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{url.rstrip('/')}/health", timeout=5) as r:
+            return str(json.loads(r.read()).get("build") or "")
+    except Exception:  # noqa: BLE001 — a relay that cannot be asked is told to restart, as before
+        return ""
 
 
 def _relay_is_local() -> bool:

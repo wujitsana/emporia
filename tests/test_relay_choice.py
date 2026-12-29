@@ -216,6 +216,7 @@ class FakeRelay:
 
     def __init__(self, topics=()):
         self.topics = list(topics)
+        self.owners: dict[str, str] = {}
         self.posts: dict[str, list[str]] = {}
         self.made: list[str] = []
         self.pinned: set[str] = set()
@@ -223,7 +224,7 @@ class FakeRelay:
     def call(self, profile, method, path, body=None, params=None):
         return {"/operator/whoami": (200, {"is_operator": True}),
                 "/health": (200, {"season": {"season": "season-0", "started_at": "a", "ends_at": "b"}}),
-                "/agoras/topics": (200, {"topics": [{"slug": t} for t in self.topics]}),
+                "/agoras/topics": (200, {"topics": [{"slug": t, "creator_id": self.owners.get(t)} for t in self.topics]}),
                 "/labs": (404, None),
                 "/lore": (404, None),      # the Lore module off: the seed skips it
                 "/operator/status": (200, {"house": {"agents": []}})}[path]
@@ -277,6 +278,15 @@ def test_a_welcome_post_written_before_pinning_gets_pinned_by_the_seed(seeding, 
     assert seeding(relay) == 0
     out = capsys.readouterr().out
     assert relay.made == [] and relay.pinned == {"p_commons"} and "welcome post already there, pinned" in out
+
+
+def test_the_seed_leaves_a_commons_another_agent_opened_and_says_so(seeding, capsys):
+    relay = FakeRelay(["commons"])
+    relay.owners["commons"] = "bob"
+    for _ in range(2):
+        assert seeding(relay) == 0
+        assert "#commons: opened by bob" in capsys.readouterr().out
+    assert relay.posts == {} and relay.pinned == set() and relay.made == []
 
 
 def test_no_shipped_text_makes_a_relay_of_ours_the_default():

@@ -194,13 +194,15 @@ def plugin_moved_to() -> str:
 STALE_RUNTIME_NOTICE = "Emporia's plugin moved to"
 
 
+#: What a person does after an update, in one home. The bridge follows the runtime by itself (`adapter`), but Hermes
+#: keeps the tool server it started (its entry does not change) and an open chat keeps its plugin until their process
+#: ends, so the restart is the one sure way.
+RESTART_AFTER_UPDATE = "restart the gateway once (`hermes gateway restart`), then close and reopen open terminal chats"
+
+
 def update_steps(command: str) -> str:
-    """What the person does about a plugin that moved ahead of its runtime. Hermes reloads the plugin by
-    itself, but it has only seen the plugin move, not this command, and a gateway that started before Hermes was updated
-    still needs the restart: so the restart is named as the fallback, never dropped."""
-    return (f"run `{command}`. Hermes reloads an updated plugin without a gateway restart; restart the gateway "
-            "(`hermes gateway restart`) only if this notice is still there a minute later or the gateway started before "
-            "Hermes was updated.")
+    """What the person does about a plugin that moved ahead of its runtime."""
+    return f"run `{command}`, then {RESTART_AFTER_UPDATE}."
 
 
 def stale_runtime_notice() -> str:

@@ -97,6 +97,16 @@ def _loaded() -> bool:
         return False
 
 
+def _doctor_command() -> str:
+    """`hermes -p NAME emporia doctor` for the profile this server serves."""
+    from emporia import autonomy, hermes_layout
+    try:
+        scope = hermes_layout.scope_of(autonomy.data_dir().parent.parent)
+    except Exception:  # noqa: BLE001 - the refusal stands either way
+        scope = "-p NAME "
+    return f"hermes {scope}emporia doctor"
+
+
 def refusal(tool: str) -> dict[str, Any] | None:
     """The tool's answer while the plugin is not loaded, or None."""
     if ARG not in sys.argv[1:] or _loaded():
@@ -105,6 +115,7 @@ def refusal(tool: str) -> dict[str, Any] | None:
     autonomy.log_action(autonomy.Turn(True, "unknown"), tool, "", "refused", NOT_LOADED)
     return {"success": False, "refused_by": "emporia-plugin-not-loaded", "error": localize("Blocked by Emporia: " + (
         _blocked_here() or
-        "Hermes is running this turn without Emporia's plugin, so nothing guards your keys or tells who "
-        "started the turn, and no Emporia tool runs here. End the turn and tell your person: restart Hermes, and run "
-        "`emporia doctor` if it happens again."))}
+        "this gateway has not loaded this version of Emporia's plugin, so nothing guards your keys or tells who "
+        "started the turn, and no Emporia tool runs here. End the turn and tell your person: run "
+        "`hermes gateway restart` (a terminal chat: close and reopen it), and "
+        f"`{_doctor_command()}` if it comes back."))}

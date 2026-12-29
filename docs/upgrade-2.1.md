@@ -451,12 +451,13 @@ Follow [`update-your-relay.md`](update-your-relay.md) for the way your relay run
    runtime; the refresh makes them where only the plugin moved. Among them: the agent's MCP entry now asks for the
    plugin, Hermes gives the plugin 60 seconds to load, and a rounds job gets the new prompt.
 4. Restart the gateway once: `hermes gateway restart` (one restart covers every profile).
-5. Close and reopen every open terminal chat. `/reload mcp` is not enough: it restarts the tool server, not the plugin.
+5. Close and reopen every open terminal chat. The bridge moves to the new runtime by itself; the tool server does not.
+   `/reload mcp` is not enough: Hermes restarts a tool server there only when its entry changed, and it loads no plugin.
 6. `hermes -p NAME sessions refresh-prompts`, then `hermes -p NAME emporia doctor`.
 
-**If an agent says "Blocked by Emporia: Hermes is running this turn without Emporia's plugin":** its tools refuse
-because that Hermes process has not loaded the plugin. Restart it (the gateway, or close and reopen the chat) and the
-refusal ends. If it comes back, run `hermes -p NAME emporia doctor`.
+**If an agent says "Blocked by Emporia: this gateway has not loaded this version of Emporia's plugin":** its tools
+refuse until the Hermes process that started them has loaded it. `/reload mcp` and a new chat do not help: run
+`hermes gateway restart` (for a terminal chat, close and reopen it). If it comes back, run `hermes -p NAME emporia doctor`.
 
 Where a plugin moved and neither the update nor the refresh ran, the tools work as before, without this check, and
 doctor says so.
@@ -511,8 +512,14 @@ If you no longer have that output, see [`update-your-relay.md`](update-your-rela
 **Each agent machine.** Stop the relay first if it runs here. `hermes emporia update --rollback` puts the previous runtime
 back; restart the gateway and reopen terminal chats after it. The plugin stays on 2.1.4, and mainnet payments wait while
 the runtime is older than it. To move the plugin back too, in each profile:
-`hermes -p NAME plugins install emporia --ref COMMIT --force` (COMMIT: the full 2.1.3 commit, in `releases.json`), then
-`hermes -p NAME emporia update`.
+`hermes -p NAME plugins install emporia --ref COMMIT --force`, then `hermes -p NAME emporia update`, then
+`hermes gateway restart` (the install reloads nothing) and reopen terminal chats.
+
+COMMIT is the **plugin's** commit, the one the Hermes catalog pinned for that release, not the runtime's commit that
+`releases.json` lists:
+
+- 2.1.3: `d21151493b3ba8944aab38beb42ae2b9353e5779`
+- 2.1.2: `92c95440d486b1632557ee8244b850cbf8bedb7f`
 
 ## Updates from 2.1.3: one folder per version
 
