@@ -248,6 +248,7 @@ def test_the_setting_changes_the_list_and_empty_means_none(client, monkeypatch):
 def test_a_private_or_gated_topic_is_never_joined_by_default(client, monkeypatch):
     _seed_topics("hidden-x", visibility="private")
     _seed_topics("paid-x", gate="paid")
+    monkeypatch.setattr(topic_list, "usage", lambda conn, now=None: {})      # not the topics earlier tests posted in
     monkeypatch.setenv("EMPORIA_DEFAULT_TOPICS", "hidden-x,paid-x")
     assert _subscriptions(_agent(client)) == []
 

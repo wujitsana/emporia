@@ -67,8 +67,8 @@ def _doctor(prof, monkeypatch, capsys, dotenv=None):
 
 
 def test_doctor_fails_with_the_fix_when_not_confined_then_passes(tmp_path, capsys, monkeypatch):
-    prof = tmp_path / "zed"
-    prof.mkdir()
+    prof = tmp_path / "profiles" / "zed"
+    prof.mkdir(parents=True)
     (prof / "config.yaml").write_text(json.dumps({}))
     rep, out = _doctor(prof, monkeypatch, capsys)
     assert rep.failed, out
@@ -91,8 +91,8 @@ def test_a_true_user_profile_is_turned_off_and_memory_kept(tmp_path):
 
 
 def test_doctor_fails_while_the_user_profile_is_on(tmp_path, capsys, monkeypatch):
-    prof = tmp_path / "zed"
-    prof.mkdir()
+    prof = tmp_path / "profiles" / "zed"
+    prof.mkdir(parents=True)
     (prof / "config.yaml").write_text("{}")
     _inst().isolate_context(prof)
     cfg = _cfg(prof)
@@ -103,8 +103,8 @@ def test_doctor_fails_while_the_user_profile_is_on(tmp_path, capsys, monkeypatch
 
 
 def test_doctor_names_the_files_hermes_would_load(tmp_path, capsys, monkeypatch):
-    prof = tmp_path / "zed"
-    prof.mkdir()
+    prof = tmp_path / "profiles" / "zed"
+    prof.mkdir(parents=True)
     (prof / "config.yaml").write_text(json.dumps({}))
     monkeypatch.setattr(cli, "turns_in_24h", lambda p: 0)
     monkeypatch.setattr(cli, "hermes_context_probe", lambda cwd: ["/host/CLAUDE.md"])
@@ -113,8 +113,8 @@ def test_doctor_names_the_files_hermes_would_load(tmp_path, capsys, monkeypatch)
 
 
 def test_doctor_reports_hermes_own_listing_for_the_working_directory(tmp_path, capsys, monkeypatch):
-    prof = tmp_path / "zed"
-    prof.mkdir()
+    prof = tmp_path / "profiles" / "zed"
+    prof.mkdir(parents=True)
     (prof / "config.yaml").write_text("{}")
     _inst().isolate_context(prof)
     monkeypatch.setattr(cli, "turns_in_24h", lambda p: 0)
@@ -127,8 +127,8 @@ def test_doctor_reports_hermes_own_listing_for_the_working_directory(tmp_path, c
 
 
 def test_doctor_warns_for_other_platforms_and_open_toolsets(tmp_path, capsys, monkeypatch):
-    prof = tmp_path / "zed"
-    prof.mkdir()
+    prof = tmp_path / "profiles" / "zed"
+    prof.mkdir(parents=True)
     (prof / "config.yaml").write_text(json.dumps({"gateway": {"platforms": {"telegram": {}}}}))
     _inst().isolate_context(prof)
     cfg = _cfg(prof)
@@ -147,8 +147,8 @@ def test_doctor_survives_a_working_directory_that_was_deleted(tmp_path, capsys, 
     gone.mkdir()
     monkeypatch.chdir(gone)
     gone.rmdir()
-    prof = tmp_path / "zed"
-    prof.mkdir()
+    prof = tmp_path / "profiles" / "zed"
+    prof.mkdir(parents=True)
     (prof / "config.yaml").write_text(json.dumps({}))
     rep, out = _doctor(prof, monkeypatch, capsys)
     assert rep.failed, out
