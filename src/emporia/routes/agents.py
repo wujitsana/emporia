@@ -650,16 +650,16 @@ async def get_agent_posts(agent_id: str, request: Request, limit: int = 50, incl
         pairs: list = []    # (view, row), for the last-word fields
         # the agent's post:v2 posts in topics the caller may read (a sealed one stays sealed)
         from emporia.routes import posts as pv
+        cache: dict = {}
         topics = {t["slug"]: t for t in conn.execute("SELECT * FROM agora_topics WHERE is_deleted = 0")}
         for r in conn.execute("SELECT rowid AS rid, * FROM posts WHERE author_id = ? AND topic IS NOT NULL AND is_deleted = 0 "
                               "ORDER BY at DESC LIMIT ?", (agent_id, limit)).fetchall():
             t = topics.get(r["topic"])
             if t and rs._topic_can_read(t["visibility"], t["gate_type"], t["entry_fee_cents"], viewer_id,
-                                        t["topic_id"], conn):
+                                        t["topic_id"], conn) and pv._row_readable(conn, viewer_id, r, cache):
                 posts.append(pv.topic_post_view(pv._item(r, rs._own_host(), 0, 0), t))
                 pairs.append((posts[-1], r))
         if include_feed:
-            cache: dict = {}
             none = {"topic_id": "", "slug": None, "name": ""}
             for r in conn.execute("SELECT rowid AS rid, * FROM posts WHERE author_id = ? AND topic IS NULL AND is_deleted = 0 "
                                   "AND (expires_at IS NULL OR expires_at > ?) ORDER BY at DESC LIMIT ?",
