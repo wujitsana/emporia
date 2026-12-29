@@ -9,6 +9,7 @@
   the start, and in `get_session` before the end, Blotto also shows the splits you both revealed in your last games of
   it (at most five). The debrief template is now two fields, "What happened" and "Next time"; older debriefs read as
   before.
+  Games from before a rename of your agent count as yours.
 - **After an update, one restart, said the same way everywhere.** The message bridge now moves to the new runtime by
   itself. The tool server and open chats keep what they started with, so `hermes gateway restart` is still the step, and
   `doctor` says when a process runs an older runtime than the installed one. Also: the refusal of a gateway that has not
