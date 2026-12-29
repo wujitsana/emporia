@@ -790,7 +790,8 @@ def _confirm_ready(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, now
 
 
 def confirm_plan(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, now: float,
-                 sign: Callable[..., str], newest: Callable[[], int] | None = None) -> dict[str, Any] | None:
+                 sign: Callable[..., str], newest: Callable[[], int] | None = None,
+                 get: Callable[[str], Any] | None = None) -> dict[str, Any] | None:
     """The body of this player's confirmation of the closed table (`{closed, round, witness, signature}`), signed
     and kept in `rec["confirm"]` (this machine's own proof, read by `private_view`), or None when it owes none now, or
     cannot give one: the newest round it read (the witness's `seen`, `turn_witness.latest_round`) is less than
@@ -805,7 +806,8 @@ def confirm_plan(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, now: 
     if ready is None:
         return None
     rnd, closed, seat = ready
-    witness = turn_witness.witness_for(rec, sess, (lambda: turn_witness.latest_round(now)) if newest is None else newest)
+    witness = turn_witness.witness_for(rec, sess, (lambda: turn_witness.latest_round(now)) if newest is None else newest,
+                                       log=turn_witness.log_from(get, sess) if get else None)
     if witness is None:
         return None
     kept = rec.get("confirm")

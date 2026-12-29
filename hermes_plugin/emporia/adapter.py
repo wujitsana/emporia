@@ -74,10 +74,11 @@ FINISH_S = 1.0
 FINISHING_MAX_S = 5.0
 #: A notice Hermes never says it is done with stops counting after this long (a turn's own limit, `turn_table.TURN_TTL`).
 IN_HERMES_MAX_S = 20 * 60
-#: Notices a stopping adapter was still holding for a live turn (`turn_flight.Hold`): the bridge had already marked them read, so
-#: the relay will not send them again. The adapter that replaces it (Hermes rebuilds it when this plugin is updated, and a
+#: Notices a stopping adapter was still holding for a live turn (`turn_flight.Hold`): the bridge does not write
+#: them again to an adapter it still waits on. The adapter that replaces it (Hermes rebuilds it when this plugin is updated, and a
 #: gateway restart starts a new one) takes them from this file and offers them again, with the time they had already waited
-#: taken off a clock notice's bound. A notice older than `HELD_KEEP_S`, or whose clock ran out, is dropped.
+#: taken off a clock notice's bound. A notice older than `HELD_KEEP_S`, or whose clock ran out, is dropped (and, never
+#: handed to Hermes, is unread at the relay still, whose replay brings the newest of each conversation back).
 HELD_FILE = "held-notices.json"
 HELD_KEEP_S = 600
 #: How long a stopping adapter reads the lines its bridge had already written before it stopped.
@@ -321,7 +322,8 @@ class EmporiaAdapter(BasePlatformAdapter):
         self._run_task: asyncio.Task | None = None
         # One unattended turn at a time (ROUNDS-RACE): a notice that arrives while a relay or rounds turn of this
         # profile is live waits here, and is released when that turn ends or after `turn_flight.HOLD_MAX_S`.
-        self._hold = turn_flight.Hold(self._unattended_live, played=self._already_played)
+        self._hold = turn_flight.Hold(self._unattended_live, played=self._already_played, dropped=self._let_go)
+        self._receipts = turn_flight.Receipts(self._answer_bridge)
         self._hold_task: asyncio.Task | None = None
         self._hold_wake: asyncio.Event | None = None
         self._hold_loop: asyncio.AbstractEventLoop | None = None
@@ -440,7 +442,7 @@ class EmporiaAdapter(BasePlatformAdapter):
     async def disconnect(self) -> None:
         self._stopping = True
         await self._stop_process()
-        # The bridge marked each line it wrote as read at the relay: the ones still in the pipe are read and handed on before
+        # The lines still in the pipe are read and handed on (a bridge from before marked them read as it wrote them) before
         # the task is cancelled (the process is gone, so the pipe ends), and the notices held for a live turn are kept for the
         # adapter that replaces this one. Hermes rebuilds the adapter when this plugin is updated, mid-game or not.
         run = self._run_task
@@ -477,10 +479,13 @@ class EmporiaAdapter(BasePlatformAdapter):
                 proc = self._proc = await asyncio.create_subprocess_exec(
                     *self._bridge_argv(),
                     env=self._bridge_env(),
-                    stdin=asyncio.subprocess.DEVNULL,
+                    stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                 )
+                # The first line says that this adapter answers for each notice (`turn_flight.Receipts`). A bridge from
+                # before reads none of it and marks a notice read as it writes the line.
+                self._write_bridge({"receipts": True})
             except OSError as e:
                 logger.error("Emporia: could not start the bridge: %s", e)
             else:
@@ -527,6 +532,33 @@ class EmporiaAdapter(BasePlatformAdapter):
             logger.info("Emporia: wake mode is now %s (the setting changed)", mode)
         return True
 
+    def _write_bridge(self, line: dict[str, Any]) -> None:
+        """One JSON line to the bridge. A bridge that is gone gets none: what it would have marked stays unread."""
+        stdin = self._proc.stdin if self._proc is not None else None
+        if stdin is None or stdin.is_closing():
+            return
+        with contextlib.suppress(OSError, RuntimeError):
+            stdin.write(json.dumps({"v": LINE_PROTOCOL_VERSION, **line}).encode() + b"\n")
+
+    def _answer_bridge(self, word: str, receipts: list[str]) -> None:
+        self._write_bridge({word: receipts})
+
+    def _let_go(self, item: dict[str, Any]) -> None:
+        """A notice Hermes does not get from here: it stays unread at the relay, and its id may come again."""
+        notice_id = str(item.get("id") or "")
+        if (item.get("notice") or item).get("receipt"):
+            self._dedup.discard(notice_id)
+        self._receipts.dropped(notice_id)
+
+    async def _hand(self, item: dict[str, Any]) -> None:
+        """Give one notice to Hermes: the one place where a message becomes read (the bridge marks it on this answer)."""
+        try:
+            await self.handle_message(item["event"])
+        except BaseException:
+            self._let_go(item)
+            raise
+        self._receipts.handed(item["id"])
+
     async def _drain_stderr(self, proc: asyncio.subprocess.Process) -> None:
         assert proc.stderr is not None
         async for raw in proc.stderr:
@@ -534,18 +566,22 @@ class EmporiaAdapter(BasePlatformAdapter):
 
     async def _dispatch(self, notice: dict[str, Any]) -> None:
         message_id = str(notice.get("id") or "")
-        if message_id and self._dedup.is_duplicate(message_id):
+        if self._receipts.came(message_id, str(notice.get("receipt") or ""),
+                               bool(message_id) and self._dedup.is_duplicate(message_id)):
             return
         if not self._message_handler:
+            self._let_go(notice)
             return
         sender = str(notice.get("sender") or "emporia:relay")
         if not wake_admits(self.wake_mode, str(notice.get("frame_type") or ""), sender, self.wake_listed):
             logger.info("Emporia: wake mode %s: a %s from %s is not delivered", self.wake_mode,
                         notice.get("frame_type"), sender)
+            self._let_go(notice)
             return
         self._admit(sender, str(notice.get("frame_type") or ""))
         text = self._within_limit(notice, sender)
         if text is None:
+            self._let_go(notice)
             return
         chat_id, chat_name = self.chat_for(notice)
         # The ids this notice's frame named, kept for the turn's hook: a turn a stranger started reads only these (autonomy_reads).
@@ -567,7 +603,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         if "step" in notice:
             item["step"] = notice["step"]
         if self._hold.offer(item):
-            await self.handle_message(event)
+            await self._hand(item)
         elif self._already_played(item):
             logger.info("Emporia: a turn notice for %s is dropped: its move is made", item["topic"])
         else:
@@ -578,20 +614,22 @@ class EmporiaAdapter(BasePlatformAdapter):
         return _common.data_of(self.profile_home) / HELD_FILE if self.profile_home else None
 
     def _save_held(self) -> None:
-        """Keep the notices still held for a live turn (`HELD_FILE`), for the adapter that replaces this one. Nothing held: the
-        file is removed (a stale one is never offered twice). A file that cannot be written loses what it would have kept."""
+        """Keep the notices still held for a live turn (`HELD_FILE`), for the adapter that replaces this one, and the ids it
+        handed over lately (`Receipts.kept`). Neither: the file is removed (a stale one is never offered twice). What a file
+        that cannot be written would have kept is unread at the relay still."""
         path = self._held_path()
         if path is None:
             return
         waiting = [{"notice": item["notice"], "waited_s": round(waited, 1)} for waited, item in self._hold.waiting()
                    if isinstance(item.get("notice"), dict)]
+        handed = self._receipts.kept()
         try:
-            if not waiting:
+            if not waiting and not handed:
                 path.unlink(missing_ok=True)
                 return
             _common.make_folder(path.parent)
             tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-            tmp.write_text(json.dumps({"saved_at": time.time(), "items": waiting}), encoding="utf-8")
+            tmp.write_text(json.dumps({"saved_at": time.time(), "items": waiting, "handed": handed}), encoding="utf-8")
             os.replace(tmp, path)
             logger.info("Emporia: %d notice(s) held for a live turn are kept for the next adapter", len(waiting))
         except (OSError, TypeError, ValueError):
@@ -613,6 +651,8 @@ class EmporiaAdapter(BasePlatformAdapter):
             away = max(0.0, now - float(data["saved_at"]))
         except (KeyError, TypeError, ValueError):
             return []
+        self._receipts = turn_flight.Receipts(
+            self._answer_bridge, tuple(i for i in data.get("handed") or () if isinstance(i, str)))
         out = []
         for row in data.get("items") or []:
             notice = row.get("notice") if isinstance(row, dict) else None
@@ -705,7 +745,7 @@ class EmporiaAdapter(BasePlatformAdapter):
                 wake.clear()
             for item in self._hold.due(force=not self._finishing()):
                 try:
-                    await self.handle_message(item["event"])
+                    await self._hand(item)
                 except Exception:
                     logger.warning("Emporia: a held notice could not be handed over", exc_info=True)
 

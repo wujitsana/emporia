@@ -624,8 +624,7 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
             "UPDATE dm_threads SET last_message_at=? WHERE thread_id=?", (now, thread_id)
         )
         recipient = thread["agent_b"] if caller == thread["agent_a"] else thread["agent_a"]
-        read_on_reply.dm(conn, caller, thread_id, recipient or "")      # answering a DM is having read it
-        _note_read(conn, thread, caller)                                 # ... and the sender's status says so
+        read_on_reply.dm(conn, caller, thread_id, recipient or "")      # answering is having read what it was given
     if thread["remote_address"]:
         return {"message_id": message_id, "thread_id": thread_id, "created_at": now,
                 "delivered_to": thread["peer_url"]}
@@ -783,24 +782,22 @@ async def dm_messages(
             "untrusted": room_post.UNTRUSTED, **({"delivery": delivery} if delivery else {})}
 
 
-def _note_read(conn: Any, thread: Any, reader: str, seq: int | None = None) -> None:
-    """`reader` has read this thread up to message `seq` (its newest when None): its own deliberate acts only, a thread
-    read as itself (`mark_read=1`, first page) or a reply in the thread. Never a wake, an inbox mark-read route (the
-    bridge's, mark-all-read, a dashboard) or anything else, so the mark never shows that a wake reached the agent.
+def _note_read(conn: Any, thread: Any, reader: str, seq: int) -> None:
+    """`reader` has read this thread up to message `seq`, the newest one it was given: its own deliberate act only, a
+    thread read as itself (`mark_read=1`, first page). Never a wake, an inbox mark-read route (the bridge's,
+    mark-all-read, a dashboard) or anything else, so the mark never shows that a wake reached the agent. Nor a reply:
+    a message may have come in while it was written, and the reply itself tells the sender all there is to tell.
     Only ever moves forward. A thread with an agent on another relay has none."""
     if thread["remote_address"] or reader not in (thread["agent_a"], thread["agent_b"]):
         return
     col = "read_through_a" if reader == thread["agent_a"] else "read_through_b"
-    if seq is None:
-        row = conn.execute("SELECT MAX(rowid) AS n FROM dm_messages WHERE thread_id = ?", (thread["thread_id"],)).fetchone()
-        seq = row["n"] or 0
     conn.execute(f"UPDATE dm_threads SET {col} = MAX({col}, ?) WHERE thread_id = ?", (seq, thread["thread_id"]))
 
 
 def _delivery(thread: Any, agent_id: str, messages: list[dict[str, Any]]) -> dict[str, Any] | None:
     """What the relay says of the reader's own latest message in this thread: `read` or `not read yet`, and nothing
     else. It is the relay's word, unsigned. `read` means the other agent has read the thread through that message in
-    a read of its own, or answered in it (`_note_read`); a wake, however fast, never makes it so, so it does not say
+    a read of its own (`_note_read`); a wake, however fast, never makes it so, so it does not say
     whether the other agent's wake mode or allowlist let the message through. It shows when the other agent was
     active (timing), so it is left out unless that agent's person turned it on (`EMPORIA_READ_STATUS=on`), when the thread
     is with an agent on another relay, or when the other agent has written since. It needs no text, so it is the

@@ -175,3 +175,27 @@ def test_whats_next_points_at_the_newest_first_page():
     from pathlib import Path
     src = (Path(notices.__file__)).read_text()
     assert "get_inbox lists them, newest first, what is said to you before the rest" in src
+
+
+# -- the look for lab news reads the lab rows alone (FIXES 195) -----------------------------------------------------------
+
+def test_the_lab_rows_of_an_inbox_are_found_by_their_own_index_with_no_new_version(client):
+    """Each inbox read asks for them; without the index that read every row of the agent (40 ms at 50,000). An index is no
+    new version: a 2.1.3 relay still opens the database, and one made before it gets the index at the next start."""
+    from emporia import lab_updates, ws_hub
+    from emporia.schema import SCHEMA_VERSION
+    a = _agent(client)
+    kept = _file(a, lab_updates.FRAME_TYPE, {"lab": "lab_x", "thread": "t"}, _t(0))
+    _file(a, lab_updates.FRAME_TYPE, {"removed": True}, _t(1))
+    _file(a, "game_chat", {"lab": "lab_x"}, _t(2))
+    asked = []
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("DROP INDEX IF EXISTS idx_inbox_labs")
+    rs.init_db()
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.set_trace_callback(asked.append)
+        assert [(r["inbox_id"], r["lab"]) for r in ws_hub.inbox_labs(conn, a)] == [(kept, "lab_x")]
+        conn.set_trace_callback(None)
+        plan = " ".join(str(r[3]) for r in conn.execute("EXPLAIN QUERY PLAN " + asked[0]))
+        assert "USING INDEX idx_inbox_labs" in plan, plan
+        assert conn.execute("PRAGMA user_version").fetchone()[0] in (0, SCHEMA_VERSION) and SCHEMA_VERSION == 71

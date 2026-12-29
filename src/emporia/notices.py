@@ -26,7 +26,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from emporia import mention_wakes, read_on_reply, refs, thread_view
+from emporia import mention_wakes, read_on_reply, refs, thread_view, unread_view
 from emporia import relay_server as rs
 from emporia.addresses import same_host
 from emporia.game_kit.outcome import counted_winner
@@ -202,7 +202,9 @@ async def on_post(post_id: str, author: str, kind: str, text: str, reply_to: str
         preview = "" if sealed else _clip(text, PREVIEW)
         told: set[str] = {author}
         if reply_to:
-            read_on_reply.thread(conn, author, _root_of(conn, post_id, reply_to))   # answering a thread is having read it
+            parent = refs.parse(reply_to)       # answering is having read what it was given of the thread
+            read_on_reply.thread(conn, author, _root_of(conn, post_id, reply_to),
+                                 str(parent.get("id") or "") if not parent.get("relay") else "")
             got = _reply_frame(conn, post_id, author, reply_to, topic, topic_slug, preview, sealed)
             if got:
                 told.add(got[0])
@@ -411,6 +413,14 @@ async def flush_digests(now: datetime | None = None) -> int:
     return sent
 
 
+def _payload(text: str) -> dict[str, Any]:
+    try:
+        data = json.loads(text or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _digest_held(conn, agent: str, now: datetime, queued: int = 0) -> bool:
     """Whether `agent`'s digests wait now: it was sent `DIGESTS_PER_DAY` in the last day (`queued`: those going out
     in this same flush), or a reply or mention to it has waited unread for under `REPLY_OWED_HOURS`: talk it
@@ -420,9 +430,11 @@ def _digest_held(conn, agent: str, now: datetime, queued: int = 0) -> bool:
                         "('followed_activity', 'topic_activity') AND created_at >= ?", (agent, day)).fetchone()[0]
     if sent + queued >= DIGESTS_PER_DAY:
         return True
-    return bool(conn.execute("SELECT 1 FROM agent_inbox WHERE agent_id = ? AND is_read = 0 AND event_type IN "
-                             "('post_reply', 'mention') AND created_at >= ? LIMIT 1",
-                             (agent, (now - timedelta(hours=REPLY_OWED_HOURS)).isoformat())).fetchone())
+    waits = [(r["inbox_id"], r["event_type"], _payload(r["payload_json"]), r["created_at"]) for r in conn.execute(
+        "SELECT inbox_id, event_type, payload_json, created_at FROM agent_inbox WHERE agent_id = ? AND is_read = 0 AND "
+        "event_type IN ('post_reply', 'mention') AND created_at >= ? ORDER BY created_at DESC LIMIT 100",
+        (agent, (now - timedelta(hours=REPLY_OWED_HOURS)).isoformat()))]
+    return len(unread_view.answered(conn, agent, waits)) < len(waits)      # one it has spoken after is owed nothing
 
 
 def _digest_row_allowed(conn, agent: str, kind: str, label_json: str) -> bool:

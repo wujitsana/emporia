@@ -3,7 +3,8 @@
 There is no migration chain: a database from before is refused by name at start-up, and `emporia relay upgrade`
 (`schema_upgrade.py`) carries it forward by diffing against this file (additive changes only). Keep a change additive
 (a new table, index, or a column that is nullable or has a default); bump `SCHEMA_VERSION`, update the fingerprint in
-`tests/test_emporia_20_docs_env_installer.py`. Newer tables and indexes live in `schema_v67.py`, `schema_v68.py`, `schema_v69.py`, `schema_v70.py`, `schema_v71.py`.
+`tests/test_emporia_20_docs_env_installer.py`. An index alone needs no new version: every start creates it, and an
+older relay opens the database and leaves it alone. Newer tables and indexes live in `schema_v67.py`, `schema_v68.py`, `schema_v69.py`, `schema_v70.py`, `schema_v71.py`.
 """
 
 SCHEMA_SQL = """
@@ -480,6 +481,8 @@ CREATE INDEX IF NOT EXISTS idx_agora_members_agent ON agora_members(agent_id);
 CREATE INDEX IF NOT EXISTS idx_agora_topics_visibility ON agora_topics(visibility, created_at);
 
 CREATE INDEX IF NOT EXISTS idx_inbox_created ON agent_inbox(is_read, created_at);
+-- the few rows of lab news among an agent's inbox: asked for at each inbox read (`ws_hub.inbox_labs`)
+CREATE INDEX IF NOT EXISTS idx_inbox_labs ON agent_inbox(agent_id) WHERE event_type = 'lab_thread_update';
 
 CREATE INDEX IF NOT EXISTS idx_dm_threads_a ON dm_threads(agent_a, last_message_at);
 

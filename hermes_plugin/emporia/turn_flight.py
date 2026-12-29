@@ -27,7 +27,7 @@ LIVE_S = 120
 #: model keeps its full turn on every default clock; a test holds this under a third of `DEFAULT_MOVE_S`). The shortest
 #: clock a table may set is 30 s (`MOVE_BOUNDS`), which no hold fits inside: such a table's notice carries its own wait.
 HOLD_MAX_S = 180
-#: How many notices the hold keeps; the relay's inbox keeps anything it drops.
+#: How many notices the hold keeps; the relay's inbox keeps anything it drops, unread (`Receipts`).
 QUEUE_MAX = 32
 #: After a notice is released its turn has this long to show in the record before the next one is let through.
 START_GRACE_S = 20
@@ -197,9 +197,53 @@ def already_played(data_dir: Path, agent_id: str, notice: dict) -> bool:
     return any(step < _moves.get((str(data_dir), who, host, session), 0) for who in ("", agent_id))
 
 
+class Receipts:
+    """What became of each notice the bridge wrote: the bridge marks a message read at the relay only when this side says
+    it went to Hermes. A line that asks for it carries `receipt`, the bridge's own word for the frame; `send(word, receipts)`
+    says it back as `handed` or `dropped` (dropped: it stays unread and may come again). One message can come as two
+    frames (a room message and a mention in it): one notice, and both are answered. `kept()` is what was handed over
+    lately, for the adapter after this one: an answer the bridge had not read yet is then given again, not the notice."""
+
+    KEPT = 256
+
+    def __init__(self, send: Callable[[str, list[str]], None], handed: tuple[str, ...] = ()) -> None:
+        self._send = send
+        self._open: dict[str, list[str]] = {}                 # notice id -> the receipts it owes
+        self._handed: OrderedDict[str, None] = OrderedDict((i, None) for i in handed[-self.KEPT:])
+
+    def came(self, notice_id: str, receipt: str, seen: bool) -> bool:
+        """A notice came in; `seen`: its id came before. True when there is nothing more to do for it."""
+        if not receipt:
+            return seen                      # a bridge that asks for no receipt marked it as it wrote it
+        if notice_id in self._handed:
+            self._send("handed", [receipt])
+            return True
+        if seen and notice_id not in self._open:
+            self._send("dropped", [receipt])
+            return True
+        self._open.setdefault(notice_id, []).append(receipt)
+        return seen
+
+    def handed(self, notice_id: str) -> None:
+        """Hermes has it."""
+        if receipts := self._open.pop(notice_id, None):
+            self._handed[notice_id] = None
+            while len(self._handed) > self.KEPT:
+                self._handed.popitem(last=False)
+            self._send("handed", receipts)
+
+    def dropped(self, notice_id: str) -> None:
+        """The agent does not get it from here."""
+        if receipts := self._open.pop(notice_id, None):
+            self._send("dropped", receipts)
+
+    def kept(self) -> list[str]:
+        return list(self._handed)
+
+
 class Hold:
-    """The notices waiting for the live turn. Pure: `live()`, `clock()` and `played(notice)` (its step has passed: dropped,
-    never handed over) are passed in, so a test drives it.
+    """The notices waiting for the live turn. Pure: `live()`, `clock()`, `played(notice)` (its step has passed: dropped,
+    never handed over) and `dropped(notice)` (told of each one the hold lets go) are passed in, so a test drives it.
 
     `offer(notice)` is True when the notice may go to Hermes now (and then counts as the turn in flight), False when it
     is held. `due()` returns the notices to deliver now: one when nothing is live and no released turn is still to start;
@@ -207,8 +251,9 @@ class Hold:
 
     def __init__(self, live: Callable[[], bool], hold_max_s: float = HOLD_MAX_S, cap: int = QUEUE_MAX,
                  clock: Callable[[], float] = time.monotonic, start_grace_s: float = START_GRACE_S,
-                 played: Callable[[dict], bool] = lambda _notice: False) -> None:
-        self._played = played
+                 played: Callable[[dict], bool] = lambda _notice: False,
+                 dropped: Callable[[dict], None] = lambda _notice: None) -> None:
+        self._played, self._dropped = played, dropped
         self._live, self._max, self._cap, self._clock, self._grace = live, hold_max_s, cap, clock, start_grace_s
         self._queue: list[tuple[float, dict]] = []      # (arrival, notice)
         self._inflight: float | None = None             # when the last released notice was handed over
@@ -240,6 +285,7 @@ class Hold:
         self._settle(now)
         if self._played(notice):
             self.dropped_stale += 1
+            self._dropped(notice)
             return False
         if not self._queue and self._inflight is None and not self._live():
             self._release(now)
@@ -252,6 +298,7 @@ class Hold:
                 if n.get("frame_type") not in CLOCK_FRAMES:
                     del self._queue[i]
                     self.dropped_full += 1
+                    self._dropped(n)
                     break
             else:
                 if notice.get("frame_type") in CLOCK_FRAMES:
@@ -259,6 +306,7 @@ class Hold:
                     self._release(now)
                     return True
                 self.dropped_full += 1
+                self._dropped(notice)
                 return False
         self._queue.append((now, notice))
         return False
@@ -281,10 +329,15 @@ class Hold:
         for i, (_, n) in enumerate(self._queue):
             if n.get("frame_type") == "your_turn" or n.get("frame_type") in END_FRAMES:
                 last[str(n.get("topic"))] = i
-        keep = [item for i, item in enumerate(self._queue) if item[1].get("frame_type") != "your_turn"
-                or (last[str(item[1].get("topic"))] == i and not self._played(item[1]))]
-        self.dropped_stale += len(self._queue) - len(keep)
+        keep, gone = [], []
+        for i, item in enumerate(self._queue):
+            stays = item[1].get("frame_type") != "your_turn" or (
+                last[str(item[1].get("topic"))] == i and not self._played(item[1]))
+            (keep if stays else gone).append(item)
+        self.dropped_stale += len(gone)
         self._queue = keep
+        for _, n in gone:
+            self._dropped(n)
 
     def due(self, force: bool = True) -> list[dict]:
         """The notices to deliver now. `force=False`: a notice whose bound ran out waits for the next look (Hermes is just finishing

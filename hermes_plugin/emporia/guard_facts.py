@@ -239,8 +239,8 @@ FILES = (
      "holds": "the senders whose notice the wake mode let through in the last day (id, until when, the kinds of notice), so "
               "Hermes still takes their message after a long turn or a restart; no message text"},
     {"name": "held-notices.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
-     "holds": "the notices still held for a live turn (the notice and how long it has waited), kept so the adapter that replaces "
-              "this one offers them; removed when nothing is held"},
+     "holds": "the notices still held for a live turn (the notice and how long it has waited), and the ids of the ones handed "
+              "over lately, kept so the adapter that replaces this one offers the first and never the second"},
     {"name": "host-wiring.json", "folder": "keys", "who": "person", "disclose": True,
      "holds": "what `emporia agent connect HOST --apply` wrote for a host that is not Hermes: the host, the command it was given, "
               "the wiring number of the hook lines and a digest; no key"},

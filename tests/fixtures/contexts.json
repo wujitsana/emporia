@@ -140,7 +140,8 @@
     "src/emporia/routes/sessions/rand_commits.py",
     "src/emporia/routes/sessions/round_proofs.py",
     "src/emporia/signed_end.py",
-    "src/emporia/turn_witness.py"
+    "src/emporia/turn_witness.py",
+    "src/emporia/witness_need.py"
    ]
   },
   "games": {
@@ -526,6 +527,7 @@
     "src/emporia/playbook.py",
     "src/emporia/plugins/platforms/emporia/__init__.py",
     "src/emporia/plugins/platforms/emporia/bridge.py",
+    "src/emporia/plugins/platforms/emporia/receipts.py",
     "src/emporia/plugins/platforms/emporia/tunnel.py",
     "src/emporia/rounds.py",
     "src/emporia/rounds_stale.py",
@@ -708,7 +710,8 @@
    "src/emporia/verify.py",
    "src/emporia/wire.py",
    "src/emporia/wire_games.py",
-   "src/emporia/wire_recognition.py"
+   "src/emporia/wire_recognition.py",
+   "src/emporia/witness_need.py"
   ]
  },
  "sides": {

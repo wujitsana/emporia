@@ -393,6 +393,13 @@ def relay_games_offered(base: str, aid: str) -> list[str] | None:
     return _OFFERED.get(base)
 
 
+def _log_from(aid: str, sess: dict[str, Any]) -> Any:
+    """The table's signed log as `aid` reads it, for the witness of an act (`turn_witness.log_from`)."""
+    from emporia import turn_witness
+    return turn_witness.log_from(lambda path: ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=10).json(),
+                                 sess)
+
+
 def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
     """B-LOST-4, with no agent step: a table this player plays that the relay holds for a round it cannot read, while
     this machine reads that round from drand itself (verified), gets the round's signature in a signed act, sent only
@@ -409,7 +416,7 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
             return False
         from emporia import turn_witness
         with _rand_store(aid, sid)() as saved:          # (`_rand_store` gives the opener: called, it opens the record)
-            witness = turn_witness.witness_for(saved, sess)      # its place in the log is signed (B-WITNESS-1)
+            witness = turn_witness.witness_for(saved, sess, log=_log_from(aid, sess))      # its place in the log is signed (B-WITNESS-1)
         if witness is None:
             return False
         sig = beacon.fetch(rnd, beacon.http_get)          # drand's own servers, not the relay that cannot read it
@@ -480,7 +487,8 @@ def _confirm_table(aid: str, session_id: str, sess: dict[str, Any] | None = None
         return rand_moves.confirm_table(
             read() if sess is None else sess, session_id, aid, _rand_store(aid, session_id), _rand_sign(aid), read=read,
             post=lambda body: ms._bearer_request("post", f"{url}/rand_confirm", agent_id=aid, json=body, timeout=10),
-            now=beacon_clock.now, sleep=time.sleep)
+            now=beacon_clock.now, sleep=time.sleep,
+            get=lambda path: ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=10).json())
     except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next read
         logger.warning("confirm_table: %s", e)
         return "failed"
@@ -1222,7 +1230,7 @@ def _leave_witness(aid: str, s: dict[str, Any]) -> dict[str, Any] | None:
                 return None
         for attempt in range(2):
             with store() as saved:
-                if (w := turn_witness.witness_for(saved, s)) is not None or not owes:
+                if (w := turn_witness.witness_for(saved, s, log=_log_from(aid, s))) is not None or not owes:
                     return w
             if attempt == 0:      # read the head again, once
                 s = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(str(s.get('session_id') or ''))}", agent_id=aid,

@@ -20,7 +20,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import blessing_db, inbox_order, read_marks
+from emporia import blessing_db, inbox_order, read_marks, read_on_reply
 from emporia import moves, network_link, statement_order, thread_view
 from emporia import agent_registry, moderation, operators, registration_quota
 from emporia.addresses import address, fingerprint
@@ -712,6 +712,7 @@ async def get_agent_inbox(
             ).fetchall()
         if mark_read == 1 and read_marks.reader(request) == agent_id:
             inbox_order.drain_finished(conn, agent_id)     # after the page: shown once, then read
+            read_on_reply.listed(agent_id, [r["inbox_id"] for r in rows])     # and an answer to one of them reads it
         # P232: how many are unread in all — `count` is only this page's, so a
         # badge polling with limit=1 always read 1.
         unread_total = conn.execute(
