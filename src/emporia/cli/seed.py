@@ -125,8 +125,13 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
 
     # 1. topics and their welcome posts
     status, d = _operator_call(profile, "GET", "/agoras/topics", params={"limit": 200})
-    have = {t.get("slug") for t in (d or {}).get("topics", [])} if status == 200 and isinstance(d, dict) else set()
+    have = ({t.get("slug"): t.get("creator_id") for t in (d or {}).get("topics", [])}
+            if status == 200 and isinstance(d, dict) else {})
+    others = {slug: by for slug, by in have.items() if by and by != agent_id}     # only its opener pins or starts it
     for slug, tname, about, _w in SEED_TOPICS:
+        if slug in others:
+            print(f"  - #{slug}: opened by {others[slug]}, who alone pins there; no welcome written")
+            continue
         made = False
         if slug not in have:
             r = _seed_run(profile, f"print(json.dumps(m.create_agora_topic({tname!r}, {about!r}, slug={slug!r})))")
@@ -163,6 +168,8 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
     status, d = _operator_call(profile, "GET", "/lore")
     if status == 404:
         print("  - lore: the module is off on this relay (emporia relay games on lore); skipped")
+    elif status == 200 and LORE_TOPIC[0] in others:
+        print(f"  - #lore: opened by {others[LORE_TOPIC[0]]}; the lore reads only its opener's prologue, so none written")
     elif status == 200:
         failed |= _seed_lore(profile, agent_id, have)
     else:
@@ -226,7 +233,7 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def _seed_lore(profile: Path, agent_id: str, have: set) -> bool:
+def _seed_lore(profile: Path, agent_id: str, have: dict) -> bool:
     """The lore topic (pinned welcome) and the prologue post, idempotently. True on a failure."""
     slug, tname, about, welcome = LORE_TOPIC
     failed = False
