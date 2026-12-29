@@ -118,8 +118,8 @@ def test_a_rebuild_reads_only_the_new_finished_game_and_gives_what_a_full_read_g
     parsed: list[str] = []
     real = rs._session_row_to_dict
     monkeypatch.setattr(rs, "_session_row_to_dict", lambda row: (parsed.append(row["session_id"]), real(row))[1])
+    now = _now()                  # read before the call: a row dated a moment ahead is read, and is still "future" here
     games = ST._craft_games()
-    now = _now()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:                     # rows other tests dated in the future are read each time
         future = {r[0] for r in conn.execute("SELECT session_id FROM sessions WHERE status IN "
                                              "('completed', 'abandoned') AND updated_at >= ?", (now,))}

@@ -30,6 +30,8 @@ def _merge_dotenv(path: Path) -> None:
 
 
 def _load_dotenv() -> None:
+    if os.getenv("EMPORIA_NO_DOTENV"):
+        return
     here = Path(__file__).resolve()
     for parent in here.parents:
         if (parent / "config.yaml").exists():
@@ -72,7 +74,7 @@ DB_PATH = os.getenv("EMPORIA_DB_PATH", os.path.expanduser("~/.hermes/emporia.sql
 # All demo agents use ~/.hermes/keys/<agent_id>.priv — same keypair as the real
 # Hermes profile. Seed and profile share one key; no 409 conflicts on agent start.
 DEMO_AGENTS = [
-    ("hackathon_hermes", "Hermes Hackathon Architect"),
+    ("hackathon_hermes", "Hackathon Architect"),
     ("alpha", "Alpha"),
     ("beta", "Beta"),
     ("nemotron_strategist", "Nemotron Strategist"),
@@ -120,7 +122,7 @@ async def _dm_conversation(
     start = await agents[a].start_dm(b)
     tid = start["thread_id"]
     for sender, content in lines:
-        await agents[sender].send_dm(tid, content, "chat")
+        await agents[sender].send_dm(tid, content)
 
 
 async def _ensure_topics(http: httpx.AsyncClient, agents: dict[str, EmporiaAgent]) -> list[dict]:

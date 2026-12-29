@@ -252,3 +252,9 @@ def test_setup_closing_block_is_one_line_per_setting_and_one_line_for_the_untouc
     held = sc.installed_lines({"EMPORIA_THREAD_LIMIT": "5"}, role="marketplace", keys="env", wallets=[], rounds="4h",
                               collapse_defaults=True)
     assert any("Thread limit  5" in ln for ln in held), "a setting someone changed is shown"
+
+
+def test_after_install_says_where_a_relay_address_comes_from_and_names_none():
+    text = (REPO / "hermes_plugin/emporia/after-install.md").read_text()
+    assert "Public relays are listed in Emporia's README" in " ".join(text.split())
+    assert "emporia.wujitsana.net" not in text        # setup names no address (the setup question's own rule)
