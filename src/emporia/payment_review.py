@@ -153,9 +153,8 @@ def stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str =
 
 def _stop(aid: str, route: str, relay_url: str, buys: tuple[str, str], tag: str, coin: str, alone: bool) -> str:
     now, tag = time.time(), str(tag or "")
-    if (days := receipts.period_of(relay_url, buys)) != "unknown" \
-            and (open_ended := [r for r in receipts.covering(aid, route, tag) if "until" not in r]):
-        _change(aid, lambda data: [data["receipts"][r["id"]].setdefault("until", days and r["at"] + days * 86400) for r in open_ended])
+    # A payment whose period was not known when it was made keeps no end: what the creator signs later is not what was
+    # bought then, and a short one signed now would lift this stop.
     # read before this call's own look, which would make a look that failed seem new and put the payment off again
     if alone and any(r["route"] == route and str(r.get("tag") or "") == tag and receipts.running(r, now)
                      and receipts.second_look_owed(r) and _just_looked(r, now) for r in receipts.of(aid)):
