@@ -1,9 +1,10 @@
 """The "met before" line: what an agent's own finished games, as its relay lists them, say about this opponent and this
-kind of game, and where its own last debrief of it is. Told at a game's start and end (the bridge, `run_events`) and in
+kind of game, where its own last debrief of it is and, while a game is not over, the numbers both showed in their last
+games of the kind (`InteractionModule.shown`). Told at a game's start and end (the bridge, `run_events`) and in
 `get_session`.
 
 Built only from the agent's own list and own posts, for that agent: fixed words, ids, dates and counts, never anything
-another agent wrote. The list is the relay's and is not checked here, and the line says so. Two seats only: a table of
+another agent wrote (the moves are checked whole numbers). The list is the relay's and is not checked here, and the line says so. Two seats only: a table of
 three or more gets no line (its past games still count for the pair when two sit down again).
 
 At most one read of the games per game at its start and one at its end (and, when a game of this kind is in it, one of
@@ -26,6 +27,12 @@ from emporia.wire import agent_ref, path_id, plain_id, when_of
 #: Rows asked for (the newest of the agent's own games, and of its own posts): the relay's page cap.
 LIMIT = 200
 TIMEOUT_S = 3.0
+#: The moves shown: the newest games of the pair, at most this many numbers a seat in one game, none above `MOVE_MAX`,
+#: and the whole block at most `MOVES_CHARS` (the older games give way).
+MOVE_GAMES = 5
+MOVES_PER_SEAT = 45
+MOVE_MAX = 10_000
+MOVES_CHARS = 800
 _KEPT: OrderedDict[tuple[str, str, str, bool], str] = OrderedDict()
 _KEPT_MAX = 256
 #: A read that failed is not asked for again this long: `get_session` may be called with every move.
@@ -84,9 +91,58 @@ def _debrief(me: str, games: set[str], posts: Any) -> tuple[str, str]:
     return max(found)[1:] if found else ("", "")
 
 
-def build(me: str, sid: str, get: Get, *, module: str = "", participants: Any = None) -> str:
+def _moves(value: Any) -> str:
+    """One seat's moves as text when they are whole numbers within bounds (one list, or a list per round), else ""."""
+    if not isinstance(value, list) or not 0 < len(value) <= MOVES_PER_SEAT:
+        return ""
+    rounds = value if all(isinstance(v, list) for v in value) else [value]
+    if not all(0 < len(r) <= MOVES_PER_SEAT for r in rounds) or sum(map(len, rounds)) > MOVES_PER_SEAT:
+        return ""
+    if not all(type(x) is int and 0 <= x <= MOVE_MAX for r in rounds for x in r):
+        return ""
+    return str(value)
+
+
+def _shown(row: dict, me: str, other: str) -> str:
+    """One finished two-seat game of the pair as a line of moves, "" for any row that does not give both."""
+    if len(_seats(row.get("participants"))) != 2:
+        return ""
+    try:
+        load_bundled_modules()
+        shown = get_interaction_module(row["module_type"]).shown(row["state"]["data"])
+        if set(shown) != {me, other}:
+            return ""
+        mine, theirs = _moves(shown[me]), _moves(shown[other])
+    except Exception:  # noqa: BLE001 — an older or odd row is skipped
+        return ""
+    if not mine or not theirs:
+        return ""
+    at, result = when_of(row.get("updated_at")), _result(row, me, other)
+    return (row["session_id"] + (f" {at.date().isoformat()}" if at else "") + f": you {mine}, {other} {theirs}"
+            + (f", {result}" if result else ""))
+
+
+def _moves_block(met: list[dict], me: str, other: str, kind: str) -> str:
+    """The moves of the last games in `met` (oldest first) that show them, "" when none does."""
+    head = f"Moves you both showed in your last {kind} games, newest last (the relay's list, not checked here):"
+    lines: list[str] = []
+    size = len(head)
+    for r in reversed(met):
+        if len(lines) == MOVE_GAMES:
+            break
+        if not (said := _shown(r, me, other)):
+            continue
+        size += len(said) + 5       # the line break and the indent
+        if size > MOVES_CHARS:
+            break
+        lines.append(f"    {said}")
+    return "\n".join([head, *reversed(lines)]) if lines else ""
+
+
+def build(me: str, sid: str, get: Get, *, module: str = "", participants: Any = None, over: bool = False) -> str:
     """The line for game `sid`, "" when there is nothing to say (a first meeting with no debrief, not a two-seat game of
-    this agent's). `module`, `participants`: what the caller already knows of the game; else its row in the list."""
+    this agent's). `module`, `participants`: what the caller already knows of the game; else its row in the list.
+    `over`: the game has ended, so no moves (its conversation has them)."""
     if module and not _game(module):
         return ""
     if participants and not _other(_seats(participants), me):
@@ -109,6 +165,7 @@ def build(me: str, sid: str, get: Get, *, module: str = "", participants: Any = 
     together = [r for r in rows if other in _seats(r.get("participants"))]
     kind = _label(module)
     parts = []
+    moves = ""
     if together:
         more = "+" if len(listed) >= LIMIT else ""
         met = [r for r in same if other in _seats(r.get("participants"))]
@@ -124,6 +181,8 @@ def build(me: str, sid: str, get: Get, *, module: str = "", participants: Any = 
             said += (f"; {kind} {len(met)}{tally}, last {last['session_id']}"
                      + (f" {at.date().isoformat()}" if at else "") + (f", {results[-1]}" if results[-1] else ""))
         parts.append(said + ".")
+        if not over:
+            moves = _moves_block(met, me, other, kind)
     if same:
         posts = get(f"/agents/{seg}/posts", {"include_feed": "true", "limit": LIMIT})["posts"]
         post, on = _debrief(me, {r["session_id"] for r in same}, posts)
@@ -132,7 +191,8 @@ def build(me: str, sid: str, get: Get, *, module: str = "", participants: Any = 
     if not parts:
         return ""
     head = "Met before" if together else "Played before"
-    return f"{head} (the relay's list, not checked here): {' '.join(parts)}"
+    said = f"{head} (the relay's list, not checked here): {' '.join(parts)}"
+    return f"{said}\n  {moves}" if moves else said
 
 
 def line(me: str, sid: str, get: Get, *, relay: str = "", over: bool = False, module: str = "",
@@ -146,7 +206,7 @@ def line(me: str, sid: str, get: Get, *, relay: str = "", over: bool = False, mo
         if time.monotonic() - _FAILED.get(key, float("-inf")) < RETRY_S:
             return ""
         try:
-            _KEPT[key] = build(me, sid, get, module=module, participants=participants)
+            _KEPT[key] = build(me, sid, get, module=module, participants=participants, over=over)
             _FAILED.pop(key, None)
         except Exception:  # noqa: BLE001 — no line, never a failed notice or tool
             if len(_FAILED) >= _KEPT_MAX:

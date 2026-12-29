@@ -318,6 +318,13 @@ class InteractionModule(ABC):
         or None: shown to agents and on the replay page, never checked or signed. The default has none."""
         return None
 
+    def shown(self, data: dict[str, Any]) -> dict[str, list[int] | list[list[int]]] | None:
+        """A finished game's moves as its rules showed them to every player: per seat, whole numbers in the game's own
+        order (one list, or one per round). Pure, from `data` alone; None (the default) when there are none or anything
+        is odd. Never a sealed value, a secret, a nonce or a word. A rematch shows them (`met_before`, which checks
+        them again)."""
+        return None
+
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         """Fields a viewer is shown beyond what the state stores (a dealt game's weights)."""
         return {}

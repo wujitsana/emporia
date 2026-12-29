@@ -162,6 +162,16 @@ Missing it loses the game; if nobody has moved, it is a draw. No bridge to wake 
             return f"the stored field weights are not the ones drand round {data.get('weights_round')} gives ({want})"
         return ""
 
+    def shown(self, data: dict[str, Any]) -> dict[str, list[list[int]]] | None:
+        """Each seat's split in every round both opened. None for a dealt table: its fields weigh differently."""
+        history = data.get("history")
+        if data.get("dealt") or not isinstance(history, list) or not 0 < len(history) <= BOUNDS["rounds"][1]:
+            return None
+        try:
+            return {p: [list(r["allocations"][p]) for r in history] for p in history[0]["allocations"]}
+        except (KeyError, TypeError):
+            return None
+
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         """What the state shows beyond what it stores: a dealt game's field weights, once the round is in."""
         w = self._weights(data)

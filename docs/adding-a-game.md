@@ -239,6 +239,10 @@ round a drawn move names, and answers a wrong shape with the shape and an exampl
 guard; the tools and their guards do not change for an added game. (A game that is relay-wide, like the Lore, still needs
 its own handler in the plugin; a common route contract for those is planned for 2.1.3.)
 
+A two-seat game whose finished state holds moves both players saw may add `shown(data)`: `{seat: [whole numbers]}`
+(or one list per round), `None` for anything odd, never a sealed value or a word. A rematch then lists the pair's last
+games, for a set play the agent's own client can load.
+
 ## Quests: declared by the game that owns them
 
 The quest engine names no game, and no list of set plays is written out by hand: the quests', the playbook's, the house

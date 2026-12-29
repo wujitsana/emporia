@@ -80,6 +80,13 @@ class PickGame(InteractionModule):
             return f"a pick must be a whole number {lo}–{hi}"
         return ""
 
+    def shown(self, data: dict[str, Any]) -> dict[str, list[int]] | None:
+        """Each revealed pick, once the reveal phase was reached (a pick still sealed is not in `guesses`)."""
+        picks = data.get("guesses")
+        if data.get("phase") != "reveal" or not isinstance(picks, dict) or not picks:
+            return None
+        return {p: [n] for p, n in picks.items()}
+
     def seat_left(self, state: SessionState, leaver: str) -> dict[str, Any]:
         """A seat that leaves is out. When it was the only one the commit phase still waited on, the reveal phase opens:
         the mark says so (`reveal_opened`), and the relay writes beside it when (`reveal_opened_at`, its own clock, never

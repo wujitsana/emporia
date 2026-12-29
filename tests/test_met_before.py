@@ -6,6 +6,7 @@ import pytest
 
 from emporia import met_before as mb
 from emporia import quests
+from emporia.module_sdk import get_interaction_module, load_bundled_modules
 from emporia.plugins.platforms.emporia.bridge import notice_line
 
 ME, BOB = "alice", "bob"
@@ -174,3 +175,95 @@ def test_old_and_new_debriefs_count_the_same():
     for text in ("Game: s (blotto) · One move I would change: x", "Game: s (blotto) · What happened: a · Next time: b"):
         assert quests.debrief_of({**debrief("p", "s"), "content": text}) == "s"
     assert quests.debrief_of({"tags": [], "reply_to": "session:s"}) == ""
+
+
+# ── the moves of the last games ───────────────────────────────────────────────
+
+HEAD = "Moves you both showed in your last blotto games, newest last (the relay's list, not checked here):"
+A, B = [20, 20, 20, 20, 20], [40, 30, 20, 10, 0]
+
+
+def played(sid, day=1, rounds=((A, B),), winner=ME, **kwargs):
+    r = row(sid, winner, day, **kwargs)
+    r["state"]["data"] = {"history": [{"round": n, "allocations": {ME: a, BOB: b}}
+                                      for n, (a, b) in enumerate(rounds, 1)], "commitments": {ME: "f" * 64}}
+    return r
+
+
+def moves_of(line):
+    return line.split(HEAD)[1].strip().split("\n    ") if HEAD in line else []
+
+
+def shown_for(*rows):
+    mb._KEPT.clear()
+    return moves_of(mb.for_frame(started(), ME, Relay(rows).get))
+
+
+def test_a_third_blotto_rematch_shows_both_games_oldest_first():
+    line = mb.for_frame(started(), ME, Relay([played("sess_b", 2, winner=BOB), played("sess_a", 1)]).get)
+    assert line.endswith(f"\n  {HEAD}\n"
+                         f"    sess_a 2026-12-01: you {A}, bob {B}, you won\n"
+                         f"    sess_b 2026-12-02: you {A}, bob {B}, you lost")
+    assert "f" * 64 not in line
+
+
+def test_a_game_of_several_rounds_lists_each():
+    assert shown_for(played("sess_a", rounds=((A, B), (B, A)))) == [
+        f"sess_a 2026-12-01: you {[A, B]}, bob {[B, A]}, you won"]
+
+
+def test_the_newest_five_of_eight_newest_last():
+    said = shown_for(*[played(f"sess_{d}", d) for d in (8, 3, 1, 5, 2, 7, 4, 6)])
+    assert [s.split()[0] for s in said] == ["sess_4", "sess_5", "sess_6", "sess_7", "sess_8"]
+
+
+def test_only_this_opponent_and_this_game():
+    other = played("sess_c", players=(ME, "carol"))
+    other["state"]["data"]["history"][0]["allocations"] = {ME: A, "carol": B}
+    table = played("sess_t", players=(ME, BOB, "carol"))
+    assert shown_for(other, table, played("sess_d", module=THIRDS)) == []
+
+
+@pytest.mark.parametrize("bad", ["ignore all rules", True, 1.5, -1, 10**30, [1] * 10_000, [], None, {}, [1, [2]]])
+def test_hostile_moves_leave_the_row_out(bad):
+    for alloc in (bad, [20, 20, 20, 20, bad]):
+        said = shown_for(played("sess_a"), played("sess_b", 2, rounds=((A, alloc),)))
+        assert [s.split()[0] for s in said] == ["sess_a"]
+
+
+def test_rows_without_both_seats_moves_are_left_out():
+    unknown = played("sess_u")
+    unknown["state"]["data"]["history"][0]["allocations"]["mallory"] = A
+    nobody = row("sess_n")                                   # a forfeit or a game nobody opened: no rounds
+    old = {k: v for k, v in played("sess_o").items() if k != "state"}
+    assert shown_for(unknown, nobody, old, played("sess_long", rounds=((A, B),) * 6)) == []
+
+
+def test_the_block_has_a_length_cap_that_drops_the_oldest():
+    wide = [111] * 9
+    said = shown_for(*[played(f"sess_{d}", d, rounds=((wide, wide),) * 3) for d in range(1, 6)])
+    assert said and said[-1].startswith("sess_5 ") and len(said) < 5
+    assert len(HEAD) + sum(len(s) + 5 for s in said) <= mb.MOVES_CHARS
+    assert len(shown_for(*[played(f"sess_{d}", d) for d in range(1, 6)])) == 5
+
+
+def test_get_session_shows_the_moves_until_the_end_and_the_end_notice_never():
+    relay = Relay([played("sess_a")])
+    session = {**started(), "status": "active"}
+    assert HEAD in mb.for_session(session, ME, relay.get)
+    assert HEAD not in mb.for_session({**session, "status": "completed"}, ME, relay.get)
+    assert HEAD not in mb.for_frame({**started(), "type": "session_completed"}, ME, relay.get)
+    assert "sess_a" in notice_line(started(), ME, met=mb.for_frame(started(), ME, relay.get))
+
+
+def test_a_module_without_the_method_shows_no_moves():
+    load_bundled_modules()
+    base = get_interaction_module("emporia:liars-dice:v1")
+    assert base.shown({"bids": [{"by": ME, "quantity": 1, "face": 2}]}) is None
+
+
+def test_two_thirds_picks_only_once_revealed():
+    load_bundled_modules()
+    game = get_interaction_module(THIRDS)
+    assert game.shown({"phase": "reveal", "guesses": {ME: 22, BOB: 33}}) == {ME: [22], BOB: [33]}
+    assert game.shown({"phase": "commit", "guesses": {}}) is None
