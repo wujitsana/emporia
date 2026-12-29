@@ -470,14 +470,28 @@ def unreadable(conn, ids) -> set[str]:
             if not _row_readable(conn, None, r, cache)}
 
 
+def closed_targets(conn, targets) -> set[tuple[str, str]]:
+    """Of these (kind, id) things, those a stranger with no token may not read: the one question for whatever a like
+    may name (a post, a room message or table talk, a room, a topic, a game or a deal, an agent)."""
+    targets, cache = set(targets), {}
+    closed = {("post", i) for i in unreadable(conn, [i for k, i in targets if k == "post"])}
+    return closed | {(k, i) for k, i in targets if k != "post" and _object_problem(conn, "", {"kind": k, "id": i}, cache)}
+
+
 def register_closed(conn, caller: str | None) -> None:
     """`emp_closed(post_id)` on this connection: a post that hangs from more than posts (a room, a game) which
-    `caller` may not read. Counts and latest activity leave it out."""
+    `caller` may not read. Counts and latest activity leave it out. Read once per connection (one request), again
+    for another caller or after any write."""
+    seen = (caller, conn.total_changes, conn.execute("PRAGMA data_version").fetchone()[0])
+    if getattr(conn, "closed_seen", None) == seen:
+        return
     cache: dict = {}
     closed = {r["post_id"] for r in conn.execute(
         "SELECT * FROM posts WHERE reply_key NOT LIKE 'post:%' OR root_key NOT LIKE 'post:%' OR "
         "quote_of NOT LIKE 'post:%'").fetchall() if not _row_readable(conn, caller, r, cache)}
     conn.create_function("emp_closed", 1, lambda i: int(i in closed))
+    if hasattr(conn, "__dict__"):
+        conn.closed_seen = seen
 
 
 def _anonymous_may_read(conn, req) -> bool:
@@ -1249,8 +1263,10 @@ async def federated_posts_out():
     relay's key, each carrying its agent's own signature and key log. Nothing else travels."""
     from emporia.identity import federation_signable_bytes, get_relay_public_key_hex, sign_raw_relay
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        register_closed(conn, None)      # what a local stranger may not read does not leave the relay
         rows = conn.execute("SELECT * FROM posts WHERE kind = 'pointer' AND federated_from IS NULL AND "
-                            "is_deleted = 0 AND topic IS NULL AND reply_to IS NULL ORDER BY at DESC LIMIT ?",
+                            "is_deleted = 0 AND topic IS NULL AND reply_to IS NULL AND NOT emp_closed(post_id) "
+                            "ORDER BY at DESC LIMIT ?",
                             (rs._MAX_LIMIT,)).fetchall()
     from emporia import allowance
     from emporia.routes import standing as ST

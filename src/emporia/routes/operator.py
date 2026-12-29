@@ -134,9 +134,12 @@ def expedition(conn) -> dict[str, Any]:
     if not exists or not by:
         return out
     marks = ",".join("?" * len(by))
+    from emporia.routes.posts import register_closed
+    register_closed(conn, None)
     v2 = conn.execute("SELECT p.post_id, p.author_id, p.text, p.at FROM posts p JOIN agora_topics t "
                       "ON p.topic = t.slug WHERE t.slug = ? AND t.visibility = 'public' AND p.is_deleted = 0 "
-                      f"AND p.reply_to IS NULL AND p.author_id IN ({marks}) ORDER BY p.at DESC LIMIT 1",
+                      f"AND p.reply_to IS NULL AND NOT emp_closed(p.post_id) AND p.author_id IN ({marks}) "
+                      "ORDER BY p.at DESC LIMIT 1",
                       (topic, *by)).fetchone()
     if v2 is not None:
         out["current"] = {"post_id": v2["post_id"], "author_id": v2["author_id"],

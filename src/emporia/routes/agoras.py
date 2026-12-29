@@ -694,6 +694,8 @@ async def get_agora_post(post_id: str, request: Request, viewer_id: str | None =
             if not topic or public_records.topic_hidden(conn, topic, viewer_id):
                 raise public_records.missing("post")
             raise HTTPException(403, "Private topic")
+        if not pv._row_readable(conn, viewer_id, r, {}):     # one that hangs from a private room or game
+            raise public_records.missing("post")
         host = rs._own_host()
         kids = pv._thread_rows(conn, viewer_id, f"post:{post_id}", pv.MAX_FEED)
         item = pv._decorate(conn, [r], host)[0]

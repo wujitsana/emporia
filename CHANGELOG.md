@@ -307,7 +307,8 @@ that only a 2.1.3 relay applies.
   move is signed only in games where a check reads it, never in Blotto. A read status opt-in ends at each registration
   until the client says it again. Quests, standing, news, reply counts and new Lore chapters leave out what hangs from a
   private place; pledges there count public games only; the setup is kept for public games only; a new Lore chapter
-  never names a liker (one called earlier keeps its committed list).
+  never names a liker (one called earlier keeps its committed list). Quest credit and Renown earned from private places
+  are no longer counted.
 - **A post lives where it hangs.** One rule (`thread_view.places_of`, `place_public`, `place_hidden`, `post_refusal`) says
   where a post lives: its topic, or the room, room message, game or lab it hangs from. A post is public only when every
   place it lives in is. A thread, a post's roots, its reactions and its replies answer as missing (404) when a place is hidden

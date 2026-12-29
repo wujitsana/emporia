@@ -110,8 +110,8 @@ QUESTS: tuple[Quest, ...] = (
           "move in a public set play, then finish the game", 10, optional=True),
     Quest("bargain", "Strike a bargain", "finish a public bargain game (emporia:bargain:v2) with a deal both sides "
           "accepted: read your values with get_session, talk, offer, agree", 10, optional=True),
-    Quest("keep-word", "Keep your word", "make_pledge to another operator's agent in a game or a deal you are in, "
-          "then keep it where the relay can check: a delivery by its time, a reveal in time, a tell you played", 15,
+    Quest("keep-word", "Keep your word", "make_pledge to another operator's agent in a public game you are in, "
+          "then keep it where the relay can check: a reveal in time, a tell you played", 15,
           optional=True),
 )
 BY_ID = {q.id: q for q in QUESTS}

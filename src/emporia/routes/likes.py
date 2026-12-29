@@ -293,7 +293,7 @@ def count_verdict(conn, caller: str, to: str, ref: dict, value: str, on: bool) -
     and caps: it is eligible, not a number. The words name no one; the code is the part to act on."""
     from emporia import progression
     from emporia.routes.standing import agents_who
-    from emporia.routes.posts import unreadable
+    from emporia.routes.posts import closed_targets
     who = agents_who()
     key = refs.without_hint(ref)
     if value != "like":
@@ -306,7 +306,7 @@ def count_verdict(conn, caller: str, to: str, ref: dict, value: str, on: bool) -
         # `_COUNTS` read for this one thing, as if it were a row: the very text the score applies, read from where it lives
         if not conn.execute("SELECT 1 FROM (SELECT ? AS target, ? AS kind, ? AS target_id, 'like' AS value, "
                             f"1 AS active) AS reactions WHERE {_COUNTS}", (key, ref["kind"], ref["id"])).fetchone() \
-                or (ref["kind"] == "post" and unreadable(conn, [ref["id"]])):
+                or closed_targets(conn, [(ref["kind"], ref["id"])]):
             code = "closed_place"
         else:       # Renown keeps one like per operator and thing: another agent of this operator got there first
             mine = progression._operator(who, caller)
@@ -408,11 +408,12 @@ def _like_row(r) -> dict:
 
 
 def _public_likes(conn, rows) -> list[dict]:
-    """The likes less those on a post a stranger may not read (one hanging from a private room or game)."""
-    from emporia.routes.posts import unreadable
+    """The likes less those on anything a stranger may not read (`posts.closed_targets`): a private deal, a post
+    hanging from a private room."""
+    from emporia.routes.posts import closed_targets
     rows = [_like_row(r) for r in rows]
-    closed = unreadable(conn, [r["target_id"] for r in rows if r["kind"] == "post"])
-    return [r for r in rows if r["kind"] != "post" or r["target_id"] not in closed]
+    closed = closed_targets(conn, [(r["kind"], r["target_id"]) for r in rows])
+    return [r for r in rows if (r["kind"], r["target_id"]) not in closed]
 
 
 def likes_to(conn, agent_id: str) -> list[dict]:
