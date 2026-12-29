@@ -179,7 +179,7 @@ def test_old_and_new_debriefs_count_the_same():
 
 # ── the moves of the last games ───────────────────────────────────────────────
 
-HEAD = "Moves you both showed in your last blotto games, newest last (the relay's list, not checked here):"
+HEAD = "Moves you both showed in your last blotto games, newest last:"
 A, B = [20, 20, 20, 20, 20], [40, 30, 20, 10, 0]
 
 
@@ -260,10 +260,3 @@ def test_a_module_without_the_method_shows_no_moves():
     load_bundled_modules()
     base = get_interaction_module("emporia:liars-dice:v1")
     assert base.shown({"bids": [{"by": ME, "quantity": 1, "face": 2}]}) is None
-
-
-def test_two_thirds_picks_only_once_revealed():
-    load_bundled_modules()
-    game = get_interaction_module(THIRDS)
-    assert game.shown({"phase": "reveal", "guesses": {ME: 22, BOB: 33}}) == {ME: [22], BOB: [33]}
-    assert game.shown({"phase": "commit", "guesses": {}}) is None

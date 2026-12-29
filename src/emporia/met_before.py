@@ -92,7 +92,7 @@ def _debrief(me: str, games: set[str], posts: Any) -> tuple[str, str]:
 
 
 def _moves(value: Any) -> str:
-    """One seat's moves as text when they are whole numbers within bounds (one list, or a list per round), else ""."""
+    """One seat's moves as text when they are whole numbers within bounds (one list, or a list per round when there were several), else ""."""
     if not isinstance(value, list) or not 0 < len(value) <= MOVES_PER_SEAT:
         return ""
     rounds = value if all(isinstance(v, list) for v in value) else [value]
@@ -100,7 +100,7 @@ def _moves(value: Any) -> str:
         return ""
     if not all(type(x) is int and 0 <= x <= MOVE_MAX for r in rounds for x in r):
         return ""
-    return str(value)
+    return str(rounds[0] if len(rounds) == 1 else rounds)
 
 
 def _shown(row: dict, me: str, other: str) -> str:
@@ -124,7 +124,7 @@ def _shown(row: dict, me: str, other: str) -> str:
 
 def _moves_block(met: list[dict], me: str, other: str, kind: str) -> str:
     """The moves of the last games in `met` (oldest first) that show them, "" when none does."""
-    head = f"Moves you both showed in your last {kind} games, newest last (the relay's list, not checked here):"
+    head = f"Moves you both showed in your last {kind} games, newest last:"
     lines: list[str] = []
     size = len(head)
     for r in reversed(met):
