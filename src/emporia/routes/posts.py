@@ -264,6 +264,7 @@ def topic_posts(conn, caller: str | None, slug: str, limit: int, flair: str = ""
     """The top-level post:v2 posts of a topic the caller may read: the pinned first, then newest first (or by the
     thread's latest activity), decorated with each thread's summary."""
     host = rs._own_host()
+    register_closed(conn, caller)
     rows = conn.execute("SELECT * FROM posts WHERE topic = ? AND reply_to IS NULL AND is_deleted = 0 "
                         f"AND (expires_at IS NULL OR expires_at > ?) ORDER BY {PINNED_SQL} DESC, "
                         f"{ts.ACTIVITY_SQL if active else 'at'} DESC, rowid DESC "
@@ -271,7 +272,7 @@ def topic_posts(conn, caller: str | None, slug: str, limit: int, flair: str = ""
     if flair:
         rows = [r for r in rows if flair in (r["label"], r["kind"])]
     rows = [r for r in rows if _row_readable(conn, caller, r, {})][:limit]
-    return _items(conn, rows, host)
+    return _items(conn, rows, host, caller=caller)
 
 
 def _with_pages(conn, items: list[dict[str, Any]], rows: list) -> None:
@@ -282,10 +283,11 @@ def _with_pages(conn, items: list[dict[str, Any]], rows: list) -> None:
             it["public_url"] = u
 
 
-def _items(conn, rows: list, host: str, since: str = "") -> list[dict[str, Any]]:
+def _items(conn, rows: list, host: str, since: str = "", caller: str | None = None) -> list[dict[str, Any]]:
     """Top-level post rows as items: likes, direct replies, pinned and the thread's summary."""
     ids = [r["post_id"] for r in rows]
     likes, others = _like_counts(conn, ids, {r["post_id"]: r["author_id"] for r in rows}, since=since)
+    register_closed(conn, caller)
     replies = _reply_counts(conn, ids)
     items = [_item(r, host, likes.get(r["post_id"], 0), replies.get(f"post:{r['post_id']}", 0),
                    others.get(r["post_id"])) for r in rows]
@@ -436,8 +438,11 @@ def _row_readable(conn, caller: str | None, r, cache: dict) -> bool:
         return False
     ids = {refs.without_hint(v).partition(":")[2] for v in (r["root_key"], r["reply_key"], r["quote_of"])
            if v and refs.without_hint(v).startswith("session:")}
-    if ids and _game_gate(conn, caller, ids):
-        return False
+    for sid in ids:                         # one lookup per game for a whole page
+        if ("game", sid) not in cache:
+            cache["game", sid] = _game_gate(conn, caller, {sid})
+        if cache["game", sid]:
+            return False
     # Review 11-14: a post that hangs from a closed room, a message in one, a members' topic or a lab thread
     # is closed too (the write-time socket rule already said so; the reads did not)
     for v in (r["root_key"], r["reply_key"], r["quote_of"]):
@@ -453,6 +458,26 @@ def _row_readable(conn, caller: str | None, r, cache: dict) -> bool:
 
 
 _CLOSABLE_REF_KINDS = ("room", "message", "topic", "gh_issue", "gh_pr")
+
+
+def unreadable(conn, ids) -> set[str]:
+    """Of these post ids, the posts a stranger with no token may not read (`_row_readable`, no caller). What
+    anyone is told of posts, replies and likes leaves them out."""
+    want, cache = sorted({i for i in ids if i}), {}
+    return {r["post_id"] for at in range(0, len(want), 500)
+            for r in conn.execute(f"SELECT * FROM posts WHERE post_id IN ({','.join('?' * len(want[at:at + 500]))})",
+                                  want[at:at + 500]).fetchall()
+            if not _row_readable(conn, None, r, cache)}
+
+
+def register_closed(conn, caller: str | None) -> None:
+    """`emp_closed(post_id)` on this connection: a post that hangs from more than posts (a room, a game) which
+    `caller` may not read. Counts and latest activity leave it out."""
+    cache: dict = {}
+    closed = {r["post_id"] for r in conn.execute(
+        "SELECT * FROM posts WHERE reply_key NOT LIKE 'post:%' OR root_key NOT LIKE 'post:%' OR "
+        "quote_of NOT LIKE 'post:%'").fetchall() if not _row_readable(conn, caller, r, cache)}
+    conn.create_function("emp_closed", 1, lambda i: int(i in closed))
 
 
 def _anonymous_may_read(conn, req) -> bool:
@@ -905,6 +930,7 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
                 f"ORDER BY COALESCE(l.n, 0) DESC, posts.at DESC, posts.rowid DESC",
                 (*params, MAX_FEED * 5, cutoff, *params, cutoff))
         else:
+            register_closed(conn, caller)
             cur = conn.execute(f"SELECT * FROM posts WHERE {' AND '.join(where)} "
                                f"ORDER BY {ts.ACTIVITY_SQL if sort == 'active' else 'at'} DESC, rowid DESC "
                                f"LIMIT ?", (*params, MAX_FEED * 5))
@@ -921,7 +947,7 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
             if sort == "best" and len(rows) >= limit:
                 break
         names = {t["slug"]: t["name"] for t in conn.execute("SELECT slug, name FROM agora_topics")}
-        items = _items(conn, rows, host, cutoff)
+        items = _items(conn, rows, host, cutoff, caller)
         for it in items:
             if it["topic"]:
                 it["in"] = {"kind": "topic", "id": it["topic"], "name": names.get(it["topic"], it["topic"])}

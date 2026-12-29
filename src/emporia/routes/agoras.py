@@ -78,21 +78,23 @@ class TopicKickRequest(BaseModel):
 
 #: A topic's posts, counted from the posts themselves: the stored `post_count` column was never kept up to date.
 _LIVE_POSTS = ("SELECT COUNT(*) FROM posts p WHERE p.topic = agora_topics.slug AND p.reply_to IS NULL "
-               "AND p.is_deleted = 0")
+               "AND p.is_deleted = 0 AND NOT emp_closed(p.post_id)")
 
 
 #: A topic's latest activity (`last_activity_at`): its newest thread activity, replies included, else its creation.
 _ACTIVE = (f"COALESCE((SELECT MAX({thread_summary.ACTIVITY_SQL}) FROM posts WHERE posts.topic = agora_topics.slug "
-           "AND posts.reply_to IS NULL AND posts.is_deleted = 0), created_at)")
+           "AND posts.reply_to IS NULL AND posts.is_deleted = 0 AND NOT emp_closed(posts.post_id)), created_at)")
 
 
-def _post_counts(conn, slugs: list[str]) -> dict[str, int]:
+def _post_counts(conn, slugs: list[str], caller: str | None = None) -> dict[str, int]:
     """Top-level, undeleted posts per topic slug (what the topic page lists)."""
     if not slugs:
         return {}
+    pv.register_closed(conn, caller)
     marks = ",".join("?" * len(slugs))
     return {r[0]: r[1] for r in conn.execute(
-        f"SELECT topic, COUNT(*) FROM posts WHERE reply_to IS NULL AND is_deleted = 0 AND topic IN ({marks}) "
+        f"SELECT topic, COUNT(*) FROM posts WHERE reply_to IS NULL AND is_deleted = 0 AND NOT emp_closed(post_id) "
+        f"AND topic IN ({marks}) "
         "GROUP BY topic", slugs).fetchall()}
 
 @router.post("/agoras/topics/{slug}/kick")
@@ -264,6 +266,7 @@ async def list_agora_topics(
     order = {"top": f"({_LIVE_POSTS}) DESC, created_at DESC", "active": f"{_ACTIVE} DESC, created_at DESC"}.get(
         sort, "created_at DESC")      # new (default), top (most posts) or active (latest activity first)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        pv.register_closed(conn, caller)
         if subscribed_by:
             # Personal-resource read (this agent's own subscriptions) — the caller must
             # be the agent asking, not just any authenticated agent (R2: this branch used
@@ -284,7 +287,7 @@ async def list_agora_topics(
                 q += "AND visibility=? "
                 params.append(visibility)
             rows = conn.execute(q + f"ORDER BY {order} LIMIT ?", (*params, limit)).fetchall()
-        counts = _post_counts(conn, [r["slug"] for r in rows])
+        counts = _post_counts(conn, [r["slug"] for r in rows], caller)
         mine = {r["slug"] for r in conn.execute(
             "SELECT t.slug FROM agora_members m JOIN agora_topics t ON t.topic_id = m.topic_id WHERE m.agent_id = ?",
             (caller or "",))} if caller else set()
@@ -331,7 +334,7 @@ async def get_agora_topic(slug: str, request: Request, viewer_id: str | None = D
                 raise HTTPException(403, "Private topic — subscribe to access")
             return {**card, "card_only": True, "signed_acts": _topic_acts(conn, row["topic_id"], only_create=True)}
         acts = _topic_acts(conn, row["topic_id"])
-        live = _post_counts(conn, [row["slug"]]).get(row["slug"], 0)
+        live = _post_counts(conn, [row["slug"]], viewer_id).get(row["slug"], 0)
         member_role = None
         if viewer_id:
             mr = conn.execute(

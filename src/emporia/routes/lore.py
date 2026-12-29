@@ -341,14 +341,21 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
     # public posts that other operators answered (the topic of the lore itself is left out)
     public = "(p.topic IS NULL OR p.topic IN (SELECT slug FROM agora_topics WHERE visibility = 'public' AND " \
              "gate_type = 'open' AND entry_fee_cents = 0 AND encrypted = 0))"
+    from emporia.routes.posts import unreadable
     posts = {r["post_id"]: r for r in conn.execute(
         "SELECT p.post_id, p.author_id, p.kind, p.text, p.at, p.topic FROM posts p WHERE p.is_deleted = 0 AND "
         "p.federated_from IS NULL AND p.kind != 'sealed' AND p.reply_to IS NULL AND COALESCE(p.topic, '') != ? "
         f"AND {public}", (TOPIC,)).fetchall()}
+    said = conn.execute("SELECT c.reply_key AS k, c.author_id AS a, c.at, c.post_id AS i FROM posts c "
+                        "WHERE c.is_deleted = 0 AND c.reply_key LIKE 'post:%'").fetchall()
+    closed = unreadable(conn, [*posts, *(r["i"] for r in said)])
+    posts = {pid: p for pid, p in posts.items() if pid not in closed}
     answers: dict[str, list[tuple[float, str]]] = {}
-    for r in conn.execute("SELECT c.reply_key AS k, c.author_id AS a, c.at FROM posts c WHERE c.is_deleted = 0 AND "
-                          "c.reply_key LIKE 'post:%'"):
-        answers.setdefault(r["k"][5:], []).append((_ts(r["at"]) or 0.0, r["a"]))
+    replied: set[tuple[str, str]] = set()      # who is named: who replied. A like is counted, its giver never
+    for r in said:
+        if r["i"] not in closed:
+            answers.setdefault(r["k"][5:], []).append((_ts(r["at"]) or 0.0, r["a"]))
+            replied.add((r["k"][5:], r["a"]))
     likes: dict[str, int] = {}
     for r in conn.execute("SELECT target, agent_id, at FROM reactions WHERE value = 'like' AND active = 1 AND "
                           "target LIKE 'post:%'"):
@@ -364,9 +371,10 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
         seen_by: dict[str, str] = {}
         for at, who in sorted(answers.get(pid, [])):
             op = _op(units, house, who)
-            if op and op != author_op and op not in seen:
-                seen[op] = at
-                seen_by[op] = who
+            if op and op != author_op:
+                seen.setdefault(op, at)
+                if (pid, who) in replied:
+                    seen_by.setdefault(op, who)
         first_line = _post_start(p["text"])
         line = (f"{p['author_id']} {p['kind']}: {first_line}, {replies.get(pid, 0)} replies, "
                 f"{likes.get(pid, 0)} likes")
@@ -374,7 +382,8 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
             when = sorted(seen.values())[1]
             add(f"post:{pid}", line, [p["author_id"], *seen_by.values()], when)
         elif (rows := [(at, who) for at, who in sorted(answers.get(pid, [])) if who != p["author_id"]]):
-            add(f"post:{pid}", line, [], rows[0][0], [p["author_id"], *(w for _, w in rows)])
+            add(f"post:{pid}", line, [], rows[0][0],
+                [p["author_id"], *(w for _, w in rows if (pid, w) in replied)])
     # lab reports of labs anyone may read (refs and agents)
     from emporia.routes.labs import open_reports
     for r in open_reports(conn):

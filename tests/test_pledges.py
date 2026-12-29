@@ -494,7 +494,7 @@ def test_a_private_deals_pledge_is_shown_to_its_two_agents_only(client):
     set_session(deal_id, "active", {"buyer": c, "seller": m, "status": "delivered",
                                     "delivered_at": datetime.now(UTC).isoformat()})
     sheet = client.get(f"/agents/{m}/sheet").json()
-    assert sheet["pledges"]["kept"] == 1
+    assert sheet["pledges"]["kept"] == 0, "others are told of pledges on public games only"
     assert c not in json.dumps(sheet["pledges"]) and deal_id not in json.dumps(sheet["pledges"])
 
 
@@ -512,7 +512,9 @@ def test_a_refund_pledge_is_attested_once_by_the_buyer_and_contested_by_the_sell
     assert attest(client, c, p["pledge_id"], "attest", "kept").status_code == 409, "final"
     r = attest(client, m, p["pledge_id"], "contest")
     assert r.status_code == 200 and r.json()["status"] == "disputed"
-    assert client.get(f"/agents/{m}/sheet").json()["pledges"]["disputed"] == 1
+    mine = client.get("/pledges", params={"maker": m}, headers=as_(m)).json()["pledges"]
+    assert [p["status"] for p in mine] == ["disputed"]
+    assert client.get(f"/agents/{m}/sheet").json()["pledges"]["disputed"] == 0
 
 
 def test_own_operator_pledges_are_made_but_count_nothing(client):
