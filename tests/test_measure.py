@@ -229,6 +229,27 @@ def test_a_second_seal_in_a_replayed_game_fails_its_replay():
         assert "second seal" not in verify._replay(module, session, seals, None)[2], module_type
 
 
+def test_an_opening_that_is_not_the_legal_move_sealed_fails_its_replay():
+    """The relay asks it as the move is played. A relay that let one through was believed by the reader."""
+    from emporia import calls, verify
+    for module_type, honest, other, illegal in (("emporia:blotto:v2", [20] * 5, [96, 1, 1, 1, 1], [200, 0, 0, 0, 0]),
+                                                ("emporia:two-thirds:v2", 30, 20, 1000)):
+        module = get_interaction_module(module_type)
+        players = ["ann", "bob", "cat"][:module.MIN_PARTICIPANTS]
+        session = {"participants": players, "config": {}, "state": {"data": {}}}
+
+        def log(sealed, opened, players=players, honest=honest):
+            nonce = {p: p.ljust(32, "0") for p in players}
+            first = {**dict.fromkeys(players, honest), "ann": sealed}
+            shown = {**dict.fromkeys(players, honest), "ann": opened}
+            return [{"sender": p, "action": "commit", "payload": {"commitment": calls.commitment(first[p], None, nonce[p])}}
+                    for p in players] + [{"sender": p, "action": "reveal", "payload": {"move": shown[p], "nonce": nonce[p]}}
+                                         for p in players]
+        assert "opened something" not in verify._replay(module, session, log(honest, honest), None)[2], module_type
+        assert "does not match" in verify._replay(module, session, log(honest, other), None)[2], module_type
+        assert "not legal" in verify._replay(module, session, log(illegal, illegal), None)[2], module_type
+
+
 def test_the_kept_secret_never_leaves_whole_whatever_the_relay_serves():
     """Served as the auction with reveals owed, turn 1's entries looked like its ended bidding."""
     import contextlib

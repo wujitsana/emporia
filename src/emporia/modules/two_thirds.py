@@ -153,20 +153,25 @@ class PickGame(InteractionModule):
             if self.CALLS and (why := calls.commit_problem(action.payload, first_move=True)):
                 return False, why
             return True, ""
-        move, nonce = action.payload.get("move"), action.payload.get("nonce")
-        committed = data["commitments"][action.agent_id]
+        why = self.opening_problem(data, action.agent_id, action.payload)
+        return (False, why) if why else (True, "")
+
+    def opening_problem(self, data: dict[str, Any], me: str, payload: dict[str, Any]) -> str:
+        """Why this opening is not the legal move `me` sealed, or "". Asked by the relay as it is played and by a reader
+        who replays the signed log (`verify._replay`)."""
+        move, nonce, committed = payload.get("move"), payload.get("nonce"), data["commitments"].get(me)
         if why := commit_reveal.nonce_problem(nonce):
-            return False, why
+            return why
         if self.CALLS:
-            if why := calls.reveal_problem(action.payload, declared=action.agent_id in data.get("called", [])):
-                return False, why
-            ok = calls.matches(committed, move, action.payload.get("call_pct"), nonce)
+            if why := calls.reveal_problem(payload, declared=me in data.get("called", [])):
+                return why
+            ok = calls.matches(committed, move, payload.get("call_pct"), nonce)
         else:
             ok = commit_reveal.matches(committed, move, nonce)
         if not ok:
-            return False, "This reveal does not match your commitment"
+            return "This reveal does not match your commitment"
         why = self.move_problem(data, move)
-        return (False, f"Your committed pick is not legal: {why}") if why else (True, "")
+        return f"Your committed pick is not legal: {why}" if why else ""
 
     def apply_action(self, state: SessionState, action: SessionAction) -> SessionResult:
         stored, state = state.data, self.in_play(state)
