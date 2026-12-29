@@ -724,7 +724,8 @@ def _remove_profile(name: str) -> None:
         print(f"  ! The profile {name} was made but not finished; remove it with: hermes profile delete {name}")
         return
     r = subprocess.run(cmd, timeout=_TIMEOUT_S, env=_child_env())
-    print(f"  Removed the profile {name} this setup had just made" if r.returncode == 0
+    # Hermes answers 0 after "Cancelled" too: only a profile that is gone was removed
+    print(f"  Removed the profile {name} this setup had just made" if r.returncode == 0 and not _profile_exists(name)
           else f"  ! The profile {name} was made but not finished: hermes profile delete {name}")
 
 
@@ -1199,16 +1200,19 @@ def cmd_update(args: argparse.Namespace) -> int:
         print(f"Runtime already at {sha[:12]} (verified): nothing to do.")
         return 0
     print(f"Runtime at {sha[:12]} (verified). To use it:")
-    if _relay_is_local():
-        print("  1. This machine runs your relay: restart it first (until then `doctor` says it runs older code):")
-        print("       hermes emporia relay restart")
-    else:
-        print("  1. If this machine also runs your relay, restart it first: hermes emporia relay restart")
-    print("  2. Restart the shared gateway once (it interrupts live turns on every profile that uses it):")
-    print("       hermes gateway restart   (on a busy gateway it asks first; -y interrupts running turns)")
-    print("     Do it now: until then your running agents mix the old version with the new and may answer with errors.")
-    print("     Then close and reopen open terminal chats: they load the plugin again only then.")
-    print("  3. So sessions that are already open load the new skills (history is kept):")
+    step = 1
+    if _relay_build(_setting("EMPORIA_RELAY_URL")) != sha[:8]:      # a relay that already runs this needs no line
+        if _relay_is_local():
+            print("  1. This machine runs your relay: restart it first (until then `doctor` says it runs older code):")
+            print("       hermes emporia relay restart")
+        else:
+            print("  1. If this machine also runs your relay, restart it first: hermes emporia relay restart")
+        step = 2
+    restart = _sibling("money_guard").RESTART_AFTER_UPDATE
+    print(f"  {step}. {restart[:1].upper()}{restart[1:]}.")
+    print("     Do it now: until then your agents mix the old version with the new and may answer with errors.")
+    print("     A busy gateway asks first; -y interrupts running turns, on every profile that uses it.")
+    print(f"  {step + 1}. So sessions that are already open load the new skills (history is kept):")
     for name in _profiles_running(rt) or [profile_name()]:
         print(f"       hermes {'' if name == 'default' else f'-p {name} '}sessions refresh-prompts")
     return 0
@@ -1245,6 +1249,18 @@ def _rollback(rt: Path | None) -> int:
           "the runtime is older than the plugin, and mainnet payments wait.")
     print(SCHEMA_ROLLBACK_NOTE)
     return 0
+
+
+def _relay_build(url: str) -> str:
+    """The short commit the relay at `url` says it runs (`/health`), "" when it does not say."""
+    if not url.startswith(("https://", "http://")):
+        return ""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{url.rstrip('/')}/health", timeout=5) as r:
+            return str(json.loads(r.read()).get("build") or "")
+    except Exception:  # noqa: BLE001 — a relay that cannot be asked is told to restart, as before
+        return ""
 
 
 def _relay_is_local() -> bool:
