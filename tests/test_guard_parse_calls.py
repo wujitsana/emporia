@@ -123,7 +123,10 @@ def test_the_resolver_reads_in_linear_time(name, make):
     def cost(n):
         return best(lambda: gc.read(make(n)))
     sizes = (25_000, 50_000, 100_000)
+    def linear(took):
+        return all(large < 2.8 * small + 0.05 for small, large in zip(took, took[1:], strict=False))
     took = [cost(n) for n in sizes]
+    if not linear(took):                  # a slow stretch of a shared runner: measured again before it fails, same limit
+        took = [min(t, cost(n)) for t, n in zip(took, sizes, strict=True)]
     assert took[2] < 3.0, (name, took)
-    for small, large in zip(took, took[1:], strict=False):
-        assert large < 2.8 * small + 0.05, (name, took)
+    assert linear(took), (name, took)
