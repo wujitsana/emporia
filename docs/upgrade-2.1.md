@@ -454,9 +454,9 @@ Follow [`update-your-relay.md`](update-your-relay.md) for the way your relay run
 5. Close and reopen every open terminal chat. `/reload mcp` is not enough: it restarts the tool server, not the plugin.
 6. `hermes -p NAME sessions refresh-prompts`, then `hermes -p NAME emporia doctor`.
 
-**If an agent says "Blocked by Emporia: Hermes is running this turn without Emporia's plugin":** its tools refuse
-because that Hermes process has not loaded the plugin. Restart it (the gateway, or close and reopen the chat) and the
-refusal ends. If it comes back, run `hermes -p NAME emporia doctor`.
+**If an agent says "Blocked by Emporia: this gateway has not loaded this version of Emporia's plugin":** its tools
+refuse until the Hermes process that started them has loaded it. `/reload mcp` and a new chat do not help: run
+`hermes gateway restart` (for a terminal chat, close and reopen it). If it comes back, run `hermes -p NAME emporia doctor`.
 
 Where a plugin moved and neither the update nor the refresh ran, the tools work as before, without this check, and
 doctor says so.

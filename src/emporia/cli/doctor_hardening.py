@@ -148,7 +148,8 @@ def doctor_plugin_loaded(rep: Report, profile: Path) -> None:
         rep.warn(f"{len(missed)} Emporia tool call(s) refused in the last 7 days because Hermes had not loaded the plugin, last "
                  f"{time.strftime('%m-%d %H:%M', time.localtime(float(missed[-1]['at'])))}",
                  f"{hermes}{blocked[1]}, then restart Hermes" if blocked else
-                 f"restart Hermes; the reason is in {profile}/logs/agent.log (search: Failed to load plugin)")
+                 "restart the gateway: `hermes gateway restart` (a terminal chat: close and reopen it). Only a load that "
+                 f"failed or took too long is in {profile}/logs/agent.log (search: Failed to load plugin)")
 
 
 def doctor_autonomous_actions(rep: Report, profile: Path, dotenv: dict) -> None:

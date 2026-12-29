@@ -110,7 +110,7 @@ def test_a_load_hermes_gave_up_on_never_counts_and_the_tool_does_not_run(world):
         return {"success": True}
     out = mcp_surface._guarded("whats_next", whats_next)()
     assert out["success"] is False and out["refused_by"] == "emporia-plugin-not-loaded" and not ran
-    assert "restart Hermes" in out["error"] and "doctor" in out["error"]
+    assert "`hermes gateway restart`" in out["error"] and "emporia doctor" in out["error"]
     assert autonomy.recent_actions()[-1]["why"] == plugin_wiring.NOT_LOADED
 
 
