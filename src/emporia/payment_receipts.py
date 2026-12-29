@@ -379,7 +379,9 @@ def _notices(records: list[dict[str, Any]]) -> list[dict[str, str]]:
             late = r.get("closed") if r.get("evm") else now > float(r["at"]) + WINDOW_S
             if late and not r.get("shown_at"):
                 place = r.get("kind") in ("room", "topic")
-                said.append(("unshown", f"Your {amount(r)} for {thing(r)} went through, but the relay never showed "
+                paid = (f"Only the fee of {amount(r)} for {thing(r)} went through, not the price" if r.get("part") == "fee"
+                        else f"Your {amount(r)} for {thing(r)} went through")
+                said.append(("unshown", f"{paid}, {'and' if r.get('part') == 'fee' else 'but'} the relay never showed "
                                         f"{'you as in' if place else 'it recorded'}. Check {'the ' + r['kind'] if place else 'it'}, "
                                         "then tell your person."))
             sums = {k: r[k] for k in ("listed", "asked", "signed", "moved") if str(r.get(k) or "").isdigit()}

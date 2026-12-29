@@ -513,11 +513,18 @@ def _sight_read(sess: Any) -> tuple[Any, bool, bool]:
     return cls, named or bool(cls.CLOCK_ROUNDS or cls.DRAWS.commits), named
 
 
+def tells_sight(sess: Any) -> bool:
+    """Whether a witness of this game says when its signer first read the head (else the log is not needed for it)."""
+    return _sight_read(sess)[1]
+
+
 def log_from(get: Callable[[str], Any], sess: Any) -> Callable[[], Any]:
     """The `log` of `witness_for` over a client's own `get(path)` (the parsed answer, or raises): the table's signed log, None
     when it cannot be read. Asked only when the witness needs it (`witness_need`)."""
     def read_log() -> Any:
         try:
+            if not tells_sight(sess):
+                return None
             got = get(f"/sessions/{sess['session_id']}/audit")
         except Exception:  # noqa: BLE001 - with no log the witness is exact, as 2.1.3 signs it
             return None

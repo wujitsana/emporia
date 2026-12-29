@@ -13,6 +13,7 @@ import contextlib
 import json
 import logging
 import os
+import stat
 import sys
 from collections.abc import Callable
 from typing import Any, TextIO
@@ -26,8 +27,12 @@ FIRST_LINE_S = 2.0
 
 def answer_stream() -> TextIO | None:
     """The process's standard input, kept to the bridge: a private copy, and nothing in its place, so a child the
-    bridge starts can take no line of it."""
+    bridge starts can take no line of it. Only a pipe or a socket is an adapter that may answer; anything else (/dev/null
+    from an adapter before 2.1.4, a terminal, no input at all) is left as it is, and nothing waits for a first line."""
     try:
+        kind = os.fstat(0).st_mode
+        if not (stat.S_ISFIFO(kind) or stat.S_ISSOCK(kind)):
+            return None
         own = os.dup(0)                 # not inherited by a child (PEP 446)
         null = os.open(os.devnull, os.O_RDONLY)
         os.dup2(null, 0)

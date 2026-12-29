@@ -836,6 +836,15 @@ def test_paid_and_never_shown_is_one_notice_and_goes_when_it_is_shown(chain, clo
     assert join(relay)["success"] is True and receipts.notices("rc_payer") == []
 
 
+def test_a_fee_that_landed_alone_is_not_told_as_the_price():
+    with paid_inflight._held("rc_fee"):
+        receipts.put("rc_fee", {"route": ROUTE, "ref": "n", "at": time.time()}, state="settled", part="fee", closed=1, kind="room",
+                     ident="r1", rail="x402", evm={"valid_before": 1}, moved="10000")
+    (n,) = receipts.notices("rc_fee")
+    assert n["text"] == ("Only the fee of 0.01 USDC for the room r1 went through, not the price, and the relay never showed you "
+                         "as in. Check the room, then tell your person.")
+
+
 @pytest.mark.parametrize("sums,text", [
     ({"listed": 500000, "asked": 500000, "signed": 510000, "moved": 510000},
      "The amounts do not match: listed 0.50, asked 0.50, signed 0.51, moved 0.51 USDC (the room r1, at "),

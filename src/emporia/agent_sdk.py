@@ -2483,8 +2483,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def _log_of(self, session_id: str, session: dict[str, Any]) -> Any:
         """The table's signed log, for the witness of an act (`turn_witness.witness_for`); None when it has no act yet or
-        cannot be read (the witness is then as exact as 2.1.3's)."""
-        if session.get("log_head") == turn_witness.GENESIS:
+        cannot be read (the witness is then as exact as 2.1.3's), or in a game whose witness tells no first sight."""
+        if session.get("log_head") == turn_witness.GENESIS or not turn_witness.tells_sight(session):
             return None
         try:
             status, body = await self._status_get(f"/sessions/{_seg(session_id)}/audit")
