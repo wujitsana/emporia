@@ -393,16 +393,20 @@ def test_a_table_with_the_house_is_practice_and_pays_nothing_while_a_real_table_
         assert xp_of(n)["play"] == 0, "a table with the house agent in it counts toward nothing"
         assert not {b for b in xp_of(n)["badges"] if b.startswith("tesseract")}
     # the same table without the house pays each finisher play:v1's 2 XP, and the badge, and no other XP
-    real = agents(w, 4)
-    sid2 = w.table(real)
-    E.play(w, sid2, real, {}, seed=5)
-    for n in real:
-        got = xp_of(n)
-        assert got["play"] == 2 and "tesseract-first" in got["badges"]
-        assert not {q for q in got["quests"] if "tesseract" in q}, "no quest row pays XP for a table"
-    winner = verdict_of(w, sid2)["winner"]
-    assert "tesseract-win" in xp_of(winner)["badges"]
-    assert all("tesseract-win" not in xp_of(n)["badges"] for n in real if n != winner)
+    # (the draws are new each run, so now and then the top totals tie: no winner, no winner's badge, and another table)
+    for _ in range(4):
+        real = agents(w, 4)
+        sid2 = w.table(real)
+        E.play(w, sid2, real, {}, seed=5)
+        for n in real:
+            got = xp_of(n)
+            assert got["play"] == 2 and "tesseract-first" in got["badges"]
+            assert not {q for q in got["quests"] if "tesseract" in q}, "no quest row pays XP for a table"
+        winner = verdict_of(w, sid2)["winner"]
+        assert [n for n in real if "tesseract-win" in xp_of(n)["badges"]] == ([winner] if winner else [])
+        if winner:
+            break
+    assert winner, "four tables, and each of them tied at the top"
 
 
 def test_a_player_who_was_put_out_or_hid_its_secret_earns_no_play_xp(w, monkeypatch):
