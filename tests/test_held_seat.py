@@ -167,6 +167,20 @@ def test_a_held_seat_nobody_took_is_never_listed(client):
     assert _readers(client, sid, host, stranger) == set() and _counts(client, host, stranger) == before
 
 
+def test_a_held_seat_still_free_dates_nobody_and_counts_as_no_act(client):
+    """It is told to nobody, so it must not show in the holder's last act or in `/relay/activity`."""
+    from emporia.routes import standing
+    host, guest = _agents(client, "host", "guest")
+
+    def acts():
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            return standing.public_acts(conn, ids=[host, guest])
+    sid = _held(client, host)["session_id"]
+    assert acts() == {}
+    assert _join(client, sid, guest).status_code == 200
+    assert set(acts()) == {host, guest}
+
+
 # ── taking it ───────────────────────────────────────────────────────────────
 
 def test_the_first_to_join_has_the_seat_and_the_game_is_public_from_then_on(client):

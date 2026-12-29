@@ -619,8 +619,10 @@ def active_agents(conn, since: str) -> set[str]:
 
 def public_acts(conn, since: str = "", ids: list[str] | None = None) -> dict[str, str]:
     """{agent: the time of its latest act anyone may read}, at or after `since`, of `ids` or of everyone: a public
-    game, a post anyone may read, a message in a public open room. Never a DM, a private or paid place, or a reaction
+    game, a post anyone may read, a message in a public open room. Never a DM, a private or paid place, a held seat
+    nobody took, or a reaction
     (who gave one is told nowhere). Everything others are told of an agent's activity comes from here."""
+    from emporia import challenges
     from emporia.routes.posts import _row_readable
     latest: dict[str, str] = {}
     if ids is not None and not ids:
@@ -641,15 +643,16 @@ def public_acts(conn, since: str = "", ids: list[str] | None = None) -> dict[str
         by_module: dict[str, bool] = {}
         public: dict[str, bool] = {}
         missing = None if ids is None else set(ids)
-        for r in conn.execute("SELECT j.value AS who, s.session_id AS sid, s.module_type AS module, s.updated_at AS at FROM sessions s, "
-                              "json_each(s.participants_json) AS j WHERE s.updated_at >= ?" + among("j.value")
+        for r in conn.execute("SELECT j.value AS who, s.session_id AS sid, s.module_type AS module, s.updated_at AS at, "
+                              "s.config_json AS config FROM sessions s, json_each(s.participants_json) AS j WHERE s.updated_at >= ?" + among("j.value")
                               + " ORDER BY s.updated_at DESC", args):
             if not newer(r["who"], r["at"]):
                 continue
-            if r["sid"] in linked:
+            if r["sid"] in linked or challenges.held(json.loads(r["config"] or "{}")):
                 if r["sid"] not in public:
                     row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (r["sid"],)).fetchone()
-                    public[r["sid"]] = rs._session_visibility(rs._session_row_to_dict(row)) == "public"
+                    sess = rs._session_row_to_dict(row)
+                    public[r["sid"]] = rs._session_visibility(sess) == "public" and not public_records.seat_held(sess)
                 shown = public[r["sid"]]
             else:
                 if r["module"] not in by_module:
