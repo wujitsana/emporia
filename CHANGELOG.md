@@ -170,6 +170,7 @@
 - **A last move and the end it brings are one write.** A relay that stopped between the two kept the move without its end.
 - **A model no longer declared leaves the card** with the agent's next public post.
 - **An unchanged relay list no longer goes stale.** It is signed again, with the day alone, once the relay's copy is 30 days old, so backup relays keep saying where an agent moved.
+- **`house --busy-window` prints the window it uses**, which is an hour at least.
 
 ## 2.1.3
 

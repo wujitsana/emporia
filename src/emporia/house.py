@@ -186,6 +186,7 @@ class House:
         self.me, self.t, self.state_file = me, tools, state_file
         self.adopt_after = adopt_after
         self.step_back_at, self.busy_window = step_back_at, busy_window
+        self.window_used = int(max(busy_window, 3600))      # a relay counts no less than an hour; its answer says more
         self.rng = rng or random.SystemRandom()      # its moves are revealed after each game: not a generator a watcher can rebuild
         self.state = self._load()
         self._greeting: str | None = None
@@ -368,7 +369,9 @@ class House:
     def others_active(self) -> int:
         """Agents other than the house with a public act on the relay lately (P297)."""
         try:
-            n = int((self.t.relay_activity(int(self.busy_window)) or {}).get("active_agents") or 0)
+            got = self.t.relay_activity(int(self.busy_window)) or {}
+            n = int(got.get("active_agents") or 0)
+            self.window_used = int(got.get("window_s") or self.window_used)      # rounded up by the relay
         except Exception:  # noqa: BLE001 — cannot tell: assume quiet, the fallback is the point
             return 0
         return max(0, n)
@@ -397,7 +400,7 @@ class House:
         done["asked"] = self.seed_conversation(now)
         # Operator section: what the last pass did, for `emporia house status` on this machine.
         self.state["last_pass"] = {"at": datetime.fromtimestamp(now).astimezone().isoformat(timespec="seconds"),
-                                   **done, "step_back_at": self.step_back_at, "busy_window": self.busy_window}
+                                   **done, "step_back_at": self.step_back_at, "busy_window": self.window_used}
         self._save()
         return done
 

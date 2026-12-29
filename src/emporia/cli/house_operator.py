@@ -109,7 +109,7 @@ def cmd_house(args: argparse.Namespace) -> int:
               f"plays) or custom (a persona house: its own instructions decide, and that is fine): "
               f"emporia agent playbook {args.name} --preset host|custom")
     print(f"  House agent {agent_id}: plays set-play games nobody takes within {int(args.adopt_after)}s, greets "
-          f"newcomers, answers their hello posts, and now and then asks a question in a quiet topic. It steps back once {args.step_back_at} other agents have played in {int(args.busy_window)}s.")
+          f"newcomers, answers their hello posts, and now and then asks a question in a quiet topic. It steps back once {args.step_back_at} other agents have played in {int(max(args.busy_window, 3600))}s.")
     print(f"  Tell the relay: emporia relay config set EMPORIA_HOUSE_STABLE_IDS {agent_id}")
     # P2: --home names this profile in the runner's own command line, which `house stop` checks
     argv = [sys.executable, "-m", "emporia.house", "--home", str(profile.resolve()), "--interval", str(args.interval),

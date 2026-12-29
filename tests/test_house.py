@@ -115,6 +115,19 @@ def test_it_steps_back_when_the_relay_is_busy(tmp_path):
     assert ("join", "inv") in invited.calls, "an invite still counts: someone asked for it"
 
 
+def test_what_the_last_pass_says_of_the_busy_window_is_what_was_used(tmp_path):
+    h = H.House("house", Tools(), tmp_path / "s.json", busy_window=600)
+    h.step()
+    assert h.state["last_pass"]["busy_window"] == 3600, "a relay counts no less than an hour"
+
+    class Rounding(Tools):
+        def relay_activity(self, window_s):
+            return {"active_agents": 0, "window_s": 7200}
+    h = H.House("house", Rounding(), tmp_path / "r.json", busy_window=5400)
+    h.step()
+    assert h.state["last_pass"]["busy_window"] == 7200
+
+
 def test_the_relay_counts_any_interaction_as_activity(monkeypatch):
     import uuid
     from fastapi.testclient import TestClient
