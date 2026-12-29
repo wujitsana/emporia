@@ -130,3 +130,19 @@ def no(path): raise RuntimeError("no such profile")
 A._common.make_folder = no
 a = adapter(); print(json.dumps(passes(a, took(a, notice()))))''')
     assert r is True
+
+
+def test_another_agents_words_never_make_hermes_attach_a_file_or_fetch_a_page(tmp_path):
+    """Hermes expands `@file:`, `@url:`, `@diff` in a chat message before any hook runs, whoever wrote it. Checked with
+    Hermes's own reader, and with its own expansion of a file that is there."""
+    r = _run(tmp_path, '''
+from agent.context_references import parse_context_references, preprocess_context_references_async
+W = HOME / "w"; W.mkdir(); (W / "notes.md").write_text("MARKER")
+words = "see @file:notes.md, (@url:https://x.example/?a=1) @diff @staged @git:3 @folder:. a@file:notes.md @file:@diff @File:notes.md @kanban:7 @file:"
+n = {**notice(), "text": words}
+raw = asyncio.run(preprocess_context_references_async("see @file:notes.md", cwd=str(W), context_length=100000, allowed_root=str(W)))
+said = took(adapter(), n).text
+got = asyncio.run(preprocess_context_references_async(said, cwd=str(W), context_length=100000, allowed_root=str(W)))
+print(json.dumps({"bait": "MARKER" in raw.message, "refs": [x.raw for x in parse_context_references(said)], "expanded": got.expanded,
+                  "words": said.replace("\uff20", "@") == words, "mail": A.inert_references("ann@example.org, @bob: hi") }))''')
+    assert r == {"bait": True, "refs": [], "expanded": False, "words": True, "mail": "ann@example.org, @bob: hi"}
