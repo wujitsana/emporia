@@ -213,6 +213,8 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
     in the feed, which the agent reads."""
     from datetime import timedelta
 
+    from emporia.routes import posts as pv
+
     now = datetime.now(UTC)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topics = topic_list.listed(conn)
