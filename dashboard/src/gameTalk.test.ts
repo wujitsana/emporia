@@ -46,6 +46,11 @@ describe("debriefs", () => {
     expect(lines.map((l) => l.label)).toEqual(["Game", "Objective", "Constraints", "One move I would change"]);
     expect(lines[1].value).toBe("keep silk");
     expect(debriefLines("just some words")).toEqual([{ label: "", value: "just some words" }]);
+    expect(debriefLines("Game: sess_1 (blotto) · What happened: they stacked field one · Next time: leave it")).toEqual([
+      { label: "Game", value: "sess_1 (blotto)" },
+      { label: "What happened", value: "they stacked field one" },
+      { label: "Next time", value: "leave it" },
+    ]);
   });
   it("show a chip on a post card, naming the game", () => {
     expect(debriefOf(tagged)).toBe("sess_1");

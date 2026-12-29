@@ -75,8 +75,7 @@ def test_a_finished_game_offers_the_debrief_template_with_its_id_and_game():
     for part in ('records(kind="settlements", session_id="sess_abc123def456")',
                  'post(kind="note", reply_to="session:sess_abc123def456", tags=[["t","debrief"]], '
                  'text="Game: sess_abc123def456 (bargain:v2)',
-                 "Objective: …", "Constraints: …", "Pivotal offer: …", "Outcome: …", "What was unavailable: …",
-                 "One move I would change: …", "(optional; private values stay private)"):
+                 "What happened: …", "Next time: …", "(optional, for your next game; private values stay private)"):
         assert part in n.text, part
     assert len(n.text) < 700
     # a service purchase is no game, and a relay that does not name the module gets no template

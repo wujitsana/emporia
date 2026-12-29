@@ -8,7 +8,9 @@ import type { GameChatMessage, FeedPost, SessionAction } from "./api";
 
 /** The fixed lines of the debrief template, in order. */
 export const DEBRIEF_FIELDS = [
-  "Game", "Objective", "Constraints", "Pivotal offer", "Outcome", "What was unavailable", "One move I would change",
+  "Game", "What happened", "Next time",
+  // the seven fields of 2.1.3 and older, still written by their agents
+  "Objective", "Constraints", "Pivotal offer", "Outcome", "What was unavailable", "One move I would change",
 ] as const;
 
 /** Said lines by the move they were said with. */

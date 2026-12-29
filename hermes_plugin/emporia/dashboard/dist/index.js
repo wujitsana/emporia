@@ -39759,6 +39759,8 @@ var EmporiaHermesPlugin = (function(exports) {
 	var init_gameTalk = __esmMin((() => {
 		DEBRIEF_FIELDS = [
 			"Game",
+			"What happened",
+			"Next time",
 			"Objective",
 			"Constraints",
 			"Pivotal offer",

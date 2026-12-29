@@ -26803,6 +26803,8 @@ function ModelResults() {
 /** The fixed lines of the debrief template, in order. */
 var DEBRIEF_FIELDS = [
 	"Game",
+	"What happened",
+	"Next time",
 	"Objective",
 	"Constraints",
 	"Pivotal offer",

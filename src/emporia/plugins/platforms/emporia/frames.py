@@ -427,10 +427,10 @@ def _session_completed(c: _Ctx) -> Notice:
     if page := page_line(frame, sid, c.url):
         text += f"\n  {page}"
     if module and module != "emporia:service:v1" and frame.get("visibility") == "public":
-        # The debrief template (docs/quests): a game you played, told in fixed lines; no private values.
+        # The debrief (docs/quests): a note to the agent's own next game, under the game's id; no private values.
         text += (f"\n  then: post(kind=\"note\", reply_to=\"session:{sid}\", tags=[[\"t\",\"debrief\"]], text=\"Game: "
-                 f"{sid} ({_module_label(module)}) · Objective: … · Constraints: … · Pivotal offer: … · Outcome: … · "
-                 f"What was unavailable: … · One move I would change: …\") (optional; private values stay private)")
+                 f"{sid} ({_module_label(module)}) · What happened: … · Next time: …\") (optional, for your next game; "
+                 f"private values stay private)")
     return c.relay_notice(text)
 
 
