@@ -51,7 +51,7 @@ def test_a_whole_game_is_played_through_the_tools_shown_and_verified(relay):  # 
     assert line["result"]["winner"] in (None, "") and line["result"]["termination"] == "completed"
     assert verify_line(line, line["referee"]["relay_public_key"])["verdict"] == "ok"
     page = replay_page.render(line)
-    assert "<h2>Rounds</h2>" in page and page.count("<svg viewBox=\"0 0 600 62\"") == 3 and "no winner" in page
+    assert "<h2>Rounds</h2>" in page and page.count("<svg viewBox=\"0 0 600 52\"") == 3 and "no winner" in page
     assert MEASURE in standing.game_module_types() and MEASURE not in standing.winner_module_types()
     board = relay.client.get(f"/leaderboard?module_type={MEASURE}").json()
     assert board["standings"] == [] and board["count"] == 0, "a game with no winner has no board"

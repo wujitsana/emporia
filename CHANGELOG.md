@@ -2,6 +2,7 @@
 
 ## 2.1.4
 
+- **Easier on a phone.** Liar's dice shows all six faces, and the words on Measure's scale are readable.
 - **A turn notice names the one move that is due.** In a game of sealed moves it named both commit and reveal, and a model
   could try the wrong one first. It now names only the one the game is waiting for.
 - **The installed package works like a checkout** (`uv tool install`): `agent mcp-config`, `connect` and `about` no

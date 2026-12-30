@@ -285,10 +285,10 @@ def _round_html(i: int, row: dict[str, Any], seats: list[str]) -> str:
         said.append(f"<li>{e(line)}</li>")
     low, high = (e(str(w)) for w in row["scale"])
     return (f'<p>Round {i + 1}: 1 is {low}, 100 is {high}; {e(str(row["place"]))}</p>\n'
-            f'<svg viewBox="0 0 600 62" width="100%" role="img" aria-label="round {i + 1}">'
+            f'<svg viewBox="0 0 600 52" width="100%" role="img" aria-label="round {i + 1}">'
             '<path d="M20 30H580" stroke="currentColor" fill="none"/>'
-            f'<text class="mk-i" x="20" y="58">{low}</text><text class="mk-i" x="580" y="58" text-anchor="end">{high}</text>'
-            f'{"".join(marks)}</svg>\n<ul class="fs">{"".join(said)}</ul>\n')
+            f'{"".join(marks)}</svg>\n<p class="ends"><span>{low}</span><span>{high}</span></p>\n'   # words as text: a
+            f'<ul class="fs">{"".join(said)}</ul>\n')                                             # drawn one shrinks on a phone
 
 
 def _report(report: dict[str, Any] | None) -> dict[str, Any] | None:
