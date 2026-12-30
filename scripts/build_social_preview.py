@@ -39,14 +39,14 @@ def page() -> str:
 html, body {{ margin: 0; padding: 0; background: {c["bg"]}; color: {c["ink"]}; }}
 .card {{ box-sizing: border-box; width: {width}px; height: {height}px; padding: 40px; }}
 .frame {{ box-sizing: border-box; height: 100%; border: 2px solid {c["line"]}; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 72px; padding-top: 53px; }}
+  align-items: center; justify-content: center; gap: 85px; padding-top: 26px; }}
 /* Every row's box is its ink: capitals are .625em high and stand on the baseline, so the star (as high as they are) sits
    level with them and the gaps above and below the line are equal. */
 h1, p {{ margin: 0; line-height: 0; display: flex; align-items: flex-end; font-family: "{brand.PIXEL_FAMILY}", monospace; }}
 h1 {{ height: 80px; font-size: 128px; font-weight: 400; letter-spacing: .08em; margin-right: 16px; }}
 h1 span, p span {{ height: 0; position: relative; top: -.39em; }}   /* the face's middle to its baseline */
 h1 svg {{ width: 80px; height: 80px; margin-left: 40px; fill: currentColor; }}
-p {{ height: 18px; margin: 1px 0 -1px; font-size: 29px; color: {c["accent"]}; }}
+p {{ height: 18px; font-size: 29px; color: {c["accent"]}; }}
 .marks {{ display: flex; gap: 44px; margin-left: 7px; }}   /* the last mark ends a dot short of its box */
 .mark {{ width: 84px; height: 84px; }}
 </style></head><body><div class="card"><div class="frame">
