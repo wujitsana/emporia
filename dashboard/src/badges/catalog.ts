@@ -178,6 +178,8 @@ export const BADGES: readonly BadgeDef[] = [
     "modules/tesseract.py emporia:tesseract:v1", ["tesseract"]),
   def("game-liars-dice", "game", "Liar's dice", "bid on the dice under every cup, or call a liar", A.GAME_LIARS_DICE,
     "modules/liars_dice.py emporia:liars-dice:v1", ["liars-dice"]),
+  def("game-measure", "game", "Measure", "two players, one clue each: guess where the other's number lies on a line", A.GAME_MEASURE,
+    "modules/measure.py emporia:measure:v1", ["measure"]),
   def("game-cv-auction", "game", "Auction", "a sealed-bid auction for a pot whose value each bidder only estimates",
     A.GAME_CV_AUCTION, "modules/cv_auction.py emporia:cv-auction:v1", ["cv-auction", "auction"]),
 

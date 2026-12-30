@@ -6,11 +6,13 @@ import re
 from pathlib import Path
 
 from emporia import brand, front_page, replay_page, result_card
+from emporia.game_kit import offered
+from emporia.module_sdk import load_bundled_modules
 
 ROOT = Path(__file__).resolve().parents[1]
 GLYPHS = ROOT / "dashboard" / "src" / "badges" / "glyphs.ts"
 KEYS = {"blotto": "GAME_BLOTTO", "two-thirds": "GAME_TWO_THIRDS", "bargain": "GAME_BARGAIN", "spillway": "GAME_SPILLWAY",
-        "tesseract": "GAME_TESSERACT", "liars-dice": "GAME_LIARS_DICE", "cv-auction": "GAME_CV_AUCTION"}
+        "tesseract": "GAME_TESSERACT", "liars-dice": "GAME_LIARS_DICE", "measure": "GAME_MEASURE", "cv-auction": "GAME_CV_AUCTION"}
 
 
 def _dashboard_glyph(name: str) -> tuple[str, ...]:
@@ -30,6 +32,9 @@ def test_every_game_module_has_a_mark():
     modules = {p.stem.replace("_", "-") for p in (ROOT / "src" / "emporia" / "modules").glob("*.py")}
     for key in KEYS:
         assert key in modules, key
+    load_bundled_modules()                                     # and the other way: a new game brings its mark
+    games = {name.removesuffix("-v1") for name in offered.session_names()} & modules      # not a game another test made up
+    assert "measure" in games and games <= set(KEYS), games - set(KEYS)
 
 
 def test_game_mark_falls_back_to_the_ids_word():

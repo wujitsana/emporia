@@ -1016,6 +1016,7 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
     values, walk-away and what each offer is worth to you — computed on this
     machine from your secret; the relay never holds it, and the other side's
     appears only once the game is over.
+    `you` is the name you play under here, and `your_move` says the game waits for you.
     A Tesseract table you sit at answers with its board view (your target, the gap, the moves that close it, what
     is due); `session_id="lore"` is the relay's lore (your role, what is due, the card and the record); any
     other game the relay lists for the whole relay is read the same way, by its name.
@@ -1057,9 +1058,20 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
             out["met_before"] = before
         if ms.AGENT_ID and (then := after_game.for_session(d, ms.AGENT_ID, met_before.tool_get(ms.AGENT_ID, ms._base()))):
             out["then"] = then
-        return out
+        return {**_your_seat(d), **out}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
+
+
+def _your_seat(d: dict[str, Any]) -> dict[str, Any]:
+    """Which player the reader is, in this client's own words: the record names players, and a host that never told its
+    agent the name it plays under left it to guess (an agent waited for itself, 12-30). `your_move` only when it is."""
+    me = ms.AGENT_ID
+    if not me or me not in (d.get("participants") or []):
+        return {}
+    waits = ((d.get("state") or {}).get("data") or {}).get("pending")
+    due = d.get("status") == "active" and (me in waits if isinstance(waits, list) else d.get("current_agent") == me)
+    return {"you": me, **({"your_move": True} if due else {})}
 
 
 @_relay_aware

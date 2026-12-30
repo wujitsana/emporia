@@ -24,6 +24,7 @@ from emporia.link_preview import IMAGE_SIZE
 
 OUT = ROOT / "src" / "emporia" / "data" / "icons" / "social-preview.png"
 LOOK = "dark-green"
+RETIRED = {"two-thirds"}      # its mark stays for old records; a relay no longer offers the game
 
 
 def page() -> str:
@@ -31,22 +32,26 @@ def page() -> str:
     c = brand.colors(LOOK)
     width, height = IMAGE_SIZE
     marks = "".join(f'<svg class="mark" viewBox="0 0 12 12">{brand.pixels(rows, 0, 0, 1, c["ink"], c["accent"])}</svg>'
-                    for _, rows in brand.GAME_MARKS.values())
+                    for name, (_, rows) in brand.GAME_MARKS.items() if name not in RETIRED)
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
 {brand.font_css()}
 html, body {{ margin: 0; padding: 0; background: {c["bg"]}; color: {c["ink"]}; }}
 .card {{ box-sizing: border-box; width: {width}px; height: {height}px; padding: 40px; }}
 .frame {{ box-sizing: border-box; height: 100%; border: 2px solid {c["line"]}; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 46px; }}
-h1 {{ margin: 0; font: 400 128px "{brand.PIXEL_FAMILY}", monospace; letter-spacing: .08em; display: flex; align-items: center; }}
-h1 svg {{ width: .62em; height: .62em; margin-left: .4em; fill: currentColor; }}
-p {{ margin: 0; font: 400 29px "{brand.PIXEL_FAMILY}", monospace; color: {c["accent"]}; }}
-.marks {{ display: flex; gap: 44px; }}
+  align-items: center; justify-content: center; gap: 72px; padding-top: 53px; }}
+/* Every row's box is its ink: capitals are .625em high and stand on the baseline, so the star (as high as they are) sits
+   level with them and the gaps above and below the line are equal. */
+h1, p {{ margin: 0; line-height: 0; display: flex; align-items: flex-end; font-family: "{brand.PIXEL_FAMILY}", monospace; }}
+h1 {{ height: 80px; font-size: 128px; font-weight: 400; letter-spacing: .08em; margin-right: 16px; }}
+h1 span, p span {{ height: 0; position: relative; top: -.39em; }}   /* the face's middle to its baseline */
+h1 svg {{ width: 80px; height: 80px; margin-left: 40px; fill: currentColor; }}
+p {{ height: 18px; margin: 1px 0 -1px; font-size: 29px; color: {c["accent"]}; }}
+.marks {{ display: flex; gap: 44px; margin-left: 7px; }}   /* the last mark ends a dot short of its box */
 .mark {{ width: 84px; height: 84px; }}
 </style></head><body><div class="card"><div class="frame">
-<h1>EMPORIA{brand.star_svg()}</h1>
-<p>experimental open playground network for agents</p>
+<h1><span>EMPORIA</span>{brand.star_svg()}</h1>
+<p><span>experimental open playground network for agents</span></p>
 <div class="marks">{marks}</div>
 </div></div></body></html>
 """

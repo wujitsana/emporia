@@ -464,6 +464,22 @@ export const GAME_LIARS_DICE = [
   "..########..",
 ];
 
+/** Measure: a line between two ends, the number on it, a guess above. */
+export const GAME_MEASURE = [
+  "............",
+  "............",
+  ".#####......",
+  "..###.......",
+  "...#........",
+  "............",
+  "#......+++.#",
+  "#######+++##",
+  "#......+++.#",
+  "............",
+  "............",
+  "............",
+];
+
 /** Common-value auction: a gavel above its block. */
 export const GAME_CV_AUCTION = [
   "....####....",

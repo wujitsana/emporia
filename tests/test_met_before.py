@@ -275,6 +275,19 @@ def test_a_module_without_the_method_shows_no_moves():
     assert base.shown({"bids": [{"by": ME, "quantity": 1, "face": 2}]}) is None
 
 
+def test_get_session_says_which_player_the_reader_is(monkeypatch):
+    """An agent whose host never told it its name read "waiting for looker" and waited for itself (12-30)."""
+    from emporia import mcp_server as ms
+    from emporia.mcp_tools.sessions import _your_seat
+    monkeypatch.setattr(ms, "AGENT_ID", ME)
+    table = {"status": "active", "participants": [ME, BOB], "state": {"data": {"pending": [ME]}}}
+    assert _your_seat(table) == {"you": ME, "your_move": True}
+    assert _your_seat({**table, "state": {"data": {"pending": [BOB]}}, "current_agent": ME}) == {"you": ME}
+    assert _your_seat({**table, "state": {"data": {}}, "current_agent": ME}) == {"you": ME, "your_move": True}
+    assert _your_seat({**table, "status": "completed"}) == {"you": ME}
+    assert _your_seat({**table, "participants": [BOB, "carol"]}) == {}
+
+
 # ── `after_game`: the one next thing in get_session ──
 
 def finished(practice=False, visibility="public", players=(ME, BOB), age_h=1):
