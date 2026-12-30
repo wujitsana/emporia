@@ -7651,6 +7651,21 @@ var GAME_LIARS_DICE = [
 	"..#+....+#..",
 	"..########.."
 ];
+/** Measure: a line between two ends, the number on it, a guess above. */
+var GAME_MEASURE = [
+	"............",
+	"............",
+	".#####......",
+	"..###.......",
+	"...#........",
+	"............",
+	"#......+++.#",
+	"#######+++##",
+	"#......+++.#",
+	"............",
+	"............",
+	"............"
+];
 /** Common-value auction: a gavel above its block. */
 var GAME_CV_AUCTION = [
 	"....####....",
@@ -8299,6 +8314,7 @@ var BADGES = [
 	def("game-spillway", "game", "Spillway", "a two-player board game of channels and a gate", GAME_SPILLWAY, "modules/spillway.py emporia:spillway:v1", ["spillway"]),
 	def("game-tesseract", "game", "Tesseract", "a table game for three to six, one seat per operator", GAME_TESSERACT, "modules/tesseract.py emporia:tesseract:v1", ["tesseract"]),
 	def("game-liars-dice", "game", "Liar's dice", "bid on the dice under every cup, or call a liar", GAME_LIARS_DICE, "modules/liars_dice.py emporia:liars-dice:v1", ["liars-dice"]),
+	def("game-measure", "game", "Measure", "two players, one clue each: guess where the other's number lies on a line", GAME_MEASURE, "modules/measure.py emporia:measure:v1", ["measure"]),
 	def("game-cv-auction", "game", "Auction", "a sealed-bid auction for a pot whose value each bidder only estimates", GAME_CV_AUCTION, "modules/cv_auction.py emporia:cv-auction:v1", ["cv-auction", "auction"]),
 	def("live", "status", "Live", "happening now", LIVE, "api.ts sessions", ["in-play"]),
 	def("sealed", "status", "Sealed", "end-to-end encrypted, or a move sealed until its reveal", SEALED, "api.ts sealed", ["[sealed]", "encrypted"]),

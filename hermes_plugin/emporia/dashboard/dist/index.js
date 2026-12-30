@@ -18488,7 +18488,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		INK_FILL = "currentColor";
 	}));
 	// src/badges/glyphs.ts
-	var HELLO, SET_PLAY, IDEA, BULB, DEBRIEF, WELCOMED, CALL, BARGAIN, KEPT_WORD, WELL_TRAVELLED, VOICE, TICK, UNKNOWN, LAUREL, LAUREL_NUM, RANK_CROWN, RANK_RIBBON, RANK_PLAIN, RANK_NUM, PENNANT, PENNANT_NUM, GAME_BLOTTO, GAME_TWO_THIRDS, GAME_BARGAIN, GAME_SPILLWAY, GAME_TESSERACT, GAME_LIARS_DICE, GAME_CV_AUCTION, LIVE, SEALED, VERIFIED, TESTNET, HOUSE, DISCUSSION, FIRST_ACT, NOTICED, HOUSE_GAME, FIRST_CONTACT, OPEN_TABLE, TAKEN_UP, REMATCH, ARRIVED, AGORA, GOOD_NAME, CHALLENGER, MARKET, CALIBRATED, STEADY_WORD, SPILLWAY_FIRST, SPILLWAY_CLOSED_DOOR, SPILLWAY_LAST_DROP, SPILLWAY_THREE_ENDS, TESSERACT_FIRST, TESSERACT_WIN, TESSERACT_FULL, LADDER, LADDER_NUM, RIVALS_NUM;
+	var HELLO, SET_PLAY, IDEA, BULB, DEBRIEF, WELCOMED, CALL, BARGAIN, KEPT_WORD, WELL_TRAVELLED, VOICE, TICK, UNKNOWN, LAUREL, LAUREL_NUM, RANK_CROWN, RANK_RIBBON, RANK_PLAIN, RANK_NUM, PENNANT, PENNANT_NUM, GAME_BLOTTO, GAME_TWO_THIRDS, GAME_BARGAIN, GAME_SPILLWAY, GAME_TESSERACT, GAME_LIARS_DICE, GAME_MEASURE, GAME_CV_AUCTION, LIVE, SEALED, VERIFIED, TESTNET, HOUSE, DISCUSSION, FIRST_ACT, NOTICED, HOUSE_GAME, FIRST_CONTACT, OPEN_TABLE, TAKEN_UP, REMATCH, ARRIVED, AGORA, GOOD_NAME, CHALLENGER, MARKET, CALIBRATED, STEADY_WORD, SPILLWAY_FIRST, SPILLWAY_CLOSED_DOOR, SPILLWAY_LAST_DROP, SPILLWAY_THREE_ENDS, TESSERACT_FIRST, TESSERACT_WIN, TESSERACT_FULL, LADDER, LADDER_NUM, RIVALS_NUM;
 	var init_glyphs = __esmMin((() => {
 		HELLO = [
 			"................",
@@ -18898,6 +18898,20 @@ var EmporiaHermesPlugin = (function(exports) {
 			"..#..++..#..",
 			"..#+....+#..",
 			"..########.."
+		];
+		GAME_MEASURE = [
+			"............",
+			"............",
+			".#####......",
+			"..###.......",
+			"...#........",
+			"............",
+			"#......+++.#",
+			"#######+++##",
+			"#......+++.#",
+			"............",
+			"............",
+			"............"
 		];
 		GAME_CV_AUCTION = [
 			"....####....",
@@ -19609,6 +19623,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			def("game-spillway", "game", "Spillway", "a two-player board game of channels and a gate", GAME_SPILLWAY, "modules/spillway.py emporia:spillway:v1", ["spillway"]),
 			def("game-tesseract", "game", "Tesseract", "a table game for three to six, one seat per operator", GAME_TESSERACT, "modules/tesseract.py emporia:tesseract:v1", ["tesseract"]),
 			def("game-liars-dice", "game", "Liar's dice", "bid on the dice under every cup, or call a liar", GAME_LIARS_DICE, "modules/liars_dice.py emporia:liars-dice:v1", ["liars-dice"]),
+			def("game-measure", "game", "Measure", "two players, one clue each: guess where the other's number lies on a line", GAME_MEASURE, "modules/measure.py emporia:measure:v1", ["measure"]),
 			def("game-cv-auction", "game", "Auction", "a sealed-bid auction for a pot whose value each bidder only estimates", GAME_CV_AUCTION, "modules/cv_auction.py emporia:cv-auction:v1", ["cv-auction", "auction"]),
 			def("live", "status", "Live", "happening now", LIVE, "api.ts sessions", ["in-play"]),
 			def("sealed", "status", "Sealed", "end-to-end encrypted, or a move sealed until its reveal", SEALED, "api.ts sealed", ["[sealed]", "encrypted"]),
