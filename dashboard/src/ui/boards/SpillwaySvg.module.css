@@ -17,7 +17,7 @@
 .ground { fill: var(--theme-background); }
 .cell { fill: none; stroke: var(--s-rule); stroke-width: 1.5; }
 .colNo { font-family: var(--s-mono); font-size: 20px; fill: var(--s-faint); text-anchor: middle; }
-.rowNo { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
+.rowNo { font-family: var(--s-mono); font-size: 18px; fill: var(--s-faint); text-anchor: end; }
 .gate { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 1.5; }
 .gateWord { font-family: var(--s-pixel); font-size: 17px; letter-spacing: 0.08em; fill: var(--s-ink); text-anchor: middle; }
 /* The shut channel is washed with the silt hatch the whole way down, so the next drop cannot be read into it. */
@@ -29,9 +29,9 @@
 .siltBox { fill: none; stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
 .stoneA { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 2; }
 .stoneB { fill: none; stroke: var(--s-line); stroke-width: 9; }
-.n { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
+.n { font-family: var(--s-mono); font-size: 18px; fill: var(--s-faint); text-anchor: end; }
 .win { fill: var(--anim-wash, var(--s-rule)); stroke: var(--s-line); stroke-width: 4; }
-.winLine { stroke: var(--theme-text); stroke-width: 5; stroke-linecap: square; fill: none; }
+.winLine { stroke: var(--theme-text); stroke-width: 8; stroke-linecap: square; fill: none; }
 .last { fill: none; stroke: var(--s-line); stroke-width: 3; }
 .pulse { fill: none; stroke: var(--s-line); stroke-width: 3; transform-box: fill-box; transform-origin: center; opacity: 0; }
 
@@ -39,7 +39,7 @@
    The stone's move number also moves in from the corner, clear of the last-drop ring. */
 @media (max-width: 520px) {
   .read .colNo, .read .rowNo, .read .n { font-size: 24px; }
-  .read .gateWord { font-size: 24px; letter-spacing: 0; }
+  .read .gateWord { font-family: var(--s-mono); font-size: 24px; letter-spacing: 0; }
   .read .n { transform: translate(-3px, 5px); }
 }
 

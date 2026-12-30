@@ -1,6 +1,6 @@
 .root { min-width: 0; }
 
-.legend { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 0.78rem; margin: 8px 0 0; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center; font-size: 0.78rem; margin: 8px 0 0; }
 .key { display: inline-flex; align-items: center; gap: 5px; }
 .keyA { width: 0.8rem; height: 0.8rem; background: var(--board-fill); display: inline-block; }
 .keyB { width: 0.8rem; height: 0.8rem; border: 2px solid var(--board-line); border-radius: 50%; display: inline-block; box-sizing: border-box; }
