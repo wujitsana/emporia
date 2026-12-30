@@ -184,9 +184,8 @@ def a2a_state(profile: Path) -> tuple[bool, bool]:
     a2a = ((cfg.get("gateway") or {}).get("platforms") or {}).get("a2a") or {}
     listed = any(isinstance(x, dict) and x.get("platform") == "a2a" for x in (cfg.get("platforms") or []))
     on = bool(a2a.get("enabled")) or listed
-    from emporia import profile_env
     trusted = bool((cfg.get("a2a") or {}).get("trusted_peers")
-                   or profile_env.present(profile / ".env", ["A2A_TRUSTED_PEERS"]).get("A2A_TRUSTED_PEERS"))
+                   or held(profile, {"A2A_TRUSTED_PEERS": 1})["A2A_TRUSTED_PEERS"])
     return on, trusted
 
 
@@ -243,17 +242,12 @@ def doctor_vault_sources(rep: Report, profile: Path, dotenv: dict[str, str]) -> 
                  "cmd:sh -c 'op read …'")
 
 
-#: Settings through which a GitHub credential reaches an agent (the names `gh` and git tooling read).
-GITHUB_TOKEN_NAMES = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_PAT")
-
-
 def doctor_github_token(rep: Report, profile: Path) -> None:
     """A GitHub token in an Emporia agent's profile is an error: an agent can be talked into using it, and
     contributing goes through a person's own PR. Presence by name only; the value is never read here."""
-    from emporia import profile_env
-    held = [n for n, there in profile_env.present(profile / ".env", list(GITHUB_TOKEN_NAMES)).items() if there]
-    if held:
-        rep.fail(f"this agent profile holds a GitHub token ({', '.join(held)}): an agent can be talked into using it",
+    tokens = [n for n, there in held(profile, dict.fromkeys(GITHUB_TOKEN_NAMES, 1)).items() if there]
+    if tokens:
+        rep.fail(f"this agent profile holds a GitHub token ({', '.join(tokens)}): an agent can be talked into using it",
                  "remove it from the profile's .env; contribute from your own account and open the pull request "
                  "yourself")
     else:
@@ -475,6 +469,7 @@ def _doctor(args: argparse.Namespace) -> int:
               if not args.profile or p.name == args.profile]
     # Found by the end-to-end run: every agent was checked against this process's relay
     # (EMPORIA_RELAY_URL, default localhost:8088), not its own. Each relay once, then its agents.
+    ask_first([p for p, _ in agents])
     by_relay: dict[str, list[tuple[Path, dict]]] = {}
     for profile, entry in agents:
         by_relay.setdefault(_agent_relay(profile, entry), []).append((profile, entry))
@@ -505,6 +500,7 @@ def _doctor(args: argparse.Namespace) -> int:
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.cli.doctor import _agent_profiles, doctor_first_run, doctor_package, doctor_relay, doctor_unwired_profiles
+from emporia.cli.doctor_ask import GITHUB_TOKEN_NAMES, ask_first, held
 from emporia.cli.doctor_profile import doctor_agent
 from emporia.cli.roles import _has_wallet, profile_role
 from emporia.cli.signer import _reachable_anyway

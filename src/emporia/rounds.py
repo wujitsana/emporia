@@ -274,6 +274,10 @@ def asked_once():
         _ANSWERS = before
 
 
+def asking_once() -> bool:
+    return _ANSWERS is not None
+
+
 def once(key: tuple, ask):
     if _ANSWERS is None:
         return ask()
