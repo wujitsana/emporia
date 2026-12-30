@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from emporia.cli.common import REPO, _TTY, _persons_terminal, _wiz_lookup, choose, heading, profiles_root, prompt, this_profile
+from emporia.cli.common import REPO, _TTY, _persons_terminal, _wiz_lookup, choose, heading, need_checkout, profiles_root, prompt, this_profile
 
 
 def _signer_url(args: argparse.Namespace) -> str:
@@ -320,6 +320,7 @@ def _signer_host(args: argparse.Namespace) -> int:
         mount = str(Path(os.getenv("HERMES_HOME") or Path.home() / ".hermes").expanduser().resolve())
         kind, source = sh.data_source(mount) if in_box else ("", "")
         hermes_data = mount if not in_box else source if kind == "bind" else "/path/to/hermes-data"
+        need_checkout("signer setup in Docker")      # its image is built from this folder
         written = sh.write_docker(folder, REPO, hermes_data, hermes_in_docker=in_box, hermes_mount=mount,
                                   hermes_volume=source if kind == "volume" else "")
         print(f"Wrote {', '.join(str(p) for p in written)}")

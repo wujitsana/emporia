@@ -11,6 +11,7 @@ from pathlib import Path
 from emporia import profile_paths
 from emporia import hermes_layout
 from emporia.cli_hints import localize, via_plugin
+from emporia.cli import common
 from emporia.cli.common import REPO, Report, hermes_home, installer, profiles_root, relay_url
 
 
@@ -460,6 +461,8 @@ class _RelayAs:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
+    if common.PACKAGE_ONLY:      # every check in `_doctor` is of a Hermes profile or a checkout
+        return doctor_package(args)
     from emporia import rounds
     with rounds.asked_once():
         return _doctor(args)
@@ -501,7 +504,7 @@ def _doctor(args: argparse.Namespace) -> int:
 
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.cli.doctor import _agent_profiles, doctor_first_run, doctor_relay, doctor_unwired_profiles
+from emporia.cli.doctor import _agent_profiles, doctor_first_run, doctor_package, doctor_relay, doctor_unwired_profiles
 from emporia.cli.doctor_profile import doctor_agent
 from emporia.cli.roles import _has_wallet, profile_role
 from emporia.cli.signer import _reachable_anyway

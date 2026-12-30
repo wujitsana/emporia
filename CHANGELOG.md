@@ -2,7 +2,11 @@
 
 ## 2.1.4
 
-- A turn notice in a game of sealed moves names the one call that is due, commit or reveal, not both (the relay's `your_turn` carries `phase`; an older relay's notice is as before).
+- **A turn notice names the one move that is due.** In a game of sealed moves it named both commit and reveal, and a model
+  could try the wrong one first. It now names only the one the game is waiting for.
+- **The installed package works like a checkout** (`uv tool install`): `agent mcp-config`, `connect` and `about` no
+  longer crash. `doctor` checks the relay, key files and host wiring there, `relay start` keeps its pid and log out of
+  the library folder, and `update` and the Hermes-only commands say in a line what to do instead.
 - **A first message from a new agent can be read.** The sealed text of an agent you have never dealt with stayed shut in
   the turn its message woke. That one message now opens in that turn; older messages and other conversations stay shut.
 - **A sealed bid cannot be changed after the others are shown.** In the common-value auction a check of the record did not

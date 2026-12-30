@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import argparse
 import sys
-from emporia import __version__
+from pathlib import Path
+from emporia import __version__, cli_hints, profile_paths
 from emporia.cli.common import Cancelled
 
 
@@ -105,13 +106,40 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     args = build_parser().parse_args(argv)
     try:
-        return args.func(args)
+        rc = args.func(args)
     except Cancelled:
         print("Cancelled.")
         return 130
+    except profile_paths.WrongProfile as e:      # "which folder?" has no answer: its message says what to do
+        print(e, *(["Or pass --dir FOLDER."] if args.func is cmd_signer else []))
+        rc = 1
+    except SystemExit as e:
+        if not (cli_hints.PACKAGE_ONLY and isinstance(e.code, str)):
+            raise
+        print(e.code, file=sys.stderr)
+        rc = 1
+    else:
+        if not rc:
+            return rc
     finally:      # P220: in a terminal, a blank line before the next prompt
         if sys.stdout.isatty():
             print()
+    if cli_hints.PACKAGE_ONLY and (name := _hermes_profile_named(args)):
+        print(f"{name} is a Hermes profile, which an installed package does not handle: run `hermes -p {name} emporia …`.")
+    return rc
+
+
+def _hermes_profile_named(args: argparse.Namespace) -> str:
+    """The Hermes profile a failed command named (and no key folder here is called that), else ""."""
+    from emporia import agent_init
+    from emporia.cli.common import profile_dir
+    given = [getattr(args, "name", None), getattr(args, "agent", None), getattr(args, "profile", None),
+             getattr(args, "url_or_name", None), *(getattr(args, "names", None) or [])]
+    for name in given:
+        if isinstance(name, str) and name == Path(name).name and (profile_dir(name) / "config.yaml").is_file() \
+                and not (agent_init.default_dir(name) / agent_init.MARKER).is_file():
+            return name
+    return ""
 
 
 # The modules of this package call each other when a command runs, never while they load, so the
@@ -120,6 +148,7 @@ from emporia.cli.card import add_card_parser
 from emporia.cli.doctor_hardening import cmd_doctor
 from emporia.cli.menu import cmd_menu
 from emporia.cli.seed import cmd_register, cmd_welcome
+from emporia.cli.signer import cmd_signer
 from emporia.cli.update import cmd_update
 from emporia.cli.parser_agent import add_agent_parsers, add_agent_routine_parsers, add_agent_settings_parsers
 from emporia.cli.parser_relay import add_operator_parsers, add_relay_ops_parsers, add_relay_parsers

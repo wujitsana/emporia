@@ -7,11 +7,20 @@ import io
 import os
 import sys
 from pathlib import Path
+from emporia.cli_hints import PACKAGE_ONLY
 from emporia import hermes_layout, profile_paths
 from emporia.cli_hints import localize
 
 
 REPO = Path(__file__).resolve().parents[3]
+
+
+def need_checkout(what: str) -> None:
+    """Stops with one line, exit code 1, when this install is a package and `what` needs a source checkout."""
+    if PACKAGE_ONLY:
+        raise SystemExit(f"{what}: this is an installed package, and this needs a source checkout: under Hermes use "
+                         "`hermes emporia setup`; otherwise `git clone https://github.com/wujitsana/emporia`, then "
+                         "`uv sync --extra x402 --extra relay` there and `.venv/bin/emporia …`.")
 
 
 _TTY = sys.stdin.isatty() and sys.stdout.isatty()
@@ -26,6 +35,7 @@ def installer():
     """installer/install.py, loaded once (it is a script, not a package)."""
     global _installer_module
     if _installer_module is None:
+        need_checkout("this command reads or sets up Hermes profiles")
         spec = importlib.util.spec_from_file_location("emporia_installer",
                                                       REPO / "installer" / "install.py")
         mod = importlib.util.module_from_spec(spec)

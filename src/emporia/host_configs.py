@@ -254,9 +254,10 @@ def render(host: str, env: dict[str, str], command: str) -> tuple[str, list[str]
 
 def pinned_ref() -> str:
     """The commit `hermes_plugin/emporia/emporia_source.json` pins ("" when this checkout pins none)."""
+    packaged = Path(__file__).resolve().parent / "data" / "emporia_source.json"      # the wheel's copy (force-include)
+    checkout = Path(__file__).resolve().parents[2] / "hermes_plugin" / "emporia" / "emporia_source.json"
     try:
-        data = json.loads((Path(__file__).resolve().parents[2] / "hermes_plugin" / "emporia"
-                           / "emporia_source.json").read_text())
+        data = json.loads((packaged if packaged.is_file() else checkout).read_text())
     except (OSError, ValueError):
         return ""
     sha = str(data.get("sha") or "").strip() if isinstance(data, dict) else ""

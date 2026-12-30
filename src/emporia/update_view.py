@@ -57,6 +57,8 @@ def doctor_versions(rep, key_dirs: list[Path] | None = None, relays: dict[str, d
         if n < check.OLDEST_WIRING:
             rep.fail(f"the {r.get('host', 'host')} wiring written for {r.get('key_dir')} is number {n}; this Emporia needs "
                      f"{check.OLDEST_WIRING}", localize(f"emporia agent connect {r.get('host', 'HOST')} {r.get('key_dir')} --apply"))
+        else:
+            rep.ok(f"the {r.get('host', 'host')} wiring recorded for {r.get('key_dir')} is current")
     lines = []
     for url, health in (relays or {}).items():
         if health and (line := version_line.line(health.get("version"), health.get("oldest_supported"), __version__,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import os
@@ -10,6 +11,7 @@ from typing import Any
 from emporia import profile_paths
 from emporia import __version__, agent_env, hermes_layout
 from emporia.cli_hints import localize
+from emporia.cli import common
 from emporia.cli.common import Report, health, installer, previous_release_line, relay_url
 
 
@@ -17,6 +19,8 @@ from emporia.cli.common import Report, health, installer, previous_release_line,
 
 def _agent_profiles(root: Path) -> list[tuple[Path, dict]]:
     """Hermes profiles wired to Emporia: (dir, its mcp_servers.emporia entry)."""
+    if common.PACKAGE_ONLY:      # an installed package drives no profiles, and `agent about` etc. must still find a key folder's agent
+        return []
     inst = installer()
     out = []
     # P295: the root profile too, when Emporia is set up there (`hermes emporia setup` in ~/.hermes).
@@ -213,6 +217,53 @@ def _relay_is_here(url: str) -> bool:
     return (urlsplit(url or "").hostname or "") in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 
 
+def _loose_keys(key_dir: Path) -> list[str]:
+    return sorted(f.name for f in key_dir.glob("*.priv") if f.stat().st_mode & 0o077) if key_dir.is_dir() else []
+
+
+def _say_loose_keys(rep: Report, key_dir: Path, loose: list[str]) -> None:
+    rep.fail(f"key files readable by other users: {', '.join(loose)}", f"chmod 600 {key_dir}/*.priv")
+
+
+def doctor_package(args: argparse.Namespace) -> int:
+    """`emporia doctor` in an installed package: what needs neither Hermes nor a checkout, for each agent key folder
+    (`EMPORIA_KEYS_DIR`, else those `agent init` made in its default place): its relay, its key files' permissions and
+    the host wiring `agent connect` recorded."""
+    from emporia import agent_init, relay_default, update_view
+    from emporia.cli.doctor_hardening import _RelayAs
+    rep = Report(compact=not getattr(args, "all", False))
+    given = os.getenv("EMPORIA_KEYS_DIR", "").strip()
+    base = agent_init.default_dir("x").parent
+    folders = [Path(given).expanduser()] if given else sorted(
+        p for p in base.glob("*") if (p / agent_init.MARKER).is_file())
+    if args.profile:
+        folders = [f for f in folders if f.name == args.profile]
+    env_url = relay_default.resolve(os.getenv("EMPORIA_RELAY_URL")) or ""
+    urls = {(agent_init.settings_of(f).get("EMPORIA_RELAY_URL") or env_url).rstrip("/") for f in folders} or {env_url}
+    healths: dict[str, dict | None] = {}
+    for url in sorted(u for u in urls if u):
+        with _RelayAs(url):
+            healths[url] = doctor_relay(rep)
+    rep.section("Agent key folders")
+    if not healths:
+        rep.warn("no relay is set, so none was checked", "set EMPORIA_RELAY_URL to your relay's address")
+    if not folders:
+        rep.warn(f"no agent key folder {'of that name ' if args.profile else ''}in {base}",
+                 "emporia agent init, or set EMPORIA_KEYS_DIR to the folder")
+    for folder in folders:
+        if loose := _loose_keys(folder):
+            _say_loose_keys(rep, folder, loose)
+        elif folder.is_dir():
+            rep.ok(f"{folder}: key files owner-only")
+        else:
+            rep.fail(f"{folder}: no such folder", "set EMPORIA_KEYS_DIR to the agent's key folder")
+    update_view.doctor_versions(rep, key_dirs=folders, relays=healths)
+    rep.flush()
+    print("\nNot checked here: Hermes profiles, your host's own settings, and whether the relay knows the agent (ask it "
+          "to call whats_next).")
+    return 1 if rep.failed else 0
+
+
 def doctor_first_run(rep: Report, profile: Path, entry: dict, h: dict | None) -> None:
     """First run: the problems a newcomer hits before anything works, each with its one-line fix — the
     relay answers and runs this version, the agent is registered, its keys are guarded, relay-started
@@ -247,13 +298,13 @@ def doctor_first_run(rep: Report, profile: Path, entry: dict, h: dict | None) ->
     else:
         rep.warn(f"could not ask the relay whether it is registered ({str(quests)[:80]})", "emporia relay status")
     # keys: files owner-only, the guard on, and what the agent's own tools can reach
-    loose = sorted(f.name for f in key_dir.glob("*.priv") if f.stat().st_mode & 0o077) if key_dir.is_dir() else []
+    loose = _loose_keys(key_dir)
     enabled = (inst.load_yaml(profile / "config.yaml").get("plugins") or {}).get("enabled") or []
     has_wallet = any(wallet_presence(profile, agent_id).values())
     role = profile_role(profile, has_wallet)
     hidden = dotenv.get("EMPORIA_KEY_STORAGE") == "env" or role == "marketplace"
     if loose:
-        rep.fail(f"key files readable by other users: {', '.join(loose)}", f"chmod 600 {key_dir}/*.priv")
+        _say_loose_keys(rep, key_dir, loose)
     elif "emporia" not in enabled:
         rep.fail("the key guard is off: the Emporia plugin is not enabled, so its tools could read its keys",
                  f"hermes -p {name} plugins enable emporia")

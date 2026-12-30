@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from emporia import profile_paths
 from emporia import __version__
-from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, ask_setting, choose, choose_setting, heading, health, installer, profile_dir, prompt, this_profile, wizard, wizard_commit
+from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, ask_setting, choose, choose_setting, heading, health, installer, need_checkout, profile_dir, prompt, this_profile, wizard, wizard_commit
 
 
 def _choose_relay(current: str = "", _back: int = 0) -> str:
@@ -208,6 +208,7 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
 
     from emporia import relay_host as rh
 
+    need_checkout("relay host")       # it builds the relay from this folder's Dockerfile or `.venv`
     if not _persons_terminal():
         print("relay host: only a person runs this, in their own terminal — it opens a relay to other machines.")
         return 1

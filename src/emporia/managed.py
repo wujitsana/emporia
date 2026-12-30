@@ -12,6 +12,7 @@ install there is not managed and `emporia update` prints the command for the way
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import sys
@@ -74,9 +75,11 @@ def kind() -> str:
 def install_command(kind_: str, sha: str, repo: str) -> str:
     """The one exact command for a manager that is not ours, naming the release's full commit (never a branch)."""
     url = f"git+{repo}@{sha}"
+    # the same extra again when it is installed: a reinstall without it takes paying away (agents.txt installs it)
+    name = "emporia[x402]" if importlib.util.find_spec("eth_account") else "emporia"
     if kind_ == "uv-tool":
-        return f'uv tool install --force "emporia @ {url}"'
-    return f'{sys.executable} -m pip install --upgrade "emporia @ {url}"'
+        return f'uv tool install --force "{name} @ {url}"'
+    return f'{sys.executable} -m pip install --upgrade "{name} @ {url}"'
 
 
 def read_wiring_records(key_dirs: list[Path]) -> list[dict]:
