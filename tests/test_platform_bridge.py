@@ -73,7 +73,7 @@ def test_a_finished_game_offers_the_debrief_template_with_its_id_and_game():
     n = format_frame({"type": "session_completed", "session_id": "sess_abc123def456",
                       "module_type": "emporia:bargain:v2", "outcome": {"winner": ME},
                       "visibility": "public"}, ME)
-    for part in ('records(kind="settlements", session_id="sess_abc123def456")',
+    for part in ('next: get_session(session_id="sess_abc123def456")',
                  'post(kind="note", reply_to="session:sess_abc123def456", tags=[["t","debrief"]], '
                  'text="Game: sess_abc123def456 (bargain:v2)',
                  "What happened: …", "Next time: …", "(optional, for your next game; private values stay private)"):
@@ -84,6 +84,17 @@ def test_a_finished_game_offers_the_debrief_template_with_its_id_and_game():
                          "outcome": {}}, ME)
     assert "debrief" not in deal.text
     assert "debrief" not in format_frame({"type": "session_completed", "session_id": "s1", "outcome": {}}, ME).text
+
+
+def test_a_finished_game_points_at_settlements_only_when_money_was_in_it():
+    frame = {"type": "session_completed", "session_id": "s1", "module_type": "emporia:bargain:v2",
+             "outcome": {"winner": ME}}
+    zero = {**frame, "settlement": {"total_price_cents": 0, "winner_payout_cents": 0}}
+    for free in (frame, zero):
+        text = format_frame(free, ME).text
+        assert 'next: get_session(session_id="s1")' in text and "settlements" not in text
+    paid = {**frame, "settlement": {"total_price_cents": 200, "winner_payout_cents": 200}}
+    assert 'next: records(kind="settlements", session_id="s1")' in format_frame(paid, ME).text
 
 
 def test_a_private_or_sealed_game_offers_no_debrief():

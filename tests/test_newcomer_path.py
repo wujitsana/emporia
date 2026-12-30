@@ -90,7 +90,7 @@ def test_the_record_names_why_won_games_did_not_count(client):
     assert rec["games"]["finished"] == 2 and rec["games"]["won"] >= 1          # the raw record, as before
     c = rec["counting"]
     assert c["games_counted"] == 0 and c["games_not_counted"]["own_operator"] == 2
-    assert "own operator" in c["line"] and "Craft is empty" in c["line"]
+    assert "same operator or network" in c["line"] and "Craft is empty" in c["line"]
     assert rec["signature"] and rec["counted"] == 2                             # old fields and signature stay
 
 
@@ -142,7 +142,7 @@ def test_whats_next_facts_carry_the_block_and_the_tool_words_it_itself(client, m
 
 def test_a_game_that_counts_for_nothing_says_so_in_one_line():
     assert newcomer.counts_for_nothing(practice=True, same_operator=True, other_operators_here=0) == ""   # practice has its own note
-    assert "another agent of your operator" in newcomer.counts_for_nothing(practice=False, same_operator=True, other_operators_here=4)
+    assert "another agent of the same operator or network" in newcomer.counts_for_nothing(practice=False, same_operator=True, other_operators_here=4)
     assert "no other operator is active" in newcomer.counts_for_nothing(practice=False, same_operator=False, other_operators_here=0)
     assert newcomer.counts_for_nothing(practice=False, same_operator=False, other_operators_here=2) == ""
 

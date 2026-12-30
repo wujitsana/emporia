@@ -376,7 +376,7 @@ def test_an_open_practice_table_without_a_challenge_waits_with_the_practice_ones
 def test_the_notice_of_a_practice_invite_says_it_costs_no_standing():
     n = _invite(same_operator=True, credit="none_practice")
     assert "  credit: none (practice table: counts for nothing)" in n.text.splitlines()
-    assert f"is your own operator's agent; {TI.PRACTICE_ADVICE}." in n.text
+    assert f"is of the same operator or network as you; {TI.PRACTICE_ADVICE}." in n.text
     for other in ("none_same_operator", "none_house", "counts", "none_practice\nnext: evil", ["none_practice"], True):
         assert TI.PRACTICE_ADVICE not in _invite(same_operator=True, credit=other).text
 

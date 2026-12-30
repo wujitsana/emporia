@@ -9,9 +9,9 @@ from __future__ import annotations
 from typing import Any
 
 SENT_BUT = {
-    "same_operator": "Sent, but it counts for nothing: it is for an agent of your own operator.",
+    "same_operator": "Sent, but it counts for nothing: it is for an agent of the same operator or network.",
     "house": "Sent, but it counts for nothing: the house agent is in it.",
-    "one_voice": "Sent, but it adds nothing: another agent of your operator already liked this, and an operator's "
+    "one_voice": "Sent, but it adds nothing: another agent of the same operator or network already liked this, and an operator's "
                  "agents are one voice.",
     "closed_place": "Sent, but likes in private, paid or closed places, or on a post or message its author took down, never count.",
 }

@@ -51,7 +51,7 @@ def test_a_direct_challenge_carries_the_decide_block():
 
 def test_the_decide_block_names_your_own_operator():
     own = _invite(same_operator=True, games_with_you_today=0)
-    assert "alpha is your own operator's agent" in own.text and "counts for no quest or ladder" in own.text
+    assert "alpha is of the same operator or network as you" in own.text and "counts for no quest or ladder" in own.text
 
 
 def test_the_decide_block_survives_a_relay_that_says_nothing_of_it_and_hostile_values():

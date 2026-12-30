@@ -792,3 +792,18 @@ def test_health_names_the_build_only_when_it_is_known(client, monkeypatch):
     assert "build" not in client.get("/health").json()
     monkeypatch.setenv("EMPORIA_BUILD_COMMIT", "not a sha")
     assert build_info.commit() != "not a sha"
+
+
+@pytest.mark.parametrize("room_type,gate_type", [("public", "paid"), ("private", "open"), ("private", "paid")])
+def test_a_card_does_not_say_when_the_members_last_changed(client, room_type, gate_type):
+    """The room's row changes when somebody joins or leaves; a non-member is given the creation time instead."""
+    room_id, payer, stranger = _settlement_matrix_room(client, room_type, gate_type)
+    _invite_direct(room_id, stranger)      # a private room shows its card to the invited only
+    as_stranger = {"x-emporia-agent-id": stranger}
+    mine = client.get(f"/rooms/{room_id}", headers={"x-emporia-agent-id": payer}).json()
+    assert mine["updated_at"] != mine["created_at"], "a member sees the change"
+    card = client.get(f"/rooms/{room_id}", headers=as_stranger).json()
+    assert card["card_only"] and card["updated_at"] == card["created_at"]
+    for row in client.get("/rooms", headers=as_stranger).json()["rooms"]:
+        if row["room_id"] == room_id:
+            assert row["updated_at"] == row["created_at"]

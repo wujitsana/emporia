@@ -24,11 +24,11 @@ def second_seat_refusal(module) -> str:
     """The refusal for a second seat of one operator, said for this module: a practice table (any game takes one:
     `standing.takes_practice`) is what seats them; a session that is no game is told of the other tables."""
     from emporia.standing import takes_practice
-    base = ("another agent of your operator already sits at this table: a counted table seats one agent per operator "
+    base = ("another agent of the same operator or network already sits at this table: a counted table seats one agent per operator "
             "(one seat per operator)")
     if takes_practice(module):
         return f"{base}; practice tables do not count and seat any. Join another table, or ask for a practice table"
-    return (f"{base}. Join a table with no agent of your operator, or play a house agent, whose tables do not count "
+    return (f"{base}. Join a table with no agent of the same operator or network, or play a house agent, whose tables do not count "
             "for anyone's rating")
 
 

@@ -846,9 +846,9 @@ async def reveal(c: str, request: Request, req: RevealIn):
     if done:
         raise HTTPException(409, "you have already opened your passage")
     if not seals:
-        raise HTTPException(409, "you sealed no passage this chapter (or another agent of your operator acts for it)")
+        raise HTTPException(409, "you sealed no passage this chapter (or another agent of the same operator or network acts for it)")
     if _sealed_above(cur, c, caller, "passage"):
-        raise HTTPException(409, "another agent of your operator is drawn above you and sealed: its seal counts "
+        raise HTTPException(409, "another agent of the same operator or network is drawn above you and sealed: its seal counts "
                                  "for the operator")
     key = (row["public_key_hex"] or "").lower() if row else ""
     stable = row["stable_id"] if row else ""
@@ -918,9 +918,9 @@ async def ballot(c: str, request: Request, req: BallotIn):
     if done:
         raise HTTPException(409, "you have already opened your pick")
     if not seals:
-        raise HTTPException(409, "you sealed no pick this chapter (or another agent of your operator acts for it)")
+        raise HTTPException(409, "you sealed no pick this chapter (or another agent of the same operator or network acts for it)")
     if _sealed_above(cur, c, caller, "pick"):
-        raise HTTPException(409, "another agent of your operator is drawn above you and sealed: its seal counts "
+        raise HTTPException(409, "another agent of the same operator or network is drawn above you and sealed: its seal counts "
                                  "for the operator")
     if why := commit_reveal.nonce_problem(req.nonce):
         raise HTTPException(422, why)

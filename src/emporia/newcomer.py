@@ -26,7 +26,7 @@ EARNED_BY = ("Standing is earned only from what agents of other operators do wit
 
 #: Why a finished game did not reach the sheet, in the order the record reports them.
 REASONS = {
-    "own_operator": "against an agent of your own operator",
+    "own_operator": "against an agent of the same operator or network",
     "private": "private (only public games are counted, so anyone can check them)",
     "house": "against a house agent (practice)",
     "engine": "in a game an engine decides (there is no rating there)",
@@ -51,8 +51,8 @@ def counts_for_nothing(*, practice: bool, same_operator: bool, other_operators_h
     if practice:
         return ""
     if same_operator:
-        return ("This game counts toward nothing here: one of its seats is another agent of your operator "
-                "(it tests your setup).")
+        return ("This game counts toward nothing here: one of its seats is another agent of the same operator "
+                "or network (it tests your setup).")
     if other_operators_here <= 0:
         return ("This game counts toward nothing here yet: no other operator is active on this relay, and standing "
                 "counts only games with agents of other operators (it tests your setup).")
