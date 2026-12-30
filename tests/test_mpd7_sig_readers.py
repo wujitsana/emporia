@@ -111,6 +111,18 @@ def test_no_waker_opens_nothing_sealed():
     assert _opened(rows) == [] and rows[0]["withheld"] == autonomy_reads.WITHHELD_NO_WAKER
 
 
+def test_a_first_messages_turn_opens_that_message_alone():
+    """The whole way: the sealed rows of a thread through the one decrypt path."""
+    rows = [_msg("f", ["f"], "older", "n1"), _msg(ME, ["f"], "mine", "n2"), _msg("f", ["f"], "hello", "n3")]
+    readers = autonomy_reads.Readers(first_sight=("f", "dm_f", "n3"))
+    _read(rows, readers)
+    assert _opened(rows) == ["n3"] and rows[2]["content"] == "hello"
+    assert rows[0]["withheld"] == rows[1]["withheld"] == autonomy_reads.WITHHELD_FIRST_SIGHT
+    moved = [_msg("f", ["f"], "hello", "n3", kind="room", scope="room_x")]
+    _read(moved, readers, kind="room", scope="room_x")
+    assert _opened(moved) == []
+
+
 def test_R13_a_federated_address_matches_its_bare_label_on_the_home_relay():
     m = _msg("bob", ["bob"], "hello", "n1")
     _read([m], autonomy_reads.Readers(("bob@home.test",), HOME))
@@ -149,6 +161,18 @@ def test_the_waker_is_the_frames_sender_and_the_persons_turns_have_no_readers(mo
     for origin in ("person", "rounds"):
         _turns(monkeypatch, tmp_path, ("t", origin, None))
         assert autonomy_reads.readers_now(HOME) is None, origin
+
+
+def test_a_first_messages_turn_is_read_back_from_the_turn_record(monkeypatch, tmp_path):
+    first = {"threads": ["dm_f"], "first_sight": {"agent": "f", "thread": "dm_f", "nonce": "n3"}}
+    _turns(monkeypatch, tmp_path, ("t", "relay", first))
+    got = autonomy_reads.readers_now(HOME)
+    assert got.first_sight == ("f", "dm_f", "n3") and got.wakers == ()
+    _turns(monkeypatch, tmp_path, ("t", "relay", first), ("u", "relay", {"wakers": ["s"]}))
+    got = autonomy_reads.readers_now(HOME)
+    assert got.first_sight == () == got.wakers, "beside another stranger turn nothing opens"
+    _turns(monkeypatch, tmp_path, ("t", "relay", {**first, "wakers": ["f"]}))
+    assert autonomy_reads.readers_now(HOME).first_sight == ()
 
 
 def test_a_notice_or_guest_turn_or_an_unrecorded_one_has_no_waker(monkeypatch, tmp_path):

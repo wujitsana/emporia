@@ -295,8 +295,11 @@ def build_prover(relay_url: str, agent_id: str, hermes_home: str | None = None):
         folder = profile_paths.of(home).data if home else None
         return identity.knows_agent(sender, relay_url) or autonomy.has_written_to(sender, relay_url, folder)
 
-    return lambda frame: _WAKE_PROOF.prove(frame, key_of=key_of, seen=seen, fetch=fetch, relay_url=relay_url, pace=pace,
-                                           served_key=served_key, known=known, first_pace=first_pace)
+    def prover(frame: dict[str, Any]):
+        return _WAKE_PROOF.prove(frame, key_of=key_of, seen=seen, fetch=fetch, relay_url=relay_url, pace=pace,
+                                 served_key=served_key, known=known, first_pace=first_pace)
+    prover.release = seen.release       # type: ignore[attr-defined]  # for a wake whose line the adapter dropped
+    return prover
 
 
 def build_witness(relay_url: str, hermes_home: str | None = None):
@@ -380,8 +383,10 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                     [held[k]["notice"].frame_type for k in others])
             except Exception:
                 logger.debug("also-waiting line failed", exc_info=True)
+        # Judged before the proof: a proof uses up the message's nonce, and a frame that is over its limit comes again.
+        over, note = room.take(notice.frame_type, notice.sender, key or "", listed)
         waker: Any = False       # no prover: no proof asked for. A visited relay's frame is never proven (keys are home's).
-        if prover is not None:
+        if prover is not None and not over:
             waker = None if relay else await asyncio.to_thread(prover, frame)      # may read the relay (paced)
         before = ""
         if met is not None:         # a game's start or end only; may read the relay; a failure is no line
@@ -390,11 +395,11 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                                        "" if relay else home, before)   # may read the relay once a minute
         if line is None:
             return False
-        over, note = room.take(notice.frame_type, notice.sender, key or "", listed)
         noted = None
         if auto is not None and not relay and frame.get("type") == "your_turn":
             noted = functools.partial(auto.turn_handed, str(frame.get("session_id") or ""))
-        receipt = "" if over else adapter.expect(url, str(frame.get("inbox_id") or ""), noted)
+        lost = functools.partial(prover.release, waker) if waker else None      # dropped here: it comes again, unused
+        receipt = "" if over else adapter.expect(url, str(frame.get("inbox_id") or ""), noted, lost)
         if not over or note:
             out.write(judged(line, note, receipt) + "\n")
             out.flush()

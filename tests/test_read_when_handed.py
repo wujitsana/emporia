@@ -87,7 +87,7 @@ def _dm(n):
             "content": "hello", "inbox_id": f"ibx_{n}"}
 
 
-def _bridge(monkeypatch, play, first=b'{"v": 1, "receipts": true}\n', pipe=True, auto=None):
+def _bridge(monkeypatch, play, first=b'{"v": 1, "receipts": true}\n', pipe=True, auto=None, prover=None):
     """The real bridge loop and the tunnel's own hand-over, with a fake line to the relay: `play(give, say, lines, agent)`."""
     monkeypatch.setenv("EMPORIA_WAKE", "open")
     monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
@@ -133,7 +133,7 @@ def _bridge(monkeypatch, play, first=b'{"v": 1, "receipts": true}\n', pipe=True,
     monkeypatch.setattr(bridge, "_sleep", cool_down)
     monkeypatch.setattr(bridge, "_check_local_relay", lambda url: "up")
     asyncio.run(bridge.run(RELAY, "alice", None, out=out, poll_seconds=0.01, auto=auto, witness=None, waiting=None,
-                           clock=lambda: now[0], answers=stream))
+                           clock=lambda: now[0], answers=stream, prover=prover))
     os.close(w)
     if ended != [None]:
         raise ended[0]
@@ -164,6 +164,22 @@ def test_a_notice_the_adapter_let_go_stays_unread_and_a_replay_brings_it(monkeyp
         await say("handed", lines()[1]["receipt"])
         assert agent.read == ["ibx_1"]
     _bridge(monkeypatch, play)
+
+
+@pytest.mark.parametrize("word", ["handed", "dropped"])
+def test_only_a_let_go_notice_gives_its_senders_proof_back(monkeypatch, word):
+    from emporia import wake_proof
+    waker, back = wake_proof.Waker("peer1", "dm", "dm_1", "n1", True), []
+
+    def prover(frame):
+        return waker
+    prover.release = back.append
+
+    async def play(give, say, lines, agent):
+        await give(_dm(1))
+        await say(word, lines()[0]["receipt"])
+    _bridge(monkeypatch, play, prover=prover)
+    assert back == ([waker] if word == "dropped" else [])
 
 
 class _Turns:

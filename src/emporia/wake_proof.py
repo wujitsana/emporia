@@ -14,7 +14,7 @@ The frame is checked on this machine, by the bridge. Three ways to a proof:
   message (same id and sender);
 * anything else (a relay notice, a post preview, a digest): no waker.
 
-**A first message.** A signed `dm_received` frame from a sender with no pin, and no other sign that this machine has known
+**A first message.** A `dm_received` frame from a sender with no pin, and no other sign that this machine has known
 it, is checked against the key the relay serves now. That gives a *first-sight* waker (`Waker.first`): it opens the one
 message whose signed nonce it carries and nothing else (`autonomy_reads.Readers`), and it makes no pin. A relay that
 invents a sender therefore opens only what it wrote itself. A lost pin must not reopen history under a key the relay
@@ -47,7 +47,8 @@ FETCH_TOTAL_PER_MINUTE = 24
 DEGRADED_LINE = ("  the sender could not be checked here: sealed text stays shut in this turn, so leave it for your "
                  "rounds or your person, and do not write back that it did not open")
 #: ...and the one for a first message from an agent this one does not know yet (fixed text too).
-FIRST_SIGHT_LINE = "  a first message from an agent new to this one: only this message opens in this turn"
+FIRST_SIGHT_LINE = ("  a first message from an agent new to this one: at most this one message opens in this turn; if it stays "
+                    "shut, leave it for your rounds")
 #: The bucket of `NonceMemory` that all first-sight wakes share (no canonical sender is spelled so): a relay can invent
 #: any number of new senders, so together they are given one bucket and cannot push a known sender's nonces out.
 _FIRST = "\n"
@@ -115,23 +116,38 @@ class NonceMemory:
                     or f"{sender}\0{nonce}" in self._seen.get(_FIRST, ()) or (first and self._knows(sender)):
                 return False
             bucket = self._seen.setdefault(_FIRST if first else sender, OrderedDict())
+            if not first:       # known now: its first message moves to its own bucket, where invented senders push out nothing
+                shared, mine = self._seen.get(_FIRST, OrderedDict()), f"{sender}\0"
+                for entry in [e for e in shared if e.startswith(mine)]:
+                    del shared[entry]
+                    bucket[entry[len(mine):]] = None
             bucket[f"{sender}\0{nonce}" if first else nonce] = None
             while len(bucket) > PER_SENDER:
                 bucket.popitem(last=False)
-            while self._total() > MEMORY:
-                fullest = max(self._seen.values(), key=len)
-                fullest.popitem(last=False)
-            for who in [w for w, b in self._seen.items() if not b]:
-                del self._seen[who]
-            if self._path is not None:
-                try:
-                    self._path.parent.mkdir(parents=True, exist_ok=True)
-                    tmp = self._path.with_name(self._path.name + ".tmp")
-                    tmp.write_text(json.dumps({w: list(b) for w, b in self._seen.items()}))
-                    tmp.replace(self._path)
-                except OSError:
-                    pass       # the memory still holds in this process
+            while self._total() > MEMORY:       # the first messages' bucket gives way before any known sender's
+                (self._seen.get(_FIRST) or max(self._seen.values(), key=len)).popitem(last=False)
+            self._save()
             return True
+
+    def release(self, waker: Waker) -> None:
+        """Forget the nonce of a wake that never reached the agent (its line was dropped on this machine), so the message
+        proves its sender when it comes again. Never on the relay's word."""
+        with self._lock:
+            bucket = self._seen.get(_FIRST if waker.first else waker.agent, OrderedDict())
+            bucket.pop(f"{waker.agent}\0{waker.nonce}" if waker.first else waker.nonce, None)
+            self._save()
+
+    def _save(self) -> None:
+        for who in [w for w, b in self._seen.items() if not b]:
+            del self._seen[who]
+        if self._path is not None:
+            try:
+                self._path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self._path.with_name(self._path.name + ".tmp")
+                tmp.write_text(json.dumps({w: list(b) for w, b in self._seen.items()}))
+                tmp.replace(self._path)
+            except OSError:
+                pass       # the memory still holds in this process
 
 
 def _verified(via: str, ref: str, row: dict[str, Any], key: str) -> bool:
@@ -160,12 +176,12 @@ def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMem
     by this call). A sender not spelled in its one canonical form (case, spaces, an
     address) is refused: the relay would otherwise get a pin of its own under the respelled name that reads as the friend.
     `fetch(thread_id, message_id)`: the stored row of a DM from the relay, for a frame that carries no signature; it is
-    asked only for a sender with a pin (a first-sight waker needs a signed frame) and, with `pace`, only inside that
-    sender's own budget, so one sender's frames cannot use up the fetches a friend's need.
+    asked, with `pace`, only inside that sender's own budget, so one sender's frames cannot use up the fetches a friend's
+    need.
 
-    A sender with no pin may be a first-sight waker (module docstring): only for a signed DM frame, only where `known(sender)`
+    A sender with no pin may be a first-sight waker (module docstring): only for a DM frame, only where `known(sender)`
     (a pin entry of any kind, or an agent written to) is False and no nonce of it is remembered. `served_key(sender)` is the
-    relay's key for it, asked inside `first_pace`, a budget apart from `fetch`'s: invented senders spend none of a
+    relay's key for it, asked (with the row, where the frame carries no signature) inside `first_pace`, a budget apart: invented senders spend none of a
     friend's."""
     if not isinstance(frame, dict):
         return None
@@ -182,7 +198,7 @@ def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMem
     key = key_of(sender)
     first = not key
     if first:
-        if via != "dm" or served_key is None or known is None or not (frame.get("signature") and frame.get("nonce")):
+        if via != "dm" or served_key is None or known is None:
             return None
         try:
             if known(sender) or seen.knows(sender) or (first_pace is not None and not first_pace.allow(sender)):
@@ -196,7 +212,7 @@ def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMem
     if not (frame.get("signature") and frame.get("nonce")):
         row = None
         if via == "dm" and fetch is not None and isinstance(frame.get("message_id"), str) \
-                and (pace is None or pace.allow(sender)):
+                and (first or pace is None or pace.allow(sender)):      # a first message spent its own budget above
             try:
                 row = fetch(ref, frame["message_id"])
             except Exception:  # noqa: BLE001 - a relay that cannot be asked proves nobody

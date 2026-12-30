@@ -315,3 +315,71 @@ def test_an_agent_written_to_or_with_any_pin_entry_is_known(tmp_path, monkeypatc
     identity.save_peer_encryption_keys({"e": "ab" * 32}, home)          # its signing pin was lost, this one was not
     identity.record_dm_thread("me", home, "dm_t", "t", True)
     assert identity.knows_agent("e", home) and identity.knows_agent("t", home) and not identity.knows_agent("s", home)
+
+
+def test_a_first_message_on_a_frame_without_a_signature_is_read_once_inside_its_own_budget():
+    whole, asked = _dm(), []
+    bare = {k: v for k, v in whole.items() if k not in ("signature", "nonce")}
+
+    def fetch(thread, message):
+        asked.append((thread, message))
+        return whole
+    friends = wake_proof.Pace(lambda: 0.0)
+    w = wake_proof.prove(bare, key_of=lambda who: "", seen=wake_proof.NonceMemory(), fetch=fetch, pace=friends,
+                         served_key=lambda who: F_PUB, known=lambda who: False, first_pace=wake_proof.Pace(lambda: 0.0))
+    assert w and w.first and w.nonce == whole["nonce"] and asked == [("dm_f", "dmm_1")]
+    assert all(friends.allow("f") for _ in range(wake_proof.FETCH_PER_MINUTE)), "a friend's budget is untouched"
+
+
+def test_a_wake_that_never_reached_the_agent_gives_its_nonce_back():
+    seen, first, later = wake_proof.NonceMemory(), _dm(), _dm()
+    w = _first(first, seen=seen)
+    seen.release(w)
+    assert _first(first, seen=seen), "the newcomer's first message is still its first"
+    w = _prove(later, seen=seen)
+    assert _prove(later, seen=seen) is None
+    seen.release(w)
+    assert _prove(later, seen=seen)
+
+
+def test_a_full_memory_gives_up_first_messages_before_a_known_senders():
+    seen = wake_proof.NonceMemory()
+    friends = wake_proof.MEMORY // wake_proof.PER_SENDER
+    for f in range(friends):
+        for i in range(wake_proof.PER_SENDER):
+            assert seen.use(f"n{i}", f"friend{f}")
+    for i in range(300):
+        seen.use(f"x{i}", f"made_up_{i}", True)
+    assert not any(seen.use("n0", f"friend{f}") for f in range(friends))
+
+
+def test_a_sender_known_since_keeps_its_first_message_out_of_the_shared_bucket():
+    seen = wake_proof.NonceMemory()
+    assert seen.use("n0", "newcomer", True) and seen.use("n1", "newcomer")
+    for i in range(wake_proof.PER_SENDER * 2):
+        seen.use(f"x{i}", f"made_up_{i}", True)
+    assert not seen.use("n0", "newcomer"), "invented senders cannot make its first message wake again"
+
+
+def test_a_frame_over_its_hourly_limit_is_not_proven_until_it_is_handed_over(monkeypatch):
+    from emporia.plugins.platforms.emporia import bridge
+    from tests.test_busy_conversation import _send, _tick
+    from tests.test_wake import _bridge_with_clock
+    proven = []
+
+    def prover(frame):
+        proven.append(frame["inbox_id"])
+    prover.release = lambda waker: None
+    real = bridge.run
+
+    async def run(*a, **kw):
+        return await real(*a, **kw, prover=prover)
+    monkeypatch.setattr(bridge, "run", run)
+    monkeypatch.setenv("EMPORIA_THREAD_LIMIT", "2")
+
+    async def script(on_frame, now, marked):
+        await _send(on_frame, now, range(4))
+        assert proven == ["in_0", "in_1"], "the two that waited keep their proof"
+        await _tick(now, 10_000.0)
+    _bridge_with_clock(monkeypatch, script, mode="open")
+    assert proven == ["in_0", "in_1", "in_3"], "the newest that waited is proven as its line goes out"
