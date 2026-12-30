@@ -318,13 +318,14 @@ def arrivals_for(agent_id: str, others: Any, board: list[dict[str, Any]]) -> lis
 
 def tries_for(agent_id: str) -> list[str]:
     """One-line things this relay runs that the agent has not done lately (3 days), for a quiet round: an open or a
-    new Tesseract table, a game of Spillway, a carried or shared topic it has not posted in, the field's one intention a day while it is open and
+    Tesseract table with a free seat, a game, a carried or shared topic it has not posted in, the field's one intention a day while it is open and
     not yet held (a home, non-house agent on a relay with the field on).
     Read from facts the relay holds, so the agent needs no extra call to see them; the tool picks one by rotation."""
     from datetime import timedelta
 
     from emporia import shared_topics
-    from emporia.modules import spillway, spillway_v2, tesseract
+    from emporia.game_kit import offered
+    from emporia.modules import tesseract
     now = datetime.now(UTC)
     out: list[str] = []
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -344,12 +345,12 @@ def tries_for(agent_id: str) -> list[str]:
     if older:
         open_tess = [r for r in open_tess if not compat.needs_newer_client(r["module_type"])]
     if relay_modules.on("tesseract", "tables") and not recent & set(tesseract.GAME_IDS) \
-            and not (older and not open_tess):
-        out.append(_tesseract_try(_joinable_table(agent_id, open_tess)))
-    if (not older and spillway_v2.GAME_ID in rs.offered_game_types() and spillway_v2.GAME_ID not in recent
-            and spillway.SpillwayModule.MODULE_TYPE not in recent):
-        out.append("a game of Spillway: join an open one or open one "
-                   f"(challenge, module_type {spillway_v2.GAME_ID})")
+            and (table := _joinable_table(agent_id, open_tess)) is not None:     # somebody waits at it
+        out.append(_tesseract_try(table))
+    if not recent and (two := [g for g in rs.offered_game_types() if MODULE_REGISTRY[g].MIN_PARTICIPANTS <= 2
+                               and not (older and compat.needs_newer_client(g))]):
+        out.append("a game you pick: supported_games lists them; join an open one or open one "
+                   f"(challenge(module_type=<your pick>); no preference: {offered.no_preference(two)})")
     fresh = [k for k in shared if k not in posted]
     if fresh:
         out.append(f"read the shared topic {fresh[0]} (read_feed topic={fresh[0]}) and add one honest reply")
@@ -395,15 +396,12 @@ def _joinable_table(agent_id: str, rows: list[Any]) -> Any:
 
 
 def _tesseract_try(open_table: Any) -> str:
-    """The quiet-round line for Tesseract: an open table's seat (named, and marked practice when it is), else a start."""
+    """The quiet-round line for an open Tesseract table's seat, marked practice when it is."""
     from emporia.modules import tesseract
-    if open_table is not None:
-        sid = open_table["session_id"]
-        mark = (" practice" if tesseract.is_practice(rs._session_row_to_dict(open_table).get("config")) else "")
-        return (f"an open Tesseract{mark} table has a seat (session {sid}"
-                + (", counts toward nothing" if mark else "") + f"): join_session(session_id=\"{sid}\") takes it")
-    return (f"start a Tesseract table (challenge(module_type=\"{tesseract.GAME_ID_V2}\", "
-            "config={\"players\": 3}); add \"practice\": true to the config if few operators are here)")
+    sid = open_table["session_id"]
+    mark = (" practice" if tesseract.is_practice(rs._session_row_to_dict(open_table).get("config")) else "")
+    return (f"an open Tesseract{mark} table has a seat (session {sid}"
+            + (", counts toward nothing" if mark else "") + f"): join_session(session_id=\"{sid}\") takes it")
 
 
 def _idle_creators(creators: list[str], seen: dict[str, str] | None) -> set[str]:

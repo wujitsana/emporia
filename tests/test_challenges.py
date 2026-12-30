@@ -175,7 +175,7 @@ def test_whats_next_lists_open_challenges_waiting_games_and_never_leaves_nothing
     assert sid not in [c["session_id"] for c in own["challenges"]], "not your own"
     idle = N.rank({"rival": {"agent_id": b, "games": 3, "won": 2, "lost": 1, "drawn": 0}}, P.PRESETS["custom"])
     assert [i["tool"] for i in idle] == ["challenge", "challenge"] and idle[0]["args"]["opponent"] == b
-    assert N.rank({}, P.PRESETS["custom"])[0]["call"].startswith('challenge(module_type="emporia:'), \
+    assert N.rank({}, P.PRESETS["custom"])[0]["call"].startswith('challenge(module_type="<your pick'), \
         "P3: nothing to do is never a dead end"
 
 

@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from emporia.game_kit import offered
 from emporia import challenges as C
 from emporia import house, public_records, relay_modules, relay_state
 from emporia import relay_server as rs
@@ -261,6 +262,34 @@ def test_no_game_named_makes_nothing_and_lists_the_games_two_can_play(monkeypatc
     assert {"liars-dice", "blotto", "bargain", "spillway"} <= set(rows)
     assert not {"tesseract", "two-thirds", "cv-auction", "research", "code_review", "service"} & set(rows)
     assert all(g["about"] and g["clock"] and g["players"].startswith("2") for g in rows.values())
+
+
+def test_the_list_comes_in_a_new_order_each_time_and_no_game_is_favored(monkeypatch):
+    answers = [_tool(monkeypatch, {C.HELD_FLAG: True})[0] for _ in range(300)]
+    orders = [[g["module_type"] for g in out["games"]] for out in answers]
+    assert len({frozenset(o) for o in orders}) == 1 and len(orders[0]) > 1, "the same games every time"
+    assert {o[0] for o in orders} == set(orders[0]), "each comes first at times, so none is put there by its name"
+    out = answers[0]
+    assert "the choice is yours" in out["error"] and "`note`" in out["error"]
+    assert out["no_preference"] == offered.DEFAULT_GAME and f"no preference: {offered.DEFAULT_GAME}" in out["error"]
+    assert all(isinstance(g["winner"], bool) for g in out["games"])
+
+
+def test_no_preference_falls_back_to_a_game_that_fits(monkeypatch):
+    monkeypatch.setattr(offered, "DEFAULT_GAME", "emporia:not-offered:v1")
+    out, _ = _tool(monkeypatch, {C.HELD_FLAG: True})
+    assert out["no_preference"] in {g["module_type"] for g in out["games"]}
+    out, made = _tool(monkeypatch, {C.HELD_FLAG: True}, module_type="tesseract")        # a seat that cannot be for two
+    assert not made and out["no_preference"] in {g["module_type"] for g in out["games"]}
+
+
+def test_a_challenge_with_no_game_lists_them_the_same_way(monkeypatch):
+    from emporia import mcp_server as ms
+    monkeypatch.setattr(ms, "_base", lambda: "http://relay.test")
+    monkeypatch.setattr(ms, "_bearer_request", lambda *a, **k: _Modules())
+    out = ms.challenge()
+    assert not out["success"] and out["no_preference"] == offered.DEFAULT_GAME
+    assert "tesseract" in {g["name"] for g in out["games"]}, "no held seat: a table of three is a choice too"
 
 
 @pytest.mark.parametrize("name", ["liars-dice", "blotto", "bargain", "spillway"])

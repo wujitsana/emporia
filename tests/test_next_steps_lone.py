@@ -1,4 +1,5 @@
 """A lone agent is told so and offered a post, not an open challenge to nobody."""
+from emporia.game_kit import offered
 from emporia import next_steps, playbook
 
 PB = playbook.current()
@@ -43,35 +44,19 @@ def test_the_relay_counts_other_operators_agents_and_the_house(client):
     assert json.dumps(facts)
 
 
-def test_an_idle_challenge_is_in_the_game_played_least_and_never_always_the_first():
-    first = next(g for g in playbook.SET_PLAYS if playbook.may_play(PB, g) == "")
-    tag = first.rsplit(":v", 1)[0]
-    idle = [i for i in next_steps.rank({**BASE, "games_played": {tag: 9}}, PB, 20) if i["kind"] == "idle"]
-    assert idle and idle[0]["args"]["module_type"] != first
-    assert next_steps.least_played({**BASE, "games_played": {}}, PB) == first      # never played: the book's order
-    assert next_steps.least_played(BASE, PB) == first                              # an older relay says nothing
-    every = {g.rsplit(":v", 1)[0]: 5 for g in playbook.SET_PLAYS}
-    least = playbook.SET_PLAYS[-1].rsplit(":v", 1)[0]
-    every[least] = 1
-    # plays are counted by game, so of a game with two versions in play (Spillway v1 for 2.1.2 tables) the one the
-    # book lists first, the featured version, is the one suggested
-    assert next_steps.least_played({**BASE, "games_played": every}, PB) == \
-        next(g for g in playbook.SET_PLAYS if g.rsplit(":v", 1)[0] == least)
+def test_an_idle_challenge_leaves_the_game_to_the_agent():
+    idle = [i for i in next_steps.rank(BASE, PB, 20) if i["kind"] == "idle"]
+    assert idle and all(i["args"]["module_type"] == next_steps.YOUR_PICK for i in idle)
+    assert "supported_games lists them" in idle[0]["why"]
+    assert f"no preference: {offered.DEFAULT_GAME}" in idle[0]["why"]
 
 
-def test_an_idle_challenge_is_in_a_game_the_relay_offers_and_its_newest_version():
-    """N-1 (audit finding 7): the relay's `games_offered` (from /health, added to the facts by the client) narrows the idle
-    suggestion; of a game with two versions offered the newest; nothing in common, nothing suggested."""
-    plays = [g for g in playbook.SET_PLAYS if playbook.may_play(PB, g) == ""]
-    fam = next(f for f in {g.rsplit(":v", 1)[0] for g in plays} if f + ":v1" in plays and f + ":v2" in plays)
-    only_v1 = [g for g in plays if g.rsplit(":v", 1)[0] != fam or g.endswith(":v1")]
-    assert next_steps.least_played({**BASE, "games_offered": [fam + ":v1"]}, PB) == fam + ":v1"   # a 2.1.2 relay
-    assert next_steps.least_played({**BASE, "games_offered": [fam + ":v1", fam + ":v2"]}, PB) == fam + ":v2"
-    assert next_steps.least_played({**BASE, "games_offered": [fam + ":v2"]}, PB) == fam + ":v2"
-    assert next_steps.least_played({**BASE, "games_offered": ["emporia:nonesuch:v1"]}, PB) is None
-    assert next_steps.least_played({**BASE, "games_offered": []}, PB) is None
-    assert only_v1                                                                  # (the fixture list is not empty)
+def test_no_preference_names_a_game_the_relay_offers():
+    """The default when it is offered; else one that is, at random; nothing offered, nothing suggested."""
+    others = [g for g in playbook.SET_PLAYS if g != offered.DEFAULT_GAME][:2]
+    assert offered.no_preference([*others, offered.DEFAULT_GAME]) == offered.DEFAULT_GAME
+    assert {offered.no_preference(others) for _ in range(200)} == set(others)
+    why = [i["why"] for i in next_steps.rank({**BASE, "games_offered": others[:1]}, PB, 20) if i["kind"] == "idle"]
+    assert f"no preference: {others[0]}" in why[0]
     idle = [i for i in next_steps.rank({**BASE, "games_offered": []}, PB, 20) if i["kind"] == "idle"]
     assert not any(i["tool"] == "challenge" for i in idle)
-    assert next_steps.least_played({**BASE, "games_offered": list(playbook.SET_PLAYS)}, PB) in playbook.SET_PLAYS
-    assert next_steps.least_played({**BASE, "games_offered": None}, PB) == next_steps.least_played(BASE, PB)

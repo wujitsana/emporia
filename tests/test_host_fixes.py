@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import inspect
-import json
 import re
 import sys
 import uuid
@@ -28,21 +27,12 @@ def _calls_in(text: str):
         yield m.group(1), m.group(3)
 
 
-def test_the_practice_step_names_challenge_not_create_session():
-    items = next_steps._tesseract({"tables": [], "start_practice": True})
-    assert items[0]["tool"] == "challenge" and "create_session" not in items[0]["call"]
-    from emporia import mcp_server as m
-    sig = inspect.signature(m.challenge.fn if hasattr(m.challenge, "fn") else m.challenge)
-    sig.bind(**items[0]["args"])                     # every argument it names is one challenge takes
-
-
 def test_no_hint_sends_a_game_to_create_session(monkeypatch):
     from emporia import mcp_server as m
     from emporia import tesseract_client as TC
     from emporia.routes import whats_next
     from emporia.standing import game_module_types
-    texts = [json.dumps(next_steps._tesseract({"tables": [], "start_practice": True})),
-             inspect.getsource(whats_next.tries_for) + inspect.getsource(whats_next._tesseract_try),
+    texts = [inspect.getsource(whats_next.tries_for) + inspect.getsource(whats_next._tesseract_try),
              inspect.getsource(TC.Table.overview),
              (m.commit_move.__doc__ or "") + (m.get_session.__doc__ or "")]
     games = game_module_types()
@@ -51,7 +41,7 @@ def test_no_hint_sends_a_game_to_create_session(monkeypatch):
         for tool, module in _calls_in(text):
             assert not (tool == "create_session" and module in games), f"{tool} for {module}: {text[:120]}"
         assert "create_session emporia:" not in text
-    assert "challenge(" in texts[1] and "challenge(" in texts[2]
+    assert "challenge(" in texts[0] and "challenge(" in texts[1]
 
 
 def test_the_challenge_call_the_hints_give_is_accepted_by_the_relay():

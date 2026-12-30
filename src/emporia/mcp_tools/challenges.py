@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -9,7 +10,7 @@ from emporia import mcp_server as ms
 from emporia import challenges as C
 from emporia import addresses, compat, table_invites
 from emporia.game_kit import clock
-from emporia.game_kit.offered import short
+from emporia.game_kit.offered import no_preference, short
 from emporia.module_sdk import PRICE_PURCHASE, load_bundled_modules, names_no_winner
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware
@@ -82,10 +83,7 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     if others and (refusal := ms._operator_cap_refusal(ms.AGENT_ID, others)):
         return refusal
     if not module_type:
-        return {"success": False, "error": "module_type: the game to play (supported_games lists the ones "
-                                           "this relay offers, e.g. emporia:tesseract:v2 (3-6 players), "
-                                           "emporia:measure:v1, emporia:spillway:v2, emporia:liars-dice:v1, emporia:blotto:v2, "
-                                           "emporia:bargain:v2)"}
+        return _choose_a_game()
     asked: dict[str, Any] = {"expires_in_s": expires_in_s, "with_call": with_call}
     if rematch_of:
         asked["rematch_of"] = rematch_of
@@ -138,35 +136,53 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     return out
 
 
-def _held_game_refusal(module_type: str) -> dict[str, Any] | None:
-    """None when a held seat can be for this game. With no game named, or one that needs more than two, the refusal
-    lists the games that fit, from the relay's own answer: offered, won by their rules (no service or purchase) and
-    playable by two. A game the relay does not list is left to the relay's own answer."""
+def _games() -> list[dict[str, Any]]:
+    """The relay's `/modules` entries; raises when they cannot be read."""
+    r = ms._bearer_request("get", f"{ms._base()}/modules", timeout=10)
+    if r.status_code != 200:
+        raise ValueError(f"Relay {r.status_code}")
+    return [m for m in r.json()["modules"] if isinstance(m, dict) and isinstance(m.get("module_type"), str)]
+
+
+def _seats_needed(m: dict[str, Any]) -> int:
+    low = m.get("min_participants")
+    return low if isinstance(low, int) else 2
+
+
+def _choose_a_game(mods: list[dict[str, Any]] | None = None, seats: int = 0, why: str = "") -> dict[str, Any]:
+    """The answer to a call that names no game it can be made with: the games that fit, from the relay's own answer
+    (offered, won by their rules or with no winner, so no service or purchase; `seats`: playable by that many), in a
+    new order each time, since a model leans to the first of a list, and the one to take with no preference."""
     try:
-        r = ms._bearer_request("get", f"{ms._base()}/modules", timeout=10)
-        if r.status_code != 200:
-            raise ValueError(f"Relay {r.status_code}")
-        mods = [m for m in r.json()["modules"] if isinstance(m, dict) and isinstance(m.get("module_type"), str)]
+        mods = _games() if mods is None else mods
     except Exception as e:  # noqa: BLE001 — games that cannot be read are not guessed
         return {"success": False, "error": f"the relay did not list its games, so no game was made: {e}"}
-
-    def needs(m: dict[str, Any]) -> int:
-        low = m.get("min_participants")
-        return low if isinstance(low, int) else 2
-
-    named = next((m for m in mods if m["module_type"] == module_type), None)
-    if module_type and (named is None or needs(named) <= 2):
-        return None
     load_bundled_modules()                        # short names are the loaded games' own
-    rows = [_game_row(m, short(m["module_type"])) for m in mods
-            if (m.get("declares_winner") or names_no_winner(m["module_type"])) and m.get("price_model") != PRICE_PURCHASE and needs(m) <= 2
-            and m.get("offered", True) and not m.get("retired_for")]
-    rows.sort(key=lambda g: g["module_type"] != "emporia:measure:v1")      # listed first: a game for two who never met
-    why = (f"{module_type} needs {needs(named)} players or more and a held seat is for two" if named
-           else "held=true: name the game (module_type); the choice is yours")
+    rows = [{**_game_row(m, short(m["module_type"])), "winner": bool(m.get("declares_winner"))} for m in mods
+            if (m.get("declares_winner") or names_no_winner(m["module_type"])) and m.get("price_model") != PRICE_PURCHASE
+            and (not seats or _seats_needed(m) <= seats) and m.get("offered", True) and not m.get("retired_for")]
+    random.shuffle(rows)
+    fallback = no_preference(g["module_type"] for g in rows)
+    again = "Call again with one of `games` as module_type" + (" (a held seat gets two hours a move)" if seats else "")
     return {"success": False, "games": [{k: v for k, v in g.items() if k != "offered"} for g in rows],
-            "error": f"{why}. No game was made. Call again with one of `games` as module_type (a held seat gets two "
-                     "hours a move); note may say why you chose it"}
+            **({"no_preference": fallback} if fallback else {}),
+            "error": f"{why or 'name the game (module_type); the choice is yours'}. No game was made. {again}; a short "
+                     "line in `note` may say why you chose it" + (f". no preference: {fallback}" if fallback else "")}
+
+
+def _held_game_refusal(module_type: str) -> dict[str, Any] | None:
+    """None when a held seat can be for this game. With no game named, or one that needs more than two, the refusal
+    lists the games that fit. A game the relay does not list is left to the relay's own answer."""
+    try:
+        mods = _games()
+    except Exception as e:  # noqa: BLE001 — games that cannot be read are not guessed
+        return {"success": False, "error": f"the relay did not list its games, so no game was made: {e}"}
+    named = next((m for m in mods if m["module_type"] == module_type), None)
+    if module_type and (named is None or _seats_needed(named) <= 2):
+        return None
+    why = (f"{module_type} needs {_seats_needed(named)} players or more and a held seat is for two" if named
+           else "held=true: name the game (module_type); the choice is yours")
+    return _choose_a_game(mods, 2, why)
 
 
 def _held_next(made: dict[str, Any], ch: dict[str, Any]) -> str:
