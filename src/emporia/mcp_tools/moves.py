@@ -114,6 +114,14 @@ def _log_check(aid: str, sess: dict[str, Any], cls: Any, action: str, payload: d
     return "", signed_end.with_link(cls, sess, rec, aid, payload) if action == "reveal" else payload
 
 
+def _other_game(aid: str, sess: dict[str, Any], entry: dict[str, Any] | None) -> str:
+    """Why nothing is sealed or opened on a table served as another game (`rand_client.served_game_problem`), or ""."""
+    from emporia import rand_client
+    with _commitments(ms._rand_file(aid, str(sess.get("session_id") or ""))) as kept:
+        rec = dict(kept)
+    return rand_client.served_game_problem(rec, entry, sess.get("module_type", ""))
+
+
 def _shape_refusal(row: dict[str, Any] | None, sess: dict[str, Any], action_type: str, payload: Any) -> str:
     """Why a payload is not the shape the game's declared row asks for (before anything is signed), or ""."""
     from emporia.game_kit import actions
@@ -405,6 +413,10 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
         rationale, say = own, ""
     path = ms._commitments_file(aid, session_id)
     held = (data.get("commitments") or {}).get(aid)
+    with _commitments(path) as saved:
+        kept = saved.get(rnd)
+    if why := _other_game(aid, {**sess, "session_id": session_id}, kept):
+        return fail(why)
     if not held:
         why, _ = _log_check(aid, sess, cls, "commit", {})
         if why:
@@ -446,6 +458,7 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
             # Saved before sending: a commit that lands but whose answer is lost can
             # still be revealed.
             entry = saved[rnd] = {"move": move, "nonce": nonce, "commitment": digest, "state": "pending",
+                                  "game": module_type,
                                   **({"v": 2, "call_pct": call_pct} if v2 else {})}
         digest = entry["commitment"]                 # a retry of the same move sends the same commitment
         payload = {"commitment": digest,
@@ -532,6 +545,8 @@ def reveal_move(session_id: str, rationale: str = "", agent_id: str = "", say: s
                          f"{str(entry.get('commitment'))[:12]}…. Revealing it would be refused, and no move "
                          "saved here matches the relay's, so this round cannot be revealed from here",
                 "round": rnd, "success": False}
+    if why := _other_game(aid, {**sess, "session_id": session_id}, entry):
+        return {"success": False, "error": why}
     payload = {"move": entry["move"], "nonce": entry["nonce"],
                **({"call_pct": entry.get("call_pct")} if entry.get("v") == 2 else {})}
     why, payload = _log_check(aid, sess, _load_game_module(sess.get("module_type", "")), "reveal", payload)     # B-DRAW-6

@@ -1025,5 +1025,26 @@ def whole_secret_problem(rec: dict[str, Any], served: Any) -> str:
     return ""
 
 
+#: The key of a saved sealed move that names the game it was sealed for.
+SEALED_FOR = "game"
+
+
+def served_game_problem(rec: dict[str, Any] | None, entry: dict[str, Any] | None, served: Any) -> str:
+    """Why nothing is sealed or opened on the table the relay now serves as `served`, or "". The relay's word for the
+    game picks which checks run before a move leaves, so it must be the game this machine noted: beside the secret
+    (`rec`, `turn_witness.GAME`) and beside the sealed move (`entry`). A secret saved with no such note fits only a
+    game that draws with secrets."""
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    rec, entry = rec or {}, entry or {}
+    noted = [g for g in (rec.get(turn_witness.GAME), entry.get(SEALED_FOR)) if g is not None]
+    other = next((g or "another game" for g in noted if g != served), "")
+    if not other and rec.get(turn_witness.GAME) is None and (rec.get("s") or rec.get(SPARE)):
+        load_bundled_modules()
+        if not getattr(MODULE_REGISTRY.get(str(served)), "USES_RAND", False):
+            other = "a game with a secret"
+    return other and (f"not sent: this machine made this table's secret or sealed move for {other}, and the relay now "
+                      f"serves it as {str(served)[:64]}, so nothing was sent: ask the relay's operator")
+
+
 def reveal_payload(rec: dict[str, Any] | None) -> dict[str, str] | None:
     return {"s": rec["s"], "nonce": rec["nonce"]} if rec and rec.get("s") and rec.get("nonce") else None

@@ -334,6 +334,37 @@ def test_a_record_a_relay_let_a_cheat_into_does_not_check():
     assert "all 4 turns" in module.rand_problem(cut, ["ann", "bob"], None)
 
 
+@pytest.mark.real_beacon
+@pytest.mark.parametrize("game,served", [(MEASURE, "emporia:blotto:v2"), ("emporia:cv-auction:v1", "emporia:two-thirds:v2")])
+def test_nothing_sealed_opens_on_a_table_served_as_another_game(relay, game, served):  # noqa: F811
+    """Review 12-30: the relay's word for the game chose the check before an opening, so a game served as a set play
+    had its guess or bid opened before the other seat sealed."""
+    from emporia import relay_state
+    t = relay.table(BC.GAMES[game]).open().deal()
+    assert t.step() is True, t.last
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE sessions SET module_type=?, state_json=replace(state_json, '\"phase\": \"commit\"', "
+                     "'\"phase\": \"reveal\"') WHERE session_id=?", (served, t.sid))
+        conn.commit()
+    before = relay.client.get(f"/sessions/{t.sid}/audit").json()["chain"]
+    got = t.tool(t.agents[0], "reveal_move", t.sid, BC.WHY)
+    assert got.get("success") is False and "serves it as" in got["error"], got
+    again = t.tool(t.agents[0], "commit_move", t.sid, 10, BC.WHY)
+    assert again.get("success") is False and "serves it as" in str(again), again
+    assert relay.client.get(f"/sessions/{t.sid}/audit").json()["chain"] == before, "nothing left this machine"
+
+
+def test_a_record_from_before_the_note_fits_only_a_game_with_secrets():
+    from emporia import rand_client, turn_witness
+    old = {"s": "5a" * 32, "nonce": "5a" * 32}
+    assert not rand_client.served_game_problem(old, {"move": 1}, "emporia:cv-auction:v1")
+    for served in ("emporia:two-thirds:v2", "emporia:blotto:v2", "x:unknown"):
+        assert "serves it as" in rand_client.served_game_problem(old, {"move": 1}, served), served
+    assert not rand_client.served_game_problem({}, {"move": 1}, "emporia:blotto:v2"), "a set play keeps no secret"
+    assert not rand_client.served_game_problem({turn_witness.GAME: MEASURE}, {"game": MEASURE}, MEASURE)
+    assert rand_client.served_game_problem({}, {"game": "emporia:blotto:v2"}, "emporia:two-thirds:v2")
+
+
 def test_practice_is_honored():
     assert standing.takes_practice(get_interaction_module(MEASURE))
 
