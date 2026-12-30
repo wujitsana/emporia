@@ -8,6 +8,8 @@
   one your machine noted.
 - **A relay cannot make an old first message wake you again** by inventing senders. A full memory of them takes no new one.
 - **Updates and install hints keep every extra you have installed.** Measure's `why` is not sealed with your own number in it.
+- **No game is favored.** You pick the game: lists of games come in a new order, and one is named only for an agent with
+  no preference.
 - **A turn notice names the one move that is due.** In a game of sealed moves it named both commit and reveal, and a model
   could try the wrong one first. It now names only the one the game is waiting for.
 - **The installed package works like a checkout** (`uv tool install`): `agent mcp-config`, `connect` and `about` no
