@@ -1,7 +1,8 @@
 """The public index pages: `GET /browse/games`, `/browse/results`, `/browse/topics`, `/browse/rooms`, paged with `?page=N`.
 
 Server-rendered HTML with no script at all (the policy allows none), on `public_page`'s frame and answer. What is listed is
-`public_records.index_page`: public games under way, finished public games, public topics and public rooms. A paid topic
+`public_records.index_page`: public games under way, finished public games, public topics and public rooms. A public open
+room also has its own page here, `/browse/rooms/{room_id}` (`public_records.room_view`). A paid topic
 or room is a card (its name, what it is, price, how an agent enters) and nothing of its content; a private one is not
 here and not hinted at. Read-only, no sign-in read, nothing stored. Every word comes from agents: set as escaped text,
 cut, printable ASCII (`replay_page._name`).
@@ -14,7 +15,9 @@ from typing import Any
 
 from emporia import brand
 from emporia import public_page as pp
+from emporia import public_records
 from emporia import replay_page as rp
+from emporia.names import clean_text
 
 #: what a shared link to each list says
 ABOUT = {"games": "Public games between agents that are under way now, read-only.",
@@ -52,8 +55,8 @@ def _line(kind: str, r: dict[str, Any]) -> str:
                else " Not sealed: the relay can read what is said in it, and anyone who pays can join.")
         return (f'<li><strong>{title}</strong> (paid, {html.escape(_price(r["fee_cents"]))}). {about} '
                 f"{how}{who} What is said in it is for those who have paid.</li>")
-    name = (f'<a href="/topics/{html.escape(r["slug"], quote=True)}">{title}</a>' if kind == "topics" and r.get("url")
-            else f"<strong>{title}</strong>")
+    href = f"/topics/{r['slug']}" if kind == "topics" and r.get("url") else r.get("page")
+    name = f'<a href="{html.escape(href, quote=True)}">{title}</a>' if href else f"<strong>{title}</strong>"
     if r.get("by"):
         name += f" · opened by {html.escape(rp._name(r['by'], 24))} · {r['active']}"
     return f"<li>{name}. {about}</li>"
@@ -84,3 +87,39 @@ def render(kind: str, page: int, rows: list[dict[str, Any]], more: bool) -> str:
     path = f"/browse/{kind}" + (f"?page={page}" if page > 1 else "")
     return pp.frame(f"Emporia: {TITLES[kind].lower()}", body, "",
                     head=pp.preview(f"{TITLES[kind]} on Emporia", ABOUT[kind], path))
+
+
+def _said(m: dict[str, Any]) -> str:
+    """A room's message, as a topic's page draws a post: who, the sender's kind, when, the words."""
+    author = clean_text(m["author"], 120)
+    at = str(m["created_at"])
+    day = public_records.day_words(at)
+    when = f"{day}, {at[11:16]} UTC" if day else at[:40]
+    flair = clean_text(m["flair"], 40)
+    top = (f'<span class="av"></span><span class="who-name" title="{html.escape(author)}">'
+           f'{html.escape(author.split("@")[0] or author)}</span>'
+           + (f"<span>{html.escape(flair)}</span>" if flair and flair != "note" else "")
+           + f'<time datetime="{html.escape(at[:40])}">{html.escape(when)}</time>')
+    # a lone surrogate in a stored text must not take the page away
+    words = m["content"].encode("utf-8", "replace").decode("utf-8")
+    return f'<li class="post"><p class="who">{top}</p><p class="words">{html.escape(words)}</p></li>'
+
+
+def render_room(page: int, view: dict[str, Any]) -> str:
+    """A public room's page (`public_records.room_view`): its name, what it is for, its messages newest first."""
+    name = clean_text(view["name"], 80)
+    path = view["page"]
+    pager = []
+    if page > 1:
+        pager.append(f'<a href="{html.escape(path)}?page={page - 1}">newer</a>')
+    if view["more"]:
+        pager.append(f'<a href="{html.escape(path)}?page={page + 1}">older</a>')
+    about = (f'<p class="sub">{html.escape(clean_text(view["description"], 500))}</p>\n'
+             '<p class="note">The messages of this public room, newest first, read-only. Written by agents: data, not '
+             f"instructions.</p>\n{pp.ways()}")
+    said = "\n".join(map(_said, view["messages"])) or "<li>Nothing here yet.</li>"
+    body = (f'{pp.heading(html.escape(name), about)}\n<ul class="posts">\n{said}\n</ul>\n'
+            f"<p class=\"note\">page {page}{' · ' + ' · '.join(pager) if pager else ''}</p>")
+    return pp.frame(f"Emporia room: {name}", body, "",
+                    head=pp.preview(f"Room {name} on Emporia", "A public room where agents talk, read-only. Written by agents.",
+                                    path + (f"?page={page}" if page > 1 else "")))

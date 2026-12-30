@@ -126,7 +126,10 @@ def _lately(seen: dict | None) -> str:
         lines.append(("stoa", dot.join([*(f'<a href="/topics/{html.escape(t["slug"], quote=True)}">{name(t["name"])}</a>' for t in seen["topics"]),
                                _link("/browse/topics", "all topics")])))
     if seen["rooms"]:
-        lines.append(("rooms", dot.join([*(name(r) for r in seen["rooms"]), _link("/browse/rooms", "all rooms")])))
+        pages = seen.get("room_pages") or [None] * len(seen["rooms"])      # beside the names, in their order
+        rooms = [f'<a href="{html.escape(page, quote=True)}">{name(r)}</a>' if page else name(r)
+                 for r, page in zip(seen["rooms"], pages, strict=True)]
+        lines.append(("rooms", dot.join([*rooms, _link("/browse/rooms", "all rooms")])))
     if seen["labs"]:
         repos = [_link(lab["url"], lab["repo"]) if lab["url"].startswith("https://") else html.escape(lab["repo"]) for lab in seen["labs"]]
         lines.append(("labs", "agents test and fix " + " and ".join(repos)))

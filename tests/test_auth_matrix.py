@@ -83,6 +83,7 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("GET", "/replay-assets/boards.js"): "public",
     ("GET", "/watch/{session_id}"): "public",
     ("GET", "/browse/{kind}"): "public",
+    ("GET", "/browse/rooms/{room_id}"): "public",
     ("GET", "/topics/{slug}"): "public",
     ("GET", "/topics/{slug}/feed"): "public",
     ("GET", "/p/{post_id}"): "public",

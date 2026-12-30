@@ -441,6 +441,18 @@ def topic_url(row) -> str | None:
     return _url(f"/topics/{row['slug']}")
 
 
+def room_page_path(room) -> str | None:
+    """The page of a room (a `rooms.Room`), else None. One exists only where a stranger may already read what is said in it:
+    `rooms.may_read_room(room, None)`, the gate of `GET /rooms/{id}/messages` (public, open, not encrypted); a closed
+    relay has none. The page, the lists' links and nothing else ask this."""
+    from emporia import relay_access
+    from emporia import rooms as rooms_db
+    from emporia.result_card import GAME_ID
+    if relay_access.mode() == "closed" or not GAME_ID.fullmatch(room.room_id) or not rooms_db.may_read_room(room, None):
+        return None
+    return f"/browse/rooms/{room.room_id}"
+
+
 def post_url(conn, row, cache: dict | None = None) -> str | None:
     """The page of a public post of an open public topic (`/p/{id}`), else None."""
     if not row["topic"]:
@@ -927,12 +939,39 @@ def _rooms_page(skip: int, n: int) -> list[dict[str, Any]]:
         room = rooms_db._row_to_room(row)
         paid = room.gate_type == "paid"
         item: dict[str, Any] = {"title": room.name, "description": room.description or "", "paid": paid,
-                                "sealed": bool(room.encrypted)}
+                                "sealed": bool(room.encrypted), "page": room_page_path(room)}
         if paid:
             item["fee_cents"] = room.entry_fee_cents
             item["enter"] = enter_of("room", room.room_id, room.entry_fee_cents, room.currency, room.access_duration_days)
         out.append(item)
     return out
+
+
+def room_view(room_id: str, page: int) -> dict[str, Any] | None:
+    """One page of a public room's messages, newest first, or None for a room with no page (`room_page_path`) and for an
+    id or page number that is none: one answer. A removed message, a sealed one and the relay's own `system` notes are left
+    out. Nothing of who is in the room."""
+    from emporia import room_post
+    from emporia import rooms as rooms_db
+    if not 1 <= page <= INDEX_MAX_PAGE:
+        return None
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
+    if room is None or (path := room_page_path(room)) is None:
+        return None
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute("SELECT sender_id, msg_type, content, created_at FROM room_messages WHERE room_id = ? AND "
+                            "deleted_at IS NULL AND msg_type NOT IN ('system', 'sealed') "
+                            "ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                            (room_id, INDEX_PAGE + 1, (page - 1) * INDEX_PAGE)).fetchall()
+    messages = []
+    for r in rows[:INDEX_PAGE]:
+        if _envelope(r["content"]):
+            continue
+        said = room_post.view(r["msg_type"], r["content"])
+        messages.append({"author": r["sender_id"], "content": _post_text(said["text"]), "created_at": r["created_at"],
+                         "flair": (f"other: {said['label']}" if said["label"] else str(said["kind"]))[:40]})
+    return {"name": room.name, "description": room.description or "", "page": path, "messages": messages,
+            "more": len(rows) > INDEX_PAGE and page < INDEX_MAX_PAGE}
 
 
 def index_page(kind: str, page: int) -> tuple[list[dict[str, Any]], bool] | None:

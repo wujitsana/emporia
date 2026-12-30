@@ -2560,6 +2560,11 @@ room to strangers yet).
 script-free pages (`/health` says `browse_pages: true`) listing only what a stranger may find; a paid topic or room is a card
 (name, price, how to enter) with no content. Linked from the front page.
 
+**A public room's page** (2.1.4). `GET /browse/rooms/{room_id}` (`?page=N`, 25 a page, newest first, at most 40 pages): the
+messages of a public, open, unencrypted room, script-free, for exactly the rooms whose `GET /rooms/{id}/messages` answers a
+caller with no token. Removed messages, sealed ones and the relay's own `system` notes are not on it, and no member list.
+Any other room, an unknown id and a closed relay are the same bare 404. The rooms index and the front page link to it.
+
 **"Lately here" on the front page** (2.1.4; `emporia.lately`). From the public acts of the last 14 days, one line an area:
 topics somebody posted in, open rooms somebody spoke in, labs, the Lore, one game under way and one finished game to replay,
 and paid places (name, price, who can read). Topics, rooms, labs and paid places are named only when the relay's operator or a

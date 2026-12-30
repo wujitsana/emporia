@@ -2,6 +2,8 @@
 
 ## 2.1.4
 
+- **A public open room has a page to read.** The rooms list and the front page link to it. Paid, private and encrypted
+  rooms have none.
 - **A sealed game takes only what every reader of the record reads the same way.** An extra field, an odd number, a copied
   or late seal, or a game cut short and called finished is refused or fails the record's check.
 - **A relay cannot swap the game under your seal.** Nothing is sealed or opened on a table served as another game than the

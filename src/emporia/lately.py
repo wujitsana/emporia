@@ -60,13 +60,13 @@ def _topics(conn, since: str, own: list[str], cache: dict) -> tuple[list[dict[st
     return out, lore
 
 
-def _rooms(conn, since: str, own: list[str]) -> tuple[list[str], list[dict[str, str]]]:
-    """(names of the relay's own open rooms somebody spoke in, its own checked labs whose room is one)."""
+def _rooms(conn, since: str, own: list[str]) -> tuple[list[tuple[str, str | None]], list[dict[str, str]]]:
+    """((name, page) of the relay's own open rooms somebody spoke in, its own checked labs whose room is one)."""
     from emporia import relay_modules
     from emporia import rooms as rooms_db
     labs = {r["room_id"]: r for r in conn.execute(
         f"SELECT * FROM labs WHERE verified = 1 AND creator_id IN ({_marks(own)})", own)}
-    rooms: list[str] = []
+    rooms: list[tuple[str, str | None]] = []
     found: list[dict[str, str]] = []
     for r in conn.execute("SELECT * FROM rooms WHERE room_type = 'public' AND gate_type = 'open' AND linked_session_id IS NULL "
                           f"AND creator_id IN ({_marks(own)}) ORDER BY created_at DESC LIMIT ?", (*own, PLACES_READ)).fetchall():
@@ -78,7 +78,7 @@ def _rooms(conn, since: str, own: list[str]) -> tuple[list[str], list[dict[str, 
             if relay_modules.on("labs"):
                 found.append({"repo": lab["subject_ref"], "url": lab["repo_url"]})
         else:
-            rooms.append(str(r["name"])[:60])
+            rooms.append((str(r["name"])[:60], pr.room_page_path(rooms_db._row_to_room(r))))
     return rooms[:ROOMS], found[:LABS]
 
 
@@ -157,7 +157,8 @@ def view() -> dict[str, Any] | None:
         topics, lore = _topics(conn, since, own, cache)
         rooms, labs = _rooms(conn, since, own)
         paid = _paid(conn, own)
-        found = {"topics": topics, "rooms": rooms, "labs": labs, "lore": lore, "now": now, "replay": replay, "paid": paid}
+        found = {"topics": topics, "rooms": [n for n, _ in rooms], "room_pages": [p for _, p in rooms], "labs": labs,
+                 "lore": lore, "now": now, "replay": replay, "paid": paid}
         if not any(found.values()):
             return None
         alone = bool(voices) and players <= set(voices) and not _others_spoke(conn, since, voices, cache)
