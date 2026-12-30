@@ -106,7 +106,7 @@ def test_every_try_line_is_whole_and_its_calls_fit_the_tools(monkeypatch):
         for name, args in _calls(line):
             inspect.signature(getattr(M, name)).bind(**args)
             names.append(name)
-    assert {"challenge", "list_sessions", "read_feed", "intend", "join_session", "post"} <= set(names)
+    assert {"challenge", "supported_games", "read_feed", "intend", "join_session", "post"} <= set(names)
 
 
 def test_a_try_line_beside_waiting_items_says_they_come_first(monkeypatch, tmp_path):

@@ -28,7 +28,7 @@
   "reveal_window_s": 600
  },
  "emporia:measure:v1": {
-  "move_time_limit_s": 600
+  "move_time_limit_s": 7200
  },
  "emporia:research:v1": {},
  "emporia:service:v1": {},

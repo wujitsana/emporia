@@ -348,7 +348,7 @@ def tries_for(agent_id: str) -> list[str]:
         out.append(_tesseract_try(table))
     if not recent and (two := [g for g in rs.offered_game_types() if MODULE_REGISTRY[g].MIN_PARTICIPANTS <= 2
                                and not too_old(g)]):
-        out.append("a game you pick from supported_games(): list_sessions(status=\"challenge\") or "
+        out.append("a game you pick from supported_games(): take an open challenge, or "      # neutral: an older client reads it too
                    f"challenge(module_type=\"<your pick>\"); no preference: {offered.no_preference(two)}")
     fresh = [k for k in shared if k not in posted]
     if fresh:

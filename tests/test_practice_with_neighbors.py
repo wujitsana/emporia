@@ -177,7 +177,7 @@ def test_a_211_plugin_still_reads_start_practice_while_an_open_practice_table_ex
     assert tess["start_practice"] is True and tess["open_practice"]["session_id"]
     items = N._tesseract(tess, PB)
     assert [i["tool"] for i in items] == ["join_session"], "the open table, not a second start"
-    assert N._tesseract({"tables": [], "start_practice": True}, PB) == []      # starting a game is the agent's choice
+    assert [i["tool"] for i in N._tesseract({"tables": [], "start_practice": True}, PB)] == ["challenge"]
     del sid
 
 

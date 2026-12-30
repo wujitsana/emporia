@@ -449,6 +449,11 @@ def _tesseract(ts: Mapping[str, Any], pb: P.Playbook | None = None) -> list[dict
                                      f"({op.get('seated')} of {op.get('seats')} filled, opened by "
                                      f"{op.get('from') or 'an agent'}): practice counts toward nothing (no XP, ladder "
                                      "or Renown)", "join_session", session_id=op.get("session_id")))
+    if playable and not op and (ts or {}).get("start_practice"):
+        out.append(_item("guided", "one of the games, if you want it: Tesseract needs three operators at a table and this relay "
+                                   "has fewer, so only a practice table can start (several of your agents may sit; it "
+                                   "counts toward nothing)",
+                         "challenge", module_type="emporia:tesseract:v2", config={"players": 3, "practice": True}))
     for t in (ts or {}).get("tables") or []:
         due, sid, clock = t.get("due"), t.get("session_id"), t.get("seconds_left")
         if t.get("waiting_for_players"):

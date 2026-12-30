@@ -96,6 +96,7 @@ def _payloads(action: str, good: dict) -> list[dict]:
 @pytest.mark.parametrize("module_type,move", [
     ("emporia:measure:v1", None), ("emporia:blotto:v2", [20] * 5), ("emporia:two-thirds:v2", 30),
     ("emporia:cv-auction:v1", 100)])
+@pytest.mark.real_beacon
 def test_what_a_sealed_games_rules_take_every_log_reader_reads_as_that_move_of_that_turn(module_type, move):
     """Review 12-30. Every near payload is offered to the rules; each one taken is then read back from a log."""
     module = get_interaction_module(module_type)

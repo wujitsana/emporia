@@ -191,8 +191,10 @@ def test_the_record_check_refuses_a_table_that_states_the_other_rules_or_a_move_
     assert "rules" in why and V2 in why, why
     assert "rules" in MODULE_REGISTRY[V2]().rand_problem(_table(V1), list(SEATS), None)
     assert "names a drand round" in MODULE_REGISTRY[V2]().rand_problem(
-        _data(V2, {p: {**_seal(V2), "round": DRAW} for p in SEATS}, {}), list(SEATS), None)
+        _data(V2, {p: {**_seal(V2), "commitment": p, "round": DRAW} for p in SEATS}, {}), list(SEATS), None)
     late = _table(V2, opened=())
+    for p, seal in late["seals"]["1"].items():
+        seal["commitment"] = p
     late["seals"]["1"]["b"]["at"] = _at(rand.round_time(D_SEAL) - T_R0 + 30)
     assert "after drand round" in MODULE_REGISTRY[V2]().rand_problem(late, list(SEATS), None)
 

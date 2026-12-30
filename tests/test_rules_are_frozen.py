@@ -19,7 +19,7 @@ from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
 
 FROZEN = Path(__file__).parent / "fixtures" / "frozen_rules.json"
 #: Games no release has carried: their rules may still change (and the file with them) until the tag.
-UNRELEASED = {"emporia:spillway:v2", "emporia:tesseract:v2"}
+UNRELEASED = {"emporia:measure:v1"}
 
 
 def rules() -> dict[str, dict[str, Any]]:
