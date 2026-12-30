@@ -85,7 +85,7 @@ def test_every_try_line_is_whole_and_its_calls_fit_the_tools(monkeypatch):
 
     slug, sid = "s" * 64, "sess_" + "0" * 12
     monkeypatch.setattr(W.relay_modules, "on", lambda *a: True)
-    monkeypatch.setattr(W.agent_rows, "agent_is_older", lambda a: False)
+    monkeypatch.setattr(W.agent_rows, "too_old_for", lambda a: lambda game: "")
     monkeypatch.setattr(W.rs, "offered_game_types", lambda: ("emporia:spillway:v2",))
     monkeypatch.setattr(topic_list, "listed", lambda conn: {slug: {"slug": slug}})
     monkeypatch.setattr(shared_topics, "topic_flags", lambda t: {"shared": True})
