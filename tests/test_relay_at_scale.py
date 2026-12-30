@@ -30,6 +30,7 @@ from emporia import relay_watch, ws_hub
 from emporia.plugins.platforms.emporia import tunnel
 from emporia.routes import standing as ST
 from emporia import relay_state
+from emporia.game_kit import clock
 from tests.emporia_helpers import _register
 from tests.helpers.http import agent_header as _hdr
 
@@ -90,9 +91,17 @@ def _key(games: list[dict]) -> list[str]:
     return sorted(json.dumps(g, sort_keys=True, default=str) for g in games)
 
 
+@pytest.fixture
+def one_time(monkeypatch):
+    """The games' clock stands still for a test that compares two reads. Another test's unfinished game, ended here under a
+    moved clock, has no stored result: its rules read the clock, and its move limit once ran out between two reads (CI, 12-30)."""
+    at = clock.now()
+    monkeypatch.setattr(clock, "now", lambda: at)
+
+
 # ── 1. standing ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_a_move_in_a_running_game_rebuilds_neither_the_craft_table_nor_the_evidence(client, monkeypatch):
+def test_a_move_in_a_running_game_rebuilds_neither_the_craft_table_nor_the_evidence(client, monkeypatch, one_time):
     _frozen_clock(monkeypatch)
     done, _, _ = _game(client)
     _set(done, status="completed", updated_at=_now())
@@ -107,7 +116,7 @@ def test_a_move_in_a_running_game_rebuilds_neither_the_craft_table_nor_the_evide
     assert _key(ST._craft_table()[1]) == _key(_full_read())
 
 
-def test_a_rebuild_reads_only_the_new_finished_game_and_gives_what_a_full_read_gives(client, monkeypatch):
+def test_a_rebuild_reads_only_the_new_finished_game_and_gives_what_a_full_read_gives(client, monkeypatch, one_time):
     monkeypatch.setattr(ST, "_SETTLE_S", 0.0)                 # nothing counts as just ended: every kept row is kept
     monkeypatch.setattr(ST, "_REFRESH_S", 1e12)               # and the hourly full read does not fall in between
     first, _, _ = _game(client)
@@ -187,7 +196,7 @@ def test_every_write_that_leaves_updated_at_is_one_the_standing_cache_knows():
         "`_SETTLE_S`) keeps a finished game's entry until updated_at moves; list the writer there and here")
 
 
-def test_a_record_written_just_after_the_end_is_read_again(client):
+def test_a_record_written_just_after_the_end_is_read_again(client, one_time):
     """The abandon writes `abandoned_by` after the status (without moving updated_at); the clock's end writes its
     result the same way. A game that ended within `_SETTLE_S` is read again on every rebuild, so neither is missed."""
     sid, a, b = _game(client)
