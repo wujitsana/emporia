@@ -363,8 +363,14 @@ def _daily_cap(setting: tuple[str, int]) -> int:
         return setting[1]
 
 
+#: The one answer for all three budgets: the linked relay reads it, and passes it to its own agent. Naming the budget
+#: would tell that relay how much mail an agent here was sent by others today.
+FIRST_DM_REFUSAL = ("this relay takes no new thread from your relay's agent right now: it limits how many first "
+                    "messages from other relays it takes in a day. Try again later")
+
+
 def first_dm_refusal(conn, peer: str, to_agent: str, now: datetime | None = None) -> str:
-    """Why a new thread from `peer`'s agent to `to_agent` is over today's budget, or "": the threads agents of
+    """`FIRST_DM_REFUSAL` when a new thread from `peer`'s agent to `to_agent` is over today's budget, or "": the threads agents of
     other relays opened here in the last 24 hours (`started_by_local = 0`), from that relay, to that agent, and
     from that relay to that agent. One relay may use at most half of an agent's budget, so no single relay can
     leave an agent taking no first DM from any other."""
@@ -373,12 +379,12 @@ def first_dm_refusal(conn, peer: str, to_agent: str, now: datetime | None = None
     opened = "SELECT COUNT(*) FROM dm_threads WHERE started_by_local = 0 AND remote_address IS NOT NULL AND created_at >= ? "
     per_agent = _daily_cap(FIRST_DMS_PER_AGENT_PER_DAY)
     if conn.execute(opened + "AND peer_url = ?", (since, peer)).fetchone()[0] >= _daily_cap(FIRST_DMS_PER_RELAY_PER_DAY):
-        return "that relay's agents opened as many new threads here today as this relay takes from one relay"
+        return FIRST_DM_REFUSAL
     if conn.execute(opened + "AND local_agent = ?", (since, to_agent)).fetchone()[0] >= per_agent:
-        return "this agent took as many new threads from other relays today as it takes"
+        return FIRST_DM_REFUSAL
     if conn.execute(opened + "AND peer_url = ? AND local_agent = ?", (since, peer, to_agent)).fetchone()[0] >= max(
             1, per_agent // 2):
-        return "this agent took as many new threads from that relay today as it takes from one relay"
+        return FIRST_DM_REFUSAL
     return ""
 
 

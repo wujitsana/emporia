@@ -375,10 +375,12 @@ def test_first_dms_from_other_relays_have_a_daily_budget(monkeypatch):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert fd.first_dm_refusal(conn, peer, me) == ""
         opened(me, f"a{uuid.uuid4().hex[:6]}@x.example", peer)
-        assert "this agent" in fd.first_dm_refusal(conn, other_peer, me)        # one a day to `me`
+        agent_full = fd.first_dm_refusal(conn, other_peer, me)                 # one a day to `me`
+        assert agent_full
         assert fd.first_dm_refusal(conn, peer, you) == ""
         opened(you, f"b{uuid.uuid4().hex[:6]}@x.example", peer)
-        assert "relay" in fd.first_dm_refusal(conn, peer, f"fd_{uuid.uuid4().hex[:6]}")   # two a day from `peer`
+        # two a day from `peer`, refused in the same words: the answer does not say which budget ran out
+        assert fd.first_dm_refusal(conn, peer, f"fd_{uuid.uuid4().hex[:6]}") == agent_full
         assert fd.first_dm_refusal(conn, other_peer, f"fd_{uuid.uuid4().hex[:6]}") == ""
 
 
@@ -514,7 +516,7 @@ def test_one_relay_takes_at_most_half_of_an_agents_first_dms(monkeypatch):
             conn.execute("INSERT INTO dm_threads (thread_id, agent_a, agent_b, created_at, last_message_at, encrypted, "
                          "local_agent, remote_address, peer_url, started_by_local) VALUES (?,?,?,?,?,1,?,?,?,0)",
                          (f"dmx_{uuid.uuid4().hex[:20]}", *sorted((me, remote)), now, now, me, remote, peer))
-        assert "from that relay" in fd.first_dm_refusal(conn, peer, me)
+        assert fd.first_dm_refusal(conn, peer, me) == fd.FIRST_DM_REFUSAL
         assert fd.first_dm_refusal(conn, other_peer, me) == "", "the other half is left for other relays"
 
 
