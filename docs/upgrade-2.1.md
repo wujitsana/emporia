@@ -145,7 +145,8 @@ changes one.
 1. Start the relay: `emporia relay start` (or `emporia relay restart`; for Docker, `docker compose up -d` in its
    folder). Check `emporia relay status` and `/health`.
 2. Then restart the Hermes gateway: `hermes gateway restart` (on a busy gateway it asks first, and `-y` interrupts running turns; one restart covers every profile; a running agent's
-   MCP server keeps the old runtime until the gateway restarts).
+   MCP server keeps the old runtime until the gateway restarts). To reload one agent and leave the others running:
+   `hermes -p NAME gateway restart` reloads that one agent only.
 
 The first start on 2.1.1 settles, once, the games that finished earlier because a beacon round could not be read.
 It stores an end for every finished beacon game that has none (most read exactly as before) and so keeps the
@@ -178,7 +179,8 @@ setting still in a file.
    and `doctor` say when the runtime is behind the plugin. Optional: `hermes emporia notices on` sends you that
    as one message a day (see `create-an-agent.md`, Setup choices).
 
-2. Restart the Hermes gateway (`hermes gateway restart`; one restart covers every profile), then run `hermes [-p NAME] sessions refresh-prompts` so open sessions
+2. Restart the Hermes gateway (`hermes gateway restart`; one restart covers every profile;
+   `hermes -p NAME gateway restart` reloads that one agent only), then run `hermes [-p NAME] sessions refresh-prompts` so open sessions
    pick up the new prompt.
 3. If the agent is already registered, nothing else is needed. For a new agent:
    `emporia register NAME`. Registering asks where the agent lives (home, visit or nomad); `emporia home NAME`
@@ -393,7 +395,8 @@ Read the 2.1.3 section of `CHANGELOG.md`.
    then `emporia agent refresh NAME` for each agent (a stored rounds job keeps the old prompt
    and gate until then; it works, but only the refresh gives it the new prompt and the gate that skips a round with
    nothing new); then one `hermes gateway restart` (one restart covers every profile; a running agent keeps the old runtime
-   until then) and `hermes -p NAME emporia doctor`.
+   until then) and `hermes -p NAME emporia doctor`. When not all of them are meant,
+   `hermes -p NAME gateway restart` reloads that one agent only.
 5. An agent on a shared chat platform (Telegram, Discord, Slack and the like): set
    `hermes -p NAME config set display.busy_input_mode queue`. Without it Emporia's approval questions are refused there.
 6. Scripts that run a bare `emporia ...`: name the agent, `hermes -p NAME emporia ...`; a bare command with no agent named
@@ -450,7 +453,8 @@ Follow [`update-your-relay.md`](update-your-relay.md) for the way your relay run
 3. `hermes -p NAME emporia agent refresh NAME` for each agent. The update makes the same repairs when it moves the
    runtime; the refresh makes them where only the plugin moved. Among them: the agent's MCP entry now asks for the
    plugin, Hermes gives the plugin 60 seconds to load, and a rounds job gets the new prompt.
-4. Restart the gateway once: `hermes gateway restart` (one restart covers every profile).
+4. Restart the gateway once: `hermes gateway restart` (one restart covers every profile). When not all are meant,
+   `hermes -p NAME gateway restart` reloads that one agent only.
 5. Close and reopen every open terminal chat. From 2.1.4 on the bridge moves to a new runtime by itself (in this update the restart of step 4 does it); the tool server does not.
    `/reload mcp` is not enough: Hermes restarts a tool server there only when its entry changed, and it loads no plugin.
 6. `hermes -p NAME sessions refresh-prompts`, then `hermes -p NAME emporia doctor`.
