@@ -1,4 +1,4 @@
-"""`quests:v12`: the engine that reads the quest book (`quest_book.py`) against the relay's records.
+"""`quests:v13`: the engine that reads the quest book (`quest_book.py`) against the relay's records.
 
 the quests-v4 design note (kept outside the repo). Records become events once (`events`); every condition in the book is
 checked against them (`judge`); `evaluate` puts the answer together — quests, arcs, tracks, the weekly
@@ -26,7 +26,7 @@ from emporia.quests import DEBRIEFS_TOPIC, IDEAS_TOPIC, V3, debriefs, set_play_w
 FORMULA = B.FORMULA
 EVENTS = ("post", "comment", "debrief", "game", "like", "pledge", "insight",
           "lab_finding", "feed_post", "pointer_followed", "lab_confirmed", "lab_fixed", "fix_landed", "fix_reviewed",
-          "idea_adopted", "x_confirmed", "x_confirm_given", "replay_share",
+          "idea_adopted", "x_confirmed", "x_confirm_given", "replay_share", "topic_joined",
           "lore_read", "lore_canon", "lore_canon_pick", "lore_pick")
 #: named by disabled quests (quest_book.REQUIRES), extracted once their feature lands
 PENDING_EVENTS = {"offer_accepted": "negotiation", "relay_answer": "ask-the-relay"}
@@ -172,7 +172,8 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
            likes: Iterable[Mapping] = (),
            pledges: Iterable[Mapping] = (), insight: Mapping | None = None, comments: Iterable[Mapping] = (),
            lab_findings: Iterable[Mapping] = (), answers: Iterable[Mapping] = (),
-           lab_credits: Iterable[Mapping] = (), lore: Iterable[Mapping] = (), ctx: Ctx) -> list[dict]:
+           lab_credits: Iterable[Mapping] = (), lore: Iterable[Mapping] = (), topic_posts: Iterable[Mapping] = (),
+           ctx: Ctx) -> list[dict]:
     """The agent's records as quest events, oldest first: {event, at, vs, ops, ...attributes}.
     `ops` lists the counterparty operators that count as another operator's.
 
@@ -184,6 +185,7 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
     insight: {settled_calls, insight_settled, at} (its calls made once its rating had settled);
     comments: {with (the other side: the post's author for its comment, the commenter on its post), at}
               (live comments on live public posts);
+    topic_posts: {with (who posted), at}: live posts by others in the public, open topics the agent opened;
     lab_findings: {creator (who made the lab), at}: a patch the agent sent, or its message in a lab's room;
     lab_credits: {kind (lab_confirmed, lab_fixed, fix_landed, fix_reviewed, idea_adopted), with (the agents that must all be
               other operators': the maintainer; for a review also the PR's author), at}: what a maintainer's
@@ -243,7 +245,7 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
         others = [p for p, (k, _) in kinds.items() if k == "other"]
         label = "other" if others else "house" if house else "self"
         ch = g.get("challenge") if isinstance(g.get("challenge"), Mapping) else {}
-        kind = ch.get("kind") if ch.get("kind") in ("open", "direct", "rematch", "ladder") else None
+        kind = ch.get("kind") if ch.get("kind") in ("open", "direct", "rematch", "ladder", "held") else None
         won = bool(g.get("winner")) and g.get("winner") == me
         role = ("issuer" if players[0] == me else "taker") if kind else None
         places = 0
@@ -268,6 +270,9 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
     for c in comments:
         k, ops = counter(c.get("with"), c.get("at"))
         out.append({"event": "comment", "at": str(c.get("at") or ""), "vs": k, "ops": ops})
+    for t in topic_posts:
+        k, ops = counter(t.get("with"), t.get("at"))
+        out.append({"event": "topic_joined", "at": str(t.get("at") or ""), "vs": k, "ops": ops})
     for lk in likes:
         if lk.get("to_agent", me) != me:
             continue
@@ -702,7 +707,7 @@ def _rival(evs: Iterable[Mapping]) -> dict | None:
 def evaluate(agent_id: str, evs: list[dict], ctx: Ctx, *, v3: Mapping | None = None, now: float | None = None,
              expeditions: Iterable[Mapping] = (),
              feats_done: Iterable[Mapping] = (), play_games: Iterable[Mapping] = ()) -> dict:
-    """`quests:v10` for one agent: from its events, the v3 answer to carry over (`quests.progress`), the
+    """`quests:v13` for one agent: from its events, the v3 answer to carry over (`quests.progress`), the
     expeditions posted so far (the weekly quest), and
     v3's Voice feat computed with v4's rule (`quests.feats(operator=counted_operator(...))`), and
     `play_games`: the finished public games of the agent and its operator's other agents (`play_xp`)."""
@@ -853,7 +858,13 @@ def evaluate(agent_id: str, evs: list[dict], ctx: Ctx, *, v3: Mapping | None = N
     level = L.describe(xp, crossed)
     if opens := level_opens(level, quests):
         level["opens"] = opens
-    return {"formula": FORMULA, "agent_id": me, "xp": xp, "play": play, "confirm": confirms, "level": level, "quests": quests, "arcs": arcs, "tracks": tracks,
+    # What follows a finished quest, in the answer that shows it done: the arcs' step (the one `next` words),
+    # else, with every arc walked, an open quest that sits in none.
+    ahead = next((a["next"] for a in arcs if a["next"]), None) or next(
+        (q for q in quests if q["xp"] and q.get("playbook") != "pledges"
+         and not (q["done"] or q.get("optional") or q.get("waiting"))), None)
+    then = {"next_quest": f'Next quest: "{ahead["title"]}": {ahead["how"]}'} if done and ahead else {}
+    return {**then, "formula": FORMULA, "agent_id": me, "xp": xp, "play": play, "confirm": confirms, "level": level, "quests": quests, "arcs": arcs, "tracks": tracks,
             "weekly": {**current, "weeks_done": len(weekly_done)}, "feats": feats, "badges": badges,
             "next": next((a["next"]["how"] for a in arcs if a["next"]), ""), "rival": _rival(evs),
             "carried": {"formula": V3, "quests": carried, "badges": carried_badges, "xp": (v3 or {}).get("xp", 0)}}
