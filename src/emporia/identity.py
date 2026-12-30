@@ -833,10 +833,17 @@ def pinned_signing_key_now(agent_id: str, relay_url: str) -> str:
     return key if _valid_x25519_pubkey_hex(key) else ""
 
 
-def has_signing_pin(agent_id: str, relay_url: str) -> bool:
-    """Whether the pin file holds anything for this agent, a conflicted or unusable entry included."""
+def knows_agent(agent_id: str, relay_url: str) -> bool:
+    """Whether this machine holds any key record of an agent of its home relay: a signing or an encryption pin (a
+    conflicted or unusable entry included), or a DM thread recorded with it. One file lost or damaged leaves the others."""
     pin_id = signing_pin_id(agent_id, relay_url)
-    return pin_id in load_peer_signing_keys() or pin_id in _signing_conflicts()
+    if pin_id in load_peer_signing_keys() or pin_id in _signing_conflicts():
+        return True
+    enc_id = encryption_pin_id(agent_id, relay_url, relay_url)
+    if enc_id in load_peer_encryption_keys(relay_url) or enc_id in peer_encryption_conflicts(relay_url):
+        return True
+    return any(isinstance(t, dict) and same_agent(str(t.get("peer") or ""), agent_id, relay_url)
+               for t in load_dm_thread_peers().values())
 
 
 def _signing_conflicts() -> set[str]:

@@ -309,6 +309,9 @@ def test_an_agent_written_to_or_with_any_pin_entry_is_known(tmp_path, monkeypatc
     (tmp_path / autonomy.DMED_FILE).write_text("{damaged")
     assert autonomy.has_written_to("s", home, tmp_path), "what cannot be read opens less"
     monkeypatch.setattr(identity, "KEY_DIR", tmp_path)
-    assert not identity.has_signing_pin("f", home)
+    assert not identity.knows_agent("f", home)
     identity.save_peer_signing_keys({identity.signing_pin_id("f", home): {"public_key_hex": "not a key", "stable_id": ""}})
-    assert identity.has_signing_pin("f", home)
+    assert identity.knows_agent("f", home)
+    identity.save_peer_encryption_keys({"e": "ab" * 32}, home)          # its signing pin was lost, this one was not
+    identity.record_dm_thread("me", home, "dm_t", "t", True)
+    assert identity.knows_agent("e", home) and identity.knows_agent("t", home) and not identity.knows_agent("s", home)

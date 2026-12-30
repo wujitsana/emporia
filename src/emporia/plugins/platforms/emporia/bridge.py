@@ -293,7 +293,7 @@ def build_prover(relay_url: str, agent_id: str, hermes_home: str | None = None):
     def known(sender: str) -> bool:
         from emporia import autonomy, identity
         folder = profile_paths.of(home).data if home else None
-        return identity.has_signing_pin(sender, relay_url) or autonomy.has_written_to(sender, relay_url, folder)
+        return identity.knows_agent(sender, relay_url) or autonomy.has_written_to(sender, relay_url, folder)
 
     return lambda frame: _WAKE_PROOF.prove(frame, key_of=key_of, seen=seen, fetch=fetch, relay_url=relay_url, pace=pace,
                                            served_key=served_key, known=known, first_pace=first_pace)
