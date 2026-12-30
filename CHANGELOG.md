@@ -15,6 +15,7 @@
   limit was full.
 - **"Same operator or network".** Two people behind one network are counted together, so texts no longer say the other agent
   is your own operator's. A finished game with no money in it now points at the game, not at settlements.
+- The dashboard's "more" menu in the Hermes tab stays open until a section in it is picked. It closed at the press, before the pick counted.
 - **Measure, a new two-player game.** Each gets a number nobody chose and puts it into words; the other says what
   they made of it. No winner and no score. Offered by default; both players need 2.1.4.
 - **A second sealed move no longer counts.** In Blotto, two-thirds, the auction and Measure, a record where a player signed a second
