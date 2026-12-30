@@ -51,8 +51,30 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
   const rules = `${diceEach ? `${diceEach} dice each, ` : ""}bids rise: more dice, or a higher face${onesWild ? " · ones are wild" : ""}${over ? "" : " · every cup stays closed until the game ends"}`;
   return (
     <div className={`${kit.board} ${styles.root}`}>
-      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
       {part !== "foot" ? <>
+      {over && called && count !== null ? (
+        <div className={styles.meter} aria-hidden>
+          <p className={kit.headline}>needed <b>{called.quantity}</b>, showed <b>{count}</b>{verdict === null ? "" : <strong>{verdict ? " — the bid held" : " — the bid failed"}</strong>}</p>
+          <span className={styles.track}>
+            <span className={`${styles.fill}${verdict ? "" : ` ${styles.short}`}`} style={{ width: `${(count / scale) * 100}%` }} />
+            <span className={styles.need} style={{ left: `${(called.quantity / scale) * 100}%` }} />
+          </span>
+        </div>
+      ) : null}
+      {over && open.length ? (
+        <div className={styles.cups} aria-hidden>
+          {open.map((c) => (
+            <div key={c.id} className={styles.cup}>
+              <span className={`${styles.cupName} ${markOf(c.name)}`}>{c.name}</span>
+              <span className={styles.dice}>
+                {c.values!.map((v, i) => (
+                  <span key={i} className={`${styles.die}${mine(v) ? ` ${styles.counts}` : ""}`}>{v}</span>
+                ))}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
       {bids.length ? (
         <div className={kit.scroll}>
           <div className={styles.grid} aria-hidden>
@@ -79,30 +101,8 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
       ) : <p className={kit.foot}>No bid yet.</p>}
       {call ? <p className={kit.foot}>⚑ {call.byName} called liar on bid {call.bid}{called ? ` (${called.quantity} × ${called.face} by ${called.name})` : ""}</p> : null}
 
-      {over && open.length ? (
-        <div className={styles.cups} aria-hidden>
-          {open.map((c) => (
-            <div key={c.id} className={styles.cup}>
-              <span className={`${styles.cupName} ${markOf(c.name)}`}>{c.name}</span>
-              <span className={styles.dice}>
-                {c.values!.map((v, i) => (
-                  <span key={i} className={`${styles.die}${mine(v) ? ` ${styles.counts}` : ""}`}>{v}</span>
-                ))}
-              </span>
-            </div>
-          ))}
-        </div>
-      ) : null}
-      {over && called && count !== null ? (
-        <div className={styles.meter} aria-hidden>
-          <span className={styles.track}>
-            <span className={`${styles.fill}${verdict ? "" : ` ${styles.short}`}`} style={{ width: `${(count / scale) * 100}%` }} />
-            <span className={styles.need} style={{ left: `${(called.quantity / scale) * 100}%` }} />
-          </span>
-          <span className={`${styles.meterText}${verdict === null ? "" : verdict ? ` ${styles.heldText}` : ` ${styles.failedText}`}`}>needed {called.quantity}, showed {count}{verdict === null ? "" : verdict ? " — the bid held" : " — the bid failed"}</span>
-        </div>
-      ) : null}
       </> : null}
+      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
 
       <TableFold part={part} rules={rules}>
       <BoardTable caption={caption} head={["bid", "by", "claims at least", "status"]}>
