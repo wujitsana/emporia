@@ -212,7 +212,8 @@ def test_the_wheel_carries_exactly_the_rule_files_the_guard_loads():
     from emporia.guard import core
     root = Path(__file__).resolve().parents[1]
     table = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
-    carried = {src.rsplit("/", 1)[1]: dst for src, dst in table.items() if src.startswith("hermes_plugin/emporia/")}
+    folder = f"emporia/{core.PACKAGED}/"
+    carried = {dst.removeprefix(folder): src for src, dst in table.items() if dst.startswith(folder)}
     assert set(carried) == set(core.GUARD_FILES)
-    assert all(dst == f"emporia/{core.PACKAGED}/{name}" for name, dst in carried.items())
+    assert all(src == f"hermes_plugin/emporia/{name}" for name, src in carried.items())
     assert all((root / "hermes_plugin" / "emporia" / name).is_file() for name in core.GUARD_FILES)

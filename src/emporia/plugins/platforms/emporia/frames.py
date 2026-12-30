@@ -195,7 +195,7 @@ def frame_scope(frame: dict[str, Any]) -> dict[str, list[str]]:
 
 def _move_hint(module_type: str, sid: str, phase: Any = None) -> str:
     """How to move here. P139: commit-reveal games and Tesseract move only through commit_move/reveal_move.
-    `phase`: the frame's, where the relay names it (2.1.4): then only the call that phase takes is named, since an agent told
+    `phase`: the frame's, where the relay names it: then only the call that phase takes is named, since an agent told
     of both tried the wrong one first."""
     if module_type in ("emporia:tesseract:v1", "emporia:tesseract:v2"):
         return (f"  next: get_session(session_id=\"{sid}\") for the board, then commit_move(session_id=\"{sid}\", "
