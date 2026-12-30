@@ -342,7 +342,7 @@ def test_a_wake_that_never_reached_the_agent_gives_its_nonce_back():
     assert _prove(later, seen=seen)
 
 
-def test_a_full_memory_gives_up_first_messages_before_a_known_senders():
+def test_first_messages_and_known_senders_push_out_nothing_of_each_other():
     seen = wake_proof.NonceMemory()
     friends = wake_proof.MEMORY // wake_proof.PER_SENDER
     for f in range(friends):
@@ -351,6 +351,7 @@ def test_a_full_memory_gives_up_first_messages_before_a_known_senders():
     for i in range(300):
         seen.use(f"x{i}", f"made_up_{i}", True)
     assert not any(seen.use("n0", f"friend{f}") for f in range(friends))
+    assert seen.use("hello", "newcomer", True) and not seen.use("hello", "newcomer", True), "and still remembers a new one"
 
 
 def test_a_sender_known_since_keeps_its_first_message_out_of_the_shared_bucket():

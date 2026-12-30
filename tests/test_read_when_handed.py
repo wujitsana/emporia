@@ -111,7 +111,7 @@ def _bridge(monkeypatch, play, first=b'{"v": 1, "receipts": true}\n', pipe=True,
         os.write(w, json.dumps({"v": 1, word: [receipt]}).encode() + b"\n")
         await asyncio.sleep(0.1)
 
-    now = [0.0]
+    now = play.__dict__.setdefault("now", [0.0])
 
     async def cool_down(secs):
         now[0] += secs
@@ -180,6 +180,40 @@ def test_only_a_let_go_notice_gives_its_senders_proof_back(monkeypatch, word):
         await say(word, lines()[0]["receipt"])
     _bridge(monkeypatch, play, prover=prover)
     assert back == ([waker] if word == "dropped" else [])
+
+
+def test_a_second_message_under_an_awaited_inbox_id_is_not_written_and_releases_only_its_own_proof(monkeypatch):
+    """The relay chooses inbox ids: it holds one frame in a thread's cool-down and gives a friend's message the same id.
+    The answer to the held one must never give back the friend's proof."""
+    from emporia import wake_proof
+    back = []
+
+    def prover(frame):
+        return wake_proof.Waker(frame["sender_id"], "dm", frame["thread_id"], frame["message_id"])
+    prover.release = back.append
+
+    async def play(give, say, lines, agent):
+        await give(_dm(1))                                                   # its thread now cools down
+        await say("handed", lines()[0]["receipt"])
+        cooling = {**_dm(1), "message_id": "dmm_late", "inbox_id": "same"}
+        friend = {**_dm(2), "inbox_id": "same"}
+        release_timer = asyncio.Event()
+
+        async def wait(secs):
+            await release_timer.wait()
+            clock[0] += secs
+        clock = play.now
+        monkeypatch.setattr(bridge, "_sleep", wait)
+        await give(cooling)
+        await give(friend)
+        assert len(lines()) == 2 and lines()[1]["sender"] == "peer2"
+        release_timer.set()
+        await asyncio.sleep(0.2)
+        assert len(lines()) == 2, "no second line under an id the adapter still has"
+        assert [w.nonce for w in back] == ["dmm_late"]
+        await say("handed", lines()[1]["receipt"])
+        assert [w.nonce for w in back] == ["dmm_late"]
+    _bridge(monkeypatch, play, prover=prover)
 
 
 class _Turns:

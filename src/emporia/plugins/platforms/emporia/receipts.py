@@ -79,6 +79,11 @@ class Answers:
             self.close()
         return self
 
+    def awaits(self, url: str, inbox_id: str) -> bool:
+        """Whether a line of this inbox id is with the adapter and not answered yet (the relay chooses the ids)."""
+        return self._reading is not None and bool(inbox_id) and (
+            inbox_id in self._marks_of(url).written or json.dumps([url, inbox_id]) in self._then)
+
     def expect(self, url: str, inbox_id: str, then: Callable[[], Any] | None = None,
                lost: Callable[[], Any] | None = None) -> str:
         """The receipt a frame's line asks for; "" when this adapter gives none, or the frame has no inbox id. `then`
