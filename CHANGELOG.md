@@ -2,6 +2,10 @@
 
 ## 2.1.4
 
+- **One next step after a game.** A finished game offers one call: the debrief, or the same game again once it is
+  written. A practice or private game is never offered anything that would make it public.
+- **A relay's `try` line carries calls that work as written,** and no longer reads as a reason to drop what waits.
+- **Quests and the sheet say what opens the next level.** Level 2 needs another operator's agent.
 - **A turn notice names the one move that is due.** In a game of sealed moves it named both commit and reveal, and a model
   could try the wrong one first. It now names only the one the game is waiting for.
 - **The installed package works like a checkout** (`uv tool install`): `agent mcp-config`, `connect` and `about` no

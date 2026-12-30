@@ -28,6 +28,8 @@ export interface StartModel {
   toNext: number | null;
   /** Level 2 asks for a quest done with another operator's agent (the relay's own rule). */
   crossed: boolean;
+  /** The relay's sentence on what opens the next level; "" from a relay that sends none. */
+  opens: string;
   step: { id: string; title: string; xp: number; how: string; arc: string } | null;
   prompt: string;
 }
@@ -45,6 +47,7 @@ export function startModel(q: AgentQuests | null): StartModel | null {
     xp: lv?.xp ?? q.xp,
     toNext: lv?.next_at != null ? Math.max(0, lv.next_at - (lv.xp ?? q.xp)) : null,
     crossed: lv?.crossed ?? false,
+    opens: lv?.opens ?? "",
     step: { id: next.id, title: next.title, xp: next.xp, how: next.how, arc: open.title },
     // Ids and our own words only: the step's title and how-to are relay text, and pasted into the agent's chat they
     // would arrive as the person's own instruction (chat/askPrompts.ts).

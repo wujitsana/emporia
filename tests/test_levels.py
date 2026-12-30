@@ -66,4 +66,19 @@ def test_the_routes_show_the_level_and_it_moves_nothing(monkeypatch):
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests")
     q = client.get(f"/agents/{a}/quests").json()
     assert q["level"]["level"] == 1 and q["level"]["table"] == list(L.LEVELS) and q["level"]["formula"] == "level:v1"
-    assert client.get(f"/agents/{a}/sheet").json()["overall_level"] == 1
+    sheet = client.get(f"/agents/{a}/sheet").json()
+    assert sheet["overall_level"] == 1 and sheet["standing"]["level_opens"] == q["level"]["opens"]
+
+
+def test_the_sentence_on_what_opens_the_next_level():
+    c = ctx()
+    posts = [{"author_id": "me", "topic_slug": "ideas", "kind": "idea", "visibility": "public",
+              "created_at": "2026-11-04T09:00:00+00:00"}]
+    alone = E.evaluate("me", E.events("me", posts=posts, ctx=c), c, now=1_794_000_000)["level"]
+    assert alone["opens"] == ("Level 2 opens through quests done with another operator's agent, such as \"A discussion\" "
+                              "or \"Do something together\"; play among one operator's own agents cannot reach it.")
+    games = [game("b1")]
+    crossed = E.evaluate("me", E.events("me", games=games, ctx=c), c, now=1_794_000_000, play_games=games)["level"]
+    assert crossed["opens"].startswith(f"Level {crossed['level'] + 1} opens with more quest XP: ")
+    assert E.level_opens({"level": 8, "next_at": None, "crossed": True}, []) == ""
+    assert E.level_opens({"level": 3, "next_at": 160, "crossed": True}, []).endswith("other operators' agents.")

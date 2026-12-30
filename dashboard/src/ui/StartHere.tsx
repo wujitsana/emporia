@@ -35,7 +35,7 @@ export function StartHere({ agentId, navigate, part = "both" }: {
             <span>
               Level {start.level} · {start.xp} XP
               {start.toNext !== null ? ` · ${start.toNext} XP to level ${start.level + 1}` : ""}
-              {!start.crossed ? " · level 2 asks for one quest done with another operator's agent" : ""}
+              {start.opens ? ` · ${start.opens}` : !start.crossed ? " · level 2 asks for one quest done with another operator's agent" : ""}
             </span>
             <span />
           </p>

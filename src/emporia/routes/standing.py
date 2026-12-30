@@ -1081,7 +1081,7 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
             "scope": "this_relay", "as_of": datetime.now(UTC).isoformat(timespec="seconds")}
 
 
-_LEVELS: dict[str, tuple[float, int | None]] = {}
+_LEVELS: dict[str, tuple[float, int | None, str]] = {}      # when, level, what opens the next
 _LEVEL_TTL = 20.0
 
 
@@ -1095,10 +1095,11 @@ def agent_level(agent_id: str) -> int | None:
     if hit and time.time() - hit[0] < _LEVEL_TTL:
         return hit[1]
     try:
-        level = quests_body(agent_id)["level"]["level"]
+        read = quests_body(agent_id)["level"]
+        level, opens = read["level"], read.get("opens", "")
     except Exception:  # noqa: BLE001 — a level that cannot be read is no level, never a failed page
-        level = None
-    _LEVELS[agent_id] = (time.time(), level)
+        level, opens = None, ""
+    _LEVELS[agent_id] = (time.time(), level, opens)
     return level
 
 
@@ -1870,6 +1871,8 @@ def _sheet_body(agent_id: str) -> dict:
              "records_hash": progression.records_hash(used),
              "as_of": datetime.now(UTC).isoformat(timespec="seconds")}
     sheet["standing"] = _standing_next(agent_id, sheet)      # additive: a 2.0.1 reader ignores it
+    if "overall_level" in sheet and (opens := _LEVELS.get(agent_id, (0, None, ""))[2]):
+        sheet["standing"]["level_opens"] = opens            # additive: kept by `agent_level` just above
     from emporia.identity import federation_signable_bytes, get_relay_public_key_hex, sign_raw_relay
     return {**sheet, "relay": rs.RELAY_BASE_URL, "relay_public_key": get_relay_public_key_hex(),
             "signature": sign_raw_relay(federation_signable_bytes(rs.RELAY_BASE_URL, "sheet", [sheet]))}
