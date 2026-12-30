@@ -101,7 +101,8 @@ def _log_check(aid: str, sess: dict[str, Any], cls: Any, action: str, payload: d
         return "", payload
     # before a seal the draw is asked about first, as for any move: its STOP or void is the answer, never the log's
     from emporia import rand_client
-    if action == "commit" and (stop := rand_client.may_move(cls, action, lambda: ms._rand_private(aid, sess))):
+    if action == "commit" and (stop := rand_client.may_move(cls, action, lambda: ms._rand_private(aid, sess),
+                                                            move=payload.get("move"))):
         return stop, payload
 
     def relay_get(path: str) -> Any:
@@ -418,7 +419,7 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
     if why := _other_game(aid, {**sess, "session_id": session_id}, kept):
         return fail(why)
     if not held:
-        why, _ = _log_check(aid, sess, cls, "commit", {})
+        why, _ = _log_check(aid, sess, cls, "commit", {"move": move})
         if why:
             return fail(why)
     # Review follow-up M5: the round's entry is write-once until the relay takes or refuses

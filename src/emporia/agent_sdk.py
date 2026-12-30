@@ -2644,7 +2644,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             if entry and entry.get("commitment") == held and entry.get("move") == move:
                 return {"already_committed": True, "round": rnd, "move": move}
             raise ValueError(f"already committed in round {rnd}")
-        await self._log_check(sess, cls, "commit", {})
+        await self._log_check(sess, cls, "commit", {"move": move})
         if not entry:
             why = (check(cls(), data, move) if (check := getattr(cls, "move_problem", None)) else "") \
                 or sealing_problem(move, getattr(cls, "SCANNED_BEFORE_SEAL", ()))
@@ -2702,7 +2702,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return payload
         if action == "commit":      # the draw first, as for any move: its STOP or void is the answer, never the log's
             from emporia import rand_client
-            if stop := await asyncio.to_thread(rand_client.may_move, cls, action, lambda: self._rand_private_sync(session)):
+            if stop := await asyncio.to_thread(rand_client.may_move, cls, action, lambda: self._rand_private_sync(session),
+                                               move=payload.get("move")):
                 raise ValueError(stop)
         read: dict[str, Any] = {}
         for path in signed_end.paths(session):

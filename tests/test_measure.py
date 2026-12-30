@@ -365,6 +365,28 @@ def test_a_record_from_before_the_note_fits_only_a_game_with_secrets():
     assert rand_client.served_game_problem({}, {"game": "emporia:blotto:v2"}, "emporia:two-thirds:v2")
 
 
+@pytest.mark.parametrize("n,says", [(62, "my number this round is 62"), (62, "I hold Sixty-two"), (62, "sixtytwo"),
+                                    (7, "seven, I think"), (100, "a hundred for me"), (40, "#040")])
+def test_a_why_that_states_the_players_own_number_is_not_sealed(n, says):
+    """Review 12-30: `why` opens before the other seat has guessed the number."""
+    module = get_interaction_module(MEASURE)
+    move = {"guess": 3, "why": says, "clue": "a paper lantern"}
+    assert "your own number" in module.private_problem({"your_number": n}, move)
+    assert not module.private_problem({"your_number": n}, {**move, "why": "the clue sits low, near 3 I think"})
+    assert not module.private_problem({"your_number": n}, {"clue": "a paper lantern"})
+
+
+@pytest.mark.real_beacon
+def test_the_seal_tool_refuses_a_why_with_the_own_number(relay):  # noqa: F811
+    t = relay.table(BC.GAMES[MEASURE]).open().deal()
+    while BC.data_of(t.state())["round"] == 1:
+        assert t.step() is True, t.last
+    a = t.agents[0]
+    mine = t.view(a)["private"]["your_number"]
+    got = t.tool(a, "commit_move", t.sid, {"guess": 3, "why": f"mine is {mine}", "clue": "a paper lantern"}, BC.WHY)
+    assert got.get("success") is False and "your own number" in got["error"], got
+
+
 def test_practice_is_honored():
     assert standing.takes_practice(get_interaction_module(MEASURE))
 
