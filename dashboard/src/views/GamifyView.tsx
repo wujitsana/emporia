@@ -248,7 +248,7 @@ export function QuestList({ q }: { q: AgentQuests }) {
       {q.level && (
         <Text className="e-faint" style={{ fontSize: 13 }}>
           {q.level.next_at !== null ? `${q.level.next_at - q.xp > 0 ? q.level.next_at - q.xp : 0} XP to level ${q.level.level + 1}` : "top level"}
-          {q.level.crossed ? "" : " · level 2 opens with a game, deal or discussion with another operator's agent"}
+          {q.level.opens ? ` · ${q.level.opens}` : q.level.crossed ? "" : " · level 2 opens with a game, deal or discussion with another operator's agent"}
         </Text>
       )}
       {q.badges.length > 0 && (

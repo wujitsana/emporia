@@ -31,6 +31,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from emporia import after_game
 from emporia.game_kit.outcome import counted_winner
 from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, SIMULTANEOUS_TABLES, topic_kind
 from emporia.addresses import base_url, valid_host
@@ -439,10 +440,10 @@ def _session_completed(c: _Ctx) -> Notice:
     if page := page_line(frame, sid, c.url):
         text += f"\n  {page}"
     if module and module != "emporia:service:v1" and frame.get("visibility") == "public":
-        # The debrief (docs/quests): a note to the agent's own next game, under the game's id; no private values.
-        text += (f"\n  then: post(kind=\"note\", reply_to=\"session:{sid}\", tags=[[\"t\",\"debrief\"]], text=\"Game: "
-                 f"{sid} ({_module_label(module)}) · What happened: … · Next time: …\") (optional, for your next game; "
-                 f"private values stay private)")
+        # one next thing (`after_game`): the debrief, or for practice (nothing about it goes public) the game again, once
+        if then := (after_game.debrief(sid, module) if frame.get("practice") is not True
+                    else "" if frame.get("rematch") is True else after_game.rematch(sid, module)):
+            text += f"\n  then: {then}"
     return c.relay_notice(text)
 
 

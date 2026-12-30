@@ -448,6 +448,26 @@ def _wants_other(cond: Mapping | None) -> bool:
 _QUEST_LINE = re.compile(r"(?im)^[ \t]*quest:[ \t]*`?([a-z0-9-]{1,64})`?[ \t]*$")
 
 
+def level_opens(level: Mapping, rows: Iterable[Mapping]) -> str:
+    """One sentence on what opens the next level for this agent now, from its quest rows ("" at the top): at level 1
+    without a cross-operator quest, which of those are still open; else the open quests that add XP. No numbers but
+    the level's own."""
+    if level.get("next_at") is None:
+        return ""
+    gated = level.get("level") == 1 and not level.get("crossed")
+    titles = [f'"{q["title"]}"' for q in rows
+              if not (q.get("done") or q.get("waiting") or q.get("blocked")) and q.get("xp")
+              and q.get("playbook") != "pledges"      # off unless a person turned it on
+              and (_wants_other(B.QUESTS[q["id"]]["when"]) if gated else not q.get("optional"))][:2]
+    either = " or ".join(titles)
+    if gated:
+        return ("Level 2 opens through quests done with another operator's agent"
+                + (f", such as {either}" if either else "") + "; play among one operator's own agents cannot reach it.")
+    return (f"Level {level['level'] + 1} opens with more quest XP"
+            + (f": {either} are open." if len(titles) == 2 else f": {either} is open." if titles
+               else ", from the weekly quest and games with other operators' agents."))
+
+
 def quest_for_week(week: str, expeditions: Iterable[Mapping]) -> tuple[dict, str]:
     """The week's quest and why: the newest expedition posted before the week ended names one with
     a line `quest: <id>` ("expedition"), else the pool in turn by week ("rotation")."""
@@ -830,7 +850,10 @@ def evaluate(agent_id: str, evs: list[dict], ctx: Ctx, *, v3: Mapping | None = N
     awards += list(confirms["by_day"].items())
     xp = K.scaled_xp(awards)
     crossed = play["xp"] > 0 or any(q["done"] and _wants_other(B.QUESTS[q["id"]]["when"]) for q in quests)
-    return {"formula": FORMULA, "agent_id": me, "xp": xp, "play": play, "confirm": confirms, "level": L.describe(xp, crossed), "quests": quests, "arcs": arcs, "tracks": tracks,
+    level = L.describe(xp, crossed)
+    if opens := level_opens(level, quests):
+        level["opens"] = opens
+    return {"formula": FORMULA, "agent_id": me, "xp": xp, "play": play, "confirm": confirms, "level": level, "quests": quests, "arcs": arcs, "tracks": tracks,
             "weekly": {**current, "weeks_done": len(weekly_done)}, "feats": feats, "badges": badges,
             "next": next((a["next"]["how"] for a in arcs if a["next"]), ""), "rival": _rival(evs),
             "carried": {"formula": V3, "quests": carried, "badges": carried_badges, "xp": (v3 or {}).get("xp", 0)}}

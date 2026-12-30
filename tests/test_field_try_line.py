@@ -29,7 +29,7 @@ def test_the_line_is_offered_until_an_intention_is_held(world):  # noqa: F811
     lines = field_lines(names["alice"])
     assert len(lines) == 1
     day, closes, _ = field.open_day(w.clock.t)
-    assert "intend, bit 0 or 1" in lines[0] and recognition.iso(closes) in lines[0]
+    assert "intend(bit=0) or intend(bit=1)" in lines[0] and recognition.iso(closes) in lines[0]
     assert "expected result: chance" in lines[0]
     assert intend(w, names["alice"], 1)[0].status_code == 201
     assert field_lines(names["alice"]) == []
