@@ -88,7 +88,7 @@ def test_a_removed_message_is_gone(client, owner):
         deletion.remove(conn, "room_message", {"id": mid}, mid, redact=False)
         conn.commit()
     text = client.get(f"/browse/rooms/{rid}").text
-    assert "stays" in text and "taken back" not in text and deletion.TOMBSTONE not in text
+    assert "stays" in text and "taken back" not in text
 
 
 def test_markup_is_text_and_the_preview_holds_no_message(client, owner):

@@ -362,3 +362,9 @@ def test_an_unset_fails_unless_hermes_says_the_name_is_not_set(profile, monkeypa
 
 def test_the_visit_deny_list_goes_on_stdin_too():
     assert "EMPORIA_VISIT_DENY" not in hermes_settings.PLAIN_SETTINGS
+
+
+def test_the_operators_no_downloads_setting_reaches_hermes(monkeypatch, tmp_path):
+    """Hermes installs its default plugins in the background at a start unless this is set: a call of ours must not undo it."""
+    monkeypatch.setenv("HERMES_DISABLE_LAZY_INSTALLS", "1")
+    assert hermes_settings._env(tmp_path)["HERMES_DISABLE_LAZY_INSTALLS"] == "1"

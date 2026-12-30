@@ -155,7 +155,7 @@ def parse_line(raw: str) -> dict[str, Any] | None:
 _BRIDGE_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TERM",
                "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "PIP_CERT", "GIT_SSL_CAINFO",
                "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
-               "XDG_CACHE_HOME", "HERMES_HOME", "HERMES_REAL_HOME")
+               "XDG_CACHE_HOME", "HERMES_HOME", "HERMES_REAL_HOME", "HERMES_DISABLE_LAZY_INSTALLS")
 # Only the vault family a `cmd:` key source runs is handed on (as emporia.agent_env.vault_prefixes); no relay secret.
 _VAULT_FAMILIES = {"op": ("OP_",), "bw": ("BW_",), "vault": ("VAULT_",), "doppler": ("DOPPLER_",),
                    "infisical": ("INFISICAL_",), "aws": ("AWS_",), "az": ("AZURE_",)}

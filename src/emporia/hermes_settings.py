@@ -36,7 +36,8 @@ _TIMEOUT_S = 60
 # What a child of this module is given: where to find things, the network, and the profile.
 _ENV_NAMES = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TERM",
               "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
-              "http_proxy", "https_proxy", "no_proxy", "HERMES_REAL_HOME")
+              "http_proxy", "https_proxy", "no_proxy", "HERMES_REAL_HOME",
+              "HERMES_DISABLE_LAZY_INSTALLS")       # the operator's "download nothing": Hermes checks it at every start
 # The settings known to hold no secret: only these go in argv (`hermes config set`). Anything not listed
 # is treated as a secret and goes on stdin, so a new setting is safe until it is added here on purpose.
 # Relay URLs (home, backup, visit) and the visit deny list are not listed: a URL may carry credentials, so they

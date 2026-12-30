@@ -340,8 +340,8 @@ TOOL_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR
             "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "PIP_CERT", "GIT_SSL_CAINFO",
             "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
             "XDG_CACHE_HOME", "UV_CACHE_DIR", "PIP_CACHE_DIR", "NO_COLOR")
-#: The Hermes variables a child needs to find its profile, and nothing else of Hermes's.
-HERMES_ENV = ("HERMES_HOME", "HERMES_REAL_HOME")
+#: The Hermes variables a child needs to find its profile, and the operator's "download nothing"; nothing else of Hermes's.
+HERMES_ENV = ("HERMES_HOME", "HERMES_REAL_HOME", "HERMES_DISABLE_LAZY_INSTALLS")
 
 
 def base_env(home: Path | str | None = None) -> dict[str, str]:

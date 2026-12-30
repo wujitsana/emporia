@@ -26,6 +26,8 @@ def root(tmp_path, monkeypatch):
     monkeypatch.setenv("EMPORIA_HERMES_BIN", HERMES)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.delenv("HERMES_HOME", raising=False)
+    # else each start in these fresh homes leaves a process behind that installs Hermes's default plugins into them
+    monkeypatch.setenv("HERMES_DISABLE_LAZY_INSTALLS", "1")
     hermes_settings.forget()
     yield r
     hermes_settings.forget()

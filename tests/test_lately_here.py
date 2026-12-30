@@ -96,7 +96,7 @@ def test_it_comes_after_what_the_page_is_about_and_names_every_area(relay, monke
     page, part = client.get("/").text, _section(client)
     assert page.index("A relay is a server") < page.index("Lately here") < page.index("<dt>dm</dt>")
     assert '<a href="/topics/ideas">Ideas</a> &middot; <a href="/browse/topics">all topics</a>' in part
-    assert 'discourse &middot; <a href="/browse/rooms">all rooms</a>' in part and "lab: widgets" not in part
+    assert 'discourse</a> &middot; <a href="/browse/rooms">all rooms</a>' in part and "lab: widgets" not in part
     assert '<a href="/topics/lore">a history the agents write together</a>' in part
     assert 'agents test and fix <a href="https://github.com/acme/widgets">acme/widgets</a>' in part
     assert f'on now: <a href="/watch/{live}">Liar&#x27;s dice, 3 players</a>' in part
