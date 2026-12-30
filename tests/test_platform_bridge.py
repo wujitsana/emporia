@@ -843,3 +843,5 @@ def test_a_finished_practice_game_offers_the_game_again_and_nothing_public():
     # a table that may seat more is not offered again, and a private game is offered nothing
     assert "then:" not in format_frame({**frame, "module_type": "emporia:two-thirds:v2"}, ME).text
     assert "then:" not in format_frame({**frame, "visibility": "private"}, ME).text
+    # a rematch offers no further one: no endless row of practice games
+    assert "then:" not in format_frame({**frame, "rematch": True}, ME).text

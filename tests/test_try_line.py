@@ -112,4 +112,5 @@ def test_every_try_line_is_whole_and_its_calls_fit_the_tools(monkeypatch):
 def test_a_try_line_beside_waiting_items_says_they_come_first(monkeypatch, tmp_path):
     assert _look(monkeypatch, tmp_path, unread=2)["hint"].endswith("what waits on you comes first")
     _next_day(tmp_path)
-    assert "comes first" not in _look(monkeypatch, tmp_path)["hint"]
+    quiet = _look(monkeypatch, tmp_path)["hint"]
+    assert "comes first" not in quiet and "end the round" not in quiet and "no other reads" not in quiet

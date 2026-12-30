@@ -296,6 +296,8 @@ def test_after_a_practice_or_private_or_old_game():
     for quiet in (finished(visibility="participants"), finished(age_h=48), finished(players=(BOB, "carol"))):
         assert after_game.for_session(quiet, ME, relay.get) == ""
     assert relay.calls == []
+    again = {**finished(practice=True), "config": {"practice": True, "challenge": {"rematch_of": "sess_old"}}}
+    assert after_game.for_session(again, ME, relay.get) == ""
 
     def down(path, params):
         raise RuntimeError("no relay")

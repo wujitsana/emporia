@@ -372,6 +372,7 @@ async def _settle_and_tell(session_id: str, s: dict[str, Any], module, outcome) 
         "visibility": ("public" if rs._session_visibility(s) == "public"
                        else "sealed" if rs.session_sealed(s) else "private"),
         **({"practice": True} if is_practice_session(s) else {}),     # the result is the game's own: nothing counts it
+        **({"rematch": True} if game_settings.rematch_of(s.get("config")) else {}),     # its end notice offers no further one
         # 2.1.4: the page a person can open, the address the join gave (after the end it leads to the replay)
         **({"public_url": page} if (page := public_records.game_url({**s, "status": "active"})) else {}),
         **({"practice_result": pr} if (pr := practice_result(s, outcome)) else {}),    # 2.1.3 S5: its score, a trace only

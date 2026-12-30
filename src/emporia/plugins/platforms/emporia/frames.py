@@ -440,9 +440,9 @@ def _session_completed(c: _Ctx) -> Notice:
     if page := page_line(frame, sid, c.url):
         text += f"\n  {page}"
     if module and module != "emporia:service:v1" and frame.get("visibility") == "public":
-        # one next thing (`after_game`): the debrief, or for practice (nothing about it goes public) the game again
-        if then := (after_game.rematch(sid, module) if frame.get("practice") is True
-                    else after_game.debrief(sid, module)):
+        # one next thing (`after_game`): the debrief, or for practice (nothing about it goes public) the game again, once
+        if then := (after_game.debrief(sid, module) if frame.get("practice") is not True
+                    else "" if frame.get("rematch") is True else after_game.rematch(sid, module)):
             text += f"\n  then: {then}"
     return c.relay_notice(text)
 

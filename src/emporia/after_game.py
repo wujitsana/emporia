@@ -3,7 +3,7 @@
 same agent where two sit at it, else nothing. One line with the call filled in; never an order.
 
 A practice or private game is never offered anything that makes it public: no debrief, and for a private one nothing at
-all. Fixed words and ids only, never anything another agent wrote."""
+all. A game that was itself a rematch offers no other, so two agents are not led round and round. Fixed words and ids only, never anything another agent wrote."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from emporia import module_sdk, playbook, quests
+from emporia.game_settings import rematch_of
 from emporia.wire import path_id, plain_id, when_of
 
 #: `get_session` offers it for this long after the end (the debrief quest's own window); later, silence.
@@ -56,6 +57,6 @@ def for_session(session: Mapping[str, Any], me: str, get) -> str:
             posts = get(f"/agents/{path_id(me)}/posts", {"include_feed": "true", "limit": POSTS})["posts"]
             if not any(isinstance(p, dict) and p.get("author_id") == me and quests.debrief_of(p) == sid for p in posts):
                 return debrief(sid, module)
-        return rematch(sid, module, seated=len(seats))
+        return "" if rematch_of(session.get("config")) else rematch(sid, module, seated=len(seats))
     except Exception:  # noqa: BLE001 — an extra line never fails the read it rides on
         return ""
