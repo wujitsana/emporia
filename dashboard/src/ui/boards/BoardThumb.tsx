@@ -11,7 +11,7 @@ import { spillwayFromFrame } from "./spillwayModel";
  */
 export function BoardThumb({ frame, book }: { frame: Frame; book?: Record<string, string> }) {
   if (frame.kind === "spillway" && frame.dealt) {
-    return <div className={css.thumb} data-kind="spillway" aria-hidden="true"><SpillwaySvg {...spillwayFromFrame(frame, (id) => playerName(id, book, 10))} /></div>;
+    return <div className={css.thumb} data-kind="spillway" aria-hidden="true"><SpillwaySvg thumb {...spillwayFromFrame(frame, (id) => playerName(id, book, 10))} /></div>;
   }
   return (
     <div className={css.thumb} data-kind={frame.kind} aria-hidden="true">

@@ -47,6 +47,8 @@ function stack<T extends { at: number }>(items: T[], range: number): { item: T; 
 export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals, value, winner, spread, part = "all" }: AuctionLineProps) {
   const range = max - min;
   const at = (x: number) => `${((Math.min(max, Math.max(min, x)) - min) / range) * 100}%`;
+  // --at also lets a phone shift a label by that share of its own width, so none leaves the line.
+  const spot = (x: number, more?: Record<string, number>) => ({ left: at(x), "--at": at(x), ...more }) as CSSProperties;
   const sigs = over && signals ? signals : [];
   const v = over ? value : null;
   const pins = stack(bids.map((b) => ({ ...b, at: b.value })), range);
@@ -66,12 +68,12 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
       <div className={kit.scroll}>
         <div className={styles.line} role="img" aria-label={label}>
           <div className={styles.flags}>
-            {base !== null ? <span className={`${styles.mark} ${styles.base}${v !== null && base <= v ? ` ${styles.left}` : ""}`} style={{ left: at(base) }}><span>base {base}</span></span> : null}
-            {v !== null ? <span className={`${styles.mark} ${styles.pot}${base !== null && v < base ? ` ${styles.left}` : ""}`} style={{ left: at(v) }}><span>V {v}</span></span> : null}
+            {base !== null ? <span className={`${styles.mark} ${styles.base}${v !== null && base <= v ? ` ${styles.left}` : ""}`} style={spot(base)}><span>base {base}</span></span> : null}
+            {v !== null ? <span className={`${styles.mark} ${styles.pot}${base !== null && v < base ? ` ${styles.left}` : ""}`} style={spot(v)}><span>V {v}</span></span> : null}
           </div>
-          <div className={styles.lane} style={{ "--rows": Math.max(1, ...ticks.map((t) => t.row + 1)) } as CSSProperties}>
-            {ticks.map(({ item, row }) => (
-              <span key={item.id} className={styles.sig} style={{ left: at(item.at), "--row": row } as CSSProperties}>
+          <div className={styles.lane} style={{ "--rows": Math.max(1, ...ticks.map((t) => t.row + 1)), "--count": Math.max(1, ticks.length) } as CSSProperties}>
+            {ticks.map(({ item, row }, own) => (
+              <span key={item.id} className={styles.sig} style={spot(item.at, { "--row": row, "--own": own })}>
                 <span className={styles.sigText}>{item.name} signal {item.value}</span><span className={styles.sigTick} />
               </span>
             ))}
@@ -81,10 +83,10 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
               <span key={f} className={styles.tick} style={{ left: at(min + f * range) }}><span>{Math.round(min + f * range)}</span></span>
             ))}
           </div>
-          <div className={styles.lane} style={{ "--rows": Math.max(1, ...pins.map((p) => p.row + 1)) } as CSSProperties}>
-            {pins.map(({ item, row }) => (
+          <div className={styles.lane} style={{ "--rows": Math.max(1, ...pins.map((p) => p.row + 1)), "--count": Math.max(1, pins.length) } as CSSProperties}>
+            {pins.map(({ item, row }, own) => (
               <span key={item.id} className={`${styles.pin}${winner?.id === item.id ? ` ${styles.won}` : ""}`}
-                style={{ left: at(item.at), "--row": row } as CSSProperties}>
+                style={spot(item.at, { "--row": row, "--own": own })}>
                 <span className={styles.pinTick} />
                 <span className={styles.pinText}>{winner?.id === item.id ? "★ " : ""}{item.name} bid {item.value}</span>
               </span>
@@ -94,7 +96,7 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
             <div className={styles.seg}>
               <span className={`${styles.span}${gain < 0 ? ` ${styles.loss}` : ""}`}
                 style={{ left: at(segFrom), width: `${((Math.min(max, segTo) - Math.max(min, segFrom)) / range) * 100}%` }} />
-              <span className={styles.segText} style={{ left: at(segFrom) }}>{gain < 0 ? `${gain} (curse)` : `+${gain}`}</span>
+              <span className={styles.segText} style={spot(segFrom)}>{gain < 0 ? `${gain} (curse)` : `+${gain}`}</span>
             </div>
           ) : null}
         </div>
