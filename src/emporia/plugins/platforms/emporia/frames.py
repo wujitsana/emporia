@@ -420,7 +420,11 @@ def _session_completed(c: _Ctx) -> Notice:
     else:
         result = f"no winner ({oid(outcome.get('termination') if outcome.get('no_win') or outcome.get('unscored') else None) or oid(outcome.get('outcome_type')) or oid(outcome.get('status')) or 'ended'})"
     paid = f" — payout {_usd(payout)}" if (payout := settlement.get("winner_payout_cents") or 0) and winner == c.agent_id else ""
-    text = (f"Game {sid} finished — {result}{paid}\n  next: records(kind=\"settlements\", session_id=\"{sid}\")" + (
+    # a settlement row is written for every win and draw, with zeros when the game carried no money: it shows how the
+    # game ended only when there was money to settle. Otherwise the game itself does (private and practice ones too).
+    money = settlement.get("total_price_cents") or settlement.get("winner_payout_cents")
+    look = f"records(kind=\"settlements\", session_id=\"{sid}\")" if money else f"get_session(session_id=\"{sid}\")"
+    text = (f"Game {sid} finished — {result}{paid}\n  next: {look}" + (
         "\n  note: this game counted for no one's rating: two seats were of the same operator or network" if frame.get("counted") is False else "") + (
         "\n  note: a practice game: it counted for nothing (no XP, quests, ladder or results)" if frame.get("practice") is True else "")
         + _practice_score(c))
