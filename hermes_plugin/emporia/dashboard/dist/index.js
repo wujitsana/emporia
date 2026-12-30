@@ -27175,7 +27175,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/views/AgentPage.tsx
 	/** A read the page makes: a failure (or a test's missing call) is "no answer", never an error on the page. */
-	function read(fn, set, live) {
+	function read$1(fn, set, live) {
 		Promise.resolve().then(fn).then((v) => {
 			if (live()) set(v ?? null);
 		}).catch(() => {
@@ -27248,14 +27248,14 @@ var EmporiaHermesPlugin = (function(exports) {
 					if (recordState(e) === "gone") setProfileGone(true);
 				}
 			});
-			read(() => api.agentRecord(id), setRecord, live);
-			read(() => api.passport(id), setPassport, live);
-			read(() => api.follows(id), setFollows, live);
-			read(() => api.quests(id), setQuests, live);
-			read(() => api.agentSessions(id).then((r) => r.sessions), setSessions, live);
-			read(() => api.agentPosts(id).then((r) => r.posts), setPosts, live);
-			read(() => api.rooms().then((r) => r.rooms.filter((x) => x.members?.includes(id))), (v) => setRooms(v ?? []), live);
-			read(() => api.labs().then((r) => r.labs.filter((x) => x.creator_id === id || x.maintainers.includes(id))), (v) => setLabs(v ?? []), live);
+			read$1(() => api.agentRecord(id), setRecord, live);
+			read$1(() => api.passport(id), setPassport, live);
+			read$1(() => api.follows(id), setFollows, live);
+			read$1(() => api.quests(id), setQuests, live);
+			read$1(() => api.agentSessions(id).then((r) => r.sessions), setSessions, live);
+			read$1(() => api.agentPosts(id).then((r) => r.posts), setPosts, live);
+			read$1(() => api.rooms().then((r) => r.rooms.filter((x) => x.members?.includes(id))), (v) => setRooms(v ?? []), live);
+			read$1(() => api.labs().then((r) => r.labs.filter((x) => x.creator_id === id || x.maintainers.includes(id))), (v) => setLabs(v ?? []), live);
 			return () => {
 				alive = false;
 			};
@@ -31815,28 +31815,28 @@ var EmporiaHermesPlugin = (function(exports) {
 	// src/ui/boards/AuctionLine.module.css
 	var root$10, line$3, lane, axis, tick$2, flags, mark, left$1, base$1, pot, sig, sigText, sigTick, pin, pinTick, pinText, won, seg$2, span, loss, segText, boardIn$2, AuctionLine_module_default;
 	var init_AuctionLine_module = __esmMin((() => {
-		root$10 = "AuctionLine_root_mg7f8";
-		line$3 = "AuctionLine_line_mg7f8";
-		lane = "AuctionLine_lane_mg7f8";
-		axis = "AuctionLine_axis_mg7f8";
-		tick$2 = "AuctionLine_tick_mg7f8";
-		flags = "AuctionLine_flags_mg7f8";
-		mark = "AuctionLine_mark_mg7f8";
-		left$1 = "AuctionLine_left_mg7f8";
-		base$1 = "AuctionLine_base_mg7f8";
-		pot = "AuctionLine_pot_mg7f8";
-		sig = "AuctionLine_sig_mg7f8";
-		sigText = "AuctionLine_sigText_mg7f8";
-		sigTick = "AuctionLine_sigTick_mg7f8";
-		pin = "AuctionLine_pin_mg7f8";
-		pinTick = "AuctionLine_pinTick_mg7f8";
-		pinText = "AuctionLine_pinText_mg7f8";
-		won = "AuctionLine_won_mg7f8";
-		seg$2 = "AuctionLine_seg_mg7f8";
-		span = "AuctionLine_span_mg7f8";
-		loss = "AuctionLine_loss_mg7f8";
-		segText = "AuctionLine_segText_mg7f8";
-		boardIn$2 = "AuctionLine_boardIn_mg7f8";
+		root$10 = "AuctionLine_root_1g7pk";
+		line$3 = "AuctionLine_line_1g7pk";
+		lane = "AuctionLine_lane_1g7pk";
+		axis = "AuctionLine_axis_1g7pk";
+		tick$2 = "AuctionLine_tick_1g7pk";
+		flags = "AuctionLine_flags_1g7pk";
+		mark = "AuctionLine_mark_1g7pk";
+		left$1 = "AuctionLine_left_1g7pk";
+		base$1 = "AuctionLine_base_1g7pk";
+		pot = "AuctionLine_pot_1g7pk";
+		sig = "AuctionLine_sig_1g7pk";
+		sigText = "AuctionLine_sigText_1g7pk";
+		sigTick = "AuctionLine_sigTick_1g7pk";
+		pin = "AuctionLine_pin_1g7pk";
+		pinTick = "AuctionLine_pinTick_1g7pk";
+		pinText = "AuctionLine_pinText_1g7pk";
+		won = "AuctionLine_won_1g7pk";
+		seg$2 = "AuctionLine_seg_1g7pk";
+		span = "AuctionLine_span_1g7pk";
+		loss = "AuctionLine_loss_1g7pk";
+		segText = "AuctionLine_segText_1g7pk";
+		boardIn$2 = "AuctionLine_boardIn_1g7pk";
 		AuctionLine_module_default = {
 			root: root$10,
 			line: line$3,
@@ -31884,6 +31884,11 @@ var EmporiaHermesPlugin = (function(exports) {
 	function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals, value, winner, spread, part = "all" }) {
 		const range = max - min;
 		const at = (x) => `${(Math.min(max, Math.max(min, x)) - min) / range * 100}%`;
+		const spot = (x, more) => ({
+			left: at(x),
+			"--at": at(x),
+			...more
+		});
 		const sigs = over && signals ? signals : [];
 		const v = over ? value : null;
 		const pins = stack$2(bids.map((b) => ({
@@ -31918,23 +31923,26 @@ var EmporiaHermesPlugin = (function(exports) {
 								className: AuctionLine_module_default.flags,
 								children: [base !== null ? /* @__PURE__ */ (0, import_jsx_runtime$75.jsx)("span", {
 									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.base}${v !== null && base <= v ? ` ${AuctionLine_module_default.left}` : ""}`,
-									style: { left: at(base) },
+									style: spot(base),
 									children: /* @__PURE__ */ (0, import_jsx_runtime$75.jsxs)("span", { children: ["base ", base] })
 								}) : null, v !== null ? /* @__PURE__ */ (0, import_jsx_runtime$75.jsx)("span", {
 									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.pot}${base !== null && v < base ? ` ${AuctionLine_module_default.left}` : ""}`,
-									style: { left: at(v) },
+									style: spot(v),
 									children: /* @__PURE__ */ (0, import_jsx_runtime$75.jsxs)("span", { children: ["V ", v] })
 								}) : null]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime$75.jsx)("div", {
 								className: AuctionLine_module_default.lane,
-								style: { "--rows": Math.max(1, ...ticks.map((t) => t.row + 1)) },
-								children: ticks.map(({ item, row }) => /* @__PURE__ */ (0, import_jsx_runtime$75.jsxs)("span", {
+								style: {
+									"--rows": Math.max(1, ...ticks.map((t) => t.row + 1)),
+									"--count": Math.max(1, ticks.length)
+								},
+								children: ticks.map(({ item, row }, own) => /* @__PURE__ */ (0, import_jsx_runtime$75.jsxs)("span", {
 									className: AuctionLine_module_default.sig,
-									style: {
-										left: at(item.at),
-										"--row": row
-									},
+									style: spot(item.at, {
+										"--row": row,
+										"--own": own
+									}),
 									children: [/* @__PURE__ */ (0, import_jsx_runtime$75.jsxs)("span", {
 										className: AuctionLine_module_default.sigText,
 										children: [
@@ -31961,13 +31969,16 @@ var EmporiaHermesPlugin = (function(exports) {
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime$75.jsx)("div", {
 								className: AuctionLine_module_default.lane,
-								style: { "--rows": Math.max(1, ...pins.map((p) => p.row + 1)) },
-								children: pins.map(({ item, row }) => /* @__PURE__ */ (0, import_jsx_runtime$75.jsxs)("span", {
+								style: {
+									"--rows": Math.max(1, ...pins.map((p) => p.row + 1)),
+									"--count": Math.max(1, pins.length)
+								},
+								children: pins.map(({ item, row }, own) => /* @__PURE__ */ (0, import_jsx_runtime$75.jsxs)("span", {
 									className: `${AuctionLine_module_default.pin}${winner?.id === item.id ? ` ${AuctionLine_module_default.won}` : ""}`,
-									style: {
-										left: at(item.at),
-										"--row": row
-									},
+									style: spot(item.at, {
+										"--row": row,
+										"--own": own
+									}),
 									children: [/* @__PURE__ */ (0, import_jsx_runtime$75.jsx)("span", { className: AuctionLine_module_default.pinTick }), /* @__PURE__ */ (0, import_jsx_runtime$75.jsxs)("span", {
 										className: AuctionLine_module_default.pinText,
 										children: [
@@ -31989,7 +32000,7 @@ var EmporiaHermesPlugin = (function(exports) {
 									}
 								}), /* @__PURE__ */ (0, import_jsx_runtime$75.jsx)("span", {
 									className: AuctionLine_module_default.segText,
-									style: { left: at(segFrom) },
+									style: spot(segFrom),
 									children: gain < 0 ? `${gain} (curse)` : `+${gain}`
 								})]
 							}) : null
@@ -32636,29 +32647,30 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 	}));
 	// src/ui/boards/SpillwaySvg.module.css
-	var svg$2, ground, cell$1, colNo, rowNo, gate, gateWord, gateWash, dim$3, shut, silt, siltBox, stoneA, stoneB, n$1, win, winLine, last, pulse$1, drop, draw, SpillwaySvg_module_default;
+	var svg$2, ground, cell$1, colNo, rowNo, gate, gateWord, gateWash, dim$3, shut, silt, siltBox, stoneA, stoneB, n$1, win, winLine, last, pulse$1, read, drop, draw, SpillwaySvg_module_default;
 	var init_SpillwaySvg_module = __esmMin((() => {
-		svg$2 = "SpillwaySvg_svg_16mk9";
-		ground = "SpillwaySvg_ground_16mk9";
-		cell$1 = "SpillwaySvg_cell_16mk9";
-		colNo = "SpillwaySvg_colNo_16mk9";
-		rowNo = "SpillwaySvg_rowNo_16mk9";
-		gate = "SpillwaySvg_gate_16mk9";
-		gateWord = "SpillwaySvg_gateWord_16mk9";
-		gateWash = "SpillwaySvg_gateWash_16mk9";
-		dim$3 = "SpillwaySvg_dim_16mk9";
-		shut = "SpillwaySvg_shut_16mk9";
-		silt = "SpillwaySvg_silt_16mk9";
-		siltBox = "SpillwaySvg_siltBox_16mk9";
-		stoneA = "SpillwaySvg_stoneA_16mk9";
-		stoneB = "SpillwaySvg_stoneB_16mk9";
-		n$1 = "SpillwaySvg_n_16mk9";
-		win = "SpillwaySvg_win_16mk9";
-		winLine = "SpillwaySvg_winLine_16mk9";
-		last = "SpillwaySvg_last_16mk9";
-		pulse$1 = "SpillwaySvg_pulse_16mk9";
-		drop = "SpillwaySvg_drop_16mk9";
-		draw = "SpillwaySvg_draw_16mk9";
+		svg$2 = "SpillwaySvg_svg_bz3ff";
+		ground = "SpillwaySvg_ground_bz3ff";
+		cell$1 = "SpillwaySvg_cell_bz3ff";
+		colNo = "SpillwaySvg_colNo_bz3ff";
+		rowNo = "SpillwaySvg_rowNo_bz3ff";
+		gate = "SpillwaySvg_gate_bz3ff";
+		gateWord = "SpillwaySvg_gateWord_bz3ff";
+		gateWash = "SpillwaySvg_gateWash_bz3ff";
+		dim$3 = "SpillwaySvg_dim_bz3ff";
+		shut = "SpillwaySvg_shut_bz3ff";
+		silt = "SpillwaySvg_silt_bz3ff";
+		siltBox = "SpillwaySvg_siltBox_bz3ff";
+		stoneA = "SpillwaySvg_stoneA_bz3ff";
+		stoneB = "SpillwaySvg_stoneB_bz3ff";
+		n$1 = "SpillwaySvg_n_bz3ff";
+		win = "SpillwaySvg_win_bz3ff";
+		winLine = "SpillwaySvg_winLine_bz3ff";
+		last = "SpillwaySvg_last_bz3ff";
+		pulse$1 = "SpillwaySvg_pulse_bz3ff";
+		read = "SpillwaySvg_read_bz3ff";
+		drop = "SpillwaySvg_drop_bz3ff";
+		draw = "SpillwaySvg_draw_bz3ff";
 		SpillwaySvg_module_default = {
 			svg: svg$2,
 			ground,
@@ -32679,6 +32691,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			winLine,
 			last,
 			pulse: pulse$1,
+			read,
 			drop,
 			draw
 		};
@@ -32690,7 +32703,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	* is ringed (and pulses under motion), each stone carries its move number in the cell corner, and at the end the
 	* winning four are outlined and a line is drawn through them. Hidden from a screen reader: the tables state it all.
 	*/
-	function SpillwaySvg(p) {
+	function SpillwaySvg({ thumb, ...p }) {
 		const hatch = `hatch${(0, import_react$37.useId)().replace(/:/g, "")}`;
 		const W = L$1 + p.cols * C + 6;
 		const H = T$1 + p.rows * C + 6;
@@ -32708,7 +32721,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		})));
 		const pts = p.line ? [p.line[0], p.line[p.line.length - 1]].map(([c, r]) => `${X(c) + C / 2},${Y(r) + C / 2}`) : null;
 		return /* @__PURE__ */ (0, import_jsx_runtime$72.jsxs)("svg", {
-			className: SpillwaySvg_module_default.svg,
+			className: thumb ? SpillwaySvg_module_default.svg : `${SpillwaySvg_module_default.svg} ${SpillwaySvg_module_default.read}`,
 			viewBox: `0 0 ${W} ${H}`,
 			"aria-hidden": "true",
 			focusable: "false",
@@ -35217,7 +35230,10 @@ var EmporiaHermesPlugin = (function(exports) {
 			className: BoardThumb_module_default.thumb,
 			"data-kind": "spillway",
 			"aria-hidden": "true",
-			children: /* @__PURE__ */ (0, import_jsx_runtime$63.jsx)(SpillwaySvg, { ...spillwayFromFrame(frame, (id) => playerName(id, book, 10)) })
+			children: /* @__PURE__ */ (0, import_jsx_runtime$63.jsx)(SpillwaySvg, {
+				thumb: true,
+				...spillwayFromFrame(frame, (id) => playerName(id, book, 10))
+			})
 		});
 		return /* @__PURE__ */ (0, import_jsx_runtime$63.jsx)("div", {
 			className: BoardThumb_module_default.thumb,

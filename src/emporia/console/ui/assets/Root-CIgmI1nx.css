@@ -4956,49 +4956,62 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 @media (prefers-reduced-motion: no-preference) {
   .PickLine_pick_1fvr3, .PickLine_mark_1fvr3 { transition: left 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
 }
-.AuctionLine_root_mg7f8 { max-width: 44rem; }
+.AuctionLine_root_1g7pk { max-width: 44rem; }
 
-.AuctionLine_line_mg7f8 { position: relative; min-width: 28rem; margin: 6px 14px 4px; padding-top: 1.7rem; display: grid; gap: 0; }
-.AuctionLine_lane_mg7f8 { --rows: 1; position: relative; height: calc(var(--rows) * 1.5rem + 1.3rem); }
-.AuctionLine_axis_mg7f8 { position: relative; height: 2px; background: var(--theme-text); margin: 0; z-index: 1; }
-.AuctionLine_tick_mg7f8 { position: absolute; top: -5px; width: 1px; height: 12px; background: var(--theme-text); }
-.AuctionLine_tick_mg7f8 > span { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 0.66rem; }
+.AuctionLine_line_1g7pk { position: relative; min-width: 28rem; margin: 6px 14px 4px; padding-top: 1.7rem; display: grid; gap: 0; }
+.AuctionLine_lane_1g7pk { --rows: 1; position: relative; height: calc(var(--rows) * 1.5rem + 1.3rem); }
+.AuctionLine_axis_1g7pk { position: relative; height: 2px; background: var(--theme-text); margin: 0; z-index: 1; }
+.AuctionLine_tick_1g7pk { position: absolute; top: -5px; width: 1px; height: 12px; background: var(--theme-text); }
+.AuctionLine_tick_1g7pk > span { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 0.66rem; }
 /* Base value and V: guide lines through every lane down to the axis, their labels in a lane of their own at the
    top, so nothing sits on the scale numbers or a signal. The lower of the two puts its label to the left. */
-.AuctionLine_flags_mg7f8 { position: absolute; inset: 0; pointer-events: none; }
-.AuctionLine_mark_mg7f8 { position: absolute; top: 0; bottom: 0; width: 0; }
-.AuctionLine_mark_mg7f8 > span { position: absolute; top: 0; left: 5px; font-size: 0.74rem; white-space: nowrap; font-weight: 700; padding: 0 4px; background: var(--theme-background); border: 1px solid var(--board-rule); }
-.AuctionLine_mark_mg7f8.AuctionLine_left_mg7f8 > span { left: auto; right: 5px; }
-.AuctionLine_base_mg7f8 { border-left: 2px dashed var(--theme-text); }
-.AuctionLine_pot_mg7f8 { border-left: 3px solid var(--board-line); }
-.AuctionLine_pot_mg7f8 > span { border-color: var(--board-line); }
+.AuctionLine_flags_1g7pk { position: absolute; inset: 0; pointer-events: none; }
+.AuctionLine_mark_1g7pk { position: absolute; top: 0; bottom: 0; width: 0; }
+.AuctionLine_mark_1g7pk > span { position: absolute; top: 0; left: 5px; font-size: 0.74rem; white-space: nowrap; font-weight: 700; padding: 0 4px; background: var(--theme-background); border: 1px solid var(--board-rule); }
+.AuctionLine_mark_1g7pk.AuctionLine_left_1g7pk > span { left: auto; right: 5px; }
+.AuctionLine_base_1g7pk { border-left: 2px dashed var(--theme-text); }
+.AuctionLine_pot_1g7pk { border-left: 3px solid var(--board-line); }
+.AuctionLine_pot_1g7pk > span { border-color: var(--board-line); }
 
 /* Signals above the axis: a label over a tick that ends on the line. */
-.AuctionLine_sig_mg7f8 { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
-.AuctionLine_sigText_mg7f8 { font-size: 0.7rem; white-space: nowrap; padding: 0 3px; border: 1px dotted var(--theme-text); background: var(--theme-background); }
-.AuctionLine_sigTick_mg7f8 { width: 0; height: 0.4rem; border-left: 1px dotted var(--theme-text); }
+.AuctionLine_sig_1g7pk { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
+.AuctionLine_sigText_1g7pk { font-size: 0.7rem; white-space: nowrap; padding: 0 3px; border: 1px dotted var(--theme-text); background: var(--theme-background); }
+.AuctionLine_sigTick_1g7pk { width: 0; height: 0.4rem; border-left: 1px dotted var(--theme-text); }
 
 /* Bids below the axis: a pin hanging from the line to its label. */
-.AuctionLine_pin_mg7f8 { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; margin-top: 0.7rem; }
-.AuctionLine_pinTick_mg7f8 { width: 2px; height: 0.4rem; background: var(--theme-text); }
-.AuctionLine_pinText_mg7f8 { font-size: 0.76rem; white-space: nowrap; padding: 0 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
-.AuctionLine_won_mg7f8 .AuctionLine_pinText_mg7f8 { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
-.AuctionLine_won_mg7f8 .AuctionLine_pinTick_mg7f8 { width: 3px; background: var(--board-line); }
+.AuctionLine_pin_1g7pk { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; margin-top: 0.7rem; }
+.AuctionLine_pinTick_1g7pk { width: 2px; height: 0.4rem; background: var(--theme-text); }
+.AuctionLine_pinText_1g7pk { font-size: 0.76rem; white-space: nowrap; padding: 0 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
+.AuctionLine_won_1g7pk .AuctionLine_pinText_1g7pk { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
+.AuctionLine_won_1g7pk .AuctionLine_pinTick_1g7pk { width: 3px; background: var(--board-line); }
 
 /* The winner's gain or loss: the stretch between its bid and V. A curse is hatched, a gain solid. */
-.AuctionLine_seg_mg7f8 { position: relative; height: 2.2rem; margin-top: 4px; }
-.AuctionLine_span_mg7f8 { position: absolute; top: 4px; height: 0.8rem; min-width: 3px; background: var(--board-line); }
-.AuctionLine_span_mg7f8::before, .AuctionLine_span_mg7f8::after { content: ""; position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--theme-text); }
-.AuctionLine_span_mg7f8::before { left: -1px; }
-.AuctionLine_span_mg7f8::after { right: -1px; }
-.AuctionLine_loss_mg7f8 { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border: 1px solid var(--board-line); }
-.AuctionLine_segText_mg7f8 { position: absolute; top: 1.3rem; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+.AuctionLine_seg_1g7pk { position: relative; height: 2.2rem; margin-top: 4px; }
+.AuctionLine_span_1g7pk { position: absolute; top: 4px; height: 0.8rem; min-width: 3px; background: var(--board-line); }
+.AuctionLine_span_1g7pk::before, .AuctionLine_span_1g7pk::after { content: ""; position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--theme-text); }
+.AuctionLine_span_1g7pk::before { left: -1px; }
+.AuctionLine_span_1g7pk::after { right: -1px; }
+.AuctionLine_loss_1g7pk { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border: 1px solid var(--board-line); }
+.AuctionLine_segText_1g7pk { position: absolute; top: 1.3rem; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
 
-@media (prefers-reduced-motion: no-preference) {
-  .AuctionLine_pin_mg7f8, .AuctionLine_sig_mg7f8, .AuctionLine_mark_mg7f8 { animation: AuctionLine_boardIn_mg7f8 0.3s ease-out both; }
-  .AuctionLine_span_mg7f8 { transition: width 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+/* A phone: the line takes the screen's width. So no label overlaps or leaves it, each signal and bid has its own row,
+   V sits under the base value, and a label slides along its tick by its place on the line. */
+@media (max-width: 560px) {
+  .AuctionLine_line_1g7pk { min-width: 0; padding-top: 3.2rem; }
+  .AuctionLine_lane_1g7pk { height: calc(var(--count) * 1.5rem + 1.3rem); }
+  .AuctionLine_sig_1g7pk, .AuctionLine_pin_1g7pk { top: calc(var(--own) * 1.5rem); transform: translateX(calc(-1 * var(--at))); }
+  .AuctionLine_sigTick_1g7pk, .AuctionLine_pinTick_1g7pk { align-self: flex-start; margin-left: var(--at); }
+  .AuctionLine_mark_1g7pk > span, .AuctionLine_mark_1g7pk.AuctionLine_left_1g7pk > span { left: 0; right: auto; z-index: 1; transform: translateX(calc(-1 * var(--at))); }
+  .AuctionLine_pot_1g7pk > span { top: 1.5rem; }
+  /* The fade-in would trap each label under the other value's guide line. */
+  .AuctionLine_flags_1g7pk > .AuctionLine_mark_1g7pk { animation: none; }
+  .AuctionLine_segText_1g7pk { transform: translateX(calc(-1 * var(--at))); background: var(--theme-background); }
 }
-@keyframes AuctionLine_boardIn_mg7f8 { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .AuctionLine_pin_1g7pk, .AuctionLine_sig_1g7pk, .AuctionLine_mark_1g7pk { animation: AuctionLine_boardIn_1g7pk 0.3s ease-out both; }
+  .AuctionLine_span_1g7pk { transition: width 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+}
+@keyframes AuctionLine_boardIn_1g7pk { from { opacity: 0; } to { opacity: 1; } }
 .BargainSplit_root_1bhq8 { max-width: 44rem; }
 
 .BargainSplit_offers_1bhq8 { display: flex; gap: 10px; min-width: min-content; padding-bottom: 4px; }
@@ -5096,7 +5109,7 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 .SpillwayBoard_pip_1b59i { width: 9px; height: 9px; box-sizing: border-box; border: 1px solid var(--board-line); }
 .SpillwayBoard_pipOn_1b59i { background: var(--board-line); }
 /* The Spillway drawing. Theme tokens only; the --anim-* ones come with the look and each has a fallback. */
-.SpillwaySvg_svg_16mk9 {
+.SpillwaySvg_svg_bz3ff {
   --s-fill: var(--anim-fill, var(--theme-focused-foreground));
   --s-ink: var(--anim-ink, var(--theme-background));
   --s-line: var(--anim-line, var(--theme-focused-foreground));
@@ -5110,37 +5123,45 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 /* Desktop: the whole frame (band, board, step bar) fits the visible height. About 38rem is the chrome above and
    around the board (page header, match header, stage padding, band, step bar); the board never gets under 18rem.
    The drawing keeps its aspect ratio and is centered, so it still fills the column when there is room. */
-@media (min-width: 900px) { .SpillwaySvg_svg_16mk9 { max-height: max(18rem, calc(100dvh - 38rem)); } }
-.SpillwaySvg_ground_16mk9 { fill: var(--theme-background); }
-.SpillwaySvg_cell_16mk9 { fill: none; stroke: var(--s-rule); stroke-width: 1.5; }
-.SpillwaySvg_colNo_16mk9 { font-family: var(--s-mono); font-size: 20px; fill: var(--s-faint); text-anchor: middle; }
-.SpillwaySvg_rowNo_16mk9 { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
-.SpillwaySvg_gate_16mk9 { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 1.5; }
-.SpillwaySvg_gateWord_16mk9 { font-family: var(--s-pixel); font-size: 17px; letter-spacing: 0.08em; fill: var(--s-ink); text-anchor: middle; }
+@media (min-width: 900px) { .SpillwaySvg_svg_bz3ff { max-height: max(18rem, calc(100dvh - 38rem)); } }
+.SpillwaySvg_ground_bz3ff { fill: var(--theme-background); }
+.SpillwaySvg_cell_bz3ff { fill: none; stroke: var(--s-rule); stroke-width: 1.5; }
+.SpillwaySvg_colNo_bz3ff { font-family: var(--s-mono); font-size: 20px; fill: var(--s-faint); text-anchor: middle; }
+.SpillwaySvg_rowNo_bz3ff { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
+.SpillwaySvg_gate_bz3ff { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 1.5; }
+.SpillwaySvg_gateWord_bz3ff { font-family: var(--s-pixel); font-size: 17px; letter-spacing: 0.08em; fill: var(--s-ink); text-anchor: middle; }
 /* The shut channel is washed with the silt hatch the whole way down, so the next drop cannot be read into it. */
-.SpillwaySvg_gateWash_16mk9 { opacity: 0.18; pointer-events: none; }
+.SpillwaySvg_gateWash_bz3ff { opacity: 0.18; pointer-events: none; }
 /* When four in a line decide the game, the other stones step back (a graphic: no text in them). */
-.SpillwaySvg_dim_16mk9 { opacity: 0.5; }
-.SpillwaySvg_shut_16mk9 { stroke: var(--s-line); stroke-width: 1.5; stroke-dasharray: 2 7; opacity: 0.55; }
-.SpillwaySvg_silt_16mk9 { stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
-.SpillwaySvg_siltBox_16mk9 { fill: none; stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
-.SpillwaySvg_stoneA_16mk9 { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 2; }
-.SpillwaySvg_stoneB_16mk9 { fill: none; stroke: var(--s-line); stroke-width: 9; }
-.SpillwaySvg_n_16mk9 { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
-.SpillwaySvg_win_16mk9 { fill: var(--anim-wash, var(--s-rule)); stroke: var(--s-line); stroke-width: 4; }
-.SpillwaySvg_winLine_16mk9 { stroke: var(--theme-text); stroke-width: 5; stroke-linecap: square; fill: none; }
-.SpillwaySvg_last_16mk9 { fill: none; stroke: var(--s-line); stroke-width: 3; }
-.SpillwaySvg_pulse_16mk9 { fill: none; stroke: var(--s-line); stroke-width: 3; transform-box: fill-box; transform-origin: center; opacity: 0; }
+.SpillwaySvg_dim_bz3ff { opacity: 0.5; }
+.SpillwaySvg_shut_bz3ff { stroke: var(--s-line); stroke-width: 1.5; stroke-dasharray: 2 7; opacity: 0.55; }
+.SpillwaySvg_silt_bz3ff { stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
+.SpillwaySvg_siltBox_bz3ff { fill: none; stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
+.SpillwaySvg_stoneA_bz3ff { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 2; }
+.SpillwaySvg_stoneB_bz3ff { fill: none; stroke: var(--s-line); stroke-width: 9; }
+.SpillwaySvg_n_bz3ff { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
+.SpillwaySvg_win_bz3ff { fill: var(--anim-wash, var(--s-rule)); stroke: var(--s-line); stroke-width: 4; }
+.SpillwaySvg_winLine_bz3ff { stroke: var(--theme-text); stroke-width: 5; stroke-linecap: square; fill: none; }
+.SpillwaySvg_last_bz3ff { fill: none; stroke: var(--s-line); stroke-width: 3; }
+.SpillwaySvg_pulse_bz3ff { fill: none; stroke: var(--s-line); stroke-width: 3; transform-box: fill-box; transform-origin: center; opacity: 0; }
+
+/* A phone draws the board at under half size: larger numbers and words keep them 11px or more (not on a thumbnail).
+   The stone's move number also moves in from the corner, clear of the last-drop ring. */
+@media (max-width: 520px) {
+  .SpillwaySvg_read_bz3ff .SpillwaySvg_colNo_bz3ff, .SpillwaySvg_read_bz3ff .SpillwaySvg_rowNo_bz3ff, .SpillwaySvg_read_bz3ff .SpillwaySvg_n_bz3ff { font-size: 24px; }
+  .SpillwaySvg_read_bz3ff .SpillwaySvg_gateWord_bz3ff { font-size: 24px; letter-spacing: 0; }
+  .SpillwaySvg_read_bz3ff .SpillwaySvg_n_bz3ff { transform: translate(-3px, 5px); }
+}
 
 /* Motion only when the viewer allows it (capture mode turns every animation off in dashboard.css). */
 @media (prefers-reduced-motion: no-preference) {
-  .SpillwaySvg_pulse_16mk9 { animation: SpillwaySvg_pulse_16mk9 1.6s var(--s-ease) infinite; }
-  .SpillwaySvg_drop_16mk9 { animation: SpillwaySvg_drop_16mk9 0.42s var(--s-ease) both; }
-  .SpillwaySvg_winLine_16mk9 { stroke-dasharray: 600; animation: SpillwaySvg_draw_16mk9 0.7s var(--s-ease) both; }
+  .SpillwaySvg_pulse_bz3ff { animation: SpillwaySvg_pulse_bz3ff 1.6s var(--s-ease) infinite; }
+  .SpillwaySvg_drop_bz3ff { animation: SpillwaySvg_drop_bz3ff 0.42s var(--s-ease) both; }
+  .SpillwaySvg_winLine_bz3ff { stroke-dasharray: 600; animation: SpillwaySvg_draw_bz3ff 0.7s var(--s-ease) both; }
 }
-@keyframes SpillwaySvg_pulse_16mk9 { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.34); opacity: 0; } }
-@keyframes SpillwaySvg_drop_16mk9 { from { transform: translateY(-140px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes SpillwaySvg_draw_16mk9 { from { stroke-dashoffset: 600; } to { stroke-dashoffset: 0; } }
+@keyframes SpillwaySvg_pulse_bz3ff { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.34); opacity: 0; } }
+@keyframes SpillwaySvg_drop_bz3ff { from { transform: translateY(-140px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes SpillwaySvg_draw_bz3ff { from { stroke-dashoffset: 600; } to { stroke-dashoffset: 0; } }
 /* Tesseract's table: theme variables only (the board kit's), no color of its own. */
 .TesseractBoard_root_c7f5b { max-width: 44rem; }
 

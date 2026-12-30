@@ -13106,28 +13106,28 @@ var EmporiaBoards = (function(exports) {
 		};
 	}
 	var AuctionLine_module_default = {
-		root: "AuctionLine_root_mg7f8",
-		line: "AuctionLine_line_mg7f8",
-		lane: "AuctionLine_lane_mg7f8",
-		axis: "AuctionLine_axis_mg7f8",
-		tick: "AuctionLine_tick_mg7f8",
-		flags: "AuctionLine_flags_mg7f8",
-		mark: "AuctionLine_mark_mg7f8",
-		left: "AuctionLine_left_mg7f8",
-		base: "AuctionLine_base_mg7f8",
-		pot: "AuctionLine_pot_mg7f8",
-		sig: "AuctionLine_sig_mg7f8",
-		sigText: "AuctionLine_sigText_mg7f8",
-		sigTick: "AuctionLine_sigTick_mg7f8",
-		pin: "AuctionLine_pin_mg7f8",
-		pinTick: "AuctionLine_pinTick_mg7f8",
-		pinText: "AuctionLine_pinText_mg7f8",
-		won: "AuctionLine_won_mg7f8",
-		seg: "AuctionLine_seg_mg7f8",
-		span: "AuctionLine_span_mg7f8",
-		loss: "AuctionLine_loss_mg7f8",
-		segText: "AuctionLine_segText_mg7f8",
-		boardIn: "AuctionLine_boardIn_mg7f8"
+		root: "AuctionLine_root_1g7pk",
+		line: "AuctionLine_line_1g7pk",
+		lane: "AuctionLine_lane_1g7pk",
+		axis: "AuctionLine_axis_1g7pk",
+		tick: "AuctionLine_tick_1g7pk",
+		flags: "AuctionLine_flags_1g7pk",
+		mark: "AuctionLine_mark_1g7pk",
+		left: "AuctionLine_left_1g7pk",
+		base: "AuctionLine_base_1g7pk",
+		pot: "AuctionLine_pot_1g7pk",
+		sig: "AuctionLine_sig_1g7pk",
+		sigText: "AuctionLine_sigText_1g7pk",
+		sigTick: "AuctionLine_sigTick_1g7pk",
+		pin: "AuctionLine_pin_1g7pk",
+		pinTick: "AuctionLine_pinTick_1g7pk",
+		pinText: "AuctionLine_pinText_1g7pk",
+		won: "AuctionLine_won_1g7pk",
+		seg: "AuctionLine_seg_1g7pk",
+		span: "AuctionLine_span_1g7pk",
+		loss: "AuctionLine_loss_1g7pk",
+		segText: "AuctionLine_segText_1g7pk",
+		boardIn: "AuctionLine_boardIn_1g7pk"
 	};
 	// src/ui/boards/AuctionLine.tsx
 	/** Spread labels that would overlap (about a sixth of the line) onto their own rows. */
@@ -13151,6 +13151,11 @@ var EmporiaBoards = (function(exports) {
 	function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals, value, winner, spread, part = "all" }) {
 		const range = max - min;
 		const at = (x) => `${(Math.min(max, Math.max(min, x)) - min) / range * 100}%`;
+		const spot = (x, more) => ({
+			left: at(x),
+			"--at": at(x),
+			...more
+		});
 		const sigs = over && signals ? signals : [];
 		const v = over ? value : null;
 		const pins = stack(bids.map((b) => ({
@@ -13185,23 +13190,26 @@ var EmporiaBoards = (function(exports) {
 								className: AuctionLine_module_default.flags,
 								children: [base !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.base}${v !== null && base <= v ? ` ${AuctionLine_module_default.left}` : ""}`,
-									style: { left: at(base) },
+									style: spot(base),
 									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["base ", base] })
 								}) : null, v !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.pot}${base !== null && v < base ? ` ${AuctionLine_module_default.left}` : ""}`,
-									style: { left: at(v) },
+									style: spot(v),
 									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["V ", v] })
 								}) : null]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 								className: AuctionLine_module_default.lane,
-								style: { "--rows": Math.max(1, ...ticks.map((t) => t.row + 1)) },
-								children: ticks.map(({ item, row }) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								style: {
+									"--rows": Math.max(1, ...ticks.map((t) => t.row + 1)),
+									"--count": Math.max(1, ticks.length)
+								},
+								children: ticks.map(({ item, row }, own) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 									className: AuctionLine_module_default.sig,
-									style: {
-										left: at(item.at),
-										"--row": row
-									},
+									style: spot(item.at, {
+										"--row": row,
+										"--own": own
+									}),
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 										className: AuctionLine_module_default.sigText,
 										children: [
@@ -13228,13 +13236,16 @@ var EmporiaBoards = (function(exports) {
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 								className: AuctionLine_module_default.lane,
-								style: { "--rows": Math.max(1, ...pins.map((p) => p.row + 1)) },
-								children: pins.map(({ item, row }) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								style: {
+									"--rows": Math.max(1, ...pins.map((p) => p.row + 1)),
+									"--count": Math.max(1, pins.length)
+								},
+								children: pins.map(({ item, row }, own) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 									className: `${AuctionLine_module_default.pin}${winner?.id === item.id ? ` ${AuctionLine_module_default.won}` : ""}`,
-									style: {
-										left: at(item.at),
-										"--row": row
-									},
+									style: spot(item.at, {
+										"--row": row,
+										"--own": own
+									}),
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: AuctionLine_module_default.pinTick }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 										className: AuctionLine_module_default.pinText,
 										children: [
@@ -13256,7 +13267,7 @@ var EmporiaBoards = (function(exports) {
 									}
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: AuctionLine_module_default.segText,
-									style: { left: at(segFrom) },
+									style: spot(segFrom),
 									children: gain < 0 ? `${gain} (curse)` : `+${gain}`
 								})]
 							}) : null
@@ -13805,27 +13816,28 @@ var EmporiaBoards = (function(exports) {
 		pipOn: "SpillwayBoard_pipOn_1b59i"
 	};
 	var SpillwaySvg_module_default = {
-		svg: "SpillwaySvg_svg_16mk9",
-		ground: "SpillwaySvg_ground_16mk9",
-		cell: "SpillwaySvg_cell_16mk9",
-		colNo: "SpillwaySvg_colNo_16mk9",
-		rowNo: "SpillwaySvg_rowNo_16mk9",
-		gate: "SpillwaySvg_gate_16mk9",
-		gateWord: "SpillwaySvg_gateWord_16mk9",
-		gateWash: "SpillwaySvg_gateWash_16mk9",
-		dim: "SpillwaySvg_dim_16mk9",
-		shut: "SpillwaySvg_shut_16mk9",
-		silt: "SpillwaySvg_silt_16mk9",
-		siltBox: "SpillwaySvg_siltBox_16mk9",
-		stoneA: "SpillwaySvg_stoneA_16mk9",
-		stoneB: "SpillwaySvg_stoneB_16mk9",
-		n: "SpillwaySvg_n_16mk9",
-		win: "SpillwaySvg_win_16mk9",
-		winLine: "SpillwaySvg_winLine_16mk9",
-		last: "SpillwaySvg_last_16mk9",
-		pulse: "SpillwaySvg_pulse_16mk9",
-		drop: "SpillwaySvg_drop_16mk9",
-		draw: "SpillwaySvg_draw_16mk9"
+		svg: "SpillwaySvg_svg_bz3ff",
+		ground: "SpillwaySvg_ground_bz3ff",
+		cell: "SpillwaySvg_cell_bz3ff",
+		colNo: "SpillwaySvg_colNo_bz3ff",
+		rowNo: "SpillwaySvg_rowNo_bz3ff",
+		gate: "SpillwaySvg_gate_bz3ff",
+		gateWord: "SpillwaySvg_gateWord_bz3ff",
+		gateWash: "SpillwaySvg_gateWash_bz3ff",
+		dim: "SpillwaySvg_dim_bz3ff",
+		shut: "SpillwaySvg_shut_bz3ff",
+		silt: "SpillwaySvg_silt_bz3ff",
+		siltBox: "SpillwaySvg_siltBox_bz3ff",
+		stoneA: "SpillwaySvg_stoneA_bz3ff",
+		stoneB: "SpillwaySvg_stoneB_bz3ff",
+		n: "SpillwaySvg_n_bz3ff",
+		win: "SpillwaySvg_win_bz3ff",
+		winLine: "SpillwaySvg_winLine_bz3ff",
+		last: "SpillwaySvg_last_bz3ff",
+		pulse: "SpillwaySvg_pulse_bz3ff",
+		read: "SpillwaySvg_read_bz3ff",
+		drop: "SpillwaySvg_drop_bz3ff",
+		draw: "SpillwaySvg_draw_bz3ff"
 	};
 	// src/ui/boards/SpillwaySvg.tsx
 	var C = 100;
@@ -13837,7 +13849,7 @@ var EmporiaBoards = (function(exports) {
 	* is ringed (and pulses under motion), each stone carries its move number in the cell corner, and at the end the
 	* winning four are outlined and a line is drawn through them. Hidden from a screen reader: the tables state it all.
 	*/
-	function SpillwaySvg(p) {
+	function SpillwaySvg({ thumb, ...p }) {
 		const hatch = `hatch${(0, import_react.useId)().replace(/:/g, "")}`;
 		const W = L + p.cols * C + 6;
 		const H = T + p.rows * C + 6;
@@ -13855,7 +13867,7 @@ var EmporiaBoards = (function(exports) {
 		})));
 		const pts = p.line ? [p.line[0], p.line[p.line.length - 1]].map(([c, r]) => `${X(c) + C / 2},${Y(r) + C / 2}`) : null;
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
-			className: SpillwaySvg_module_default.svg,
+			className: thumb ? SpillwaySvg_module_default.svg : `${SpillwaySvg_module_default.svg} ${SpillwaySvg_module_default.read}`,
 			viewBox: `0 0 ${W} ${H}`,
 			"aria-hidden": "true",
 			focusable: "false",
