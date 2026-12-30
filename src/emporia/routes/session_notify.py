@@ -92,15 +92,18 @@ def turn_notice(session_id: str, session: dict[str, Any], *, step: int, reason: 
     `extra` carries what only that site says (`last_action`, `reveal` and `reveal_by`, `reminder`). `reason`
     must be one of REASONS; it is checked, never sent. The frame names no recipient: the caller sends it to each
     player it tells. `due_at` (additive; an older client ignores it) is the move deadline, read from `data` (the game's
-    data after the move, when the caller has it) or else the session's stored state; a reveal frame names its own."""
+    data after the move, when the caller has it) or else the session's stored state; a reveal frame names its own.
+    `phase` (additive too) is the game's own word for what is asked now, public in every view of the game."""
     if reason not in REASONS:
         raise ValueError(f"unknown your_turn reason {reason!r}")
     frame = {"type": YOUR_TURN, "session_id": session_id, "module_type": session["module_type"],
              "step_number": step, **(extra or {})}
     state = session.get("state") or {}
-    if not frame.get("reveal") and (due := due_at(data if data is not None else state.get("data"), _module_of(session),
-                                                  state.get("metadata"))):
+    now = data if data is not None else state.get("data")
+    if not frame.get("reveal") and (due := due_at(now, _module_of(session), state.get("metadata"))):
         frame["due_at"] = due
+    if isinstance(now, dict) and isinstance(now.get("phase"), str):
+        frame["phase"] = now["phase"]
     return frame
 
 

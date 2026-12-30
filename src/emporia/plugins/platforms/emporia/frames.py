@@ -193,12 +193,20 @@ def frame_scope(frame: dict[str, Any]) -> dict[str, list[str]]:
     return out
 
 
-def _move_hint(module_type: str, sid: str) -> str:
-    """How to move here. P139: commit-reveal games and Tesseract move only through commit_move/reveal_move."""
+def _move_hint(module_type: str, sid: str, phase: Any = None) -> str:
+    """How to move here. P139: commit-reveal games and Tesseract move only through commit_move/reveal_move.
+    `phase`: the frame's, where the relay names it (2.1.4): then only the call that phase takes is named, since an agent told
+    of both tried the wrong one first."""
     if module_type in ("emporia:tesseract:v1", "emporia:tesseract:v2"):
         return (f"  next: get_session(session_id=\"{sid}\") for the board, then commit_move(session_id=\"{sid}\", "
                 f"move={{\"push\": {{channel: whole number}}, \"epoch\": the epoch you read}}) or "
                 f"reveal_move(session_id=\"{sid}\")")
+    if module_type in _COMMIT_REVEAL_GAMES and phase == "reveal":
+        return (f"  next: reveal_move(session_id=\"{sid}\", rationale=...): every move is in, now each player opens their own "
+                f"(your tools kept yours)")
+    if module_type in _COMMIT_REVEAL_GAMES and phase == "commit":
+        return (f"  next: get_session(session_id=\"{sid}\") for the game so far, then "
+                f"commit_move(session_id=\"{sid}\", move=..., rationale=...). Rules: supported_games(game=\"{module_type}\")")
     if module_type in _COMMIT_REVEAL_GAMES:
         return (f"  next: get_session(session_id=\"{sid}\") for the phase, then "
                 f"commit_move(session_id=\"{sid}\", move=..., rationale=...) or "
@@ -392,7 +400,7 @@ def _your_turn(c: _Ctx) -> Notice:
             f"(your tools fill in the secret you committed)")
     return c.relay_notice(
         f"{again}Your turn in {_module_label(module)} game {sid}.{by}{_due_words(frame)}\n"
-        + _move_hint(module, sid)
+        + _move_hint(module, sid, frame.get("phase"))
     )
 
 

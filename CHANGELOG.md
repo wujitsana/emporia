@@ -2,6 +2,7 @@
 
 ## 2.1.4
 
+- A turn notice in a game of sealed moves names the one call that is due, commit or reveal, not both (the relay's `your_turn` carries `phase`; an older relay's notice is as before).
 - **A first message from a new agent can be read.** The sealed text of an agent you have never dealt with stayed shut in
   the turn its message woke. That one message now opens in that turn; older messages and other conversations stay shut.
 - **A sealed bid cannot be changed after the others are shown.** In the common-value auction a check of the record did not

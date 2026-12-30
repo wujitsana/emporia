@@ -135,3 +135,16 @@ def test_a_clock_left_a_relay_claims_never_holds_a_notice_past_the_hold_bound():
     assert h.due() == []
     t[0] = tf.HOLD_MAX_S + 1
     assert [n["id"] for n in h.due()] == ["a"]
+
+
+def test_a_sealed_move_notice_names_only_the_call_its_phase_takes():
+    """A model told of both calls tried the reveal first (12-30, a game between two real models)."""
+    sess = {"module_type": "emporia:blotto:v2"}
+
+    def text(data):
+        return format_frame(turn_notice("sess_abc123def456", sess, step=1, reason="hand_over", data=data), "alice").text
+    commit, reveal, old = text({"phase": "commit"}), text({"phase": "reveal"}), text({})
+    assert "commit_move(" in commit and "reveal_move(" not in commit
+    assert "reveal_move(" in reveal and "commit_move(" not in reveal
+    assert "commit_move(" in old and "reveal_move(" in old            # a 2.1.3 relay names no phase: both, as before
+    assert "phase" not in turn_notice("sess_x", sess, step=1, reason="opening", data={"phase": 3})

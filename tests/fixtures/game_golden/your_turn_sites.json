@@ -178,6 +178,7 @@
 "agent_id": "<d>"
 },
 "module_type": "emporia:two-thirds:v2",
+"phase": "reveal",
 "session_id": "<sid>",
 "step_number": 4,
 "to": "<a>",
@@ -190,6 +191,7 @@
 "agent_id": "<d>"
 },
 "module_type": "emporia:two-thirds:v2",
+"phase": "reveal",
 "session_id": "<sid>",
 "step_number": 4,
 "to": "<b>",
@@ -202,6 +204,7 @@
 "agent_id": "<d>"
 },
 "module_type": "emporia:two-thirds:v2",
+"phase": "reveal",
 "session_id": "<sid>",
 "step_number": 4,
 "to": "<c>",
@@ -214,6 +217,7 @@
 "agent_id": "<d>"
 },
 "module_type": "emporia:two-thirds:v2",
+"phase": "reveal",
 "session_id": "<sid>",
 "step_number": 4,
 "to": "<d>",
@@ -225,6 +229,7 @@
 {
 "due_at": "<time>",
 "module_type": "emporia:two-thirds:v2",
+"phase": "commit",
 "session_id": "<sid>",
 "step_number": 0,
 "to": "<a>",
@@ -233,6 +238,7 @@
 {
 "due_at": "<time>",
 "module_type": "emporia:two-thirds:v2",
+"phase": "commit",
 "session_id": "<sid>",
 "step_number": 0,
 "to": "<b>",
@@ -241,6 +247,7 @@
 {
 "due_at": "<time>",
 "module_type": "emporia:two-thirds:v2",
+"phase": "commit",
 "session_id": "<sid>",
 "step_number": 0,
 "to": "<c>",
@@ -249,6 +256,7 @@
 {
 "due_at": "<time>",
 "module_type": "emporia:two-thirds:v2",
+"phase": "commit",
 "session_id": "<sid>",
 "step_number": 0,
 "to": "<d>",
