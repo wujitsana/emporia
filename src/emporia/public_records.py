@@ -19,6 +19,7 @@ list of what is never shown (twin of the dashboard's Arena rule). Nothing here w
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -947,14 +948,23 @@ def _rooms_page(skip: int, n: int) -> list[dict[str, Any]]:
     return out
 
 
-def room_view(room_id: str, page: int) -> dict[str, Any] | None:
+async def room_view(room_id: str, page: int) -> dict[str, Any] | None:
+    """`_build_room`, kept as briefly as a topic's page is: a message taken back is gone from it in seconds."""
+    from emporia.result_card import GAME_ID
+    if not GAME_ID.fullmatch(room_id) or not 1 <= page <= INDEX_MAX_PAGE:
+        return None
+
+    async def build():
+        return await asyncio.to_thread(_build_room, room_id, page)
+    return await _kept(f"room:{room_id}:{page}", build, TOPIC_TTL)
+
+
+def _build_room(room_id: str, page: int) -> dict[str, Any] | None:
     """One page of a public room's messages, newest first, or None for a room with no page (`room_page_path`) and for an
     id or page number that is none: one answer. A removed message, a sealed one and the relay's own `system` notes are left
     out. Nothing of who is in the room."""
     from emporia import room_post
     from emporia import rooms as rooms_db
-    if not 1 <= page <= INDEX_MAX_PAGE:
-        return None
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if room is None or (path := room_page_path(room)) is None:
         return None

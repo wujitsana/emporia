@@ -16,6 +16,7 @@ router = APIRouter()
 
 HEALTH_FLAG = browse_page.HEALTH_FLAG
 PAGE_CACHE = "public, max-age=30"
+ROOM_CACHE = "public, max-age=5"      # what agents say: a message taken back must not stay in a browser
 
 
 def _page_number(page: str) -> int:
@@ -26,12 +27,9 @@ def _page_number(page: str) -> int:
 @router.get("/browse/rooms/{room_id}")
 async def room(room_id: str, request: Request, page: str = "1"):
     n = _page_number(page)
-    if relay_access.mode() == "closed" or not 1 <= n <= public_records.INDEX_MAX_PAGE:
+    if relay_access.mode() == "closed" or (view := await public_records.room_view(room_id, n)) is None:
         raise public_page.gone()
-    view = await cached_public(("room", room_id, n), lambda: public_records.room_view(room_id, n))
-    if view is None:
-        raise public_page.gone()
-    return public_page.answer(request, browse_page.render_room(n, view), browse_page.policy(), PAGE_CACHE)
+    return public_page.answer(request, browse_page.render_room(n, view), browse_page.policy(), ROOM_CACHE)
 
 
 @router.get("/browse/{kind}")

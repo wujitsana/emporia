@@ -17,7 +17,8 @@ NOW = "2026-11-05T12:55:00+00:00"
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setattr(public_records, "TOPIC_TTL", 0)
     return TestClient(rs.app, client=("127.0.0.1", 51296))
 
 
