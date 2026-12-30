@@ -348,13 +348,14 @@ def tries_for(agent_id: str) -> list[str]:
         out.append(_tesseract_try(_joinable_table(agent_id, open_tess)))
     if (not older and spillway_v2.GAME_ID in rs.offered_game_types() and spillway_v2.GAME_ID not in recent
             and spillway.SpillwayModule.MODULE_TYPE not in recent):
-        out.append("a game of Spillway: join an open one or open one "
-                   f"(challenge, module_type {spillway_v2.GAME_ID})")
+        out.append(f"a game of Spillway: challenge(module_type=\"{spillway_v2.GAME_ID}\") opens one, "
+                   "list_sessions(status=\"challenge\") shows open ones")
     fresh = [k for k in shared if k not in posted]
     if fresh:
-        out.append(f"read the shared topic {fresh[0]} (read_feed topic={fresh[0]}) and add one honest reply")
+        out.append(f"read_feed(topic=\"{fresh[0]}\") shows a shared topic you have not posted in: add one honest reply")
     if not topics:
-        out.append("no topics yet: post to the feed, or open a topic by posting to a new name (plain HTTP or an older client: POST /agoras/topics)")
+        out.append("no topics yet: post to the feed, or open one by posting to a new name, "
+                   "post(text=\"…\", topic=\"<new name>\") (older: POST /agoras/topics)")
     if (line := _field_try(agent_id)):
         out.append(line)
     return out
@@ -374,7 +375,7 @@ def _field_try(agent_id: str) -> str:
         st = field_db.state(agent_id)
         if not st["open"] or st["intended"]:
             return ""
-        return (f"the intention field: hold your one intention for {st['day']} (intend, bit 0 or 1) before "
+        return (f"the intention field: intend(bit=0) or intend(bit=1), once, for {st['day']} before "
                 f"{st['closes']}; an open experiment, expected result: chance")
     except Exception:  # noqa: BLE001 - extra suggestions never break whats_next
         return ""
