@@ -7,16 +7,20 @@
   --theme-border: var(--line, #2a352a); --theme-border-subdued: var(--line, #2a352a); --theme-focused-foreground: var(--ok, #2ae13f);
   --theme-warning: var(--open, #f5c518);
   --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --e-rule: var(--line, #2a352a);
+  --anim-fill: var(--theme-focused-foreground); --anim-line: var(--theme-focused-foreground); --anim-ink: var(--theme-background);
+  --anim-wash: color-mix(in srgb, var(--theme-focused-foreground) 18%, var(--theme-background));
+  --anim-faint: color-mix(in srgb, var(--theme-text) 68%, var(--theme-background));
+  --anim-pixel: "EmporiaPixel", var(--font-family-mono);
   color: var(--theme-text); font-family: var(--font-family-mono);
 }
 .pb *, .pb *::before, .pb *::after { box-sizing: border-box; }
-.e-dim { opacity: 0.5; }
-.e-faint { opacity: 0.35; }
+.e-dim { opacity: 0.75; }
+.e-faint { opacity: 0.68; }
 .e-arena-slots { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .e-arena-slot { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--e-rule); min-width: 0; }
 .e-arena-slot__who { min-width: 8ch; }
 .e-arena-move { font-variant-numeric: tabular-nums; font-family: var(--font-family-mono); }
-.e-arena-sealed { opacity: 0.6; font-family: var(--font-family-mono); }
+.e-arena-sealed { opacity: 0.75; font-family: var(--font-family-mono); }
 .e-arena-slot.is-revealed .e-arena-move { color: var(--theme-focused-foreground); }
 .e-arena-past { margin-top: 8px; }
 .pb { display: grid; gap: 10px; min-width: 0; }
@@ -34,3 +38,5 @@
 .pb-steps button { width: 100%; text-align: left; border-color: transparent; min-height: 28px; padding: 3px 8px; }
 .pb-steps button.on { border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }
 .pb-talk ul { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
+/* A public page has less around the board than the dashboard: the drawing keeps its numbers readable. */
+@media (min-width: 900px) { .pb svg[data-testid="spillway-svg"] { max-height: max(26rem, calc(100vh - 20rem)); } }

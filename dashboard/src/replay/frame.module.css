@@ -52,7 +52,7 @@
 .thisMove { display: flex; flex-direction: column; gap: 14px; margin: 0; }
 
 /* The result band: the verdict as a pixel headline on the look's fill; it rises once under motion. */
-.band { display: block; margin: 0 0 12px; padding: 9px 14px; background: var(--f-fill); color: var(--f-ink); font-family: var(--f-pixel); text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.1rem; line-height: 1.2; overflow-wrap: anywhere; }
+.band { display: block; margin: 0 0 16px; padding: 12px 14px; background: var(--f-fill, var(--anim-fill, var(--theme-focused-foreground))); color: var(--f-ink, var(--anim-ink, var(--theme-background))); font-family: var(--f-pixel, var(--anim-pixel, var(--font-family-mono, monospace))); text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.1rem; line-height: 1.2; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) { .band { animation: rise 0.4s var(--anim-ease, ease-out) both; } }
 @keyframes rise { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
 

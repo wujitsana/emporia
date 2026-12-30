@@ -9,12 +9,18 @@
   min-width: 0;
 }
 
+/* One grammar for every board: a 1px rule is structure, a 2px line in the player color is emphasis, 12px is the step,
+   0.75rem the label size. The result is read first (`.headline`), the rules of the game last. */
 .rules {
-  margin: 0 0 8px;
+  margin: 12px 0 0;
   font-size: 0.75rem;
   line-height: 1.5;
   opacity: 0.8;
 }
+
+/* What decided it, in words; its figures (`b`) are the largest thing on the board. */
+.headline { margin: 0 0 12px; font-size: 0.95rem; line-height: 1.5; overflow-wrap: anywhere; }
+.headline b { font-size: 1.75rem; line-height: 1; }
 
 .scroll {
   overflow-x: auto;
@@ -31,17 +37,14 @@
   white-space: nowrap;
 }
 
-/* A sealed move: hatched, never a guess. The word "sealed" is always printed with it. */
+/* A sealed move: hatched, never a guess. The word "sealed" is always printed with it, on a plain plate. */
 .hatch {
-  background-image: repeating-linear-gradient(
-    135deg,
-    var(--theme-text) 0 1px,
-    transparent 1px 5px
-  );
-  background-color: transparent;
-  border: 1px solid var(--board-rule);
-  opacity: 0.55;
+  display: inline-block;
+  padding: 3px;
+  border: 1px dashed color-mix(in srgb, var(--theme-text) 45%, transparent);
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--theme-text) 40%, transparent) 0 1px, transparent 1px 5px);
 }
+.plate { display: block; padding: 0 8px; background: var(--theme-background); }
 
 .foot {
   margin: 6px 0 0;
