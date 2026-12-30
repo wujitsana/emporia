@@ -370,6 +370,7 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
     held: dict[str, dict[str, Any]] = {}          # per thread: the newest frame the brake held back
     timers: dict[str, asyncio.Task] = {}          # per thread: the one re-delivery timer
 
+    release = getattr(prover, "release", None)
     adapter = await receipts.Answers.opened(answers, lambda url: read_marks(url, agent_id))
 
     async def deliver(frame: dict[str, Any], notice, relay: str, key: str | None, url: str) -> bool | str:
@@ -398,7 +399,11 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         noted = None
         if auto is not None and not relay and frame.get("type") == "your_turn":
             noted = functools.partial(auto.turn_handed, str(frame.get("session_id") or ""))
-        lost = functools.partial(prover.release, waker) if waker else None      # dropped here: it comes again, unused
+        lost = functools.partial(release, waker) if waker and release else None      # dropped here: it comes again, unused
+        if not over and adapter.awaits(url, str(frame.get("inbox_id") or "")):
+            if lost:            # one line at a time for an inbox id (the relay chooses them): the answer to this one
+                lost()          # would be taken for that one's. It stays unread, its proof unused
+            return False
         receipt = "" if over else adapter.expect(url, str(frame.get("inbox_id") or ""), noted, lost)
         if not over or note:
             out.write(judged(line, note, receipt) + "\n")

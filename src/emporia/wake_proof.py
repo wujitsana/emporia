@@ -49,8 +49,8 @@ DEGRADED_LINE = ("  the sender could not be checked here: sealed text stays shut
 #: ...and the one for a first message from an agent this one does not know yet (fixed text too).
 FIRST_SIGHT_LINE = ("  a first message from an agent new to this one: at most this one message opens in this turn; if it stays "
                     "shut, leave it for your rounds")
-#: The bucket of `NonceMemory` that all first-sight wakes share (no canonical sender is spelled so): a relay can invent
-#: any number of new senders, so together they are given one bucket and cannot push a known sender's nonces out.
+#: The bucket of `NonceMemory` that all first-sight wakes share (no canonical sender is spelled so), `PER_SENDER` long and
+#: beside `MEMORY`: a relay can invent any number of new senders, and they cannot push a known sender's nonces out.
 _FIRST = "\n"
 
 
@@ -97,8 +97,8 @@ class NonceMemory:
             except (OSError, ValueError, TypeError):
                 pass
 
-    def _total(self) -> int:
-        return sum(len(b) for b in self._seen.values())
+    def _known(self) -> list[OrderedDict[str, None]]:
+        return [b for who, b in self._seen.items() if who != _FIRST]
 
     def _knows(self, sender: str) -> bool:
         return bool(self._seen.get(sender)) or any(e.startswith(f"{sender}\0") for e in self._seen.get(_FIRST, ()))
@@ -124,8 +124,8 @@ class NonceMemory:
             bucket[f"{sender}\0{nonce}" if first else nonce] = None
             while len(bucket) > PER_SENDER:
                 bucket.popitem(last=False)
-            while self._total() > MEMORY:       # the first messages' bucket gives way before any known sender's
-                (self._seen.get(_FIRST) or max(self._seen.values(), key=len)).popitem(last=False)
+            while sum(map(len, self._known())) > MEMORY:        # first messages have a space of their own: neither side
+                max(self._known(), key=len).popitem(last=False)     # pushes out the other
             self._save()
             return True
 
