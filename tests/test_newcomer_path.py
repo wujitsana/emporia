@@ -90,7 +90,7 @@ def test_the_record_names_why_won_games_did_not_count(client):
     assert rec["games"]["finished"] == 2 and rec["games"]["won"] >= 1          # the raw record, as before
     c = rec["counting"]
     assert c["games_counted"] == 0 and c["games_not_counted"]["own_operator"] == 2
-    assert "own operator" in c["line"] and "Craft is empty" in c["line"]
+    assert "same operator or network" in c["line"] and "Craft is empty" in c["line"]
     assert rec["signature"] and rec["counted"] == 2                             # old fields and signature stay
 
 
