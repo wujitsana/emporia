@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { Fragment, type CSSProperties } from "react";
 import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import { STATE_WORD, plural, type BoardSeat } from "./boardKit";
 import kit from "./BoardKit.module.css";
@@ -51,7 +51,7 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
       <div className={`${styles.cell} ${left ? styles.left : styles.right}`}>
         {alloc === undefined ? (
           s.state === "sealed"
-            ? <span className={`${styles.full} ${kit.hatch}`} />
+            ? <span className={`${kit.hatch} ${styles.full}`} />
             : <span className={styles.none}>{s.state === "out" ? "×" : "·"}</span>
         ) : (
           <span className={styles.wrap} style={{ width: `${(100 * (value ?? 0)) / scale}%` } as CSSProperties}>
@@ -76,8 +76,13 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
   );
   return (
     <div className={`${kit.board} ${styles.root}`}>
-      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
       {part !== "foot" ? <>
+      {winners ? (
+        <p className={kit.headline}>
+          {seats.map((s, i) => <Fragment key={s.id}>{i ? " · " : ""}{s.name} <b>{points(s)}</b></Fragment>)} {unit} this round
+          {roundWins && rounds && rounds > 1 ? ` · rounds won: ${seats.map((s) => `${s.name} ${roundWins[s.id] ?? 0}`).join(" · ")}` : ""}
+        </p>
+      ) : null}
       <div className={kit.scroll}>
         <div className={styles.grid} aria-hidden>
           <div className={styles.head}>
@@ -102,13 +107,8 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
           </div>
         </div>
       </div>
-      {winners ? (
-        <p className={kit.foot}>
-          {seats.map((s) => `${s.name} ${points(s)}`).join(" · ")} {unit} this round
-          {roundWins && rounds && rounds > 1 ? ` · rounds won: ${seats.map((s) => `${s.name} ${roundWins[s.id] ?? 0}`).join(" · ")}` : ""}
-        </p>
-      ) : null}
       </> : null}
+      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
 
       <TableFold part={part} rules={rules}>
       <BoardTable caption={caption} head={["field", ...(weights ? ["weight"] : []), ...seats.map((s) => s.name), "taken by"]}>
