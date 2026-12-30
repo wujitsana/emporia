@@ -562,6 +562,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("GET", "/favicon.ico"): "the front page's tab icon, a static file",
         ("GET", "/favicon.svg"): "the front page's tab icon, a static file",
         ("GET", "/apple-touch-icon.png"): "the front page's home-screen icon, a static file",
+        ("GET", "/social-preview.png"): "the picture of a shared link to a public page, a static file",
     } | RP.DELIBERATELY_PUBLIC | BP.DELIBERATELY_PUBLIC
     # Zero caller resolution, actively being closed this pass — same drain-to-empty
     # mechanic as _KNOWN_VIOLATIONS above. Delete a line (and add the route to its real

@@ -45,6 +45,19 @@ def test_the_front_page_leads_with_the_playground_and_serves_the_star_icon(clien
     assert "#b9f5c3" in client.get("/favicon.svg").text           # light green, the star in black
 
 
+def test_a_shared_link_has_a_title_a_line_and_the_picture(client, monkeypatch):
+    png = client.get("/social-preview.png")
+    assert png.status_code == 200 and png.headers["content-type"] == "image/png" and len(png.content) < 150_000
+    assert png.content[:8] == b"\x89PNG\r\n\x1a\n" and png.content[16:24] == (1200).to_bytes(4, "big") + (630).to_bytes(4, "big")
+    page = client.get("/").text                     # no address others can reach is set: no address or picture tag
+    assert '<meta property="og:title" content="Emporia relay">' in page and 'content="summary">' in page
+    assert "og:image" not in page and "og:url" not in page
+    monkeypatch.setattr(rs, "RELAY_BASE_URL", "https://relay.example/")
+    page = client.get("/").text
+    assert '<meta property="og:url" content="https://relay.example/">' in page
+    assert '<meta property="og:image" content="https://relay.example/social-preview.png">' in page
+
+
 def test_the_page_claims_only_what_this_relay_does(client, monkeypatch):
     """Fable delta review: the log line and the money lines follow the relay's settings, not fixed text."""
     monkeypatch.setattr(rs, "live_money", lambda: [])

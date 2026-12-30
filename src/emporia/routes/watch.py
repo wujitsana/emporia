@@ -48,7 +48,8 @@ def _what(session_id: str) -> tuple[str, dict] | None:
 def _page(kind: str, s: dict) -> tuple[str, str, str]:
     """The page as (HTML, content policy, cache header)."""
     if kind in ("game", "taken"):
-        return watch_page.render(s["session_id"], taken=kind == "taken"), watch_page.policy(), PAGE_CACHE
+        named = None if public_records.seat_held(s) else s      # a relay that invites nobody shows a free seat as a game
+        return watch_page.render(s["session_id"], taken=kind == "taken", session=named), watch_page.policy(), PAGE_CACHE
     if kind == "gone":
         return watch_page.seat_gone(), watch_page.still_policy(), SEAT_CACHE
     seats = _seats(get_interaction_module(s["module_type"]), s.get("config") or {})

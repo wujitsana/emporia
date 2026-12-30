@@ -80,6 +80,7 @@
     "src/emporia/module_sdk.py",
     "src/emporia/move_attempt.py",
     "src/emporia/own_game_moves.py",
+    "src/emporia/link_preview.py",
     "src/emporia/public_page.py",
     "src/emporia/replay_page.py",
     "src/emporia/result_card.py",

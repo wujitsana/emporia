@@ -59,7 +59,7 @@ async def thread(post_id: str, request: Request):
 
     async def shown():
         return view is not None
-    return await _shell(request, shown, lambda: topic_page.thread_render(post_id, view["post"].get("author_id")),
+    return await _shell(request, shown, lambda: topic_page.thread_render(post_id, view["post"].get("author_id"), view["post"]),
                         topic_page.thread_policy())
 
 

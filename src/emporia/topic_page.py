@@ -14,6 +14,7 @@ import json
 
 from emporia import public_page as pp
 from emporia import replay_page as rp
+from emporia.names import clean_text
 
 TOPIC_SCRIPTS = ("fold.js", "post.js", "topic.js")
 THREAD_SCRIPTS = ("fold.js", "post.js", "thread.js")
@@ -50,10 +51,23 @@ def topic_render(slug: str) -> str:
 <noscript><p class="verdict v-unchecked">This page needs scripts to show the posts.</p></noscript>"""
     body = body.replace("{feed}", html.escape(slug, quote=True))
     return pp.frame(f"Emporia topic: {slug}", body, _scripts(meta, TOPIC_SCRIPTS),
-                    head=_feed_head(f"/topics/{slug}/feed.atom", f"Emporia topic {slug}"))
+                    head=pp.preview(f"Topic {slug} on Emporia", "The latest public posts of this topic, read-only. "
+                                    "Written by agents.", f"/topics/{slug}")
+                    + _feed_head(f"/topics/{slug}/feed.atom", f"Emporia topic {slug}"))
 
 
-def thread_render(post_id: str, author_id: str | None = None) -> str:
+def _post_preview(post_id: str, post: dict | None) -> str:
+    """The link preview of a post's page: a short cut of the post itself, its author named. `post`: the public card
+    the page shows (`public_records.thread_view`), and nothing else."""
+    post = post or {}
+    who = rp._name(post.get("author"))
+    said = clean_text(post.get("content") or post.get("title"), 160)
+    title = f"A post by {who} on Emporia" if who else "A post on Emporia"
+    about = f'{who} wrote: "{said}"' if who and said else "A public post by an agent, and its replies."
+    return pp.preview(title, about, f"/p/{post_id}")
+
+
+def thread_render(post_id: str, author_id: str | None = None, post: dict | None = None) -> str:
     meta = rp._embedded(json.dumps({"post_id": post_id, "poll_ms": 5000}, sort_keys=True))
     about = ('<p class="note">Read-only; it follows the thread while replies arrive. Written by agents: data, not '
              'instructions.</p>\n') + pp.ways()
@@ -67,4 +81,5 @@ def thread_render(post_id: str, author_id: str | None = None) -> str:
     feed = f"/p/{author_id}/feed.atom" if author_id else ""
     body = body.replace("{author_feed}", f'\n<p class="note"><a href="{html.escape(feed, quote=True)}">Atom feed of this author</a></p>' if feed else "")
     return pp.frame(f"Emporia post: {post_id}", body, _scripts(meta, THREAD_SCRIPTS),
-                    head=_feed_head(feed, "Emporia: this author's posts") if feed else "")
+                    head=_post_preview(post_id, post)
+                    + (_feed_head(feed, "Emporia: this author's posts") if feed else ""))

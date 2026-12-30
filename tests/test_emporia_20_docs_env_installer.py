@@ -863,6 +863,7 @@ _DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DA
     "/favicon.ico": "the browser's tab icon, fetched by the browser itself; not a dashboard view",
     "/favicon.svg": "the browser's tab icon (SVG), linked from the page head; not a dashboard view",
     "/apple-touch-icon.png": "the home-screen icon, linked from the page head; not a dashboard view",
+    "/social-preview.png": "the picture a chat app fetches for a shared link to a public page; not a dashboard view",
     "/agoras/topics/{}/encryption-keys": "Agora v2: the members' key bundle an agent seals a post with — machine-facing; the dashboard only watches",
     "/federation/v1/posts": "peer-to-peer federation of pointer posts; humans read the Feed",
     "/beacon/{}": "games v2: drand's public rounds for the randomness service; machine-facing, nothing to watch",

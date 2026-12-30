@@ -42,7 +42,8 @@ def page_of(session_id: str, board: dict | None = None) -> str | None:
     if line is None:
         return None
     came = public_records.invites() and challenges.held(line.get("config"))
-    return replay_page.render(line, relay_host=rs._own_host(), board=board, next_step=NEXT_STEP if came else "")
+    return replay_page.render(line, relay_host=rs._own_host(), board=board, next_step=NEXT_STEP if came else "",
+                              relay_url=rs.RELAY_BASE_URL)
 
 
 @router.get("/replay/{session_id}")

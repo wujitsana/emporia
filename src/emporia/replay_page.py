@@ -28,7 +28,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from emporia import compat
+from emporia import compat, link_preview
 from emporia.game_export import FORMAT
 from emporia.module_sdk import names_no_winner
 
@@ -199,6 +199,23 @@ def facts(line: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def preview_words(f: dict[str, Any]) -> tuple[str, str]:
+    """The title and the one line a shared link to a finished game says, from `facts`: game, players, result."""
+    from emporia import brand
+    game = brand.game_mark(f["module"])[0]
+    names = [p["name"] for p in f["players"]]
+    said = [f"A finished game of {game}."]
+    if names:
+        said.append((f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else names[0]) + " played.")
+    if f["winner"]:
+        said.append(f"{f['winner']} won.")
+    else:
+        said.append({"draw": "It was a draw.", "no winner": "No winner.", "finished": ""}.get(f["outcome"], f"Result: {f['outcome']}."))
+    if f["practice"]:
+        said.append("A practice game.")
+    return f"{game}: {' v '.join(names)}" if names else game, " ".join(x for x in said if x)
+
+
 def _read_line(text: Any, players: list[str]) -> str:
     """One line of a decision read: the player's name (it opens the line) is what is cut (`NAME_LIMIT`); the sentence
     after it is kept whole, only its characters made printable ASCII."""
@@ -301,7 +318,7 @@ def _report(report: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any] | None = None,
            made_by: str = "", made_at: str = "", board: dict[str, Any] | None = None, card_svg: str = "",
-           look: str = "", next_step: str = "") -> str:
+           look: str = "", next_step: str = "", relay_url: str | None = None) -> str:
     """The replay page of one public record, as text. `relay_host`: where the record was read (shown, never fetched);
     `report`: the full checker's answer for this line (`game_export.verify_line`), shown as `made_by`'s word.
     `board`: a relay's public view of the game (`watch_feed.view`: session, actions, talk), which the page draws as
@@ -310,7 +327,8 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
     `card_svg`: the result card (`result_card.svg`), shown at the top as a data: image with a button that saves it as a
     PNG in the browser; only the file `emporia card` writes carries it (a relay's page does not). `look`: the page's
     colors (`brand_style`; a relay's page names none). `next_step`: one line of the serving relay's own, under the
-    players."""
+    players. `relay_url`: given by a relay that serves the page, its own configured address: the head then carries the
+    link preview (`link_preview.tags`); a file has none."""
     if not isinstance(line, dict) or line.get("format") != FORMAT:
         raise ValueError(f"not an {FORMAT} record")
     text = record_text(line)
@@ -357,6 +375,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
                      '<span class="note">drawn here from the card above; nothing is sent</span></div></section>\n')
         card_script = f'\n<script>{_inline("card.js")}</script>'
     next_html = f'\n<p>{e(next_step)}</p>' if next_step else ""
+    shared = "" if relay_url is None else link_preview.tags(relay_url, *preview_words(f), path=f"/replay/{f['session_id']}")
     page_policy = POLICY_BOARD if board else POLICY_CARD if card_svg else POLICY
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -365,7 +384,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 <meta http-equiv="Content-Security-Policy" content="{page_policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Emporia replay: {e(f["game"])} {e(f["session_id"])}</title>
+<title>Emporia replay: {e(f["game"])} {e(f["session_id"])}</title>{shared}
 <style>{_inline("page.css")}</style>
 <style>{brand_style(look)}</style>{boards_style}
 </head>
