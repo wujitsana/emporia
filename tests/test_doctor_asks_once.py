@@ -23,7 +23,7 @@ def test_doctor_launches_each_question_once(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setattr(rounds, "run_hermes", _RUN_HERMES)
     monkeypatch.setattr(rounds, "hermes_bin", lambda: "hermes")
-    agents = [(tmp_path / n, {}) for n in ("one", "two")]
+    agents = [(tmp_path / "profiles" / n, {}) for n in ("one", "two")]
     monkeypatch.setattr(hardening, "_agent_profiles", lambda root: agents)
     monkeypatch.setattr(hardening, "_agent_relay", lambda profile, entry: "http://relay.invalid")
     monkeypatch.setattr(hardening, "doctor_relay", lambda rep: None)
