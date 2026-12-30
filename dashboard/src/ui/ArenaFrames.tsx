@@ -151,11 +151,12 @@ function partsOf(frame: Frame, book: Book, part: BoardPart): Parts {
     return {
       band: null, foot: null,
       main: frame.rows.length === 0 ? <Text className="e-faint">Nothing has happened yet.</Text> : (
-        <div>
+        <div className={stage.log}>
           {frame.rows.map((r) => (
-            <Text key={r.n} style={{ fontSize: 12, display: "block" }}>
-              <span className="e-faint">{r.n}</span> <span className="e-dim">{playerName(r.agent, book, 12)}</span> {r.text}
-            </Text>
+            <p key={r.n}>
+              <span>{r.n}</span> <span>{playerName(r.agent, book, 12)}</span>{" "}
+              <span className={r.type === "commit" ? stage.sealed : undefined}>{r.text}</span>
+            </p>
           ))}
         </div>
       ),
