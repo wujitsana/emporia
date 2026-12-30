@@ -1,4 +1,4 @@
-import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-DWwT-lVe.js";
+import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-CXLto9Qk.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -3368,15 +3368,22 @@ function useDismiss(open, wrap, close) {
 		const onKey = (e) => {
 			if (e.key === "Escape") close();
 		};
-		const onDown = (e) => {
-			const el = wrap.current;
-			if (el && !e.composedPath().includes(el)) close();
+		const el = wrap.current;
+		let inside = null;
+		const onInside = (e) => {
+			inside = e;
 		};
+		const onDown = (e) => {
+			if (el && inside !== e) close();
+			inside = null;
+		};
+		el?.addEventListener("pointerdown", onInside);
 		window.addEventListener("keydown", onKey);
 		window.addEventListener("pointerdown", onDown);
 		return () => {
 			window.removeEventListener("keydown", onKey);
 			window.removeEventListener("pointerdown", onDown);
+			el?.removeEventListener("pointerdown", onInside);
 		};
 	}, [
 		open,

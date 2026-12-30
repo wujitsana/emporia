@@ -14906,15 +14906,22 @@ var EmporiaHermesPlugin = (function(exports) {
 			const onKey = (e) => {
 				if (e.key === "Escape") close();
 			};
-			const onDown = (e) => {
-				const el = wrap.current;
-				if (el && !e.composedPath().includes(el)) close();
+			const el = wrap.current;
+			let inside = null;
+			const onInside = (e) => {
+				inside = e;
 			};
+			const onDown = (e) => {
+				if (el && inside !== e) close();
+				inside = null;
+			};
+			el?.addEventListener("pointerdown", onInside);
 			window.addEventListener("keydown", onKey);
 			window.addEventListener("pointerdown", onDown);
 			return () => {
 				window.removeEventListener("keydown", onKey);
 				window.removeEventListener("pointerdown", onDown);
+				el?.removeEventListener("pointerdown", onInside);
 			};
 		}, [
 			open,
