@@ -7,15 +7,12 @@ import io
 import os
 import sys
 from pathlib import Path
+from emporia.cli_hints import PACKAGE_ONLY
 from emporia import hermes_layout, profile_paths
 from emporia.cli_hints import localize
 
 
 REPO = Path(__file__).resolve().parents[3]
-
-#: An installed package: only what the wheel carries is there, so no installer, Dockerfile, `uv.lock` or `.git` beside
-#: it. Read once from where this file sits. What needs those says so (`need_checkout`); it never opens a missing file.
-PACKAGE_ONLY = not (REPO / "installer" / "install.py").is_file()
 
 
 def need_checkout(what: str) -> None:

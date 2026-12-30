@@ -11,7 +11,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from emporia import profile_paths
+from emporia import cli_hints, profile_paths
+from emporia.config import DEFAULT_DB_FILENAME
 from emporia.cli_hints import command
 from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, health, previous_release_line, profiles_root, relay_url, this_profile
 
@@ -20,7 +21,15 @@ from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, health, previ
 
 def _relay_files() -> tuple[Path, Path]:
     """The pid file (kept in the profile the command runs for: the active one, else the profile holding this checkout,
-    never the live profile from a git worktree of it) and the log (in the checkout)."""
+    never the live profile from a git worktree of it) and the log (in the checkout). An installed package has no
+    checkout, and its library folder is removed by an upgrade: both go where the default database is."""
+    if cli_hints.PACKAGE_ONLY:
+        folder = Path(DEFAULT_DB_FILENAME).expanduser().parent
+        earlier = REPO / "home" / ".hermes" / "emporia-relay.pid"     # a relay an earlier release's package started
+        # ... followed only while it is still running, so that it can be stopped
+        text = earlier.read_text().strip() if earlier.is_file() else ""
+        running = text.isdigit() and _is_relay_pid(int(text))
+        return earlier if running else folder / "emporia-relay.pid", folder / "emporia-relay.log"
     active = profile_paths.active_path()
     holder = None if (REPO / ".git").is_file() else this_profile()      # a worktree's `.git` is a file
     home = (active if active is not None and not profile_paths.of(active).is_root else (holder or REPO)) / "home" / ".hermes"
@@ -281,7 +290,7 @@ def _start_relay(env: dict[str, str] | None = None, url: str | None = None, say=
     log_rotation.rotate_at_start(log)
     env = {**(os.environ if env is None else env), log_rotation.ENV_NAME: str(log)}   # the relay rolls it over while running
     with open(log, "ab") as out:       # still its stdout/stderr first: a crash before logging starts lands here
-        proc = subprocess.Popen(argv, cwd=REPO, stdout=out, stderr=out, env=env,
+        proc = subprocess.Popen(argv, cwd=log.parent if cli_hints.PACKAGE_ONLY else REPO, stdout=out, stderr=out, env=env,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
     pid_file.write_text(str(proc.pid))
     other = _other_listen_url(url, env)            # it listens on EMPORIA_RELAY_PORT, which the URL may not name

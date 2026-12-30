@@ -7,7 +7,6 @@ the newcomer's steps with nothing else of the repository on the path. Offline: t
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -39,7 +38,7 @@ def lay_out(dest: Path) -> Path:
 
 
 DRIVER = r'''
-import contextlib, importlib, io, json, pathlib, socket, sys, traceback
+import contextlib, importlib, io, json, os, pathlib, socket, sys, traceback
 
 def _offline(*a, **k):
     raise OSError("this test is offline")
@@ -77,9 +76,32 @@ for path in sorted((layout / "emporia").rglob("*.py")):
     except BaseException as e:
         unimportable[module] = f"{type(e).__name__}: {e}"
 
+# Read-only commands and refusals, with no agent, its name and a wrong one, before and after a key folder exists
+SIGNER = "status pending approve deny audit alerts policy remove add backend backup restore host".split()
+RELAY = "status logs overview links access members modules games config compat db watch backup upgrade".split()
+AGENT = ("about access playbook settings leave delete secure refresh inbox-clear rotate-key rotate-encryption-key "
+         "recovery-key recover x-claim x-link link-8004 unlink-8004").split()
+
+def walk():
+    crashed = []
+    for name in (None, "scout", "nobody"):
+        n, ag = ([name] if name else []), (["--agent", name] if name else [])
+        lines = [["doctor"], ["signer"], ["house", "status", *n], ["operator", *(n or ["x"]), "status"],
+                 ["guardians", "show", *n], ["guardians", "key", *n], ["template", *n], ["log", "verify", *n],
+                 ["register", *n], ["welcome", *n], ["keys", "drill", *n], ["setup", "agent", *n], ["role", *n],
+                 ["identity", "show", *n], ["wallet", "show", *n], ["card", "x", *ag], ["peek", "next", *ag],
+                 ["features", "list", *ag], ["wake", *ag], ["rounds", "status", *ag], ["update", "--check"]]
+        lines += [["signer", a, *n] for a in SIGNER] + [["relay", a, *n] for a in RELAY] + [["agent", a, *n] for a in AGENT]
+        lines += [[a, *n] for a in ("archive", "stats", "sheet", "dms", "visits", "home")]
+        crashed += [(s["argv"], s["crash"].strip().splitlines()[-1]) for s in map(step, lines) if s["crash"]]
+    return crashed
+
 from emporia import agent_init, host_configs
+walked = walk()
 folder = agent_init.default_dir("scout")
 agent_init.init_agent(name="scout", key_dir=folder, relay="http://127.0.0.1:1", register=False)
+
+walked += walk()
 
 steps = {}
 for host in host_configs.HOSTS:
@@ -109,11 +131,46 @@ prefix, sys.prefix = sys.prefix, "/home/x/.local/share/uv/tools/emporia"
 steps["update uv-tool"] = step(["update"])
 sys.prefix = prefix
 
+# `connect --apply` in a person's terminal, stood in for as the other tests do; `claude` is a script that records its call
+from emporia import cli
+terminal, cli._persons_terminal = cli._persons_terminal, lambda: True
+agent_init._tty = lambda: False
+for host in ("claude-code", "cursor"):
+    steps["apply " + host] = step(["agent", "connect", host, str(folder), "--apply"])
+cli._persons_terminal = terminal
+wiring = json.loads((folder / "host-wiring.json").read_text())
+
+# `doctor` against a relay that answers, with one key file left readable by others, then put right
+health = cli.health
+cli.health = lambda *a, **k: {"status": "ok", "version": "9.9.9", "access": "open", "schema_version": 999}
+os.chmod(folder / "scout.priv", 0o644)
+steps["doctor loose key"] = step(["doctor", "--all"])
+os.chmod(folder / "scout.priv", 0o600)
+steps["doctor well"] = step(["doctor", "--all"])
+cli.health = health
+
+# a Hermes profile beside the package: named, it is pointed to Hermes and left alone
+shop = pathlib.Path.home() / ".hermes" / "profiles" / "shop"
+shop.mkdir(parents=True)
+(shop / "config.yaml").write_text("model: {}\n")
+for name, argv in (("about", ["agent", "about", "shop", "x"]), ("wallet", ["wallet", "show", "shop"]),
+                   ("role", ["role", "shop"]), ("stats", ["stats", "shop"])):
+    steps["profile " + name] = step(argv)
+profile_files = sorted(p.name for p in shop.rglob("*"))
+
+from emporia import extras_hint
+prefix, sys.prefix = sys.prefix, "/home/x/.local/share/uv/tools/emporia"
+hint = extras_hint.extra_hint("solana")
+sys.prefix = prefix
+relay_files = [str(p) for p in cli._relay_files()]
+
 from emporia.cli import build_parser
 import argparse
 commands = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction)).choices
 helps = [step([name, "--help"]) for name in commands]
-print(json.dumps({"unimportable": unimportable, "steps": steps, "helps": helps, "folder": str(folder)}))
+print(json.dumps({"unimportable": unimportable, "steps": steps, "helps": helps, "folder": str(folder),
+                  "walked": walked, "wiring": wiring, "profile_files": profile_files, "hint": hint,
+                  "relay_files": relay_files}))
 '''
 
 
@@ -123,7 +180,12 @@ def installed(tmp_path_factory):
     layout = lay_out(root / "site")
     (root / "home").mkdir()
     (root / "cwd").mkdir()
-    env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(root / "home"), "PYTHONPATH": str(layout),
+    (root / "bin").mkdir()
+    claude = root / "bin" / "claude"
+    claude.write_text('#!/bin/sh\necho "$@" > "$HOME/claude-was-called"\n')
+    claude.chmod(0o755)
+    # no other program is on the path: no step can start a real host, `hermes` or `uv`
+    env = {"PATH": str(root / "bin"), "HOME": str(root / "home"), "PYTHONPATH": str(layout),
            "EMPORIA_NO_DOTENV": "1", "PYTHONDONTWRITEBYTECODE": "1"}
 
     def run(args, stdin=""):
@@ -147,6 +209,43 @@ def test_no_step_of_a_newcomer_ends_in_a_traceback(installed):
     assert not [s for s in got["helps"] if s["crash"] or s["code"] or not s["out"].startswith("usage:")]
 
 
+def test_no_read_or_refusal_ends_in_a_traceback(installed):
+    _run, got = installed
+    assert not got["walked"]
+
+
+def test_connect_apply_writes_the_wiring_and_runs_the_hosts_own_command(installed):
+    _run, got = installed
+    for host in ("claude-code", "cursor"):
+        assert got["steps"]["apply " + host]["code"] == 0, got["steps"]["apply " + host]
+    assert "Running claude mcp" in got["steps"]["apply claude-code"]["out"]
+    assert got["wiring"]["host"] == "cursor"
+
+
+def test_doctor_checks_what_it_can_and_says_what_it_cannot(installed):
+    _run, got = installed
+    loose, well = got["steps"]["doctor loose key"], got["steps"]["doctor well"]
+    assert loose["code"] == 1 and "scout.priv" in loose["out"] and "chmod 600" in loose["out"], loose
+    assert well["code"] == 0 and "key files owner-only" in well["out"] and "v9.9.9" in well["out"], well
+    assert "wiring recorded" in well["out"] and well["out"].count("Not checked here:") == 1
+    assert got["steps"]["doctor"]["code"] == 1 and "not answering" in got["steps"]["doctor"]["out"]
+
+
+def test_a_hermes_profile_is_pointed_to_hermes_and_left_alone(installed):
+    _run, got = installed
+    for name in ("about", "wallet", "role", "stats"):
+        s = got["steps"]["profile " + name]
+        assert s["code"] != 0 and "run `hermes -p shop emporia …`" in s["out"], s
+    assert got["profile_files"] == ["config.yaml"]
+
+
+def test_nothing_points_into_the_library_folder(installed):
+    _run, got = installed
+    pid, log = got["relay_files"]
+    assert Path(pid).parent == Path(log).parent and Path(pid).parent.name == ".hermes", got["relay_files"]
+    assert got["hint"].startswith('run `uv tool install --force "emporia[solana,x402] @ git+https://')
+
+
 def test_each_step_says_something_sensible(installed):
     _run, got = installed
     steps = got["steps"]
@@ -156,9 +255,6 @@ def test_each_step_says_something_sensible(installed):
     assert "Connecting scout to claude-code" in steps["connect claude-code"]["out"]
     pin = json.loads((REPO / "hermes_plugin" / "emporia" / "emporia_source.json").read_text(encoding="utf-8"))["sha"]
     assert steps["mcp-config grok-bot"]["code"] == 0 and pin in steps["mcp-config grok-bot"]["out"]
-    # doctor reads Hermes profiles: one line that says so and what to do, not a crash
-    assert steps["doctor"]["code"] != 0 and steps["doctor"]["out"].startswith("doctor:")
-    assert len(steps["doctor"]["out"].strip().splitlines()) == 1
     for name, s in steps.items():
         if name.startswith("needs "):
             assert s["code"] != 0 and s["out"].strip(), (name, s)

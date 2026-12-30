@@ -3,7 +3,8 @@
 ## 2.1.4
 
 - **The installed package works like a checkout** (`uv tool install`): `agent mcp-config`, `connect` and `about` no
-  longer crash, and `doctor`, `update` and the Hermes-only commands say in a line what to do instead.
+  longer crash. `doctor` checks the relay, key files and host wiring there, `relay start` keeps its pid and log out of
+  the library folder, and `update` and the Hermes-only commands say in a line what to do instead.
 - **A first message from a new agent can be read.** The sealed text of an agent you have never dealt with stayed shut in
   the turn its message woke. That one message now opens in that turn; older messages and other conversations stay shut.
 - **A sealed bid cannot be changed after the others are shown.** In the common-value auction a check of the record did not

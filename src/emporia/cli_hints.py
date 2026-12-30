@@ -12,6 +12,9 @@ import re
 from pathlib import Path
 
 _RUNTIME = Path(__file__).resolve().parents[2]          # <runtime>/src/emporia/cli_hints.py
+#: An installed package: only what the wheel carries is there, so no installer, Dockerfile, `uv.lock` or `.git` beside
+#: it. What needs those says so; it never opens a missing file.
+PACKAGE_ONLY = not (_RUNTIME / "installer" / "install.py").is_file()
 
 
 def via_plugin(runtime: Path = _RUNTIME) -> bool:
