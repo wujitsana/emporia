@@ -297,3 +297,11 @@ def test_a_legacy_move_that_cannot_make_its_link_puts_the_folder_back(tmp_path, 
         rs.migrate_legacy(root, _prove, say=lambda m: None)
     assert rs.kind(root) == "legacy" and not rs.folder_for(root, sha).exists()
     assert fk.imported_from(root / "runtime").is_relative_to(root / "runtime")
+
+
+def test_the_wheel_puts_the_swap_code_where_the_loader_looks():
+    """Not run by its author. A wheel install has no checkout to fall back on: `agent connect` failed to import."""
+    loader = (REPO / "src" / "emporia" / "runtime_swap.py").read_text(encoding="utf-8")
+    pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    folder = loader.split('resources.files("emporia") / "')[1].split('"')[0]
+    assert f'"hermes_plugin/emporia/runtime_swap.py" = "emporia/{folder}/runtime_swap.py"' in pyproject
