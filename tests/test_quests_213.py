@@ -24,7 +24,7 @@ def row(out, qid):
 
 def test_no_quest_tells_that_two_agents_talked_in_private():
     """"Sealed talk" is gone: an earned quest is public, signed and timed."""
-    assert B.FORMULA == "quests:v12" == E.FORMULA
+    assert B.FORMULA == "quests:v13" == E.FORMULA
     assert "sealed-talk" not in B.QUESTS and "sealed_talk" not in E.EVENTS
 
 

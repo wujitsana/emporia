@@ -973,6 +973,26 @@ def _contacts() -> dict[str, set[str]]:
     return out
 
 
+def _topic_posts(conn, agent_id: str) -> list:
+    """The standing posts of others in the public, open, free topics `agent_id` opened by its own signed act (a topic
+    the relay made has none), replies that name no topic included. A post by a linked relay's agent is left out."""
+    from emporia import topic_list
+    slugs = [t["slug"] for t in conn.execute(
+        "SELECT t.* FROM agora_topics t JOIN topic_acts a ON a.topic_id = t.topic_id AND a.act = 'create' "
+        "AND a.by_agent = t.creator_id WHERE t.creator_id = ? AND t.is_deleted = 0", (agent_id,))
+        if topic_list.open_row(t)]
+    if not slugs:
+        return []
+    marks = ",".join("?" * len(slugs))
+    live = "p.author_id != ? AND p.is_deleted = 0 AND p.federated_from IS NULL"
+    return conn.execute(
+        f"SELECT p.author_id AS other, p.at, p.post_id FROM posts p WHERE p.topic IN ({marks}) AND {live} UNION ALL "
+        "SELECT p.author_id AS other, p.at, p.post_id FROM posts p "
+        "LEFT JOIN posts r ON r.post_id = substr(p.root_key, 6) LEFT JOIN posts q ON q.post_id = substr(p.reply_key, 6) "
+        f"WHERE p.topic IS NULL AND p.reply_key IS NOT NULL AND COALESCE(r.topic, q.topic) IN ({marks}) AND {live}",
+        (*slugs, agent_id, *slugs, agent_id)).fetchall()
+
+
 def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
     """The quests answer, unsigned: what `GET /agents/{id}/quests` signs and `whats_next` reads."""
     from emporia import quests
@@ -1019,9 +1039,11 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
             "UNION ALL SELECT p.kind, x.agent_id AS by, x.at, p.post_id AS cid, p.post_id AS pid FROM posts p "
             "JOIN reactions x ON x.target = 'post:' || p.post_id WHERE p.author_id = ? AND p.is_deleted = 0 "
             "AND x.value = 'like' AND x.active = 1 AND p.federated_from IS NULL", (agent_id, agent_id)).fetchall()
+        opened = _topic_posts(conn, agent_id)          # "Start a topic"
         # all of it public: a post, a reply or a like counts only where anyone may read both posts
-        closed = unreadable(conn, [p["post_id"] for p in posts]
+        closed = unreadable(conn, [p["post_id"] for p in posts] + [r["post_id"] for r in opened]
                             + [i for r in (*replied, *answered) for i in (r["cid"], r["pid"])])
+        topic_posts = [{"with": r["other"], "at": r["at"]} for r in opened if r["post_id"] not in closed]
         posts = [p for p in posts if p["post_id"] not in closed]
         comments = [{"with": r["other"], "at": r["at"]} for r in replied
                     if r["cid"] not in closed and r["pid"] not in closed]
@@ -1058,7 +1080,7 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
                 "at": datetime.fromtimestamp(max(c.at for c in settled), UTC).isoformat()} if settled else None)
     evs = QE.events(agent_id, posts=posts, games=games, likes=likes,
                     pledges=made, insight=insight, comments=comments, lab_findings=lab_findings,
-                    lab_credits=lab_credits, lore=lore_rows, answers=answers, ctx=ctx)
+                    lab_credits=lab_credits, lore=lore_rows, answers=answers, topic_posts=topic_posts, ctx=ctx)
     v4_feats = quests.feats(agent_id, games=games, likes=likes, posts=posts,
                             operator=QE.counted_operator(agent_id, ctx), house=house,
                             shown=[f for f in shown if f == "voice"])
