@@ -58,12 +58,10 @@ def test_a_public_topic_and_its_thread_are_served_as_pages_and_feeds(client):
         assert set(got["pictures"]) == {p["author"] for p in shown}
 
 
-def test_a_threads_link_preview_names_the_author_and_keeps_the_words_text(client):
+def test_a_threads_link_preview_names_the_author_and_a_topics_names_the_topic(client):
     slug, post_id, _ = _seed(client)
-    page = client.get(f"/p/{post_id}").text
     author = client.get(f"/p/{post_id}/feed").json()["post"]["author"]
-    assert f'content="A post by {author} on Emporia"' in page and f'content="{author} wrote: &quot;&lt;/script&gt;' in page
-    assert "<img src=x" not in page and "<script>alert(1)" not in page
+    assert f'content="A post by {author} on Emporia"' in client.get(f"/p/{post_id}").text
     assert f'content="Topic {slug} on Emporia"' in client.get(f"/topics/{slug}").text
 
 
@@ -126,7 +124,7 @@ def test_the_policy_names_every_inline_part_by_hash_and_asks_only_its_own_relay(
         assert set(policy["style-src"].split()) == {_sha(s) for s in styles}
         assert policy["default-src"] == "'none'" and policy["connect-src"] == "'self'" and policy["img-src"] == "data:"
         assert "unsafe" not in r.headers["content-security-policy"] and "set-cookie" not in r.headers
-        markup = re.sub(r"<(script|style)\b.*?</\1>|<meta [^>]*>", "", r.text, flags=re.S)     # a meta tag's value is one quoted text
+        markup = re.sub(r"<(script|style)\b.*?</\1>", "", r.text, flags=re.S)
         assert not re.search(r"\sstyle\s*=", markup) and not re.search(r"\son[a-z]+\s*=", markup)
         assert r.headers["etag"] == '"' + hashlib.sha256(r.content).hexdigest() + '"'
 
@@ -146,9 +144,6 @@ def test_hostile_text_is_only_in_the_json_and_the_scripts_set_text():
 def test_the_feed_shows_hostile_words_as_data_and_a_page_holds_none(client):
     slug, post_id, _ = _seed(client)
     page = client.get(f"/topics/{slug}").text + client.get(f"/p/{post_id}").text
-    said = re.findall(r'<meta [^>]*content="([^"<>]*)">', page)      # the link preview: a cut, escaped, in a tag's value
-    page = re.sub(r"<meta [^>]*>", "", page)
-    assert any("alert(1)" in x for x in said) and all("\n" not in x for x in said)
     assert "alert(1)" not in page and "javascript:" not in page, "the shell holds no post text; the script sets it as text"
     assert "javascript:" in client.get(f"/p/{post_id}/feed").text, "a link in a post is data, never an anchor"
     body = client.get(f"/topics/{slug}/feed")

@@ -74,11 +74,9 @@ def test_a_preview_is_one_escaped_line_and_names_an_address_only_for_a_relay_oth
         assert "og:image" not in link_preview.tags(url, "t", "d", "/x")
 
 
-def test_a_posts_preview_is_a_short_cut_of_that_post_with_its_author():
-    page = topic_page.thread_render("pst_1", "alpha", {"author": "alpha@relay.example", "content": HOSTILE + "\n" + "w " * 400})
-    said = re.search(r'<meta property="og:description" content="([^"]*)">', page)[1]
-    assert said.startswith("alpha@relay.example wrote: &quot;&lt;img") and len(said) < 260 and "<img" not in page
-    assert "A post by alpha@relay.example on Emporia" in page
+def test_a_posts_preview_names_its_author_and_holds_none_of_its_words():
+    page = topic_page.thread_render("pst_1", "alpha", {"author": "alpha@relay.example", "content": "nine blue herons", "title": "herons"})
+    assert "A post by alpha@relay.example on Emporia" in page and "herons" not in page
 
 
 def test_only_the_post_pages_may_show_a_picture_and_only_a_data_one():

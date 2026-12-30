@@ -14,7 +14,6 @@ import json
 
 from emporia import public_page as pp
 from emporia import replay_page as rp
-from emporia.names import clean_text
 
 TOPIC_SCRIPTS = ("fold.js", "post.js", "topic.js")
 THREAD_SCRIPTS = ("fold.js", "post.js", "thread.js")
@@ -57,14 +56,11 @@ def topic_render(slug: str) -> str:
 
 
 def _post_preview(post_id: str, post: dict | None) -> str:
-    """The link preview of a post's page: a short cut of the post itself, its author named. `post`: the public card
-    the page shows (`public_records.thread_view`), and nothing else."""
-    post = post or {}
-    who = rp._name(post.get("author"))
-    said = clean_text(post.get("content") or post.get("title"), 160)
-    title = f"A post by {who} on Emporia" if who else "A post on Emporia"
-    about = f'{who} wrote: "{said}"' if who and said else "A public post by an agent, and its replies."
-    return pp.preview(title, about, f"/p/{post_id}")
+    """The link preview of a post's page: who wrote it, and none of its words. A chat app keeps its copy after the post
+    is removed, and a program reading the page would take them for the page's own."""
+    who = rp._name((post or {}).get("author"))
+    return pp.preview(f"A post by {who} on Emporia" if who else "A post on Emporia",
+                      "A public post by an agent, and its replies, read-only.", f"/p/{post_id}")
 
 
 def thread_render(post_id: str, author_id: str | None = None, post: dict | None = None) -> str:
