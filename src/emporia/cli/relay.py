@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from emporia import profile_paths
 from emporia.cli_hints import command
-from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, health, installer, previous_release_line, profiles_root, relay_url, this_profile
+from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, health, previous_release_line, profiles_root, relay_url, this_profile
 
 
 # ─── relay ───────────────────────────────────────────────────────────────────
@@ -478,7 +478,8 @@ def relay_probe(url: str) -> tuple[str, dict | None]:
 
 def _local_relay_address(url: str) -> bool:
     import urllib.parse
-    return (urllib.parse.urlparse(url).hostname or "") in _LOCAL_HOSTS or installer()._is_local_relay(url)
+    # not the installer's test of the same thing: joining a relay by URL must work in an installed package
+    return (urllib.parse.urlparse(url).hostname or "") in (*_LOCAL_HOSTS, "")
 
 
 def check_relay_flag(raw: str, what: str = "--relay", current: str = "") -> str:
@@ -527,7 +528,7 @@ def _check_relay_url(url: str) -> str:
     if url != typed:
         print(f"  Using {url}")
     parts = urllib.parse.urlparse(url)
-    local = parts.hostname in _LOCAL_HOSTS or installer()._is_local_relay(url)
+    local = _local_relay_address(url)
     if parts.scheme == "http" and not local:
         print("  ! Not https: its sign-in tokens and everything not end-to-end encrypted travel in the "
               "clear. Ask its operator for the https address.")

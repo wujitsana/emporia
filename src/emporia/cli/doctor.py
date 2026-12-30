@@ -10,6 +10,7 @@ from typing import Any
 from emporia import profile_paths
 from emporia import __version__, agent_env, hermes_layout
 from emporia.cli_hints import localize
+from emporia.cli import common
 from emporia.cli.common import Report, health, installer, previous_release_line, relay_url
 
 
@@ -17,6 +18,8 @@ from emporia.cli.common import Report, health, installer, previous_release_line,
 
 def _agent_profiles(root: Path) -> list[tuple[Path, dict]]:
     """Hermes profiles wired to Emporia: (dir, its mcp_servers.emporia entry)."""
+    if common.PACKAGE_ONLY:      # an installed package drives no profiles, and `agent about` etc. must still find a key folder's agent
+        return []
     inst = installer()
     out = []
     # P295: the root profile too, when Emporia is set up there (`hermes emporia setup` in ~/.hermes).

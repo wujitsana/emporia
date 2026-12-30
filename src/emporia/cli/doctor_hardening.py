@@ -11,6 +11,7 @@ from pathlib import Path
 from emporia import profile_paths
 from emporia import hermes_layout
 from emporia.cli_hints import localize, via_plugin
+from emporia.cli import common
 from emporia.cli.common import REPO, Report, hermes_home, installer, profiles_root, relay_url
 
 
@@ -460,6 +461,10 @@ class _RelayAs:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
+    if common.PACKAGE_ONLY:      # every check below the relay's is of a Hermes profile or a checkout
+        print("doctor: this is an installed package and doctor checks Hermes profiles and source checkouts; instead, ask "
+              "your agent to call whats_next, and open your relay's address followed by /health.")
+        return 1
     from emporia import rounds
     with rounds.asked_once():
         return _doctor(args)

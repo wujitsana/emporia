@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 from emporia import profile_paths, spend_limits
+from emporia.cli import common
 from emporia.cli.common import REPO, Report, health, hermes_root, installer, profiles_root, relay_url
 
 
@@ -34,7 +35,7 @@ def cmd_update(args: argparse.Namespace) -> int:
     import shutil
     # Catalog rule 3: a runtime the catalog plugin installed follows that plugin's pinned
     # commit only. It is never pulled, synced or refreshed here — before anything is done. (The updaters below are not in it.)
-    if installer().from_catalog():
+    if not common.PACKAGE_ONLY and installer().from_catalog():
         print("update: this Emporia came with the catalog plugin, and moves only with it: "
               "`hermes plugins update emporia`, then `hermes emporia update`. Nothing was changed.")
         return 1
