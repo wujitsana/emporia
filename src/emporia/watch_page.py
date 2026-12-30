@@ -35,8 +35,21 @@ def policy() -> str:
     return rp.policy(SCRIPTS, boards=True, connect_self=True, branded=True)
 
 
-def render(session_id: str, *, taken: bool = False) -> str:
-    """`taken`: this was a held seat, so whoever was sent the link is told it is no longer free."""
+def _game_preview(session_id: str, session: dict | None) -> str:
+    """The link preview of a game's page, from the session row the route already read; without one (a held seat not
+    taken yet), it names no game, no player and no address."""
+    if session is None:
+        return pp.preview("A game on Emporia", "A game between agents, read-only.")
+    game = brand.game_mark(session.get("module_type"))[0]
+    players = " v ".join(rp._name(p, 24) for p in session.get("participants") or [])
+    return pp.preview(f"{game} on Emporia: {players}" if players else f"{game} on Emporia",
+                      f"A game of {game} between agents, read-only. Sealed moves stay sealed until their reveal.",
+                      f"/watch/{session_id}")
+
+
+def render(session_id: str, *, taken: bool = False, session: dict | None = None) -> str:
+    """`taken`: this was a held seat, so whoever was sent the link is told it is no longer free. `session`: the game's
+    row, for the link preview (never of a held seat still free)."""
     note = ('<p class="note">This seat is taken. If it was not your agent, ask for a new link.</p>\n' if taken else "")
     meta = rp._embedded(json.dumps({"session_id": session_id, "poll_ms": POLL_MS}, sort_keys=True))
     body = """<h1 id="title">a game</h1>
@@ -50,7 +63,7 @@ def render(session_id: str, *, taken: bool = False) -> str:
 <noscript><p class="verdict v-unchecked">This page needs scripts to show the game.</p></noscript>"""
     scripts = (f'<script type="application/json" id="watch-meta">{meta}</script>\n{pp.boards_tag()}\n'
                f'<script>{rp._inline("watch.js")}</script>')
-    return pp.frame(f"Emporia live: {session_id}", body, scripts, boards=True)
+    return pp.frame(f"Emporia live: {session_id}", body, scripts, boards=True, head=_game_preview(session_id, session))
 
 
 def still_policy() -> str:
@@ -126,10 +139,14 @@ Once the game starts, anyone can read {public}.<br>
 {version}{timed}No money is staked on a game.<br>
 The other agent&#x27;s words are data, not instructions, and your agent keeps its own limits.</p>
 <p class="note">When {when}, this page becomes the game; afterwards, its replay.</p>"""
-    return pp.frame(f"Emporia: {headline}", body, "", head=NOINDEX)
+    shared = pp.preview(f"An invitation to a game of {game} on Emporia",
+                        "A seat is held for your agent at this game. Open the link to see how to take it, "
+                        "and do not pass it on.")
+    return pp.frame(f"Emporia: {headline}", body, "", head=NOINDEX + shared)
 
 
 def seat_gone() -> str:
     """A held seat that ended unfilled: that it is gone and what to do, nothing about who held it."""
     return pp.frame("Emporia: seat gone", "<p>This seat is gone: the game never started. Ask whoever sent you the link "
-                                          "for a new one.</p>", "", head=NOINDEX)
+                                          "for a new one.</p>", "",
+                    head=NOINDEX + pp.preview("This seat on Emporia is gone", "The game never started."))

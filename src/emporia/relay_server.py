@@ -4749,14 +4749,17 @@ async def front_page():
 
 _ICON_DIR = Path(__file__).resolve().parent / "data" / "icons"
 _ICONS = {"/favicon.ico": ("favicon.ico", "image/x-icon"), "/favicon.svg": ("favicon.svg", "image/svg+xml"),
-          "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png")}
+          "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+          "/social-preview.png": ("social-preview.png", "image/png")}
 
 
 @app.get("/favicon.ico")
 @app.get("/favicon.svg")
 @app.get("/apple-touch-icon.png")
+@app.get("/social-preview.png")     # the picture of a shared link (`link_preview`)
 async def relay_icon(request: Request):
-    """Emporia's star (black on light green) for the front page's tab. Static files from the package."""
+    """Emporia's star (black on light green) for the front page's tab, and the link preview picture. Static files from
+    the package."""
     name, kind = _ICONS[request.url.path]
     return Response((_ICON_DIR / name).read_bytes(), media_type=kind, headers={"Cache-Control": "public, max-age=86400"})
 

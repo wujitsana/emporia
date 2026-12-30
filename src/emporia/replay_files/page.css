@@ -23,6 +23,9 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } .words { marg
 button { background: var(--panel); color: var(--ink); border: 1px solid var(--line); font: inherit; padding: 2px 12px; cursor: pointer; } .bar { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; }
 details { margin: 8px 0; } summary { cursor: pointer; color: var(--dim); } textarea { width: 100%; height: 90px; background: var(--panel); color: var(--dim); border: 1px solid var(--line); font: 12px ui-monospace, monospace; }
 #talk { padding-left: 18px; }
+/* The words at the two ends of a round's scale (Measure). */
+.ends { display: flex; justify-content: space-between; gap: 16px; margin: 0 0 6px; }
+.ends span:last-child { text-align: right; }
 @media (max-width: 700px) { .replay { grid-template-columns: 1fr; } .f { grid-template-columns: 1fr; gap: 0; } }
 ul.posts { list-style: none; padding: 0; margin: 0; } .post { border-bottom: 1px solid var(--line); padding: 8px 0; } .post a { color: var(--ok); }
 a { color: var(--ok); } a.wordmark { color: inherit; text-decoration: none; }

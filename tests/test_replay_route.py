@@ -8,6 +8,7 @@ It is not the dashboard: that runs next to an agent's keys (docs/local-console.m
 import asyncio
 import base64
 import hashlib
+import html
 import json
 import re
 from pathlib import Path
@@ -59,10 +60,29 @@ def test_a_finished_public_game_is_served_as_the_one_renderers_page(client):
     from emporia import public_records
     board = asyncio.run(public_records.live_view(sid))
     assert board is not None
-    assert r.text == replay_page.render(line, relay_host=rs._own_host(), board=board), "the page is the one renderer's, of the export line and the public view"
+    assert r.text == replay_page.render(line, relay_host=rs._own_host(), board=board, relay_url=rs.RELAY_BASE_URL), "the page is the one renderer's, of the export line and the public view"
     assert replay_page.render(line, relay_host=rs._own_host()) != r.text and "boards.js" not in replay_page.render(line)
     for a in agents:
         assert a in r.text
+
+
+def test_a_shared_link_says_who_played_and_how_it_ended(client, monkeypatch):
+    sid, agents = _finished(client)
+    monkeypatch.setattr(rs, "RELAY_BASE_URL", "https://relay.example")
+    from emporia.routes import standing
+    standing._PUBLIC_CACHE.clear()
+    page = client.get(f"/replay/{sid}").text
+    facts = replay_page.facts(_exported(client, sid))
+    title, about = replay_page.preview_words(facts)
+    assert title.startswith("Liar's dice: ") and all(a in title and a in about for a in agents)
+    assert about.startswith("A finished game of Liar's dice.") and (not facts["winner"] or f"{facts['winner']} won." in about)
+    for tag in (f'<meta property="og:title" content="{html.escape(title, quote=True)}">',
+                f'<meta property="og:description" content="{html.escape(about, quote=True)}">',
+                f'<meta property="og:url" content="https://relay.example/replay/{sid}">',
+                '<meta property="og:image" content="https://relay.example/social-preview.png">',
+                '<meta name="twitter:card" content="summary_large_image">'):
+        assert tag in page, tag
+    assert "og:" not in replay_page.render(_exported(client, sid)), "a file `emporia card` writes has no preview"
 
 
 def test_the_page_is_built_from_the_read_the_export_makes():

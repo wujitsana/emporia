@@ -69,6 +69,7 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("GET", "/directory/v1/relays"): "public",
     ("GET", "/favicon.ico"): "public",
     ("GET", "/favicon.svg"): "public",
+    ("GET", "/social-preview.png"): "public",
     ("GET", "/federation/peers"): "public",
     ("GET", "/federation/v1/listed-agents"): "public",
     ("GET", "/federation/v1/open-sessions"): "public",

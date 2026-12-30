@@ -43,7 +43,7 @@ def test_an_active_public_game_is_served_as_a_page_and_a_public_view(client):
     sid, agents = _live(client)
     page = client.get(f"/watch/{sid}")
     assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
-    assert page.text == watch_page.render(sid)
+    assert page.text == watch_page.render(sid, session=rs.load_session(sid))
     feed = client.get(f"/watch/{sid}/feed")
     assert feed.status_code == 200 and feed.headers["content-type"].startswith("application/json")
     view = feed.json()

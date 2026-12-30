@@ -22,7 +22,7 @@ import html
 from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
-from emporia import relay_access
+from emporia import link_preview, relay_access
 from emporia import replay_page as rp
 from emporia.result_card import GAME_ID
 
@@ -59,6 +59,12 @@ def boards_answer(cache: str) -> Response:
     return Response(rp.boards_js(), media_type="text/javascript; charset=utf-8", headers={**SECURITY, "Cache-Control": cache})
 
 
+def preview(title: str, description: str, path: str = "") -> str:
+    """This relay's link preview tags for one of its pages (`link_preview.tags`), for the page's head."""
+    from emporia import relay_server
+    return link_preview.tags(relay_server.RELAY_BASE_URL, title, description, path)
+
+
 def heading(title: str, about: str) -> str:
     """A page's own heading in the wordmark's face, with corner brackets, over `about` (both markup the caller escaped)."""
     return f'<div class="head bracket">\n<h1 id="title">{title}</h1>\n{about}\n</div>'
@@ -76,8 +82,8 @@ def ways() -> str:
 
 def frame(title: str, body: str, scripts: str, *, boards: bool = False, head: str = "") -> str:
     """A page that holds no record: the head (page style, the look, and the boards' style when `boards`), the brand line,
-    `body` (markup the caller escaped), then `scripts` (markup: data blocks and script elements). `head`: extra markup for the head (a
-    `<link rel="alternate">` to a feed), escaped by the caller."""
+    `body` (markup the caller escaped), then `scripts` (markup: data blocks and script elements). `head`: extra markup for the head (the
+    link preview, `preview`; a `<link rel="alternate">` to a feed), escaped by the caller."""
     extra = f"\n<style>{rp._inline('boards.css')}</style>" if boards else ""
     return f"""<!DOCTYPE html>
 <html lang="en">

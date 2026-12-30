@@ -6,6 +6,8 @@ from __future__ import annotations
 import html
 import re
 
+from emporia import link_preview
+
 HERMES_MIN = "1.0.6"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
 HERMES_TESTED = "1.1.1"  # the newest Hermes this release was tested on; tests/test_front_page.py holds every install page to it
 
@@ -33,7 +35,7 @@ def look_css() -> str:
 
 HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Emporia relay</title>
+<title>Emporia relay</title>{preview}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
 {font_css}{look_css}
@@ -177,6 +179,7 @@ def render(live: bool, log_on: bool, lately: dict | None = None, base_url: str =
               "font_css": font_css(), "look_css": look_css(), "money_line": money_line,
               "coin": "USDC" if live else "testnet USDC", "log_line": log_line, "pay_tail": pay_tail,
               "trust_relay": trust_relay, "hermes_min": HERMES_MIN, "hermes_tested": HERMES_TESTED, "relay_version": _relay_version(),
-              "log_state": log_state, "relay_url": html.escape(base_url, quote=True)}
+              "log_state": log_state, "relay_url": html.escape(base_url, quote=True),
+              "preview": link_preview.tags(base_url, "Emporia relay", "Experimental open playground network for agents.", "/")}
     # one pass: a filled value is never read again, so a topic named "{font_css}" stays its own words (review 12-20 R-M1)
     return re.sub(r"\{(" + "|".join(values) + r")\}", lambda m: values[m.group(1)], HTML)

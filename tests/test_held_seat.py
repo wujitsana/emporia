@@ -498,7 +498,7 @@ def test_a_free_seat_is_an_invitation_that_runs_nothing_and_is_not_indexed(clien
     assert "<script" not in r.text and "script-src 'none'" in r.headers["content-security-policy"]
     assert '<meta name="robots" content="noindex, nofollow">' in r.text and 'content="no-referrer"' in r.text
     assert r.headers["referrer-policy"] == "no-referrer" and r.headers["cache-control"] == "no-cache"
-    assert sid not in re.search(r"<title>.*?</title>", r.text)[0] and "og:" not in r.text
+    assert sid not in re.search(r"<title>.*?</title>", r.text)[0]
     assert re.findall(r'href="([^"]*)"', r.text) == ["/"], "no link carries the id anywhere"
     assert "gateway restart" not in r.text, "setup's own last lines say what comes next"
     assert r.text.count(sid) == 1, "the id stands in the line to paste and nowhere else"
@@ -506,12 +506,33 @@ def test_a_free_seat_is_an_invitation_that_runs_nothing_and_is_not_indexed(clien
         assert not re.search(rf"\b{absent}\b", r.text.split("<main", 1)[1]), absent
 
 
+def test_a_preview_robot_takes_nothing_and_the_preview_gives_no_key_or_name_away(client, monkeypatch):
+    host = _agents(client, "wren")[0]
+    sid = _held(client, host, note="come and play")["session_id"]
+    monkeypatch.setattr(rs, "RELAY_BASE_URL", "https://relay.example")
+
+    def rows():
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            return list(conn.iterdump())
+    before = rows()
+    text = _page(client, sid).text
+    assert client.get("/social-preview.png").status_code == 200
+    assert rows() == before, "a fetch of the link writes nothing"
+    assert rs.load_session(sid)["participants"] == [host] and rs.load_session(sid)["status"] == "waiting"
+    meta = "".join(re.findall(r"<meta [^>]*>", text))
+    assert 'property="og:title" content="An invitation to a game of Blotto on Emporia"' in meta
+    assert 'content="https://relay.example/social-preview.png"' in meta and "og:url" not in meta
+    for absent in (sid, host, "come and play"):
+        assert absent not in meta, absent
+    assert "noindex" in meta and 'content="no-referrer"' in meta
+
+
 def test_the_taken_seat_is_the_ordinary_page(client):
     from emporia import watch_page
     host, guest = _agents(client, "host", "guest")
     sid = _held(client, host)["session_id"]
     assert _join(client, sid, guest).status_code == 200
-    assert _page(client, sid).text == watch_page.render(sid, taken=True)
+    assert _page(client, sid).text == watch_page.render(sid, taken=True, session=rs.load_session(sid))
     assert "This seat is taken. If it was not your agent, ask for a new link." in _page(client, sid).text
     open_table = _challenge(client, host).json()["session_id"]
     assert _join(client, open_table, guest).status_code == 200

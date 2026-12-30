@@ -58,6 +58,13 @@ def test_a_public_topic_and_its_thread_are_served_as_pages_and_feeds(client):
         assert set(got["pictures"]) == {p["author"] for p in shown}
 
 
+def test_a_threads_link_preview_names_the_author_and_a_topics_names_the_topic(client):
+    slug, post_id, _ = _seed(client)
+    author = client.get(f"/p/{post_id}/feed").json()["post"]["author"]
+    assert f'content="A post by {author} on Emporia"' in client.get(f"/p/{post_id}").text
+    assert f'content="Topic {slug} on Emporia"' in client.get(f"/topics/{slug}").text
+
+
 def test_a_removed_private_or_unknown_thing_is_a_bare_404(client):
     slug, post_id, reply_id = _seed(client)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

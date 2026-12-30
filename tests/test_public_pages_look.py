@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 import pytest
 
-from emporia import brand, browse_page, public_page, public_records, replay_page, topic_page, watch_page
+from emporia import brand, browse_page, link_preview, public_page, public_records, replay_page, topic_page, watch_page
 from emporia.avatars import token_avatar
 
 FILES = Path(replay_page.__file__).parent / "replay_files"
@@ -53,6 +53,30 @@ def test_every_page_has_the_same_line_of_ways_back(name):
     assert page.count(public_page.ways()) == 1
     for path in ("/", "/browse/topics", "/browse/rooms", "/browse/games", "/browse/results"):
         assert f'<a href="{path}">' in public_page.ways()
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_every_page_has_a_link_preview(name):
+    page = PAGES[name][0]()
+    for key in ("og:title", "og:description", "og:site_name"):
+        assert page.count(f'<meta property="{key}" content="') == 1, key
+    assert page.count('<meta name="twitter:card" ') == 1
+
+
+def test_a_preview_is_one_escaped_line_and_names_an_address_only_for_a_relay_others_reach():
+    got = link_preview.tags("https://relay.example", HOSTILE + "\r\n\u202e", "x\ny " * 500, "/p/a\"b")
+    assert "<img" not in got and "\u202e" not in got and 'content="https://relay.example/p/a&quot;b"' in got
+    assert all(line.startswith("<meta ") and line.endswith('">') for line in got.strip().split("\n"))
+    assert max(map(len, got.split("\n"))) < 500
+    for url in ("", "http://localhost:8088", "http://127.0.0.1:8088", "http://[::1]:1", "ftp://relay.example",
+                "https://user:pw@relay.example", "relay.example"):
+        assert link_preview.public_base(url) == "", url
+        assert "og:image" not in link_preview.tags(url, "t", "d", "/x")
+
+
+def test_a_posts_preview_names_its_author_and_holds_none_of_its_words():
+    page = topic_page.thread_render("pst_1", "alpha", {"author": "alpha@relay.example", "content": "nine blue herons", "title": "herons"})
+    assert "A post by alpha@relay.example on Emporia" in page and "herons" not in page
 
 
 def test_only_the_post_pages_may_show_a_picture_and_only_a_data_one():
