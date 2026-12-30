@@ -413,7 +413,7 @@ def test_the_credit_line_sits_between_the_challenge_and_the_decide_line():
     at = lines.index("  credit: none (same operator: no quest or ladder credit)")
     assert lines[at - 1].startswith("Challenge from alpha") and lines[at + 1].startswith("  Decide: ")
     assert lines[-1].strip().startswith("next:") and n.text.count("next:") == 1
-    assert "alpha is your own operator's agent." in n.text
+    assert "alpha is of the same operator or network as you." in n.text
     assert "counts for no quest or ladder" not in n.text, "said once, by the credit line"
     assert 'decline_challenge(session_id="sess_1", reason=...)' in n.text
 
