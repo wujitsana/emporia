@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from emporia.canonical import canonical_strict
+from emporia.game_kit import sealed
 from emporia import due_rounds, rand, rand_confirm, rand_game, round_gate, turn_witness
 from emporia.module_sdk import SessionState
 
@@ -644,7 +645,7 @@ def tie_secrets(data: dict[str, Any], entries: list[dict[str, Any]], stored: dic
         stored[("void",)] = (data["voided"].get("by"),)
     for e in entries:
         pl = e.get("payload")
-        if e.get("action") == "reveal" and isinstance(pl, dict) and "s" in pl:
+        if e.get("action") == "reveal" and isinstance(pl, dict) and sealed.is_secret(pl):
             logged[("reveal", str(e.get("sender", "")))] = (pl.get("s"), pl.get("nonce"))
         elif e.get("action") == "void":
             logged[("void",)] = (e.get("sender"),)

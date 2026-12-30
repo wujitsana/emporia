@@ -147,6 +147,9 @@ class PickGame(InteractionModule):
             return False, f"The {data['phase']} phase is over"
         if action.action_type != data["phase"]:
             return False, f"This is the {data['phase']} phase: send '{data['phase']}'"
+        keys = ("commitment", "called") if action.action_type == "commit" else ("move", "nonce", "call_pct")
+        if why := sealed.shape_problem(action.payload, keys if self.CALLS else tuple(k for k in keys if not k.startswith("call"))):
+            return False, why
         if action.action_type == "commit":
             if why := sealed.commitment_problem(action.payload.get("commitment"), held=data["commitments"], me=action.agent_id):
                 return False, why

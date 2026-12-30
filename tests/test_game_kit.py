@@ -6,9 +6,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from emporia import calls, commit_reveal, rand
 from emporia.game_kit import clock, sealed
 from emporia.game_kit.outcome import final_outcome
-from emporia.module_sdk import InteractionModule, get_interaction_module
+from emporia.module_sdk import InteractionModule, SessionAction, get_interaction_module
+from emporia.modules import measure
 from emporia.routes.session_notify import turn_notice
 
 T0 = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
@@ -77,3 +79,66 @@ def test_a_commitment_another_seat_holds_is_refused_and_ones_own_is_not():
     assert sealed.commitment_problem(c, held={"b": c}, me="b") == ""
     assert sealed.commitment_problem(c, held={"a": "f" * 64}, me="b") == ""
     assert "sha256" in sealed.commitment_problem("nope", held={"a": c}, me="b")
+
+
+def _payloads(action: str, good: dict) -> list[dict]:
+    """`good`, and `good` with one thing changed: a number of another kind, a key more, a key less."""
+    out = [good]
+    for k, v in good.items():
+        out.append({x: y for x, y in good.items() if x != k})
+        out += [{**good, k: other} for other in (True, 1.0, 2.0, None, "1") if type(other) is not type(v) or other != v]
+    out += [{**good, k: v} for k in ("s", "round", "call_pct", "called", "link", "link_nonce", "move", "nonce",
+                                     "commitment", "epoch", "x") if k not in good
+            for v in (None, True, 1, 2.0, "5a" * 32)]
+    return out
+
+
+@pytest.mark.parametrize("module_type,move", [
+    ("emporia:measure:v1", None), ("emporia:blotto:v2", [20] * 5), ("emporia:two-thirds:v2", 30),
+    ("emporia:cv-auction:v1", 100)])
+def test_what_a_sealed_games_rules_take_every_log_reader_reads_as_that_move_of_that_turn(module_type, move):
+    """Review 12-30. Every near payload is offered to the rules; each one taken is then read back from a log."""
+    module = get_interaction_module(module_type)
+    players = ["ann", "bob", "cat"][:module.MIN_PARTICIPANTS]
+    config, nonce = {}, {p: p.ljust(64, "0") for p in players}
+    if module_type in ("emporia:measure:v1", "emporia:cv-auction:v1"):
+        commits = {}
+        for seat, p in enumerate(players):
+            s, n = rand.new_secret()
+            commits[p] = {"seat": seat, "beacon_round": 5000,
+                          "hash": rand.commit_hash(module.committed_secret(bytes.fromhex(s))
+                                                   if hasattr(module, "committed_secret") else bytes.fromhex(s), bytes.fromhex(n))}
+        config = {"rand": {"scope": "sess_m", "commits": commits}}
+    state = module.initial_state(players, config)
+    if config:
+        state = module.with_beacon(state, 5000, "ab" * 48)
+    move = {"clue": "a ticking clock"} if move is None else move
+    calls_game = getattr(module, "CALLS", False)
+    sealed_hash = {p: (calls.commitment(move, None, nonce[p]) if calls_game else commit_reveal.commitment(move, nonce[p]))
+                   for p in players}
+    log: list[dict] = []
+    for action in ("commit", "reveal"):
+        for p in players:
+            good = {"commitment": sealed_hash[p]} if action == "commit" else {"move": move, "nonce": nonce[p]}
+            if calls_game:
+                good.update({"called": False} if action == "commit" else {"call_pct": None})
+            if module_type == "emporia:measure:v1":
+                good["round"] = 1
+            actor = state.current_agent if module_type == "emporia:blotto:v2" else p
+            if actor != p:
+                good = {**good, **({"commitment": sealed_hash[actor]} if action == "commit" else {"nonce": nonce[actor]})}
+            taken = []
+            for payload in _payloads(action, good):
+                if module.validate_action(state, SessionAction(agent_id=actor, action_type=action, payload=payload))[0]:
+                    taken.append(payload)
+            assert good in taken, (action, good)
+            for payload in taken:
+                entry = {"sender": actor, "action": action, "payload": payload}
+                assert not sealed.is_secret(payload), payload
+                assert set(payload) <= set(good), payload
+                assert all(type(payload[k]) is int for k in ("round",) if k in payload), payload
+                turn_of = measure._turn_of if module_type == "emporia:measure:v1" else None
+                assert turn_of is None or turn_of(entry) == 1, payload
+                assert sealed.order_problem([*log, entry], turn_of) == "", payload
+            log.append({"sender": actor, "action": action, "payload": good})
+            state = module.apply_action(state, SessionAction(agent_id=actor, action_type=action, payload=good)).new_state

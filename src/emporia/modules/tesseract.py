@@ -1087,6 +1087,8 @@ Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200): a r
         for e in range(1, EPOCHS + 1):
             seals = (data.get("seals") or {}).get(str(e)) or {}
             opens = (data.get("opens") or {}).get(str(e)) or {}
+            if len({str(sl.get("commitment")) for sl in seals.values()}) != len(seals):
+                return f"round {e}: two seats hold the same seal, so one of them copied another's"
             for p, sl in seals.items():
                 if p not in players:
                     return f"round {e}: {p} sealed but is not seated"

@@ -25,6 +25,24 @@ def commitment_problem(value: Any, tool: str = "commit_move()", held: dict[str, 
     return ""
 
 
+def shape_problem(payload: dict[str, Any], keys: tuple[str, ...], whole: tuple[str, ...] = ()) -> str:
+    """Why `payload` holds more than its move's `keys`, or a number of `whole` that is not a whole number, or "". The
+    relay takes only what every reader of the signed log reads the same way: `true` and `2.0` equal 1 and 2 to a
+    comparison and not to a reader, and an extra key can change what a reader takes the move for. A missing key is the
+    move's own check to say."""
+    if extra := sorted(set(payload) - set(keys)):
+        return f"this move takes no {', '.join(map(repr, extra))[:80]}: send only {', '.join(keys)} (your tools do)"
+    if bad := next((k for k in whole if type(payload.get(k)) is not int), ""):
+        return f"{bad} is a whole number (your tools name it)"
+    return ""
+
+
+def is_secret(payload: dict[str, Any]) -> bool:
+    """Whether a logged `reveal` is the kept secret's (`{s, nonce}`) and not a sealed move's, which carries its `move`
+    whatever else is in it."""
+    return "s" in payload and "move" not in payload
+
+
 def reveal_mark(data: dict[str, Any], gone: Any) -> dict[str, Any]:
     """The mark a seat that leaves a running table keeps (`InteractionModule.seat_left`) when the commit phase waited
     only on seats that left: that the reveal phase opened (`reveal_opened`). A function of the table, never of a time:
@@ -65,15 +83,15 @@ def once(logged: dict[Any, Any], key: Any, value: Any, by: str, what: str) -> st
 
 def order_problem(entries: list[dict[str, Any]], turn_of: Any = None, seats: int = 0) -> str:
     """Why the signed log's sealed moves (`commit`, then `reveal` with its `move`) are not in an order the rules could
-    have made, or "". One seal and one opening per seat and turn (`turn_of(entry)`; one turn when None), and no seal of
-    a turn after an opening of it. With `seats` (every seat plays every turn), also: an opening only after all the
+    have made, or "". One seal and one opening per seat and turn (`turn_of(entry)`; one turn when None), no seal that is
+    another seat's of the same turn, and no seal of a turn after an opening of it. With `seats` (every seat plays every turn), also: an opening only after all the
     seals of its turn, and a turn's seals only after all the openings of the one before."""
     seals: dict[tuple[Any, str], Any] = {}
     opened: dict[tuple[Any, str], Any] = {}
     for e in entries:
         action, pl = e.get("action"), e.get("payload")
-        if not isinstance(pl, dict) or action not in ("commit", "reveal") or (action == "reveal" and "s" in pl):
-            continue                    # (a reveal with `s` is the secret's, not a sealed move's)
+        if not isinstance(pl, dict) or action not in ("commit", "reveal") or (action == "reveal" and is_secret(pl)):
+            continue
         who, turn = str(e.get("sender", "")), turn_of(e) if turn_of else 1
         if turn is None:
             return f"{who} signed a {action} that names no turn of this game"
@@ -83,6 +101,8 @@ def order_problem(entries: list[dict[str, Any]], turn_of: Any = None, seats: int
                 return f"{who} signed a seal{of} after an opening of it: that is {who}'s fault"
             if seats and turn > 1 and sum(t == turn - 1 for t, _ in opened) < seats:
                 return f"{who} signed a seal{of} before turn {turn - 1} was opened by everyone: out of order"
+            if (mine := pl.get("commitment")) and any(t == turn and seat != who and c == mine for (t, seat), c in seals.items()):
+                return f"{who} signed another seat's seal{of} as its own: that is {who}'s fault"
             if why := once(seals, (turn, who), pl.get("commitment"), who, f"seal{of}"):
                 return why
         else:

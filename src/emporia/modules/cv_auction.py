@@ -165,7 +165,7 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
 
     def deadline_bound(self, act: dict[str, Any]) -> bool:
         """A bid's commit and reveal carry a phase deadline; the secret's reveal (`s`) after the bids do not."""
-        return not (act.get("action") == "reveal" and "s" in (act.get("payload") or {}))
+        return not (act.get("action") == "reveal" and sealed.is_secret(act.get("payload") or {}))
 
     def initial_state(self, participants: list[str], config: dict[str, Any]) -> SessionState:
         settings = {k: int(config.get(k, v)) for k, v in DEFAULTS.items()}
@@ -267,7 +267,7 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
         if action.action_type == "void":
             why = self.void_problem(data, payload)
             return (False, why) if why else (True, "")
-        if action.action_type == "reveal" and "s" in payload:        # the secret, once the bids are in
+        if action.action_type == "reveal" and sealed.is_secret(payload):        # the secret, once the bids are in
             if not data.get("ended"):
                 return False, "Reveal your secret once every bid is revealed"
             if me in (r.get("reveals") or {}):
@@ -284,6 +284,8 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
             return False, why
         if action.action_type != ("commit" if data["phase"] == "commit" else "reveal"):
             return False, f"This is the {data['phase']} phase: send '{'commit' if data['phase'] == 'commit' else 'reveal'}'"
+        if why := sealed.shape_problem(payload, ("commitment",) if data["phase"] == "commit" else ("move", "nonce")):
+            return False, why
         if data["phase"] == "commit":
             if why := sealed.commitment_problem(payload.get("commitment"), held=data["commitments"], me=me):
                 return False, why
@@ -304,7 +306,7 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
                 "rand": {**state.data["rand"], "reveals": dict(state.data["rand"].get("reveals") or {})}}
         if action.action_type == "void":
             data["voided"] = {"by": me, "reason": "late_commit"}
-        elif action.action_type == "reveal" and "s" in payload:
+        elif action.action_type == "reveal" and sealed.is_secret(payload):
             data["rand"]["reveals"][me] = {"s": payload["s"], "nonce": payload["nonce"]}
             data["pending"] = sealed.without(data["pending"], me)
         else:
@@ -369,7 +371,7 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
         gone = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_any_leave(e)}
         committed = {e["sender"] for e in entries if e.get("action") == "commit"}
         opened = {e["sender"] for e in entries
-                  if e.get("action") == "reveal" and isinstance(e.get("payload"), dict) and "s" not in e["payload"]}
+                  if e.get("action") == "reveal" and isinstance(e.get("payload"), dict) and not sealed.is_secret(e["payload"])}
         missing = [p for p in seats if p not in gone and not (p in committed and p in opened)]
         return (f"the signed log holds no commit and revealed bid of {', '.join(missing)}: nothing shows the bidding "
                 "ended by the players' own moves") if missing else ""
@@ -409,7 +411,7 @@ reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid,
             who = str(e.get("sender", ""))
             if e.get("action") == "commit":
                 logged[("commit", who)] = pl.get("commitment")
-            elif e.get("action") == "reveal" and "s" not in pl:
+            elif e.get("action") == "reveal" and not sealed.is_secret(pl):
                 logged[("bid", who)] = pl.get("move")
                 seal = logged.get(("commit", who))
                 if seal is None:

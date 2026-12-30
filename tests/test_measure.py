@@ -204,11 +204,11 @@ def test_a_second_seal_and_a_log_out_of_order_name_their_signer_and_fail():
 
 def test_a_second_sealed_bid_in_the_auction_does_not_replace_the_first():
     module = get_interaction_module("emporia:cv-auction:v1")
-    nonce = "0" * 64
-    sealed = commit_reveal.commitment(10, nonce)
-    log = [{"sender": p, "action": "commit", "payload": {"commitment": sealed}} for p in ("ann", "bob")]
-    log += [{"sender": p, "action": "reveal", "payload": {"move": 10, "nonce": nonce}} for p in ("ann", "bob")]
-    data = {"commitments": {"ann": sealed, "bob": sealed}, "revealed": {"ann": 10, "bob": 10}}
+    nonces = {"ann": "0" * 64, "bob": "1" * 64}
+    seals = {p: commit_reveal.commitment(10, n) for p, n in nonces.items()}
+    log = [{"sender": p, "action": "commit", "payload": {"commitment": seals[p]}} for p in ("ann", "bob")]
+    log += [{"sender": p, "action": "reveal", "payload": {"move": 10, "nonce": nonces[p]}} for p in ("ann", "bob")]
+    data = {"commitments": dict(seals), "revealed": {"ann": 10, "bob": 10}}
     assert module.stored_moves_problem(data, log)[0] == ""
     second = {"sender": "bob", "action": "commit", "payload": {"commitment": "other"}}
     for forged in ([*log[:2], second, *log[2:]], [*log[:3], second, log[3]]):
@@ -281,6 +281,57 @@ def test_the_kept_secret_never_leaves_whole_whatever_the_relay_serves():
                                    cls=MODULE_REGISTRY[served], check=lambda: "", ended=lambda r: "")
         assert isinstance(got, rand_moves.Refusal) and "not revealed" in got.why, (noted, served, got)
     assert not rand_client.whole_secret_problem({turn_witness.GAME: "emporia:cv-auction:v1"}, "emporia:cv-auction:v1")
+
+
+def test_an_opening_the_rules_take_is_one_every_reader_takes():
+    """Review 12-30: `true` and `2.0` passed the turn's comparison and no reader's, and an extra `s` made a reader pass
+    over the opening, so the honest seat's next seal read as out of order and its clock ran out."""
+    module, state, kept = table()
+    for p in ("ann", "bob"):
+        state = seal(module, state, p, kept)
+    good = opening(module, state, "bob", kept)
+    for wrong in ({**good, "s": "5a" * 32}, {**good, "round": True}, {**good, "round": 1.0}, {**good, "link": None},
+                  {**good, "call_pct": None}):
+        assert do(module, state, "bob", "reveal", wrong)[1], wrong
+    assert do(module, state, "ann", "void", {"reason": "late_commit", "s": "5a" * 32})[1].startswith("this move takes no")
+    assert not do(module, state, "bob", "reveal", good)[1]
+    # a relay that let the extra key in anyway: the reader still reads it as the opening it is
+    log = [*honest(1)[:3], entry("bob", "reveal", 1, move={"clue": "bob"}, s="5a" * 32)]
+    assert module.witness_order_problem([*log, entry("ann", "commit", 2, commitment="a")]) == ""
+
+
+def test_a_record_a_relay_let_a_cheat_into_does_not_check():
+    """Review 12-30: a copied seal and move, a seal made after an opening, a game cut after two turns and called
+    finished."""
+    from emporia import verify
+    module = get_interaction_module(MEASURE)
+    copied = [entry(p, "commit", 1, commitment="same") for p in ("ann", "bob")]
+    assert "another seat's" in module.witness_order_problem(copied)
+    for module_type, move in (("emporia:blotto:v2", [20] * 5), ("emporia:two-thirds:v2", 30)):
+        game = get_interaction_module(module_type)
+        players = ["ann", "bob", "cat"][:game.MIN_PARTICIPANTS]
+        session = {"participants": players, "config": {}, "state": {"data": {}}}
+        nonce = {p: p.ljust(32, "0") for p in players}
+
+        def log_of(nonces, players=players, move=move):
+            seals = [{"sender": p, "action": "commit", "payload": {
+                "commitment": commit_reveal.commitment({"call_pct": None, "move": move}, nonces[p])}} for p in players]
+            return seals, [{"sender": p, "action": "reveal", "payload": {"move": move, "nonce": nonces[p]}} for p in players]
+        seals, opens = log_of({**nonce, "bob": nonce["ann"]})
+        assert "another seat's" in verify._replay(game, session, [*seals, *opens], None)[2], module_type
+        seals, opens = log_of(nonce)
+        late = [seals[0], opens[0], *seals[1:], *opens[1:]]
+        assert "still sealing" in verify._replay(game, session, late, None)[2], module_type
+        honest_says = verify._replay(game, session, [*seals, *opens], None)[2]
+        assert "still sealing" not in honest_says and "another seat" not in honest_says, module_type
+    module, state, kept = table()
+    state = to_turn(module, state, kept, 2)
+    for p in ("ann", "bob"):
+        state, why = do(module, state, p, "reveal", opening(module, state, p, kept))
+        assert not why, why
+    assert module.rand_problem(state.data, ["ann", "bob"], None) == ""
+    cut = {**state.data, "ended": {"how": "shown"}}
+    assert "all 4 turns" in module.rand_problem(cut, ["ann", "bob"], None)
 
 
 def test_practice_is_honored():

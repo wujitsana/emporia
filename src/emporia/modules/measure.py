@@ -293,7 +293,7 @@ the gap between your turns.
     def _link_problem(self, data: dict[str, Any], me: str, payload: dict[str, Any]) -> str:
         turn, link = data["round"], payload.get("link")
         if turn == 1:
-            return "" if link is None else "the first opening shows no number"
+            return ""           # no number yet: `_shape_problem` takes no link
         if turn == 2:
             return rand_game.reveal_problem(data["rand"]["commits"][me], {"s": link, "nonce": payload.get("link_nonce")}) \
                 and "this opening must show your number of round 1, from the secret you committed: open with reveal_move"
@@ -302,12 +302,20 @@ the gap between your turns.
             return f"this opening must show your number of round {turn - 1}: open with reveal_move"
         return ""
 
+    def _shape_problem(self, turn: int, action_type: str, payload: dict[str, Any]) -> str:
+        """Why `payload` is not exactly this turn's seal, opening or void."""
+        if action_type == "void":
+            return sealed.shape_problem(payload, ("reason",))
+        link = () if turn == 1 else ("link", "link_nonce") if turn == 2 else ("link",)
+        keys = ("commitment", "round") if action_type == "commit" else ("move", "nonce", *link, "round")
+        return sealed.shape_problem(payload, keys, whole=("round",))
+
     def validate_action(self, state: SessionState, action: SessionAction) -> tuple[bool, str]:
         data, me, payload = state.data, action.agent_id, action.payload or {}
         if data.get("voided"):
             return False, "This game was voided"
         if action.action_type == "void":
-            why = self.void_problem(data, payload)
+            why = self._shape_problem(data["round"], "void", payload) or self.void_problem(data, payload)
             return (False, why) if why else (True, "")
         if data.get("ended"):
             return False, "All three rounds are shown: the game is finished"
@@ -321,6 +329,8 @@ the gap between your turns.
             return False, f"This is the {data['phase']} step: send '{data['phase']}'"
         if payload.get("round") != data["round"]:
             return False, f"This is turn {data['round']}: name it (your tools do)"
+        if why := self._shape_problem(data["round"], data["phase"], payload):
+            return False, why
         if data["phase"] == "commit":
             why = sealed.commitment_problem(payload.get("commitment"), held=data["commitments"], me=me)
             return (False, why) if why else (True, "")
@@ -492,6 +502,9 @@ the gap between your turns.
         before it in its player's chain (so each shown number is the drawn one)."""
         if data.get("lists") != LISTS_SHA256 or lists_sha256() != LISTS_SHA256:
             return "the game's scales and places are not the lists of this version of the game"
+        history = data.get("history") or []
+        if data.get("ended") and (len(history) != TURNS or any(len(t["moves"]) != len(players) for t in history)):
+            return f"the record says the game was finished, and it does not hold all {TURNS} turns opened by everyone"
         reveals = (data.get("rand") or {}).get("reveals") or {}
         last: dict[str, str] = {}
         for i, t in enumerate(_turns(data)):
