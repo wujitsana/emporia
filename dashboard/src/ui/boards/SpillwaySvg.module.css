@@ -35,6 +35,14 @@
 .last { fill: none; stroke: var(--s-line); stroke-width: 3; }
 .pulse { fill: none; stroke: var(--s-line); stroke-width: 3; transform-box: fill-box; transform-origin: center; opacity: 0; }
 
+/* A phone draws the board at under half size: larger numbers and words keep them 11px or more (not on a thumbnail).
+   The stone's move number also moves in from the corner, clear of the last-drop ring. */
+@media (max-width: 520px) {
+  .read .colNo, .read .rowNo, .read .n { font-size: 24px; }
+  .read .gateWord { font-size: 24px; letter-spacing: 0; }
+  .read .n { transform: translate(-3px, 5px); }
+}
+
 /* Motion only when the viewer allows it (capture mode turns every animation off in dashboard.css). */
 @media (prefers-reduced-motion: no-preference) {
   .pulse { animation: pulse 1.6s var(--s-ease) infinite; }

@@ -36,6 +36,19 @@
 .loss { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border: 1px solid var(--board-line); }
 .segText { position: absolute; top: 1.3rem; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
 
+/* A phone: the line takes the screen's width. So no label overlaps or leaves it, each signal and bid has its own row,
+   V sits under the base value, and a label slides along its tick by its place on the line. */
+@media (max-width: 560px) {
+  .line { min-width: 0; padding-top: 3.2rem; }
+  .lane { height: calc(var(--count) * 1.5rem + 1.3rem); }
+  .sig, .pin { top: calc(var(--own) * 1.5rem); transform: translateX(calc(-1 * var(--at))); }
+  .sigTick, .pinTick { align-self: flex-start; margin-left: var(--at); }
+  .mark > span, .mark.left > span { left: 0; right: auto; z-index: 1; transform: translateX(calc(-1 * var(--at))); }
+  .pot > span { top: 1.5rem; }
+  /* The fade-in would trap each label under the other value's guide line. */
+  .flags > .mark { animation: none; }
+  .segText { transform: translateX(calc(-1 * var(--at))); background: var(--theme-background); }
+}
 @media (prefers-reduced-motion: no-preference) {
   .pin, .sig, .mark { animation: boardIn 0.3s ease-out both; }
   .span { transition: width 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }

@@ -12,7 +12,7 @@ const T = 70; // room for the channel numbers and the shut marker
  * is ringed (and pulses under motion), each stone carries its move number in the cell corner, and at the end the
  * winning four are outlined and a line is drawn through them. Hidden from a screen reader: the tables state it all.
  */
-export function SpillwaySvg(p: SpillwayBoardProps) {
+export function SpillwaySvg({ thumb, ...p }: SpillwayBoardProps & { thumb?: boolean }) {
   const hatch = `hatch${useId().replace(/:/g, "")}`;
   const W = L + p.cols * C + 6;
   const H = T + p.rows * C + 6;
@@ -25,7 +25,7 @@ export function SpillwaySvg(p: SpillwayBoardProps) {
   const cells = channels.flatMap((c) => rows.map((r) => ({ c, r, m: p.board[p.rows - r]?.[c - 1] ?? ".", n: p.moves.find((x) => x.channel === c && x.row === r)?.n })));
   const pts = p.line ? [p.line[0], p.line[p.line.length - 1]].map(([c, r]) => `${X(c) + C / 2},${Y(r) + C / 2}`) : null;
   return (
-    <svg className={v.svg} viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false" data-testid="spillway-svg">
+    <svg className={thumb ? v.svg : `${v.svg} ${v.read}`} viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false" data-testid="spillway-svg">
       <defs>
         <pattern id={hatch} width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line className={v.silt} x1="0" y1="0" x2="0" y2="12" /></pattern>
       </defs>
