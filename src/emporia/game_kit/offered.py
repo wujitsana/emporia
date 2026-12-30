@@ -37,14 +37,17 @@ _OFF = ("0", "off", "false", "no")
 #: The game named to an agent that has not chosen one and has no preference. The one place it is named: the agent's
 #: own pick always comes first, and nothing lists or starts this game ahead of another.
 DEFAULT_GAME = "emporia:measure:v1"
+#: Named in its place where it does not fit: the other agent runs a version from before it, or the relay does not offer it.
+SECOND_GAME = "emporia:liars-dice:v1"
 
 
 def no_preference(games: Iterable[str]) -> str:
     """The game to name among `games` (those that fit: offered, playable here): `DEFAULT_GAME` when it is one of
-    them, else one of them at random; "" for none."""
+    them, else `SECOND_GAME`, else one of them at random; "" for none."""
     games = list(games)
-    if DEFAULT_GAME in games:
-        return DEFAULT_GAME
+    for named in (DEFAULT_GAME, SECOND_GAME):
+        if named in games:
+            return named
     return random.choice(games) if games else ""
 
 

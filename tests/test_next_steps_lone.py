@@ -53,8 +53,9 @@ def test_an_idle_challenge_leaves_the_game_to_the_agent():
 
 def test_no_preference_names_a_game_the_relay_offers():
     """The default when it is offered; else one that is, at random; nothing offered, nothing suggested."""
-    others = [g for g in playbook.SET_PLAYS if g != offered.DEFAULT_GAME][:2]
+    others = [g for g in playbook.SET_PLAYS if g not in (offered.DEFAULT_GAME, offered.SECOND_GAME)][:2]
     assert offered.no_preference([*others, offered.DEFAULT_GAME]) == offered.DEFAULT_GAME
+    assert offered.no_preference([*others, offered.SECOND_GAME]) == offered.SECOND_GAME, "the other agent is older"
     assert {offered.no_preference(others) for _ in range(200)} == set(others)
     why = [i["why"] for i in next_steps.rank({**BASE, "games_offered": others[:1]}, PB, 20) if i["kind"] == "idle"]
     assert f"no preference: {others[0]}" in why[0]
