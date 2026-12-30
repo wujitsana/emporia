@@ -180,9 +180,8 @@ def api_server_host(profile: Path, dotenv: dict[str, str]) -> str | None:
             break
     api = api or {}
     explicit = api.get("enabled")
-    from emporia import profile_env
-    key_ok = len(dotenv.get("API_SERVER_KEY", "")) >= 16 or profile_env.present(
-        profile / ".env", {"API_SERVER_KEY": 16}).get("API_SERVER_KEY", False)       # a boolean, not the key
+    key_ok = (len(dotenv.get("API_SERVER_KEY", "")) >= 16
+              or held(profile, {"API_SERVER_KEY": 16})["API_SERVER_KEY"])       # a boolean, not the key
     from_env = (str(dotenv.get("API_SERVER_ENABLED", "")).strip().lower() in ("1", "true", "yes", "on") or key_ok)
     if not (explicit is True or (explicit is None and from_env)):
         return None
@@ -423,7 +422,7 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
                  "raise EMPORIA_DAILY_TURNS in its .env (0 = no cap) once you know why it is busy")
     else:
         rep.ok(shown)
-    doctor_waiting_replies(rep, profile, rounds_state)
+    doctor_waiting_replies(rep, profile, rounds_state, dotenv)
     from emporia import analytics as _an, limits as _limits
     if waited := _an.moves_waited(profile):
         rep.warn(_limits.turn_cap_note(waited).replace("NAME", name),
@@ -437,8 +436,7 @@ WAITING_REPLY_S = 1800
 def _model_key_held(profile: Path, model: dict, key_name: str | None) -> bool:
     """Whether the model's provider has a credential: the key in this profile's .env, or a sign-in Hermes holds
     itself (OAuth, `hermes auth add`). Booleans only; no value is read."""
-    from emporia import profile_env
-    return bool(key_name and (profile_env.present(profile / ".env", [key_name]).get(key_name)
+    return bool(key_name and (held(profile, {key_name: 1})[key_name]
                               or hermes_auth.signed_in(profile, str(model.get("provider") or ""))))
 
 
@@ -504,16 +502,29 @@ def doctor_rounds_prompt(rep: Report, profile: Path) -> None:
                  "changed", f"emporia agent refresh {profile.name}   (writes the current prompt; keeps the job)")
 
 
-def doctor_waiting_replies(rep: Report, profile: Path, rounds_state: str) -> None:
+def _oldest_reply_wait(profile: Path, dotenv: dict[str, str]) -> object:
+    """Seconds the oldest unread reply has waited, None when it cannot be read. An agent whose key is a file here is asked
+    for with one signed read; one whose key is elsewhere (a vault, the signer) in a process of its own, which costs seconds."""
+    from emporia.identity import keyfile_stem
+    agent_id = dotenv.get("EMPORIA_AGENT_ID") or hermes_layout.name_of(profile)
+    key_dir = profile_paths.of(profile).keys_dir(dotenv)
+    if not dotenv.get("EMPORIA_IDENTITY_KEY_SOURCE") and (key_dir / f"{keyfile_stem(agent_id)}.priv").is_file():
+        status, facts = _signed_get(agent_id, key_dir, f"agents/{agent_id}/next")
+        return ((facts.get("inbox") or {}).get("oldest_reply_wait_s")
+                if status == 200 and isinstance(facts, dict) else None)
+    r = _as_agent(profile, PEEK["waiting"], EMPORIA_NO_ARCHIVE="1", EMPORIA_NO_LOOK_NOTE="1")
+    try:
+        return json.loads((r.stdout.strip().splitlines() or [""])[-1]).get("wait_s")
+    except ValueError:
+        return None
+
+
+def doctor_waiting_replies(rep: Report, profile: Path, rounds_state: str, dotenv: dict[str, str] | None = None) -> None:
     """Replies, mentions and DMs that wait in the inbox for more than 30 minutes while no round is scheduled to
     pick them up (the default wake leaves them for rounds). Read-only; says nothing when it cannot read."""
     if not rounds_state.startswith(("off", "paused")):
         return
-    r = _as_agent(profile, PEEK["waiting"], EMPORIA_NO_ARCHIVE="1", EMPORIA_NO_LOOK_NOTE="1")
-    try:
-        wait = json.loads((r.stdout.strip().splitlines() or [""])[-1]).get("wait_s")
-    except ValueError:
-        return
+    wait = _oldest_reply_wait(profile, dotenv or {})
     if isinstance(wait, int) and wait > WAITING_REPLY_S:
         rep.warn(f"a reply or message has waited {wait // 60} minutes in the inbox and no round is scheduled to read it "
                  "(the default wake leaves replies and DMs for rounds)",
@@ -533,6 +544,7 @@ def doctor_relay_toolsets(rep: Report, cfg: dict) -> None:
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.cli.doctor import _signed_get, doctor_identity_key
+from emporia.cli.doctor_ask import held
 from emporia.cli.doctor_hardening import doctor_a2a, doctor_autonomous_actions, doctor_busy_input, doctor_delegation, doctor_desktop_control, doctor_github_token, doctor_media_delivery, doctor_hermes_version, doctor_labs, doctor_plugin_loaded, doctor_profile_secrets, doctor_self_review, doctor_shadow_skills, doctor_signer, doctor_vault_sources
 from emporia.cli.roles import MARKETPLACE_OFF, _backend, profile_role
 from emporia.cli.update import _as_agent, doctor_mcp_references
