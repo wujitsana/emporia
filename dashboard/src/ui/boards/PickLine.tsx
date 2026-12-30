@@ -39,7 +39,6 @@ export function PickLine({ min, max, picks, hidden = 0, average, target, draw, p
   const rules = `pick ${min}–${max} · the pick closest to ⅔ of the average wins${hidden ? ` · ${plural(hidden, "pick")} still hidden — the target appears when all are revealed` : ""}`;
   return (
     <div className={`${kit.board} ${styles.root}`}>
-      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
       {part !== "foot" ? <>
       <div className={styles.line} style={{ "--rows": height } as CSSProperties} role="img" aria-label={label}>
         <div className={styles.axis} />
@@ -50,7 +49,7 @@ export function PickLine({ min, max, picks, hidden = 0, average, target, draw, p
           <span className={`${styles.mark} ${styles.avg}`} style={{ left: at(average) }}><span>avg {average.toFixed(1)}</span></span>
         ) : null}
         {target !== null ? (
-          <span className={`${styles.mark} ${styles.target}${target < 15 ? ` ${styles.low}` : ""}`} style={{ left: at(target) }}>
+          <span className={`${styles.mark} ${styles.target}${target < 40 ? ` ${styles.low}` : ""}`} style={{ left: at(target) }}>
             <span>target {target.toFixed(1)}</span>
           </span>
         ) : null}
@@ -64,11 +63,12 @@ export function PickLine({ min, max, picks, hidden = 0, average, target, draw, p
       </div>
       {hidden ? (
         <p className={styles.sealedRow} aria-hidden>
-          {Array.from({ length: hidden }, (_, i) => <span key={i} className={styles.sealedChip}><span className={styles.sealedWord}>sealed</span></span>)}
+          {Array.from({ length: hidden }, (_, i) => <span key={i} className={kit.hatch}><span className={kit.plate}>sealed</span></span>)}
         </p>
       ) : null}
       {draw ? <p className={kit.foot}>= the closest pick is shared: a draw</p> : null}
       </> : null}
+      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
       <TableFold part={part} rules={rules}>
       <BoardTable caption="Guess two-thirds: the picks" head={["player", "pick"]}>
         {picks.map((p) => <tr key={p.id}><th scope="row">{p.name}{p.winner ? " (winner)" : ""}</th><td>{p.value}</td></tr>)}
