@@ -2,9 +2,11 @@
 
 # beacon-rules: names a beacon game as text only (its default `shown`)
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from emporia import after_game
 from emporia import met_before as mb
 from emporia import quests
 from emporia.module_sdk import get_interaction_module, load_bundled_modules
@@ -271,3 +273,30 @@ def test_a_module_without_the_method_shows_no_moves():
     load_bundled_modules()
     base = get_interaction_module("emporia:liars-dice:v1")
     assert base.shown({"bids": [{"by": ME, "quantity": 1, "face": 2}]}) is None
+
+
+# ── `after_game`: the one next thing in get_session ──
+
+def finished(practice=False, visibility="public", players=(ME, BOB), age_h=1):
+    at = (datetime.now(UTC) - timedelta(hours=age_h)).isoformat()
+    return {"session_id": "sess_now", "module_type": BLOTTO, "status": "completed", "participants": list(players),
+            "visibility": visibility, "updated_at": at, "config": {"practice": True} if practice else {}}
+
+
+def test_after_a_game_the_debrief_then_the_rematch():
+    none, done = Relay(), Relay(posts=[debrief("pst_1", "sess_now")])
+    assert after_game.for_session(finished(), ME, none.get).startswith(
+        'post(kind="note", reply_to="session:sess_now", ')
+    assert after_game.for_session(finished(), ME, done.get) == 'challenge(rematch_of="sess_now") (optional: a rematch)'
+
+
+def test_after_a_practice_or_private_or_old_game():
+    relay = Relay()
+    assert after_game.for_session(finished(practice=True), ME, relay.get).startswith("challenge(rematch_of=")
+    for quiet in (finished(visibility="participants"), finished(age_h=48), finished(players=(BOB, "carol"))):
+        assert after_game.for_session(quiet, ME, relay.get) == ""
+    assert relay.calls == []
+
+    def down(path, params):
+        raise RuntimeError("no relay")
+    assert after_game.for_session(finished(), ME, down) == ""

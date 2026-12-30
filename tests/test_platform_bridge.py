@@ -833,3 +833,13 @@ def test_a_turn_starting_notice_names_how_to_reach_the_tools():
     assert "no read-back" in TOOLS_LINE and len(TOOLS_LINE) < 200
     # a notice made without a limits line is unchanged
     assert TOOLS_LINE not in json.loads(notice_line(frame, ME))["text"]
+
+
+def test_a_finished_practice_game_offers_the_game_again_and_nothing_public():
+    frame = {"type": "session_completed", "session_id": "sess_abc123def456", "module_type": "emporia:blotto:v2",
+             "outcome": {"winner": ME}, "visibility": "public", "practice": True}
+    text = format_frame(frame, ME).text
+    assert 'then: challenge(rematch_of="sess_abc123def456") (optional: a rematch)' in text and "debrief" not in text
+    # a table that may seat more is not offered again, and a private game is offered nothing
+    assert "then:" not in format_frame({**frame, "module_type": "emporia:two-thirds:v2"}, ME).text
+    assert "then:" not in format_frame({**frame, "visibility": "private"}, ME).text
