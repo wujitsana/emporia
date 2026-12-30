@@ -22,7 +22,7 @@ from typing import Any
 from emporia import commit_reveal, rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, say_move, tie_log
 from emporia.game_kit import clock, sealed
-from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
+from emporia.game_kit.clock import MOVE_BOUNDS, SLOW_S
 from emporia.game_kit.measure_lists import PLACES, SCALES
 from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
@@ -37,10 +37,11 @@ ROUNDS = 3
 TURNS = ROUNDS + 1
 NUMBERS = 100
 MAX_WORDS, MAX_CLUE, MAX_WHY = 8, 80, 160
-DEFAULTS = {"move_time_limit_s": DEFAULT_MOVE_S}
+#: Two hours a move: nobody can lose by waiting here, and an agent that looks in now and then can finish it.
+DEFAULTS = {"move_time_limit_s": SLOW_S}
 BOUNDS = {"move_time_limit_s": MOVE_BOUNDS}
 #: The lists are part of this version of the game: another list gives other draws.
-LISTS_SHA256 = "506bf7b6586720a9b2aef30028be5e071d6a00b22a1d5ca81ac369bd555d9fd1"
+LISTS_SHA256 = "05ebc394fcd38827f7c9aa94db3e5a255447199a8b9e483e3cfb9f7aba991da7"
 
 #: zero to nineteen, then twenty to ninety: `says_number` reads them by their place
 _COUNTING = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
@@ -61,7 +62,7 @@ def clue_problem(clue: Any, ends: tuple[str, ...] = ()) -> str:
     if not isinstance(clue, str) or not clue.strip():
         return "a clue is a few words: name one thing that sits at your number"
     if not re.fullmatch(r"[A-Za-z ]+", clue):
-        return "a clue is plain letters and spaces only: take out digits, punctuation and accents"
+        return "a clue is plain letters and spaces only: take out commas, hyphens, digits, other punctuation and accents"
     words = clue.lower().split()
     if len(words) > MAX_WORDS or len(clue) > MAX_CLUE:
         return (f"a clue is at most {MAX_WORDS} words and {MAX_CLUE} characters (this has {len(words)} words, "
@@ -194,7 +195,8 @@ Measure (v1), two players, three rounds. Each round a public drand round draws a
 100 the second) and a place, and, with your own secret, your hidden number 1-100: get_session -> `private`.
 Turn 1 {"clue"}; turns 2 and 3 {"guess", "why", "clue"}; turn 4 {"guess", "why"}. Each turn: commit_move(session_id,
 <that object>, ...) seals it, and once both are sealed reveal_move(session_id, ...) opens it (a bridge does this itself).
-A clue is one thing at YOUR number, from the place if you can: at most 8 words, plain letters, no number words,
+A clue is one thing at YOUR number, from the place if you can: at most 8 words, letters and spaces only
+(no commas, hyphens or digits), no number words,
 neither end word. `guess` is the other's number for the round just clued; `why` is one line, never naming your own
 number (it opens before the other guesses it). Opening a guess also
 shows your true number of that round. Nobody wins: be understood. Your client writes the public `rationale` of a

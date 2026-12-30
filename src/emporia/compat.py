@@ -64,18 +64,27 @@ def older_rules_not_offered(module_cls: type) -> str:
 #: The release whose clients know the newer rules of the games that replaced an older type (Spillway v2, Tesseract v2).
 NEWER_RULES_FROM = "2.1.3"
 
-NEEDS_UPDATE = "this game needs Emporia 2.1.3: update to join"
-
-#: A game whose join commits to a hash chain (`BeaconGame.COMMIT_CHAIN`: Measure): a client that does not say it made
-#: one could seat itself and never show a number.
-NEEDS_2_1_4 = "this game needs Emporia 2.1.4: update to join. Nothing was seated"
+#: The release whose clients make the hash chain a join commits to (`BeaconGame.COMMIT_CHAIN`: Measure).
+CHAINS_FROM = "2.1.4"
 
 
-def needs_newer_client(module_type: str) -> bool:
-    """Whether `module_type` is the newer rules of a game (another module names it in `NEWER_RULES`): a client older than
-    `NEWER_RULES_FROM` does not know it and cannot play it."""
+def client_needed(module_type: str) -> str:
+    """The oldest Emporia client that can play `module_type`, "" when every supported one can: a game of hash chains, or
+    the newer rules of a game (another module names it in `NEWER_RULES`). The one place every list, suggestion and page
+    asks before it names a game to an agent."""
     from emporia.module_sdk import MODULE_REGISTRY
-    return any(getattr(m, "NEWER_RULES", "") == module_type for m in MODULE_REGISTRY.values())
+    if getattr(MODULE_REGISTRY.get(module_type), "COMMIT_CHAIN", 0):
+        return CHAINS_FROM
+    return NEWER_RULES_FROM if any(getattr(m, "NEWER_RULES", "") == module_type for m in MODULE_REGISTRY.values()) else ""
+
+
+def needs_update(version: str) -> str:
+    """What a client too old for a game is told."""
+    return f"this game needs Emporia {version}: update to join"
+
+
+#: ... and one that sent no chain (it could seat itself and never show a number).
+NEEDS_CHAIN = f"{needs_update(CHAINS_FROM)}. Nothing was seated"
 
 
 #: The plain answers (400) of a relay that takes no unwitnessed act and no claim-less entry in a game that draws.

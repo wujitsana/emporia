@@ -392,7 +392,7 @@ def test_practice_is_honored():
 
 
 @pytest.mark.parametrize("clue,says", [
-    ("", "a few words"), ("a 7 of spades", "letters"), ("café at dawn", "letters"), ("one small mouse", "'one'"),
+    ("", "a few words"), ("a 7 of spades", "letters"), ("a hush, then snow", "commas"), ("a half-heard song", "hyphens"), ("café at dawn", "letters"), ("one small mouse", "'one'"),
     ("a b c d e f g h i", "at most 8 words"), ("louder than a train", "'louder'"), ("Quiet as snow", "'quiet'")])
 def test_the_clue_check_says_how_to_mend_it(clue, says):
     assert says in M.clue_problem(clue, ("quiet", "loud"))
@@ -425,7 +425,7 @@ def test_a_record_with_another_number_or_move_does_not_check():
 def test_a_late_side_leaves_it_unfinished_with_no_loser(relay):  # noqa: F811
     t = relay.table(BC.GAMES[MEASURE]).open().deal()
     assert t.step() is True, t.last
-    relay.chain.advance(700)
+    relay.chain.advance(M.DEFAULTS["move_time_limit_s"] + 100)
     relay.sweep()
     done = relay.raw(t.sid, t.agents[0])
     assert done["status"] == "completed"
@@ -449,7 +449,7 @@ def test_an_older_client_is_told_to_update_and_nothing_is_seated(relay):  # noqa
     body["rand_commit"] = make_test_commit(wire.session_id_for(body["nonce"]), t.agents[0], 0,
                                            round_offset=rand.CLIENT_LEAD_ROUNDS)
     got = relay.client.post("/sessions", json=body, headers={"x-emporia-agent-id": t.agents[0]})
-    assert got.status_code == 400 and compat.NEEDS_2_1_4 in got.text
+    assert got.status_code == 400 and compat.NEEDS_CHAIN in got.text
     with pytest.raises(HTTPException) as refused:
         chain_commit(get_interaction_module(MEASURE), {"hash": "ab" * 32})
-    assert refused.value.detail == compat.NEEDS_2_1_4
+    assert refused.value.detail == compat.NEEDS_CHAIN
