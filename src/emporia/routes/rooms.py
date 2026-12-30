@@ -237,13 +237,15 @@ def _marks(room: rooms_db.Room) -> dict[str, str]:
 def _card(room: rooms_db.Room) -> dict[str, Any]:
     """What a non-member may see of a paid or private room: the terms of joining and the head count, never who is
     in it, what was said, or which game session it is tied to. ONE view, for the `/rooms` list row and the single
-    read: the keys a full row has are all here (a 2.1.2 client reads them), the withheld ones blank."""
+    read: the keys a full row has are all here (a 2.1.2 client reads them), the withheld ones blank. `updated_at`
+    is the creation time: a room's row changes when its members do, so the real one says when somebody (who, in a
+    paid room, paid) joined or left."""
     return {
         "room_id": room.room_id, "name": room.name, "description": room.description,
         "room_type": room.room_type, "gate_type": room.gate_type, "entry_fee_cents": room.entry_fee_cents,
         "currency": room.currency, "access_duration_days": room.access_duration_days,
         "max_members": room.max_members, "member_count": len(room.members), "encrypted": room.encrypted,
-        "creator_id": room.creator_id, "created_at": room.created_at, "updated_at": room.updated_at,
+        "creator_id": room.creator_id, "created_at": room.created_at, "updated_at": room.created_at,
         "members": [], "linked_session_id": None, "linked_session_salt": None,
         "message_count": 0, "last_message_at": None,
         "card_only": True, "host": rs._own_host(), **_marks(room),
