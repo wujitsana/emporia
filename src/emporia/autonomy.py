@@ -275,6 +275,7 @@ class Turn:
     wakers: tuple[str, ...] = ()  # who the relay's frame named as starting each live stranger turn (autonomy_reads.Readers; unproven until the waker proof)
     held: Any = None       # what the turn has opened of sealed text (`autonomy_writes.Held`; None: nothing, UNKNOWN: unreadable)
     scheduled: bool = False  # a scheduled run (Hermes's cron), whoever's standing it has: a person's marked job is one
+    first_sight: tuple[str, ...] = ()  # (agent, thread, nonce) of a first message's turn, in place of `wakers`
 
 
 def _ttl(entry: dict) -> int:
@@ -356,13 +357,14 @@ def current(now: float | None = None) -> Turn:
         # Several turns live at once: a call cannot say which it is in, so the flag holds if any of them read foreign text.
         foreign = any(e.get("read_foreign") is True for _, e in auto)
         wakers = autonomy_reads.wakers_of(strangers) if strangers else ()
+        first_sight = autonomy_reads.first_sight_of(strangers)
         # Several turns live at once: what any of them opened is held, the strict way (readers intersected).
         held = None
         for _, e in auto:
             held = autonomy_writes.tighten(held, autonomy_writes.parse(e.get("held")) if "held" in e else None)
         held = autonomy_writes.tighten(held, carried)
         return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v), scope, read_foreign=foreign,
-                    wakers=wakers, held=held)
+                    wakers=wakers, held=held, first_sight=first_sight)
     if not live:
         return Turn(True, "unknown", held=autonomy_writes.kept_held())
     if all(v.get("origin") == "person" for _, v in live):
@@ -792,6 +794,22 @@ def _count_untracked(tool: str, args: dict[str, Any]) -> str:
         return _locked(apply) or ""
     except OSError:
         return "Blocked by Emporia: this host's write record could not be kept, so nothing is written."
+
+
+def has_written_to(peer: str, relay_url: str, folder: Path | None = None) -> bool:
+    """Whether this agent has DMed `peer` (`note_dm_sent`'s file). A file that is there and cannot be read, or nowhere to
+    look, counts as yes: the caller (the wake proof) then opens less."""
+    from emporia import identity
+    folder = folder or store_dir()
+    if folder is None:
+        return True
+    try:
+        known = json.loads((folder / DMED_FILE).read_text())
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True
+    return not isinstance(known, list) or any(identity.same_agent(str(p), peer, relay_url) for p in known)
 
 
 def note_dm_sent(peer: str) -> None:

@@ -32,22 +32,32 @@ def test_B1_one_agent_has_one_pin_however_the_relay_spells_it():
     assert identity.signing_pin_id("bob@other.example", RELAY) != identity.signing_pin_id("bob", RELAY)
 
 
-def test_B1_a_first_sight_sender_is_no_waker_and_the_frame_makes_no_pin():
-    """A sender this agent never pinned wakes nobody, and proving the frame pins nothing (a relay cannot make a pin of its
-    own by sending a frame under a made-up name)."""
-    from emporia import identity
+def test_B1_a_first_sight_sender_is_no_full_waker_and_the_frame_makes_no_pin(monkeypatch, tmp_path):
+    """A sender this agent never pinned is at most a first-sight waker (one message), and proving the frame pins nothing
+    (a relay cannot make a pin of its own by sending a frame under a made-up name)."""
+    from emporia import identity, mcp_server
     from emporia.plugins.platforms.emporia.bridge import build_prover
 
     name = f"fresh_{uuid.uuid4().hex[:8]}"
     priv, pub = _key()
-    prove = build_prover(RELAY, "me_b1", hermes_home="")
-    assert prove(_dm(priv, sender=name)) is None
+
+    class Served:
+        status_code = 200
+
+        def json(self):
+            return {"public_key_hex": pub}
+    monkeypatch.setattr(mcp_server, "AGENT_ID", mcp_server.AGENT_ID)
+    monkeypatch.setattr(mcp_server, "RELAY_URL", mcp_server.RELAY_URL)
+    monkeypatch.setattr(mcp_server, "_bearer_request", lambda *a, **k: Served())
+    prove = build_prover(RELAY, "me_b1", hermes_home=str(tmp_path))
+    w = prove(_dm(priv, sender=name))
+    assert w and w.first
     assert identity.signing_pin_id(name, RELAY) not in identity.load_peer_signing_keys()
     pins = identity.load_peer_signing_keys()
     pins[identity.signing_pin_id(name, RELAY)] = {"public_key_hex": pub, "stable_id": ""}
     identity.save_peer_signing_keys(pins)
     w = prove(_dm(priv, sender=name))
-    assert w and w.agent == name, "a pin that was there before the frame proves it"
+    assert w and w.agent == name and not w.first, "a pin that was there before the frame proves it"
 
 
 def test_B1_the_scope_carries_the_waker_exactly_as_proven():

@@ -118,7 +118,7 @@ def annotate_messages(
                     msg.get("nonce") or "",
                 ),
                 place=f"{kind}:{scope_id}", author=msg.get("sender_id", ""), readers=readers,
-                check=lambda r, m=msg: r.withheld(m),
+                check=lambda r, m=msg: r.withheld(m, kind, scope_id),
             )
             msg["decrypted"] = True
             _as_post(msg, kind)

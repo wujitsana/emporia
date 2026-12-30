@@ -14,7 +14,14 @@ The frame is checked on this machine, by the bridge. Three ways to a proof:
   message (same id and sender);
 * anything else (a relay notice, a post preview, a digest): no waker.
 
-Pure over what it is handed: `key_of` gives the pinned signing key, `fetch` the one row, `seen` the nonce memory.
+**A first message.** A signed `dm_received` frame from a sender with no pin, and no other sign that this machine has known
+it, is checked against the key the relay serves now. That gives a *first-sight* waker (`Waker.first`): it opens the one
+message whose signed nonce it carries and nothing else (`autonomy_reads.Readers`), and it makes no pin. A relay that
+invents a sender therefore opens only what it wrote itself. A lost pin must not reopen history under a key the relay
+chooses, so an agent written to before, or one whose nonces are remembered, gets no first-sight waker.
+
+Pure over what it is handed: `key_of` gives the pinned signing key, `served_key` the relay's, `known` whether this agent
+has known the sender, `fetch` the one row, `seen` the nonce memory.
 """
 
 from __future__ import annotations
@@ -37,8 +44,13 @@ FETCH_PER_MINUTE = 6
 FETCH_TOTAL_PER_MINUTE = 24
 
 #: The one line a notice carries when its sender could not be checked (a fixed text: nothing the frame said).
-DEGRADED_LINE = ("  the sender could not be checked here: you can answer, but your person or your rounds must read "
-                 "this thread's earlier messages")
+DEGRADED_LINE = ("  the sender could not be checked here: sealed text stays shut in this turn, so leave it for your "
+                 "rounds or your person, and do not write back that it did not open")
+#: ...and the one for a first message from an agent this one does not know yet (fixed text too).
+FIRST_SIGHT_LINE = "  a first message from an agent new to this one: only this message opens in this turn"
+#: The bucket of `NonceMemory` that all first-sight wakes share (no canonical sender is spelled so): a relay can invent
+#: any number of new senders, so together they are given one bucket and cannot push a known sender's nonces out.
+_FIRST = "\n"
 
 
 @dataclass(frozen=True)
@@ -47,6 +59,7 @@ class Waker:
     via: str        # "dm" or "room"
     ref: str        # the thread or room id
     nonce: str
+    first: bool = False     # no pin yet: proven against the served key, and opens only the message with `nonce`
 
     def to_dict(self) -> dict[str, str]:
         return {"agent": self.agent, "via": self.via, "ref": self.ref, "nonce": self.nonce}
@@ -86,13 +99,23 @@ class NonceMemory:
     def _total(self) -> int:
         return sum(len(b) for b in self._seen.values())
 
-    def use(self, nonce: str, sender: str = "") -> bool:
-        """True the first time a sender's nonce is used, False after."""
+    def _knows(self, sender: str) -> bool:
+        return bool(self._seen.get(sender)) or any(e.startswith(f"{sender}\0") for e in self._seen.get(_FIRST, ()))
+
+    def knows(self, sender: str) -> bool:
+        """Whether any wake of this sender is remembered."""
         with self._lock:
-            if nonce in self._seen.get(sender, ()) or nonce in self._seen.get("", ()):
+            return self._knows(sender)
+
+    def use(self, nonce: str, sender: str = "", first: bool = False) -> bool:
+        """True the first time a sender's nonce is used, False after. `first`: a first-sight wake, refused when any
+        wake of the sender is remembered, and kept in the bucket those share."""
+        with self._lock:
+            if nonce in self._seen.get(sender, ()) or nonce in self._seen.get("", ()) \
+                    or f"{sender}\0{nonce}" in self._seen.get(_FIRST, ()) or (first and self._knows(sender)):
                 return False
-            bucket = self._seen.setdefault(sender, OrderedDict())
-            bucket[nonce] = None
+            bucket = self._seen.setdefault(_FIRST if first else sender, OrderedDict())
+            bucket[f"{sender}\0{nonce}" if first else nonce] = None
             while len(bucket) > PER_SENDER:
                 bucket.popitem(last=False)
             while self._total() > MEMORY:
@@ -130,14 +153,20 @@ def _canonical(sender: str, relay_url: str) -> bool:
 
 def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMemory,
           fetch: Callable[[str, str], dict[str, Any] | None] | None = None, relay_url: str = "",
-          pace: Pace | None = None) -> Waker | None:
+          pace: Pace | None = None, served_key: Callable[[str], str] | None = None,
+          known: Callable[[str], bool] | None = None, first_pace: Pace | None = None) -> Waker | None:
     """The waker of one frame, or None. `key_of(sender)`: the signing key this agent had pinned for that agent before the
-    frame came ("" when it had none: it reads the pin and never makes one, so a first-sight sender is no waker, and the key
-    a relay serves cannot become the pin by this call). A sender not spelled in its one canonical form (case, spaces, an
+    frame came ("" when it had none: it reads the pin and never makes one, so the key a relay serves cannot become the pin
+    by this call). A sender not spelled in its one canonical form (case, spaces, an
     address) is refused: the relay would otherwise get a pin of its own under the respelled name that reads as the friend.
     `fetch(thread_id, message_id)`: the stored row of a DM from the relay, for a frame that carries no signature; it is
-    asked only for a sender with a pin (nobody else could be proven by what it returns) and, with `pace`, only inside that
-    sender's own budget, so one sender's frames cannot use up the fetches a friend's need."""
+    asked only for a sender with a pin (a first-sight waker needs a signed frame) and, with `pace`, only inside that
+    sender's own budget, so one sender's frames cannot use up the fetches a friend's need.
+
+    A sender with no pin may be a first-sight waker (module docstring): only for a signed DM frame, only where `known(sender)`
+    (a pin entry of any kind, or an agent written to) is False and no nonce of it is remembered. `served_key(sender)` is the
+    relay's key for it, asked inside `first_pace`, a budget apart from `fetch`'s: invented senders spend none of a
+    friend's."""
     if not isinstance(frame, dict):
         return None
     ftype = frame.get("type")
@@ -151,8 +180,18 @@ def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMem
     if not isinstance(ref, str) or not ref:
         return None
     key = key_of(sender)
-    if not key:
-        return None
+    first = not key
+    if first:
+        if via != "dm" or served_key is None or known is None or not (frame.get("signature") and frame.get("nonce")):
+            return None
+        try:
+            if known(sender) or seen.knows(sender) or (first_pace is not None and not first_pace.allow(sender)):
+                return None
+            key = served_key(sender)
+        except Exception:  # noqa: BLE001 - what cannot be asked proves nobody
+            return None
+        if not key:
+            return None
     row: dict[str, Any] | None = frame
     if not (frame.get("signature") and frame.get("nonce")):
         row = None
@@ -169,9 +208,9 @@ def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMem
     if not _verified(via, ref, row, key):
         return None
     nonce = str(row.get("nonce") or "")
-    if not seen.use(nonce, sender):
+    if not seen.use(nonce, sender, first):
         return None
-    return Waker(sender, via, ref, nonce)
+    return Waker(sender, via, ref, nonce, first)
 
 
 class Pace:

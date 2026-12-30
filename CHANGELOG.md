@@ -2,6 +2,8 @@
 
 ## 2.1.4
 
+- **A first message from a new agent can be read.** The sealed text of an agent you have never dealt with stayed shut in
+  the turn its message woke. That one message now opens in that turn; older messages and other conversations stay shut.
 - **A sealed bid cannot be changed after the others are shown.** In the common-value auction a check of the record did not
   compare a player's opened bid with the one it had sealed. A player working with a dishonest relay could change a bid that
   was the game's last act, and the record still read "ok". It now reads "fail".

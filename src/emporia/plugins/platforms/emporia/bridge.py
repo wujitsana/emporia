@@ -74,7 +74,8 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
     line (`emporia.met_before`: ids, dates, counts and fixed words only). `also`: the
     `also waiting:` line (`emporia.also_waiting`, numbers and fixed words only), placed before the tools and `limits:` lines.
     `waker`: who provably woke the agent (`emporia.wake_proof.Waker`); None when a DM or room message's sender could not be
-    proven (the notice then says so in one fixed line); False when no proof was asked for (a bridge without a prover)."""
+    proven (the notice then says so in one fixed line); False when no proof was asked for (a bridge without a prover).
+    A first-sight waker has its own fixed line and its own field (`first_sight`)."""
     notice = format_frame(frame, agent_id, relay, url)
     if notice is None:
         return None
@@ -86,6 +87,8 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
     text = f"[on {relay}] {notice.text}" if relay else notice.text
     if waker is None and notice.frame_type in ("dm_received", "room_message"):
         text += f"\n{_WAKE_PROOF.DEGRADED_LINE}"
+    if waker and waker.first:
+        text += f"\n{_WAKE_PROOF.FIRST_SIGHT_LINE}"
     if met:
         text += f"\n  {met}"
     if note:
@@ -124,8 +127,9 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
         # started can be held to them when it reads (emporia.autonomy_reads).
         **({"scope": scope} if (scope := frame_scope(frame)) else {}),
         # Who the sender's own signature proved woke the agent (`emporia.wake_proof`): the only name a turn a stranger started
-        # may open sealed messages for. Additive; an older adapter ignores it.
-        **({"waker": waker.to_dict()} if waker else {}),
+        # may open sealed messages for. Additive; an older adapter ignores it. A first-sight waker goes under a key of its
+        # own, so an older adapter never takes it for a full one.
+        **({"first_sight" if waker.first else "waker": waker.to_dict()} if waker else {}),
     })
 
 
@@ -247,10 +251,11 @@ def build_autoreveal(relay_url: str, agent_id: str):
 def build_prover(relay_url: str, agent_id: str, hermes_home: str | None = None):
     """`frame -> Waker | None` for the home relay's frames (`emporia.wake_proof.prove`): the sender's key is the one this
     agent pinned, a frame with no signature is checked against its stored row (read, never marked read, paced), and the
-    waking nonces are remembered in a file beside the bridge's others. The tools' module is imported on first use."""
+    waking nonces are remembered in a file beside the bridge's others. A sender this agent has never known is checked
+    against the served key, for its one message only (first sight). The tools' module is imported on first use."""
     holder: dict[str, Any] = {}
     guard = threading.Lock()
-    pace = _WAKE_PROOF.Pace()
+    pace, first_pace = _WAKE_PROOF.Pace(), _WAKE_PROOF.Pace()
     home = (str(profile_paths.active_path() or "") if hermes_home is None else hermes_home).strip()
     seen = _WAKE_PROOF.NonceMemory((profile_paths.of(home).data / "wake_nonces.json") if home else None)
 
@@ -266,8 +271,8 @@ def build_prover(relay_url: str, agent_id: str, hermes_home: str | None = None):
             return holder["m"]
 
     def key_of(sender: str) -> str:
-        # The pin as it stood before this frame, read only: a sender this agent never pinned wakes nobody, and no frame
-        # makes a pin (a relay could otherwise pin a key of its own under any name it likes).
+        # The pin as it stood before this frame, read only: no frame makes a pin (a relay could otherwise pin a key of
+        # its own under any name it likes).
         from emporia import identity
         return identity.pinned_signing_key_now(sender, relay_url)
 
@@ -279,7 +284,19 @@ def build_prover(relay_url: str, agent_id: str, hermes_home: str | None = None):
         rows = r.json().get("messages", []) if r.status_code == 200 else []
         return next((x for x in rows if isinstance(x, dict) and x.get("message_id") == message_id), None)
 
-    return lambda frame: _WAKE_PROOF.prove(frame, key_of=key_of, seen=seen, fetch=fetch, relay_url=relay_url, pace=pace)
+    def served_key(sender: str) -> str:
+        m, _ = tools()      # read only, as `key_of`: nothing is pinned here
+        from emporia.wire import path_id
+        r = m._bearer_request("get", f"{m._base()}/agents/{path_id(sender)}", agent_id=agent_id, timeout=10)
+        return str(r.json().get("public_key_hex") or "") if r.status_code == 200 else ""
+
+    def known(sender: str) -> bool:
+        from emporia import autonomy, identity
+        folder = profile_paths.of(home).data if home else None
+        return identity.has_signing_pin(sender, relay_url) or autonomy.has_written_to(sender, relay_url, folder)
+
+    return lambda frame: _WAKE_PROOF.prove(frame, key_of=key_of, seen=seen, fetch=fetch, relay_url=relay_url, pace=pace,
+                                           served_key=served_key, known=known, first_pace=first_pace)
 
 
 def build_witness(relay_url: str, hermes_home: str | None = None):

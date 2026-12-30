@@ -833,6 +833,12 @@ def pinned_signing_key_now(agent_id: str, relay_url: str) -> str:
     return key if _valid_x25519_pubkey_hex(key) else ""
 
 
+def has_signing_pin(agent_id: str, relay_url: str) -> bool:
+    """Whether the pin file holds anything for this agent, a conflicted or unusable entry included."""
+    pin_id = signing_pin_id(agent_id, relay_url)
+    return pin_id in load_peer_signing_keys() or pin_id in _signing_conflicts()
+
+
 def _signing_conflicts() -> set[str]:
     return _conflicted_pins(_PEER_SIGNING_KEYS_FILE_NAME, "signing")
 

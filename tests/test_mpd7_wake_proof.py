@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from emporia import wake_proof
+from emporia import autonomy_reads, wake_proof
 from emporia.identity import sign_payload
 from emporia.plugins.platforms.emporia.bridge import notice_line
 from emporia.plugins.platforms.emporia.frames import format_frame
@@ -210,3 +210,105 @@ def test_a_relay_frame_carries_the_senders_signature_and_nonce():
     assert frame["signature"] and frame["nonce"]
     w = wake_proof.prove(frame, key_of=lambda who: identity.get_public_key_hex(a), seen=wake_proof.NonceMemory())
     assert w and w.agent == frame["sender_id"] and w.ref == thread
+
+
+# -- a first message from an agent with no pin ------------------------------------------------------------
+
+def _first(frame, *, seen=None, served=F_PUB, known=lambda who: False, pins=None, pace=None):
+    return wake_proof.prove(frame, key_of=lambda who: (pins or {}).get(who, ""), seen=seen or wake_proof.NonceMemory(),
+                            served_key=lambda who: served, known=known, first_pace=pace)
+
+
+def test_a_first_message_gives_a_first_sight_waker_for_its_own_nonce():
+    frame = _dm()
+    w = _first(frame)
+    assert w and w.first and (w.agent, w.via, w.ref, w.nonce) == ("f", "dm", "dm_f", frame["nonce"])
+
+
+def test_no_first_sight_waker_where_something_does_not_hold():
+    assert _first(_dm(), served=S_PUB) is None, "the served key does not verify"
+    assert _first(_dm(), served="") is None
+    assert _first(_dm(), pins={"f": S_PUB}) is None, "a pin that does not match is not replaced by the served key"
+    assert _first(_dm(), known=lambda who: True) is None, "known before, the pin lost"
+    assert _first(_dm(signed=False)) is None
+    nonce = uuid.uuid4().hex
+    room = {"type": "room_message", "room_id": "room_x", "sender_id": "f", "content": "{}", "msg_type": "sealed",
+            "nonce": nonce, "sender_stable_id": "stable_f",
+            "signature": sign_payload(F_PRIV, signed_room_message_payload("room_x", "{}", "sealed", nonce, "stable_f"))}
+    assert _first(room) is None
+
+    def boom(who):
+        raise OSError("cannot tell")
+    assert _first(_dm(), known=boom) is None
+
+
+def test_a_first_sight_wake_is_remembered_and_a_remembered_sender_is_not_new(tmp_path):
+    path = tmp_path / "n.json"
+    seen, frame = wake_proof.NonceMemory(path), _dm()
+    assert _first(frame, seen=seen)
+    assert _first(frame, seen=wake_proof.NonceMemory(path)) is None, "the same nonce, after a restart"
+    assert _first(_dm(), seen=seen) is None, "a later message of an agent still unpinned"
+    assert _prove(frame, seen=seen) is None, "nor does it wake again once the sender is pinned"
+    assert _prove(_dm(), seen=seen), "a new message from the now pinned sender does"
+    lost = wake_proof.NonceMemory()
+    assert _prove(_dm(), seen=lost)
+    assert _first(_dm(), seen=lost) is None, "a full wake is remembered too: the lost pin is no first sight"
+
+
+def test_invented_senders_share_one_bucket_and_one_budget():
+    seen = wake_proof.NonceMemory()
+    assert seen.use("friends", "bob")
+    for i in range(wake_proof.MEMORY * 2):
+        seen.use(f"n{i}", f"made_up_{i}", True)
+    assert not seen.use("friends", "bob")
+    pace = wake_proof.Pace(lambda: 0.0)
+    got = [_first(_dm(), seen=wake_proof.NonceMemory(), pace=pace) for _ in range(wake_proof.FETCH_PER_MINUTE + 1)]
+    assert all(got[:-1]) and got[-1] is None
+
+
+def test_the_first_sight_waker_travels_under_its_own_key():
+    frame = _dm()
+    w = _first(frame)
+    line = _line(frame, w)
+    assert "waker" not in line and line["first_sight"]["nonce"] == frame["nonce"]
+    assert wake_proof.FIRST_SIGHT_LINE in line["text"] and wake_proof.DEGRADED_LINE not in line["text"]
+    scope = _plugin("wake_scope").scope_of(line)
+    assert "wakers" not in scope and scope["first_sight"] == {"agent": "f", "thread": "dm_f", "nonce": frame["nonce"]}
+    assert autonomy_reads.first_sight_of([scope]) == ("f", "dm_f", frame["nonce"])
+    assert autonomy_reads.wakers_of([scope]) == (), "a reader that knows only `wakers` opens nothing"
+
+
+@pytest.mark.parametrize("other", [{"threads": ["dm_vb"], "wakers": ["bob"]}, {"threads": ["dm_f"]}, None, "same"])
+def test_beside_another_stranger_turn_a_first_sight_turn_opens_nothing(other):
+    first = {"threads": ["dm_f"], "first_sight": {"agent": "f", "thread": "dm_f", "nonce": "n1"}}
+    both = [first, first if other == "same" else other]
+    assert autonomy_reads.first_sight_of(both) == () and autonomy_reads.wakers_of(both) == ()
+
+
+def test_only_the_waking_message_opens_in_a_first_sight_turn():
+    readers = autonomy_reads.Readers(first_sight=("f", "dm_f", "n2"))
+
+    def msg(nonce, message_id="dmm_1", sender="f", verified=True):
+        return {"verified": verified, "sender_id": sender, "nonce": nonce, "message_id": message_id,
+                "content": '{"keys": {"f": "x", "me": "y"}}'}
+    assert readers.withheld(msg("n2"), "dm", "dm_f") == ""
+    for row, kind, place in ((msg("n1"), "dm", "dm_f"),                 # older, under the waking message's id
+                             (msg("n2"), "dm", "dm_other"), (msg("n2"), "room", "dm_f"), (msg("n2"), "", ""),
+                             (msg("n2", sender="bob"), "dm", "dm_f")):
+        assert readers.withheld(row, kind, place) == autonomy_reads.WITHHELD_FIRST_SIGHT, (row, kind, place)
+    assert readers.withheld(msg("n2", verified=False), "dm", "dm_f") == autonomy_reads.WITHHELD_UNSIGNED
+    assert readers.withheld_field("sess_1", '{"keys": {"f": "x"}}', lambda: True) == autonomy_reads.WITHHELD_FIRST_SIGHT
+
+
+def test_an_agent_written_to_or_with_any_pin_entry_is_known(tmp_path, monkeypatch):
+    from emporia import autonomy, identity
+    home = "https://relay.example"
+    assert not autonomy.has_written_to("f", home, tmp_path)
+    (tmp_path / autonomy.DMED_FILE).write_text(json.dumps(["f@relay.example"]))
+    assert autonomy.has_written_to("f", home, tmp_path) and not autonomy.has_written_to("s", home, tmp_path)
+    (tmp_path / autonomy.DMED_FILE).write_text("{damaged")
+    assert autonomy.has_written_to("s", home, tmp_path), "what cannot be read opens less"
+    monkeypatch.setattr(identity, "KEY_DIR", tmp_path)
+    assert not identity.has_signing_pin("f", home)
+    identity.save_peer_signing_keys({identity.signing_pin_id("f", home): {"public_key_hex": "not a key", "stable_id": ""}})
+    assert identity.has_signing_pin("f", home)

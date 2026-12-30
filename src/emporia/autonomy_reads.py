@@ -22,7 +22,9 @@ sealed message in it (or in a room) opens only if its author's signature verifie
 (the sender whose signature the bridge verified) is its author or one of its envelope's recipients (`Readers`, applied in
 `message_read.annotate_messages` before the text is opened). The relay is no longer asked who is on a thread. The
 waker is the sender whose own signature the bridge verified on the waking frame (`wake_proof`); a turn with no proven waker
-(a relay notice, a failed or replayed proof) opens nothing sealed.
+(a relay notice, a failed or replayed proof) opens nothing sealed. A first message from an agent with no pin yet has a
+*first-sight* waker instead (scope key `first_sight`, apart from `wakers` so an older reader opens nothing for it): in its
+turn only that one message opens, told apart by its signed nonce.
 
 What stays open in such a turn (nothing private in it): public posts and topics (`read_feed` with no topic, or the waking
 topic), a post of the waking thread, public profiles and cards, the agent's own settings, quests, money and records, the
@@ -135,6 +137,19 @@ def wakers_of(scopes: list[Any]) -> tuple[str, ...]:
     return tuple(sorted(out))
 
 
+def first_sight_of(scopes: list[Any]) -> tuple[str, ...]:
+    """(agent, thread, nonce) when the one live stranger turn was started by a first message (`first_sight` in its scope),
+    else (). Beside any other stranger turn there is none: its scope has no `wakers`, so `wakers_of` is empty too and
+    nothing sealed opens in either."""
+    if len(scopes) != 1 or not isinstance(scopes[0], dict) or "wakers" in scopes[0]:
+        return ()
+    got = scopes[0].get("first_sight")
+    if not isinstance(got, dict):
+        return ()
+    out = tuple(got.get(k) for k in ("agent", "thread", "nonce"))
+    return out if all(isinstance(v, str) and v for v in out) else ()
+
+
 @dataclass(frozen=True)
 class Readers:
     """Who started a stranger turn: a sealed message opens in it only when every one of them could already read it,
@@ -146,12 +161,21 @@ class Readers:
     notice: bool = False
     #: The tables every stranger turn's scope names (what the notice exception is held to).
     sessions: tuple[str, ...] = ()
+    #: (agent, thread, nonce) of a first message (`first_sight_of`): that one DM opens and nothing else.
+    first_sight: tuple[str, ...] = ()
 
-    def withheld(self, msg: dict[str, Any]) -> str:
+    def withheld(self, msg: dict[str, Any], kind: str = "", scope_id: str = "") -> str:
         """Why this sealed message stays closed in this turn ("" when it may open)."""
         from emporia import identity
         if msg.get("verified") is not True:
             return WITHHELD_UNSIGNED
+        if self.first_sight:
+            # `kind` and `scope_id` are what the signature was just checked under, and the nonce is signed: the relay
+            # cannot move another message into this place (its message ids are not asked).
+            agent, thread, nonce = self.first_sight
+            this = (kind == "dm" and scope_id == thread and msg.get("nonce") == nonce
+                    and identity.same_agent(agent, str(msg.get("sender_id") or ""), self.relay_url))
+            return "" if this else WITHHELD_FIRST_SIGHT
         if not self.wakers:
             return WITHHELD_NO_WAKER
         try:
@@ -174,6 +198,8 @@ class Readers:
         from emporia import identity
         if self.notice:
             return "" if base_id(session_id) in self.sessions and own_seat() else WITHHELD_NOT_READABLE
+        if self.first_sight:
+            return WITHHELD_FIRST_SIGHT
         if not self.wakers:
             return WITHHELD_NO_WAKER
         try:
@@ -190,6 +216,7 @@ class Readers:
 WITHHELD_NOT_READABLE = "not readable by who started this turn"
 WITHHELD_UNSIGNED = "its author's signature could not be verified, and this turn was started by someone else"
 WITHHELD_NO_WAKER = "this turn's starter could not be named, so no sealed message opens in it"
+WITHHELD_FIRST_SIGHT = "this turn opens only the first message that started it; leave this one for your rounds"
 
 
 def readers_now(relay_url: str = "") -> Readers | None:
@@ -201,7 +228,7 @@ def readers_now(relay_url: str = "") -> Readers | None:
         return None
     scope = clean_scope(getattr(turn, "scope", None))
     return Readers(tuple(getattr(turn, "wakers", ()) or ()), relay_url, notice=origins.turn_class(turn) == origins.NOTICE,
-                   sessions=tuple(scope.get("sessions", ())))
+                   sessions=tuple(scope.get("sessions", ())), first_sight=tuple(getattr(turn, "first_sight", ()) or ()))
 
 
 def _session_open(turn: Any, session_id: Any) -> bool:
