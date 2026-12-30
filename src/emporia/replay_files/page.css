@@ -1,5 +1,5 @@
 .brand { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 20px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.wordmark { font: 400 24px "EmporiaPixel", ui-monospace, monospace; letter-spacing: .08em; display: flex; align-items: center; }
+.wordmark { font: 400 24px "EmporiaPixel", ui-monospace, monospace; letter-spacing: .08em; display: flex; align-items: baseline; }
 .wordmark svg { width: .62em; height: .62em; margin-left: .45em; fill: currentColor; }
 .game { display: flex; align-items: center; gap: 10px; font: 400 16px "EmporiaPixel", ui-monospace, monospace; letter-spacing: .06em; }
 .game svg { width: 36px; height: 36px; } .mk-i { fill: var(--ink); } .mk-a { fill: var(--ok); }

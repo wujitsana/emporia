@@ -55,6 +55,10 @@ def lists_sha256() -> str:
     return hashlib.sha256(json.dumps([SCALES, PLACES], separators=(",", ":")).encode()).hexdigest()
 
 
+#: `clue_problem` in one line, beside the number a player reads: one that never opened the full rules had three clues refused
+CLUE_RULE = f"at most {MAX_WORDS} words, plain letters and spaces only; no number words and neither end word of the scale"
+
+
 def clue_problem(clue: Any, ends: tuple[str, ...] = ()) -> str:
     """Why `clue` may not be sent, in words that say how to mend it, or "". Its form (letters, length) is all the
     relay and a record check ask (no `ends`). With the scale's `ends`, also the nudge about number words and end
@@ -431,7 +435,8 @@ the gap between your turns.
         if turn <= ROUNDS:          # this round's only: a later one is nothing to leak
             scales, places = drawn(scope, sig)
             out.update(your_number=number(scope, seat, turn, sig, chain(s)[turn - 1]),
-                       scale=f"1 is {scales[turn - 1][0]}, 100 is {scales[turn - 1][1]}", place=places[turn - 1])
+                       scale=f"1 is {scales[turn - 1][0]}, 100 is {scales[turn - 1][1]}", place=places[turn - 1],
+                       clue_rule=CLUE_RULE)
         return out
 
     def with_link(self, payload: dict[str, Any], data: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:

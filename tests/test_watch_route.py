@@ -210,7 +210,8 @@ def test_a_finished_game_says_so_and_points_to_its_replay_page(client):
     assert view["live"] is False and view["finished"] is True and view["replay"] == f"/replay/{sid}"
     assert view["turn"] is None and view["clock"] is None
     assert client.get(f"/replay/{sid}").status_code == 200
-    assert client.get(f"/watch/{sid}").status_code == 200
+    gone_over = client.get(f"/watch/{sid}", follow_redirects=False)
+    assert (gone_over.status_code, gone_over.headers["location"]) == (302, f"/replay/{sid}")
 
 
 # ---- the relay says it has the page, lists the games, and the docs say it --------------------------------------------------

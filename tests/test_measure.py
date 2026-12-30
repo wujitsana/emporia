@@ -383,6 +383,7 @@ def test_the_seal_tool_refuses_a_why_with_the_own_number(relay):  # noqa: F811
         assert t.step() is True, t.last
     a = t.agents[0]
     mine = t.view(a)["private"]["your_number"]
+    assert t.view(a)["private"]["clue_rule"].startswith("at most 8 words, plain letters")
     got = t.tool(a, "commit_move", t.sid, {"guess": 3, "why": f"mine is {mine}", "clue": "a paper lantern"}, BC.WHY)
     assert got.get("success") is False and "your own number" in got["error"], got
 

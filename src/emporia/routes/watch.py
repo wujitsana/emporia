@@ -4,8 +4,8 @@ The page (`watch_page.render`) is a shell; its script follows the game through `
 read of a game for these pages (`public_records.live_view`: what an anonymous read of a public game shows, with a sealed
 move as a sealed move and every hidden key emptied). A held seat still free answers with an invitation on an open relay, and an ended one says it is gone (`watch_page`).
 A game that is private, sealed, of no type this relay runs, or
-unknown is a bare 404 with no reason, as is every id on a CLOSED relay. A finished public game still has its page: it
-says so and links `/replay/{id}`. A practice game is shown and labeled. No sign-in is read, no cookie set, nothing stored;
+unknown is a bare 404 with no reason, as is every id on a CLOSED relay. A finished public game's address leads to
+`/replay/{id}`; a page left open while it ended says so and links there. A practice game is shown and labeled. No sign-in is read, no cookie set, nothing stored;
 it is not a WebSocket (a public reader polls, cheaply: the view is kept for a few seconds). It is not the dashboard.
 The shell of the page, its headers and its 404 are `public_page`'s, shared with `/replay`.
 """
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from emporia import challenges, public_page, public_records, watch_page
 from emporia import relay_server as rs
@@ -59,13 +59,15 @@ def _page(kind: str, s: dict) -> tuple[str, str, str]:
 
 @router.get("/watch/{session_id}")
 async def watch(session_id: str, request: Request):
-    """A public game's live page (HTML). 404, with no reason, for anything else."""
+    """A public game's live page (HTML), or the way to its replay once it is over. 404, with no reason, for anything else."""
     if public_page.refuse(session_id):
         raise public_page.gone()
     found = await run_in_threadpool(_what, session_id)
     if found is None:
         raise public_page.gone()
     kind, s = found
+    if s.get("status") == "completed" and await run_in_threadpool(public_records.finished_session, session_id):
+        return RedirectResponse(f"/replay/{s['session_id']}", 302, headers={**public_page.SECURITY, "Cache-Control": SEAT_CACHE})
     # the rendered page is kept under what it was made from, so a seat taken or ended is never shown from before
     key = ("watch", session_id[:100], kind, len(s.get("participants") or []))
     return public_page.answer(request, *await cached_public(key, lambda: _page(kind, s)))
