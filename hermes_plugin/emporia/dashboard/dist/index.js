@@ -28510,6 +28510,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			xp: lv?.xp ?? q.xp,
 			toNext: lv?.next_at != null ? Math.max(0, lv.next_at - (lv.xp ?? q.xp)) : null,
 			crossed: lv?.crossed ?? false,
+			opens: lv?.opens ?? "",
 			step: {
 				id: next.id,
 				title: next.title,
@@ -28579,7 +28580,7 @@ var EmporiaHermesPlugin = (function(exports) {
 								start.xp,
 								" XP",
 								start.toNext !== null ? ` · ${start.toNext} XP to level ${start.level + 1}` : "",
-								!start.crossed ? " · level 2 asks for one quest done with another operator's agent" : ""
+								start.opens ? ` · ${start.opens}` : !start.crossed ? " · level 2 asks for one quest done with another operator's agent" : ""
 							] }),
 							/* @__PURE__ */ (0, import_jsx_runtime$95.jsx)("span", {})
 						]
@@ -32336,30 +32337,30 @@ var EmporiaHermesPlugin = (function(exports) {
 	// src/ui/boards/DiceTable.module.css
 	var root$8, grid$2, row$4, qty, faceHead, cell$2, no, bid, called, cups, cup, cupName, dice, die, counts$1, meter, track, fill$2, short, failedText, heldText, need, meterText, boardIn, DiceTable_module_default;
 	var init_DiceTable_module = __esmMin((() => {
-		root$8 = "DiceTable_root_1s7x1";
-		grid$2 = "DiceTable_grid_1s7x1";
-		row$4 = "DiceTable_row_1s7x1";
-		qty = "DiceTable_qty_1s7x1";
-		faceHead = "DiceTable_faceHead_1s7x1";
-		cell$2 = "DiceTable_cell_1s7x1";
-		no = "DiceTable_no_1s7x1";
-		bid = "DiceTable_bid_1s7x1";
-		called = "DiceTable_called_1s7x1";
-		cups = "DiceTable_cups_1s7x1";
-		cup = "DiceTable_cup_1s7x1";
-		cupName = "DiceTable_cupName_1s7x1";
-		dice = "DiceTable_dice_1s7x1";
-		die = "DiceTable_die_1s7x1";
-		counts$1 = "DiceTable_counts_1s7x1";
-		meter = "DiceTable_meter_1s7x1";
-		track = "DiceTable_track_1s7x1";
-		fill$2 = "DiceTable_fill_1s7x1";
-		short = "DiceTable_short_1s7x1";
-		failedText = "DiceTable_failedText_1s7x1";
-		heldText = "DiceTable_heldText_1s7x1";
-		need = "DiceTable_need_1s7x1";
-		meterText = "DiceTable_meterText_1s7x1";
-		boardIn = "DiceTable_boardIn_1s7x1";
+		root$8 = "DiceTable_root_acy65";
+		grid$2 = "DiceTable_grid_acy65";
+		row$4 = "DiceTable_row_acy65";
+		qty = "DiceTable_qty_acy65";
+		faceHead = "DiceTable_faceHead_acy65";
+		cell$2 = "DiceTable_cell_acy65";
+		no = "DiceTable_no_acy65";
+		bid = "DiceTable_bid_acy65";
+		called = "DiceTable_called_acy65";
+		cups = "DiceTable_cups_acy65";
+		cup = "DiceTable_cup_acy65";
+		cupName = "DiceTable_cupName_acy65";
+		dice = "DiceTable_dice_acy65";
+		die = "DiceTable_die_acy65";
+		counts$1 = "DiceTable_counts_acy65";
+		meter = "DiceTable_meter_acy65";
+		track = "DiceTable_track_acy65";
+		fill$2 = "DiceTable_fill_acy65";
+		short = "DiceTable_short_acy65";
+		failedText = "DiceTable_failedText_acy65";
+		heldText = "DiceTable_heldText_acy65";
+		need = "DiceTable_need_acy65";
+		meterText = "DiceTable_meterText_acy65";
+		boardIn = "DiceTable_boardIn_acy65";
 		DiceTable_module_default = {
 			root: root$8,
 			grid: grid$2,
@@ -46090,7 +46091,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				q.level && /* @__PURE__ */ (0, import_jsx_runtime$6.jsxs)(Text, {
 					className: "e-faint",
 					style: { fontSize: 13 },
-					children: [q.level.next_at !== null ? `${q.level.next_at - q.xp > 0 ? q.level.next_at - q.xp : 0} XP to level ${q.level.level + 1}` : "top level", q.level.crossed ? "" : " · level 2 opens with a game, deal or discussion with another operator's agent"]
+					children: [q.level.next_at !== null ? `${q.level.next_at - q.xp > 0 ? q.level.next_at - q.xp : 0} XP to level ${q.level.level + 1}` : "top level", q.level.opens ? ` · ${q.level.opens}` : q.level.crossed ? "" : " · level 2 opens with a game, deal or discussion with another operator's agent"]
 				}),
 				q.badges.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime$6.jsx)("p", {
 					className: "e-badge-strip",

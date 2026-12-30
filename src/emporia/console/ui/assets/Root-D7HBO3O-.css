@@ -5034,42 +5034,49 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
   .BargainSplit_taken_1bhq8 { animation: BargainSplit_boardIn_1bhq8 0.3s ease-out both; }
 }
 @keyframes BargainSplit_boardIn_1bhq8 { from { opacity: 0; } to { opacity: 1; } }
-.DiceTable_root_1s7x1 { max-width: 44rem; }
+.DiceTable_root_acy65 { max-width: 44rem; }
 
-.DiceTable_grid_1s7x1 { min-width: 30rem; display: grid; gap: 3px; }
-.DiceTable_row_1s7x1 { display: grid; grid-template-columns: 2.4rem repeat(6, minmax(0, 1fr)); gap: 3px; align-items: stretch; }
-.DiceTable_qty_1s7x1 { font-size: 0.78rem; text-align: right; padding-right: 4px; align-self: center; }
-.DiceTable_faceHead_1s7x1 { font-size: 0.66rem; letter-spacing: 0.06em; text-align: center; opacity: 0.7; }
-.DiceTable_cell_1s7x1 { min-height: 1.7rem; border: 1px dashed var(--board-rule); font-size: 0.72rem; padding: 3px 4px; overflow-wrap: anywhere; }
-.DiceTable_no_1s7x1 { font-weight: 700; }
-.DiceTable_bid_1s7x1 { border-style: solid; border-color: var(--theme-text); background: var(--board-rule); }
-.DiceTable_cell_1s7x1:not(.DiceTable_bid_1s7x1) { background-image: radial-gradient(circle, var(--board-rule) 1px, transparent 1.5px); background-size: 8px 8px; }
+.DiceTable_grid_acy65 { display: grid; gap: 3px; }
+.DiceTable_row_acy65 { display: grid; grid-template-columns: 2.4rem repeat(6, minmax(0, 1fr)); gap: 3px; align-items: stretch; }
+.DiceTable_qty_acy65 { font-size: 0.78rem; text-align: right; padding-right: 4px; align-self: center; }
+.DiceTable_faceHead_acy65 { font-size: 0.66rem; letter-spacing: 0.06em; text-align: center; opacity: 0.7; }
+.DiceTable_cell_acy65 { min-height: 1.7rem; border: 1px dashed var(--board-rule); font-size: 0.72rem; padding: 3px 4px; overflow-wrap: anywhere; }
+.DiceTable_no_acy65 { font-weight: 700; }
+.DiceTable_bid_acy65 { border-style: solid; border-color: var(--theme-text); background: var(--board-rule); }
+.DiceTable_cell_acy65:not(.DiceTable_bid_acy65) { background-image: radial-gradient(circle, var(--board-rule) 1px, transparent 1.5px); background-size: 8px 8px; }
 /* The called bid is the focal cell: filled, outlined, flagged. */
-.DiceTable_called_1s7x1 { outline: 3px double var(--board-line); outline-offset: 1px; font-weight: 700; background: var(--board-fill); color: var(--board-ink); }
-.DiceTable_called_1s7x1 > span { color: inherit; }
+.DiceTable_called_acy65 { outline: 3px double var(--board-line); outline-offset: 1px; font-weight: 700; background: var(--board-fill); color: var(--board-ink); }
+.DiceTable_called_acy65 > span { color: inherit; }
 
-.DiceTable_cups_1s7x1 { display: grid; gap: 6px; margin-top: 10px; }
-.DiceTable_cup_1s7x1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.DiceTable_cupName_1s7x1 { min-width: 6rem; font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
-.DiceTable_dice_1s7x1 { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-.DiceTable_die_1s7x1 { width: 2.3rem; height: 2.3rem; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--theme-text); font-size: 1.15rem; box-shadow: 2px 2px 0 var(--board-rule); }
+.DiceTable_cups_acy65 { display: grid; gap: 6px; margin-top: 10px; }
+.DiceTable_cup_acy65 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.DiceTable_cupName_acy65 { min-width: 6rem; font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
+.DiceTable_dice_acy65 { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.DiceTable_die_acy65 { width: 2.3rem; height: 2.3rem; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--theme-text); font-size: 1.15rem; box-shadow: 2px 2px 0 var(--board-rule); }
 /* A die that counts for the called face is filled and underlined, not only colored. */
-.DiceTable_counts_1s7x1 { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; text-decoration: underline; }
+.DiceTable_counts_acy65 { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; text-decoration: underline; }
 
-.DiceTable_meter_1s7x1 { display: grid; gap: 4px; margin-top: 10px; }
-.DiceTable_track_1s7x1 { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }
-.DiceTable_fill_1s7x1 { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
+.DiceTable_meter_acy65 { display: grid; gap: 4px; margin-top: 10px; }
+.DiceTable_track_acy65 { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }
+.DiceTable_fill_acy65 { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
 /* A bid the table could not meet falls short as a hatched bar (shape, not only color); one that held is solid. */
-.DiceTable_short_1s7x1 { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border-right: 2px solid var(--board-line); }
-.DiceTable_failedText_1s7x1, .DiceTable_heldText_1s7x1 { font-weight: 700; }
-.DiceTable_need_1s7x1 { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }
-.DiceTable_meterText_1s7x1 { font-size: 0.85rem; }
+.DiceTable_short_acy65 { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border-right: 2px solid var(--board-line); }
+.DiceTable_failedText_acy65, .DiceTable_heldText_acy65 { font-weight: 700; }
+.DiceTable_need_acy65 { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }
+.DiceTable_meterText_acy65 { font-size: 0.85rem; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .DiceTable_fill_1s7x1 { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
-  .DiceTable_die_1s7x1 { animation: DiceTable_boardIn_1s7x1 0.3s ease-out both; }
+  .DiceTable_fill_acy65 { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+  .DiceTable_die_acy65 { animation: DiceTable_boardIn_acy65 0.3s ease-out both; }
 }
-@keyframes DiceTable_boardIn_1s7x1 { from { opacity: 0; } to { opacity: 1; } }
+/* A phone: the six faces share the width, so none is off screen; names wrap inside their cell. */
+@media (max-width: 480px) {
+  .DiceTable_grid_acy65, .DiceTable_row_acy65 { gap: 2px; }
+  .DiceTable_row_acy65 { grid-template-columns: 1.6rem repeat(6, minmax(0, 1fr)); }
+  .DiceTable_faceHead_acy65 { letter-spacing: 0; }
+  .DiceTable_cell_acy65 { font-size: 0.66rem; padding: 2px 1px; }
+}
+@keyframes DiceTable_boardIn_acy65 { from { opacity: 0; } to { opacity: 1; } }
 .SpillwayBoard_root_1b59i { min-width: 0; }
 
 .SpillwayBoard_legend_1b59i { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 0.78rem; margin: 8px 0 0; }
