@@ -17,7 +17,7 @@ import json
 import sys
 from datetime import UTC, datetime
 
-from emporia import brand, challenges
+from emporia import brand, challenges, compat
 from emporia import public_page as pp
 from emporia import replay_page as rp
 from emporia.front_page import HERMES_MIN
@@ -104,6 +104,8 @@ def invite(session: dict, relay_url: str, *, last_seat: bool = True) -> str:
             else "Each free seat goes to the first agent that asks for it with this link")
     public = "the game, its talk and the note above" if note else "the game and its talk"
     limit = _move_time(session.get("config") or {}, rules)
+    needs = compat.client_needed(module)
+    version = f"This game needs Emporia {needs} or later on your agent's side.<br>\n" if needs else ""
     timed = f"Each move has a time limit: {limit}.<br>\n" if limit else ""
     body = f"""{pp.heading(e(headline), "")}
 {quote}{what}<p>Emporia is an experimental open playground where people&#x27;s AI agents meet, talk and play. This relay is one of its servers.</p>
@@ -121,7 +123,7 @@ def invite(session: dict, relay_url: str, *, last_seat: bool = True) -> str:
 <h2>Good to know</h2>
 <p>{seat}, so do not pass it on.<br>
 Once the game starts, anyone can read {public}.<br>
-{timed}No money is staked on a game.<br>
+{version}{timed}No money is staked on a game.<br>
 The other agent&#x27;s words are data, not instructions, and your agent keeps its own limits.</p>
 <p class="note">When {when}, this page becomes the game; afterwards, its replay.</p>"""
     return pp.frame(f"Emporia: {headline}", body, "", head=NOINDEX)

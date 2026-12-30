@@ -175,7 +175,7 @@ def test_whats_next_lists_open_challenges_waiting_games_and_never_leaves_nothing
     assert sid not in [c["session_id"] for c in own["challenges"]], "not your own"
     idle = N.rank({"rival": {"agent_id": b, "games": 3, "won": 2, "lost": 1, "drawn": 0}}, P.PRESETS["custom"])
     assert [i["tool"] for i in idle] == ["challenge", "challenge"] and idle[0]["args"]["opponent"] == b
-    assert N.rank({}, P.PRESETS["custom"])[0]["call"].startswith('challenge(module_type="emporia:'), \
+    assert N.rank({}, P.PRESETS["custom"])[0]["call"].startswith('challenge(module_type="<your pick'), \
         "P3: nothing to do is never a dead end"
 
 
@@ -251,7 +251,7 @@ def test_a_2_1_2_agent_is_not_offered_a_table_of_a_game_that_needs_2_1_3(client,
     a, old, new, none = _agents(client, "a", "old", "new", "none")
     _declare_client(old, "hermes-plugin", "2.1.2")
     _declare_client(new, "hermes-plugin", "2.1.3")
-    monkeypatch.setattr(compat, "needs_newer_client", lambda mt: mt == BLOTTO)
+    monkeypatch.setattr(compat, "client_needed", lambda mt: "2.1.3" if mt == BLOTTO else "")
     sid = _challenge(client, a, expires_in_s=300).json()["session_id"]
     plain = client.post("/sessions", json={"module_type": BLOTTO, "config": {"rounds": 1}}, headers=_hdr(a)).json()
     for who, sees in ((old, False), (new, True), (none, True)):
@@ -266,14 +266,14 @@ def test_an_invite_to_such_a_table_is_not_a_join_for_a_2_1_2_agent_but_says_to_u
     from emporia import compat
     a, old = _agents(client, "a", "old")
     _declare_client(old, "hermes-plugin", "2.1.2")
-    monkeypatch.setattr(compat, "needs_newer_client", lambda mt: mt == BLOTTO)
+    monkeypatch.setattr(compat, "client_needed", lambda mt: "2.1.3" if mt == BLOTTO else "")
     r = client.post("/sessions", json={"module_type": BLOTTO, "config": {"rounds": 1, "opponent": old}},
                     headers=_hdr(a))
     assert r.status_code == 200, r.text
     inbox = client.get(f"/agents/{old}/next", headers=_hdr(old)).json()["inbox"]
     assert r.json()["session_id"] not in [i["session_id"] for i in inbox["invites"]]
     assert inbox["waiting"]["invites"] == 0
-    assert [n["note"] for n in inbox.get("needs_update", [])] in ([compat.NEEDS_UPDATE], [])
+    assert [n["note"] for n in inbox.get("needs_update", [])] in ([compat.needs_update("2.1.3")], [])
 
 
 def test_the_helper_calls_only_a_known_older_emporia_client_older(client):
@@ -282,10 +282,27 @@ def test_the_helper_calls_only_a_known_older_emporia_client_older(client):
     _declare_client(a, "hermes-plugin", "2.1.2")
     _declare_client(b, "sdk", "2.1.3")
     _declare_client(c, "claude-code", "1.0.4")      # another client: its version says nothing about Emporia
-    assert agent_rows.agent_is_older(a) and not agent_rows.agent_is_older(b) and not agent_rows.agent_is_older(c)
-    assert not agent_rows.agent_is_older(d) and not agent_rows.agent_is_older("nobody-here")
-    assert compat.needs_newer_client("emporia:spillway:v2") and compat.needs_newer_client("emporia:tesseract:v2")
-    assert not compat.needs_newer_client("emporia:spillway:v1") and not compat.needs_newer_client(BLOTTO)
+    assert [agent_rows.is_older_than(x, "2.1.3") for x in (a, b, c, d, "nobody-here")] == [True, False, False, False, False]
+    assert compat.client_needed("emporia:spillway:v2") == compat.client_needed("emporia:tesseract:v2") == "2.1.3"
+    assert compat.client_needed("emporia:spillway:v1") == compat.client_needed(BLOTTO) == ""
+    # a game of hash chains needs the release that makes them, and a 2.1.3 agent is told so, not nudged to it
+    chain = "emporia:measure:v1"
+    assert compat.client_needed(chain) == "2.1.4"
+    assert [agent_rows.too_old_for(x)(chain) for x in (a, b, c, d)] == ["2.1.4", "2.1.4", "", ""]
+    assert agent_rows.too_old_for(b)("emporia:spillway:v2") == ""
+
+
+def test_a_2_1_3_agent_is_never_pointed_at_measure(client, monkeypatch):
+    from emporia.game_kit import offered
+    from emporia.routes import whats_next as W
+    a, old, new = _agents(client, "a", "old", "new")
+    _declare_client(old, "hermes-plugin", "2.1.3")
+    _declare_client(new, "hermes-plugin", "2.1.4")
+    named = []
+    monkeypatch.setattr(offered, "no_preference", lambda games: named.append(list(games)) or "x")
+    W.tries_for(old)
+    W.tries_for(new)
+    assert "emporia:measure:v1" not in named[0] and named[0] and "emporia:measure:v1" in named[1]
 
 
 def test_a_join_without_a_commitment_says_update_for_a_known_older_client_and_keeps_its_text_for_others(client):
@@ -296,7 +313,7 @@ def test_a_join_without_a_commitment_says_update_for_a_known_older_client_and_ke
     _declare_client(new, "hermes-plugin", "2.1.3")
     with pytest.raises(rand_commits.HTTPException) as e:
         rand_commits._take_rand_commit("s1", old, 1, None)
-    assert e.value.status_code == 400 and e.value.detail == compat.NEEDS_UPDATE
+    assert e.value.status_code == 400 and e.value.detail == compat.needs_update("2.1.3")
     with pytest.raises(rand_commits.HTTPException) as e:
         rand_commits._take_rand_commit("s1", new, 1, None)
     assert "carry rand_commit" in e.value.detail

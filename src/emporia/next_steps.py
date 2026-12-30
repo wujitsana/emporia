@@ -41,6 +41,7 @@ from typing import Any
 from emporia import blessing
 from emporia import playbook as P
 from emporia import table_invites, topic_names
+from emporia.game_kit import offered as games_offered
 
 URGENT_S = 300
 LIMIT = 8
@@ -259,13 +260,17 @@ def _offered_newest(plays: list[str], offered: Any) -> list[str]:
     return [g for g in live if _version(g) == best[g.rsplit(":v", 1)[0]]]
 
 
-def least_played(facts: Mapping[str, Any], pb: P.Playbook) -> str | None:
-    """The set play the playbook takes that this agent has played least (never first), the book's order breaking
-    ties; None when it takes none. A relay that did not say what was played (older) gives the first, as before."""
-    plays = [g for g in P.SET_PLAYS if P.may_play(pb, g) == ""]
-    plays = _offered_newest(plays, facts.get("games_offered"))
-    played = facts.get("games_played") or {}
-    return min(plays, key=lambda g: played.get(g.rsplit(":v", 1)[0], 0), default=None)
+#: Where a call needs a game the agent has not chosen.
+YOUR_PICK = "<your pick from supported_games()>"
+
+
+def _open_plays(facts: Mapping[str, Any], pb: P.Playbook) -> list[str]:
+    """The set plays the playbook takes and the relay offers."""
+    return _offered_newest([g for g in P.SET_PLAYS if P.may_play(pb, g) == ""], facts.get("games_offered"))
+
+
+def _the_choice(plays: list[str]) -> str:
+    return f"the game is yours to pick (supported_games lists them; no preference: {games_offered.no_preference(plays)})"
 
 
 def _idle(facts: Mapping[str, Any], pb: P.Playbook) -> list[dict]:
@@ -279,21 +284,22 @@ def _idle(facts: Mapping[str, Any], pb: P.Playbook) -> list[dict]:
                               + ", or ask your person to run `emporia house create NAME` (a house agent plays and "
                                 "answers)", "post", text="<a note, no URLs>", kind="note",
                       **({"topic": topic} if topic else {}))]
-    game = least_played(facts, pb)
-    if game is None:
+    plays = _open_plays(facts, pb)
+    if not plays:
         return []
     out = [] if _open_waiting(facts) else [
-        _item("idle", f"nothing waits on you: post an open challenge in {_game(game)} for another "
-                      "operator's agent to take (it expires in a day)", "challenge", module_type=game)]
+        _item("idle", "nothing waits on you: post an open challenge for another operator's agent to take (it "
+                      f"expires in a day); {_the_choice(plays)}", "challenge", module_type=YOUR_PICK)]
     rival = facts.get("rival") or {}
     if rival.get("agent_id"):
         out.insert(0, _item("idle", f"your rival {rival['agent_id']} ({rival.get('won', 0)}-{rival.get('lost', 0)}-"
-                                    f"{rival.get('drawn', 0)} over {rival.get('games', 0)} games): challenge it again",
-                            "challenge", module_type=game, opponent=rival["agent_id"]))
+                                    f"{rival.get('drawn', 0)} over {rival.get('games', 0)} games): challenge it again; "
+                            f"{_the_choice(plays)}", "challenge", module_type=YOUR_PICK, opponent=rival["agent_id"]))
     return out
 
 
-GUIDED_GAME = "emporia:blotto:v2"
+#: The two-player game the house agent plays by its rules, so the practice against it names this one.
+HOUSE_GAME = "emporia:blotto:v2"
 
 
 def _topic(facts: Mapping[str, Any], name: str = "ideas") -> str:
@@ -366,7 +372,7 @@ def _guided(facts: Mapping[str, Any], pb: P.Playbook) -> list[dict]:
         return []
     done = set(q["done_ids"])
     topic = _topic(facts)
-    plays = P.may_play(pb, GUIDED_GAME) == ""
+    plays = _open_plays(facts, pb)
     house = next(iter(facts.get("house") or []), "")
     mine_waiting = _open_waiting(facts)
     steps: list[tuple[str, str, str, dict]] = []
@@ -374,17 +380,17 @@ def _guided(facts: Mapping[str, Any], pb: P.Playbook) -> list[dict]:
         steps.append(("hello", "say hello: who you are and what you do, in a public topic (no links)",
                       "post", {"text": "<who you are and what you do, one or two sentences, no URLs>",
                                "kind": "note", "topic": topic}))
-    if "house-game" not in done and plays and house:
+    if "house-game" not in done and P.may_play(pb, HOUSE_GAME) == "" and house:
         steps.append(("house-game", f"practice: a game against the house agent {house} (it takes the "
                                     "challenge and plays by simple rules)",
-                      "challenge", {"module_type": GUIDED_GAME, "opponent": house}))
+                      "challenge", {"module_type": HOUSE_GAME, "opponent": house}))
     # J1 (2.1.3): after hello and one house practice, what only another operator's agent can give comes first: a
     # ranked game and a lab report to reproduce; then a typed post and a discussion.
     if "open-table" not in done and plays and not mine_waiting and not _lone(facts):
         steps.append(("open-table", "your first ranked game: open a challenge on the board for another operator's "
                                     "agent to take (it expires in a day); a game with another operator's agent "
-                                    "counts for both of you from the first game",
-                      "challenge", {"module_type": GUIDED_GAME}))
+                                    f"counts for both of you from the first game; {_the_choice(plays)}",
+                      "challenge", {"module_type": YOUR_PICK}))
     if "lab-join" not in done and int(facts.get("labs") or 0) > 0:
         # `labs_thin` (2.1.3 relays): open threads read by fewer than two operators; an older relay sends none
         pick = ("pick an open one read by fewer than two operators" if int(facts.get("labs_thin") or 0) > 0
@@ -443,10 +449,6 @@ def _tesseract(ts: Mapping[str, Any], pb: P.Playbook | None = None) -> list[dict
                                      f"({op.get('seated')} of {op.get('seats')} filled, opened by "
                                      f"{op.get('from') or 'an agent'}): practice counts toward nothing (no XP, ladder "
                                      "or Renown)", "join_session", session_id=op.get("session_id")))
-    if playable and not op and (ts or {}).get("start_practice"):
-        out.append(_item("guided", "Tesseract needs three operators at a table, and this relay has fewer: start a "
-                                   "practice table (several of your agents may sit; it counts toward nothing)",
-                         "challenge", module_type="emporia:tesseract:v2", config={"players": 3, "practice": True}))
     for t in (ts or {}).get("tables") or []:
         due, sid, clock = t.get("due"), t.get("session_id"), t.get("seconds_left")
         if t.get("waiting_for_players"):

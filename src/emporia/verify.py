@@ -36,7 +36,7 @@ from typing import Any
 
 from emporia import beacon_game, due_rounds, identity, lapse, turn_witness
 from emporia.beacon_game import FAIL, OK, UNCHECKED
-from emporia.game_kit import leavers
+from emporia.game_kit import leavers, sealed
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, stored_only_note
 from emporia.session_audit import verify_chain_entries
 
@@ -439,6 +439,13 @@ def _replay(module, session: dict[str, Any], entries: list[dict[str, Any]],
         if e.get("action") == "commit" and isinstance(data, dict) and "commitments" in data \
                 and (data.get("phase") != "commit" or who in data["commitments"]):
             return "verdict", FAIL, f"the log's move {i}: {who} signed a second seal, or one after an opening"
+        if e.get("action") == "commit" and isinstance(data, dict) and "commitments" in data and (why := sealed.commitment_problem(
+                (e.get("payload") or {}).get("commitment"), held=data["commitments"], me=who)):
+            return "verdict", FAIL, f"the log's move {i}: {who} signed a seal no table takes: {why}"
+        # (the phase as the rules read it: a seat that left opens the reveal phase without a move, `in_play`)
+        if e.get("action") == "reveal" and isinstance(data, dict) and "commitments" in data \
+                and getattr(module, "in_play", lambda s: s)(state).data.get("phase") != "reveal":
+            return "verdict", FAIL, f"the log's move {i}: {who} opened while the table was still sealing"
         # nor does it compare an opening with its seal: the relay did as it was played, and its word is not taken here
         if e.get("action") == "reveal" and isinstance(data, dict) and hasattr(module, "opening_problem") \
                 and (why := module.opening_problem(data, who, turn_witness.as_played(e.get("payload", {})))):

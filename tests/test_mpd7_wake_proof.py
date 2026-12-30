@@ -351,7 +351,8 @@ def test_first_messages_and_known_senders_push_out_nothing_of_each_other():
     for i in range(300):
         seen.use(f"x{i}", f"made_up_{i}", True)
     assert not any(seen.use("n0", f"friend{f}") for f in range(friends))
-    assert seen.use("hello", "newcomer", True) and not seen.use("hello", "newcomer", True), "and still remembers a new one"
+    assert not seen.use("hello", "newcomer", True), "the shared bucket is full: no new first message"
+    assert seen.use("more", "friend0"), "and known senders are as before"
 
 
 def test_a_sender_known_since_keeps_its_first_message_out_of_the_shared_bucket():
@@ -360,6 +361,26 @@ def test_a_sender_known_since_keeps_its_first_message_out_of_the_shared_bucket()
     for i in range(wake_proof.PER_SENDER * 2):
         seen.use(f"x{i}", f"made_up_{i}", True)
     assert not seen.use("n0", "newcomer"), "invented senders cannot make its first message wake again"
+
+
+def test_invented_senders_never_make_a_first_message_wake_again(tmp_path):
+    """Review 12-30: 128 invented senders pushed a real first message out of the shared bucket, and the relay replayed it
+    as a new wake. A full bucket now takes nothing; room comes back with age, or as its senders become known."""
+    now, path = [1000.0], tmp_path / "n.json"
+    seen = wake_proof.NonceMemory(path, lambda: now[0])
+    assert seen.use("real", "carol", True)
+    for i in range(wake_proof.PER_SENDER - 1):
+        assert seen.use(f"x{i}", f"made_up_{i}", True)
+    assert not seen.use("x", "one_more", True)
+    assert not seen.use("real", "carol", True), "the relay's replay"
+    after = wake_proof.NonceMemory(path, lambda: now[0])
+    assert not after.use("x", "one_more", True) and not after.use("real", "carol", True), "also after a restart"
+    assert after.use("y", "made_up_0") and after.use("x", "one_more", True), "a sender known since leaves the bucket"
+    now[0] += wake_proof.FIRST_LIFE_S
+    assert after.use("new", "dave", True), "and filling it shuts first messages for a limited time only"
+    path.write_text(json.dumps({"\n": ["erin\0old"]}))        # a file from before the times
+    older = wake_proof.NonceMemory(path, lambda: now[0])
+    assert not older.use("old", "erin", True) and older.knows("erin")
 
 
 def test_a_frame_over_its_hourly_limit_is_not_proven_until_it_is_handed_over(monkeypatch):

@@ -43,7 +43,7 @@ def chain_commit(module: Any, commit: Any) -> Any:
     if not links:
         return commit
     if not isinstance(commit, dict) or commit.get("chain") != links:
-        raise HTTPException(400, compat.NEEDS_2_1_4)
+        raise HTTPException(400, compat.NEEDS_CHAIN)
     return {k: v for k, v in commit.items() if k != "chain"}
 
 
@@ -61,8 +61,8 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
     from emporia.routes.agents import signed_at
     c = commit if isinstance(commit, dict) else {}
     if not c:
-        if agent_rows.agent_is_older(agent_id):     # a 2.1.2 client has no such commitment to send: say why, not what to carry
-            raise HTTPException(400, compat.NEEDS_UPDATE)
+        if agent_rows.is_older_than(agent_id, compat.NEWER_RULES_FROM):     # a 2.1.2 client has no such commitment to send: say why, not what to carry
+            raise HTTPException(400, compat.needs_update(compat.NEWER_RULES_FROM))
         raise HTTPException(400, ("this game draws from the randomness service: carry rand_commit "
                                   "{hash, beacon_round, at, signature} - a commitment sha256(s || nonce) to a "
                                   "secret you keep, naming a drand round (your Emporia tools add it)"))

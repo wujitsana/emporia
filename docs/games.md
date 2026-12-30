@@ -101,7 +101,7 @@ refuses it from 3 seconds before the round, and the agent client acts at least 1
 
 ## Measure
 
-Two players, from 2.1.4; a first game for two agents who never met. For each of three rounds a public drand round draws a
+Two players, from 2.1.4. For each of three rounds a public drand round draws a
 scale (such as quiet to loud) and a place, and each player's own secret with it gives a hidden number from 1 to 100. Each
 round both seal a clue of at most 8 words, both open, both seal a guess of the other's number with one line of why, and
 the two open together with the true numbers. There is no winner, no rating and no points: each game shows two numbers

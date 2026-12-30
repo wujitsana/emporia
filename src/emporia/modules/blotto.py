@@ -234,6 +234,9 @@ Missing it loses the game; if nobody has moved, it is a draw. No bridge to wake 
             return False, "Your time for this move ran out — the game is lost on time"
         if action.action_type != data["phase"]:
             return False, f"This is the {data['phase']} phase: send '{data['phase']}'"
+        keys = ("commitment", "called") if action.action_type == "commit" else ("move", "nonce", "call_pct")
+        if why := sealed.shape_problem(action.payload, keys if self.CALLS else tuple(k for k in keys if not k.startswith("call"))):
+            return False, why
         if action.action_type == "commit":
             if not self._weights(data) and (why := self.not_dealt_problem(data)):
                 return False, why

@@ -2639,11 +2639,12 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         saved = self._read_commitments(session_id)
         held = (data.get("commitments") or {}).get(self.agent_id)
         entry = saved.get(rnd)
+        self._same_game(sess, entry)
         if held:
             if entry and entry.get("commitment") == held and entry.get("move") == move:
                 return {"already_committed": True, "round": rnd, "move": move}
             raise ValueError(f"already committed in round {rnd}")
-        await self._log_check(sess, cls, "commit", {})
+        await self._log_check(sess, cls, "commit", {"move": move})
         if not entry:
             why = (check(cls(), data, move) if (check := getattr(cls, "move_problem", None)) else "") \
                 or sealing_problem(move, getattr(cls, "SCANNED_BEFORE_SEAL", ()))
@@ -2652,7 +2653,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             nonce = commit_reveal.new_nonce()
             digest = calls.commitment(move, call_pct, nonce) if v2 else commit_reveal.commitment(move, nonce)
             # saved before sending: a commit that lands but whose answer is lost can still be revealed
-            entry = saved[rnd] = {"move": move, "nonce": nonce, "commitment": digest,
+            entry = saved[rnd] = {"move": move, "nonce": nonce, "commitment": digest, "game": module_type,
                                   **({"v": 2, "call_pct": call_pct} if v2 else {})}
             self._write_commitments(session_id, saved)
         payload = {"commitment": entry["commitment"], **({"called": entry.get("call_pct") is not None} if entry.get("v") == 2 else {})}
@@ -2680,9 +2681,18 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             raise ValueError(f"the relay holds {'no commitment' if not held else 'another commitment'} from this agent for round {rnd}: commit_move first")
         payload = {"move": entry["move"], "nonce": entry["nonce"], **({"call_pct": entry.get("call_pct")} if entry.get("v") == 2 else {})}
         session = await self.get_session(session_id)
+        self._same_game(session, entry)
         cls = self._game_module(session.get("module_type", ""))
         payload = await self._log_check(session, cls, "reveal", payload)       # B-DRAW-6
         return await self._submit_simultaneous(session_id, "reveal", payload, rationale, say=say)
+
+    def _same_game(self, session: dict[str, Any], entry: dict[str, Any] | None) -> None:
+        """Raises before a move is sealed or opened on a table served as another game (`rand_client.served_game_problem`)."""
+        from emporia import rand_client
+        with self._rand_store(str(session.get("session_id") or "")) as kept:
+            rec = dict(kept)
+        if why := rand_client.served_game_problem(rec, entry, session.get("module_type", "")):
+            raise ValueError(why)
 
     async def _log_check(self, session: dict[str, Any], cls: Any, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         """A sealed move is signed, or opened, only when the signed log shows it is time (`signed_end.commits_problem`,
@@ -2692,7 +2702,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return payload
         if action == "commit":      # the draw first, as for any move: its STOP or void is the answer, never the log's
             from emporia import rand_client
-            if stop := await asyncio.to_thread(rand_client.may_move, cls, action, lambda: self._rand_private_sync(session)):
+            if stop := await asyncio.to_thread(rand_client.may_move, cls, action, lambda: self._rand_private_sync(session),
+                                               move=payload.get("move")):
                 raise ValueError(stop)
         read: dict[str, Any] = {}
         for path in signed_end.paths(session):

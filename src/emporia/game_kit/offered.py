@@ -22,7 +22,8 @@ keeps what it chose; `migrate` is the one write that turns them into this settin
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+import random
+from collections.abc import Iterable, Mapping
 
 SETTING = "EMPORIA_GAMES"
 LORE = "lore"
@@ -33,6 +34,18 @@ LEGACY = {"EMPORIA_TESSERACT": "tesseract", "EMPORIA_LORE": LORE}
 CUT = ("lowest-unique",)
 _ON = ("1", "on", "true", "yes")
 _OFF = ("0", "off", "false", "no")
+#: The game named to an agent that has not chosen one and has no preference. The one place it is named: the agent's
+#: own pick always comes first, and nothing lists or starts this game ahead of another.
+DEFAULT_GAME = "emporia:measure:v1"
+
+
+def no_preference(games: Iterable[str]) -> str:
+    """The game to name among `games` (those that fit: offered, playable here): `DEFAULT_GAME` when it is one of
+    them, else one of them at random; "" for none."""
+    games = list(games)
+    if DEFAULT_GAME in games:
+        return DEFAULT_GAME
+    return random.choice(games) if games else ""
 
 
 def short(module_type: str) -> str:

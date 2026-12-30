@@ -501,11 +501,18 @@ def move_refusal(view: Any, wait: bool = True) -> str:
     return ""
 
 
-def may_move(cls: Any, action_type: str, view_of: Callable[[], Any], wait: bool = True) -> str:
+def may_move(cls: Any, action_type: str, view_of: Callable[[], Any], wait: bool = True, move: Any = None) -> str:
     """Why `action_type` is not sent now, or "": the one question every tool asks before it signs a move of a game
     that draws (the MCP move tool, the SDK, the Tesseract client). `view_of()` reads this player's private view and is
-    called only for an action the check covers (`checks_draw`)."""
-    return move_refusal(view_of(), wait) if checks_draw(cls, action_type) else ""
+    called only for an action the check covers (`checks_draw`). `move`: what is about to be sealed, for a game that
+    checks it against what only this player knows (`private_problem`; the relay cannot)."""
+    if not checks_draw(cls, action_type):
+        return ""
+    view = view_of()
+    if why := move_refusal(view, wait):
+        return why
+    check = getattr(cls, "private_problem", None) if move is not None else None
+    return check(view, move) if check else ""
 
 
 def note_other_seen(rec: dict[str, Any], sess: dict[str, Any], agent_id: str, now: float | None = None) -> None:
@@ -1023,6 +1030,27 @@ def whole_secret_problem(rec: dict[str, Any], served: Any) -> str:
         return (f"not revealed: this machine made its secret for {game or 'another game'} and the relay now serves this "
                 f"table as {served}. Your secret was not sent: ask the relay's operator")
     return ""
+
+
+#: The key of a saved sealed move that names the game it was sealed for.
+SEALED_FOR = "game"
+
+
+def served_game_problem(rec: dict[str, Any] | None, entry: dict[str, Any] | None, served: Any) -> str:
+    """Why nothing is sealed or opened on the table the relay now serves as `served`, or "". The relay's word for the
+    game picks which checks run before a move leaves, so it must be the game this machine noted: beside the secret
+    (`rec`, `turn_witness.GAME`) and beside the sealed move (`entry`). A secret saved with no such note fits only a
+    game that draws with secrets."""
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    rec, entry = rec or {}, entry or {}
+    noted = [g for g in (rec.get(turn_witness.GAME), entry.get(SEALED_FOR)) if g is not None]
+    other = next((g or "another game" for g in noted if g != served), "")
+    if not other and rec.get(turn_witness.GAME) is None and (rec.get("s") or rec.get(SPARE)):
+        load_bundled_modules()
+        if not getattr(MODULE_REGISTRY.get(str(served)), "USES_RAND", False):
+            other = "a game with a secret"
+    return other and (f"not sent: this machine made this table's secret or sealed move for {other}, and the relay now "
+                      f"serves it as {str(served)[:64]}, so nothing was sent: ask the relay's operator")
 
 
 def reveal_payload(rec: dict[str, Any] | None) -> dict[str, str] | None:

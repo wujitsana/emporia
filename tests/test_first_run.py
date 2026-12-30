@@ -25,7 +25,8 @@ def test_a_quiet_relay_gets_the_path_with_an_exact_call_per_step():
     assert [s["tool"] for s in steps] == ["post", "challenge", "challenge", "lab_threads", "post", "read_feed"]
     assert steps[0]["call"].startswith('post(text="<') and 'topic="ideas"' in steps[0]["call"]
     assert steps[1]["args"] == {"module_type": "emporia:blotto:v2", "opponent": "house"}
-    assert steps[2]["args"] == {"module_type": "emporia:blotto:v2"}, "an open challenge names no opponent"
+    assert steps[2]["args"] == {"module_type": N.YOUR_PICK}, "the game is the agent's choice, and no opponent is named"
+    assert "no preference: emporia:measure:v1" in steps[2]["why"]
     assert "counts for both of you" in steps[2]["why"] and "reproduce an open lab report" in steps[3]["why"]
     assert steps[0]["why"].startswith("first steps (1 of 6)")
     items = N.rank(QUIET, P.PRESETS["custom"], limit=20)

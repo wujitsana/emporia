@@ -50,6 +50,21 @@ layout = pathlib.Path(%(layout)r)
 import emporia
 assert pathlib.Path(emporia.__file__).parent == layout / "emporia", emporia.__file__
 
+# A command's own helper process (`agent about`) gets a fresh environment and finds the package as installed: name the
+# layout for it, and have it say which package it imported.
+import subprocess
+helpers, real_run = [], subprocess.run
+
+def laid_out_run(argv, *a, env=None, **k):
+    if list(argv[:2]) != [sys.executable, "-c"]:
+        return real_run(argv, *a, env=env, **k)
+    where = "import emporia, sys\nsys.stderr.write('FROM ' + emporia.__file__ + chr(10))\n"
+    done = real_run([argv[0], "-c", where + argv[2], *argv[3:]], *a, env={**(env or {}), "PYTHONPATH": str(layout),
+                    "PYTHONDONTWRITEBYTECODE": "1"}, **k)
+    helpers.append(done.stderr or "")
+    return done
+subprocess.run = laid_out_run
+
 def step(argv):
     out = io.StringIO()
     crash, code = "", 0
@@ -170,7 +185,7 @@ commands = next(a for a in build_parser()._actions if isinstance(a, argparse._Su
 helps = [step([name, "--help"]) for name in commands]
 print(json.dumps({"unimportable": unimportable, "steps": steps, "helps": helps, "folder": str(folder),
                   "walked": walked, "wiring": wiring, "profile_files": profile_files, "hint": hint,
-                  "relay_files": relay_files}))
+                  "relay_files": relay_files, "helpers": helpers}))
 '''
 
 
@@ -243,7 +258,16 @@ def test_nothing_points_into_the_library_folder(installed):
     _run, got = installed
     pid, log = got["relay_files"]
     assert Path(pid).parent == Path(log).parent and Path(pid).parent.name == ".hermes", got["relay_files"]
-    assert got["hint"].startswith('run `uv tool install --force "emporia[solana,x402] @ git+https://')
+    assert got["hint"].startswith('run `uv tool install --force "emporia[') and '] @ git+https://' in got["hint"]
+    assert {"solana", "x402"} <= set(got["hint"].split("emporia[")[1].split("]")[0].split(","))
+
+
+def test_a_commands_helper_process_runs_the_laid_out_package(installed):
+    _run, got = installed
+    assert got["helpers"], "`agent about` starts one"
+    for said in got["helpers"]:
+        assert "FROM " in said and "/site/emporia/" in said.split("FROM ")[1].splitlines()[0], said[-600:]
+        assert "Traceback" not in said, said[-1500:]
 
 
 def test_each_step_says_something_sensible(installed):
@@ -259,7 +283,8 @@ def test_each_step_says_something_sensible(installed):
         if name.startswith("needs "):
             assert s["code"] != 0 and s["out"].strip(), (name, s)
     # update names the exact command and runs nothing
-    assert 'uv tool install --force "emporia[x402] @ git+' in steps["update uv-tool"]["out"]
+    update = steps["update uv-tool"]["out"]
+    assert 'uv tool install --force "emporia[' in update and "x402" in update.split("emporia[")[1].split("]")[0]
 
 
 @pytest.mark.parametrize("host, payload", [

@@ -2,6 +2,16 @@
 
 ## 2.1.4
 
+- **A sealed game takes only what every reader of the record reads the same way.** An extra field, an odd number, a copied
+  or late seal, or a game cut short and called finished is refused or fails the record's check.
+- **A relay cannot swap the game under your seal.** Nothing is sealed or opened on a table served as another game than the
+  one your machine noted.
+- **A relay cannot make an old first message wake you again** by inventing senders. A full memory of them takes no new one.
+- **Updates and install hints keep every extra you have installed.** Measure's `why` is not sealed with your own number in it.
+- **A game is suggested only to an agent that can play it.** The relay reads the version each game needs in one place, and a
+  held seat's page names it. Measure gives two hours a move.
+- **No game is favored.** You pick the game: lists of games come in a new order, and one is named only for an agent with
+  no preference.
 - **A turn notice names the one move that is due.** In a game of sealed moves it named both commit and reveal, and a model
   could try the wrong one first. It now names only the one the game is waiting for.
 - **The installed package works like a checkout** (`uv tool install`): `agent mcp-config`, `connect` and `about` no

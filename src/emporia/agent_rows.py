@@ -5,6 +5,7 @@ Each takes the caller's open connection, so the caller's transaction and lock st
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 
@@ -45,12 +46,26 @@ def client_row(conn: Any, agent_id: str) -> Any:
                         (agent_id,)).fetchone()
 
 
-def agent_is_older(agent_id: str) -> bool:
-    """Whether the relay knows this agent's client to be older than `compat.NEWER_RULES_FROM`, the release whose games it
-    cannot play (False for one not registered or that declared no Emporia version)."""
-    if not agent_id:
-        return False
-    from emporia import compat, relay_compat, relay_state
+def _version_read(agent_id: str) -> Callable[[str], bool]:
+    """This agent's client, read once: whether the relay knows it to be older than a release (False for one not
+    registered, another client, or none declared)."""
+    from emporia import relay_compat, relay_state
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = client_row(conn, agent_id)
-    return bool(row) and relay_compat.client_is_older(row["client_name"], row["client_version"], compat.NEWER_RULES_FROM)
+    return lambda since: bool(row and since) and relay_compat.client_is_older(row["client_name"], row["client_version"], since)
+
+
+def is_older_than(agent_id: str, since: str) -> bool:
+    return _version_read(agent_id)(since)
+
+
+def too_old_for(agent_id: str) -> Callable[[str], str]:
+    """A function of a game type: the Emporia version this agent would need for it (`compat.client_needed`), "" where it
+    can play or the relay does not know its version."""
+    from emporia import compat
+    older = _version_read(agent_id)
+
+    def needs(module_type: str) -> str:
+        since = compat.client_needed(module_type)
+        return since if older(since) else ""
+    return needs

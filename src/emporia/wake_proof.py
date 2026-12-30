@@ -38,6 +38,8 @@ from typing import Any
 #: How many waking nonces are remembered in all, and how many of them one sender may hold (see `NonceMemory`).
 MEMORY = 1024
 PER_SENDER = 128
+#: How long a first message is remembered (see `NonceMemory`).
+FIRST_LIFE_S = 30 * 86_400
 #: At most this many fetches of a waking message in a minute (T-L3: a relay cannot hold the bridge by sending frames).
 FETCH_PER_MINUTE = 6
 #: ...and this many for all senders together.
@@ -52,6 +54,8 @@ FIRST_SIGHT_LINE = ("  a first message from an agent new to this one: at most th
 #: The bucket of `NonceMemory` that all first-sight wakes share (no canonical sender is spelled so), `PER_SENDER` long and
 #: beside `MEMORY`: a relay can invent any number of new senders, and they cannot push a known sender's nonces out.
 _FIRST = "\n"
+#: Where the file keeps when each entry of `_FIRST` was made, in that bucket's order.
+_FIRST_AT = "\nat"
 
 
 @dataclass(frozen=True)
@@ -80,10 +84,18 @@ class NonceMemory:
     Each sender has a bucket of its own (`PER_SENDER`), and the whole is bounded (`MEMORY`): past that the *fullest* bucket
     gives up its oldest nonce, so a relay that sends many frames signed by agents of its own pays out of its own buckets
     and cannot push a friend's earlier nonces out to replay them. (An older file, one flat list, is read as a bucket that
-    belongs to no sender: it is checked for everyone and is the first to be trimmed.)"""
+    belongs to no sender: it is checked for everyone and is the first to be trimmed.)
 
-    def __init__(self, path: Path | None = None) -> None:
+    The first messages of all senders without a pin share one bucket, and nothing in it is ever pushed out: anyone can
+    invent senders, so a bucket that gave up its oldest could be made to forget a first message and take it again. A full
+    bucket takes no new first message (that message waits for the agent's rounds, as any unproven one does). Room comes
+    back when a sender of it wakes the agent as a known one, and when an entry is `FIRST_LIFE_S` old, so filling it shuts
+    first messages for that long at most. A first message older than that, from a sender this agent still has no pin of,
+    can be taken once more: it opens only itself."""
+
+    def __init__(self, path: Path | None = None, clock: Callable[[], float] = time.time) -> None:
         self._path = path
+        self._clock = clock
         self._lock = threading.Lock()
         self._seen: dict[str, OrderedDict[str, None]] = {}
         if path is not None:
@@ -96,6 +108,17 @@ class NonceMemory:
                         self._seen[who] = OrderedDict((n, None) for n in nonces if isinstance(n, str))
             except (OSError, ValueError, TypeError):
                 pass
+        first, times = self._seen.get(_FIRST, OrderedDict()), list(self._seen.pop(_FIRST_AT, ()))
+        for i, entry in enumerate(first):     # an entry with no time (an older file) ages from now
+            try:
+                first[entry] = float(times[i])
+            except (IndexError, ValueError):
+                first[entry] = self._clock()
+
+    def _expire(self) -> None:
+        first = self._seen.get(_FIRST, OrderedDict())
+        for entry in [e for e, at in first.items() if self._clock() - at >= FIRST_LIFE_S]:
+            del first[entry]
 
     def _known(self) -> list[OrderedDict[str, None]]:
         return [b for who, b in self._seen.items() if who != _FIRST]
@@ -106,12 +129,16 @@ class NonceMemory:
     def knows(self, sender: str) -> bool:
         """Whether any wake of this sender is remembered."""
         with self._lock:
+            self._expire()
             return self._knows(sender)
 
     def use(self, nonce: str, sender: str = "", first: bool = False) -> bool:
         """True the first time a sender's nonce is used, False after. `first`: a first-sight wake, refused when any
-        wake of the sender is remembered, and kept in the bucket those share."""
+        wake of the sender is remembered or the bucket those share is full, and kept in it."""
         with self._lock:
+            self._expire()
+            if first and len(self._seen.get(_FIRST, ())) >= PER_SENDER:
+                return False
             if nonce in self._seen.get(sender, ()) or nonce in self._seen.get("", ()) \
                     or f"{sender}\0{nonce}" in self._seen.get(_FIRST, ()) or (first and self._knows(sender)):
                 return False
@@ -121,7 +148,7 @@ class NonceMemory:
                 for entry in [e for e in shared if e.startswith(mine)]:
                     del shared[entry]
                     bucket[entry[len(mine):]] = None
-            bucket[f"{sender}\0{nonce}" if first else nonce] = None
+            bucket[f"{sender}\0{nonce}" if first else nonce] = self._clock() if first else None
             while len(bucket) > PER_SENDER:
                 bucket.popitem(last=False)
             while sum(map(len, self._known())) > MEMORY:        # first messages have a space of their own: neither side
@@ -144,7 +171,10 @@ class NonceMemory:
             try:
                 self._path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self._path.with_name(self._path.name + ".tmp")
-                tmp.write_text(json.dumps({w: list(b) for w, b in self._seen.items()}))
+                kept = {w: list(b) for w, b in self._seen.items()}
+                if _FIRST in self._seen:
+                    kept[_FIRST_AT] = [str(at) for at in self._seen[_FIRST].values()]
+                tmp.write_text(json.dumps(kept))
                 tmp.replace(self._path)
             except OSError:
                 pass       # the memory still holds in this process

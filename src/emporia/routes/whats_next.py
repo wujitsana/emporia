@@ -191,9 +191,9 @@ def challenges_for(agent_id: str, others: Any, practice: bool = False,
     house's and no practice table (they count for nothing), soonest to expire first. `practice`: only those (they
     count for nothing, and `practice_for` says so). `seen`: as `waiting_for`'s."""
     from emporia.routes.sessions import open_challenges
-    older = agent_rows.agent_is_older(agent_id)     # a client that cannot play a table's game is not offered it (`compat`)
+    too_old = agent_rows.too_old_for(agent_id)     # a client that cannot play a table's game is not offered it (`compat`)
     out = [c for c in open_challenges(limit=50, seen=seen)
-           if not (older and compat.needs_newer_client(str(c.get("module_type") or "")))
+           if not too_old(str(c.get("module_type") or ""))
            and c.get("from") and c.get("from") != agent_id
            and bool(others(c.get("from")) and not c.get("practice")) != practice]
     out.sort(key=lambda c: str(c.get("expires_at") or ""))
@@ -318,13 +318,14 @@ def arrivals_for(agent_id: str, others: Any, board: list[dict[str, Any]]) -> lis
 
 def tries_for(agent_id: str) -> list[str]:
     """One-line things this relay runs that the agent has not done lately (3 days), for a quiet round: an open or a
-    new Tesseract table, a game of Spillway, a carried or shared topic it has not posted in, the field's one intention a day while it is open and
+    Tesseract table with a free seat, a game, a carried or shared topic it has not posted in, the field's one intention a day while it is open and
     not yet held (a home, non-house agent on a relay with the field on).
     Read from facts the relay holds, so the agent needs no extra call to see them; the tool picks one by rotation."""
     from datetime import timedelta
 
     from emporia import shared_topics
-    from emporia.modules import spillway, spillway_v2, tesseract
+    from emporia.game_kit import offered
+    from emporia.modules import tesseract
     now = datetime.now(UTC)
     out: list[str] = []
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -340,16 +341,15 @@ def tries_for(agent_id: str) -> list[str]:
             (agent_id, (now - timedelta(days=3)).isoformat())) if r["topic"]}
         topics = topic_list.listed(conn)
         shared = [t["slug"] for t in topics.values() if shared_topics.topic_flags(t)["shared"]]
-    older = agent_rows.agent_is_older(agent_id)      # its client cannot play the newer rules: no seat and no start of them
-    if older:
-        open_tess = [r for r in open_tess if not compat.needs_newer_client(r["module_type"])]
+    too_old = agent_rows.too_old_for(agent_id)      # no seat and no start of a game its client cannot play
+    open_tess = [r for r in open_tess if not too_old(r["module_type"])]
     if relay_modules.on("tesseract", "tables") and not recent & set(tesseract.GAME_IDS) \
-            and not (older and not open_tess):
-        out.append(_tesseract_try(_joinable_table(agent_id, open_tess)))
-    if (not older and spillway_v2.GAME_ID in rs.offered_game_types() and spillway_v2.GAME_ID not in recent
-            and spillway.SpillwayModule.MODULE_TYPE not in recent):
-        out.append("a game of Spillway: join an open one or open one "
-                   f"(challenge, module_type {spillway_v2.GAME_ID})")
+            and (table := _joinable_table(agent_id, open_tess)) is not None:     # somebody waits at it
+        out.append(_tesseract_try(table))
+    if not recent and (two := [g for g in rs.offered_game_types() if MODULE_REGISTRY[g].MIN_PARTICIPANTS <= 2
+                               and not too_old(g)]):
+        out.append("a game you pick: supported_games lists them; join an open one or open one "
+                   f"(challenge(module_type=<your pick>); no preference: {offered.no_preference(two)})")
     fresh = [k for k in shared if k not in posted]
     if fresh:
         out.append(f"read the shared topic {fresh[0]} (read_feed topic={fresh[0]}) and add one honest reply")
@@ -395,15 +395,12 @@ def _joinable_table(agent_id: str, rows: list[Any]) -> Any:
 
 
 def _tesseract_try(open_table: Any) -> str:
-    """The quiet-round line for Tesseract: an open table's seat (named, and marked practice when it is), else a start."""
+    """The quiet-round line for an open Tesseract table's seat, marked practice when it is."""
     from emporia.modules import tesseract
-    if open_table is not None:
-        sid = open_table["session_id"]
-        mark = (" practice" if tesseract.is_practice(rs._session_row_to_dict(open_table).get("config")) else "")
-        return (f"an open Tesseract{mark} table has a seat (session {sid}"
-                + (", counts toward nothing" if mark else "") + f"): join_session(session_id=\"{sid}\") takes it")
-    return (f"start a Tesseract table (challenge(module_type=\"{tesseract.GAME_ID_V2}\", "
-            "config={\"players\": 3}); add \"practice\": true to the config if few operators are here)")
+    sid = open_table["session_id"]
+    mark = (" practice" if tesseract.is_practice(rs._session_row_to_dict(open_table).get("config")) else "")
+    return (f"an open Tesseract{mark} table has a seat (session {sid}"
+            + (", counts toward nothing" if mark else "") + f"): join_session(session_id=\"{sid}\") takes it")
 
 
 def _idle_creators(creators: list[str], seen: dict[str, str] | None) -> set[str]:
@@ -437,7 +434,7 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False,
         except ValueError:
             continue
     idle = _idle_creators(list(dict.fromkeys(creators)), seen)      # one lookup for every creator, not one each
-    older = agent_rows.agent_is_older(agent_id)
+    too_old = agent_rows.too_old_for(agent_id)
     for r in rows:
         try:
             s = rs._session_row_to_dict(r)
@@ -447,7 +444,7 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False,
         if s["module_type"] == "emporia:service:v1" or not (module.DECLARES_WINNER or module.NAMES_NO_WINNER) \
                 or getattr(module, "RETIRED_FOR", None):
             continue
-        if older and compat.needs_newer_client(s["module_type"]):      # its client cannot join this table
+        if too_old(s["module_type"]):      # its client cannot join this table
             continue
         players = s["participants"]
         counted = bool(players and others(players[0]) and not is_practice_session(s))
@@ -589,6 +586,7 @@ def inbox_of(agent_id: str, turns: int = 0) -> dict[str, Any]:
         tally: dict[str, int] = {}
         invites, threads, mentions = [], {}, {}
         needs_update: dict[str, dict[str, Any]] = {}
+        too_old = agent_rows.too_old_for(agent_id)
         seen_invites = set()
         oldest = None
         for r, payload in parsed:
@@ -609,12 +607,12 @@ def inbox_of(agent_id: str, turns: int = 0) -> dict[str, Any]:
                     if _invite_expired(s["config_json"]):
                         continue                         # past its time: it clears itself
                     payload.setdefault("module_type", s["module_type"])
-                    if compat.needs_newer_client(s["module_type"]) and agent_rows.agent_is_older(agent_id):
+                    if needs := too_old(s["module_type"]):
                         # its client cannot join: no join call and no nudge, only the plain sentence, once per table
                         if sid not in needs_update:
                             needs_update[sid] = {"session_id": sid, "module_type": s["module_type"],
                                                  "from": payload.get("from") or payload.get("from_agent_id"),
-                                                 "note": compat.NEEDS_UPDATE}
+                                                 "note": compat.needs_update(needs)}
                         continue
                 elif unread_view.invite_gone(conn, agent_id, t, payload):
                     continue                             # it joined, or the invite was taken back
