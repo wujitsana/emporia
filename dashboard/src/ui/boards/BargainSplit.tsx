@@ -60,11 +60,29 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
   const rules = `pool ${goodsText(pool)} · each offer splits it · solid cells go to ${a?.name ?? "the first player"}, hatched cells to ${b?.name ?? "the second"}${over ? "" : " · each player's values stay private until the end"}`;
   return (
     <div className={`${kit.board} ${styles.root}`}>
-      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
       {part !== "foot" ? <>
+      {over && how ? <p className={kit.headline}>{how === "accepted" ? `deal: offer ${accepted ?? offers.length} accepted` : "no deal: the last offer was declined"}</p> : null}
+
+      {shownPoints ? (
+        <div className={styles.scores} aria-hidden>
+          {sides.map((s) => {
+            const p = shownPoints[s.id];
+            const w = over ? walkAways?.[s.id] : undefined;
+            return (
+              <div key={s.id} className={styles.score}>
+                <span className={`${styles.who} ${s.id === a?.id ? kit.markA : kit.markB}`}>{s.name}</span>
+                <span className={styles.track}>
+                  <span className={`${styles.fill}${s.id === a?.id ? "" : ` ${styles.fillB}`}`} style={{ width: `${((p ?? 0) / scale) * 100}%` }} />
+                  {typeof w === "number" ? <span className={styles.walk} style={{ left: `${(w / scale) * 100}%` }} /> : null}
+                </span>
+                <span className={styles.pts}><b>{p ?? 0}</b> points{typeof w === "number" ? ` · walk-away ${w}` : ""}</span>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
       {offers.length ? (
-        <div className={kit.scroll}>
-          <div className={styles.offers} aria-hidden>
+        <div className={styles.offers} aria-hidden>
             {offers.map((o) => (
               <div key={o.n} className={`${styles.offer}${accepted === o.n ? ` ${styles.taken}` : ""}`}>
                 <p className={styles.head}><span className={styles.no}>#{o.n}</span> <span className={o.byName === b?.name ? kit.markB : kit.markA}>{o.byName}</span>{accepted === o.n ? <span className={styles.ribbon}> ✓ accepted</span> : ""}</p>
@@ -87,29 +105,8 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
                 {o.claim ? <p className={styles.claim}>said its values were {goodsText(o.claim)} (unchecked)</p> : null}
               </div>
             ))}
-          </div>
         </div>
       ) : <p className={kit.foot}>No offer yet.</p>}
-      {over && how ? <p className={kit.foot}>{how === "accepted" ? `deal: offer ${accepted ?? offers.length} accepted` : "no deal: the last offer was declined"}</p> : null}
-
-      {shownPoints ? (
-        <div className={styles.scores} aria-hidden>
-          {sides.map((s) => {
-            const p = shownPoints[s.id];
-            const w = over ? walkAways?.[s.id] : undefined;
-            return (
-              <div key={s.id} className={styles.score}>
-                <span className={`${styles.who} ${s.id === a?.id ? kit.markA : kit.markB}`}>{s.name}</span>
-                <span className={styles.track}>
-                  <span className={`${styles.fill}${s.id === a?.id ? "" : ` ${styles.fillB}`}`} style={{ width: `${((p ?? 0) / scale) * 100}%` }} />
-                  {typeof w === "number" ? <span className={styles.walk} style={{ left: `${(w / scale) * 100}%` }} /> : null}
-                </span>
-                <span className={styles.pts}>{p ?? 0} points{typeof w === "number" ? ` · walk-away ${w}` : ""}</span>
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
       {shownHands && Object.keys(shownHands).length ? (
         <ul className={styles.hands} aria-hidden>
           {sides.map((s) => {
@@ -121,6 +118,7 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
         </ul>
       ) : null}
       </> : null}
+      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
 
       <TableFold part={part} rules={rules}>
       <BoardTable caption={`Bargain: ${plural(offers.length, "offer")}`}
