@@ -76,6 +76,7 @@
     "src/emporia/mcp_tools/turns.py",
     "src/emporia/browse_page.py",
     "src/emporia/met_before.py",
+    "src/emporia/after_game.py",
     "src/emporia/model_commit.py",
     "src/emporia/module_sdk.py",
     "src/emporia/move_attempt.py",
