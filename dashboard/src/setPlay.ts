@@ -8,6 +8,7 @@
  * *show* an outcome; the relay's verdict is the one that settles anything.
  * When the final action carries the relay's verdict, that verdict wins.
  */
+import { byAgent } from "./byAgent";
 import type { Session, SessionAction } from "./api";
 import { gameResult } from "./gameResult";
 
@@ -125,11 +126,19 @@ export function stateData(session: Pick<Session, "state">): Data {
   return d && typeof d === "object" ? (d as Data) : st;
 }
 
-const obj = <T>(v: unknown): Record<string, T> => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, T> : {});
+const obj = byAgent;
 const num = (v: unknown, fallback: number): number => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
 
 /** What is read here of the relay's result. */
-interface RelayVerdict { winner?: string | null }
+interface RelayVerdict { winner?: string | null; termination?: string; reason?: string }
+
+/** An end the game's own count did not decide (a clock, a void): the relay's winner and its words, no count of ours. */
+function endedOtherwise(relay: RelayVerdict | null, own: string[]): Verdict | null {
+  if (typeof relay?.termination !== "string" || own.includes(relay.termination)) return null;
+  const why = relay.reason || relay.termination.replace(/_/g, " ");
+  const winner = relay.winner ?? null;
+  return { winner, draw: !winner, why: `${winner ? `${winner} won` : "No winner"} — ${why}` };
+}
 
 function fieldWinners(a: number[], b: number[], first: string, second: string): (string | null)[] {
   return a.map((x, i) => (x > (b[i] ?? 0) ? first : (b[i] ?? 0) > x ? second : null));
@@ -213,11 +222,11 @@ export function setPlayView(session: Session, actions?: SessionAction[] | null, 
       const winner = relay ? relay.winner ?? null : wa > wb ? a : wb > wa ? b : null;
       const last = rounds[rounds.length - 1];
       const fields = last && winner ? last.fieldWinners.filter((w) => w === winner).length : 0;
-      verdict = winner
+      verdict = endedOtherwise(relay, ["rounds"]) ?? (winner
         ? { winner, draw: false, why: rounds.length
             ? (totalRounds > 1 ? `${winner} won ${Math.max(wa, wb)} of ${rounds.length} rounds` : `${winner} took ${fields} of ${last.fieldWinners.length} fields`)
             : `${winner} won — the other player ran out of time` }
-        : { winner: null, draw: true, why: rounds.length ? "equal rounds — a draw" : "nobody moved in time — a draw" };
+        : { winner: null, draw: true, why: rounds.length ? "equal rounds — a draw" : "nobody moved in time — a draw" });
     }
     // The live round: who has committed, who has revealed.
     const phase: Phase = waiting ? "waiting" : finished ? "done" : rawPhase === "reveal" ? "reveal" : "commit";

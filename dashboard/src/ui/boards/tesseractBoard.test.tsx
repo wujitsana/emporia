@@ -5,6 +5,7 @@ import type { Session, SessionAction } from "../../api";
 import { buildTimeline } from "../../arena";
 import type { TesseractFrame } from "../../tesseract";
 import { ArenaFrame } from "../ArenaFrames";
+import kit from "./BoardKit.module.css";
 import { TesseractBoard } from "./TesseractBoard";
 import { tesseractFromFrame } from "./tesseractModel";
 import table from "../../fixtures/tesseract/table.json";
@@ -43,6 +44,12 @@ describe("TesseractBoard", () => {
     expect(container.textContent).toMatch(/table index \d+ · target W \d+ X \d+ Y \d+ Z \d+/);
     expect(container.textContent).toContain("sat out:");
     expect(container.textContent).toContain("put out:");
+  });
+
+  it("two agents whose shortened names are the same: only the winner is marked", () => {
+    const t = tl(table);
+    const { container } = render(<TesseractBoard {...tesseractFromFrame(t.frameAt(t.steps.length - 1) as TesseractFrame, () => "…same-name")} />);
+    expect(container.querySelectorAll(`.${kit.champ}`)).toHaveLength(1);
   });
 
   it("a sealed seat is hatched and says sealed, a waiting table has no mix to draw", () => {

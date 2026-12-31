@@ -7,6 +7,7 @@
  * from `opening` and `moves`; no hashing, no randomness, no secret is read. Visibility only: the dashboard
  * never drops a stone. Cells are `[channel, row]`: channel 1-6 left to right, row 1-5 from the bottom.
  */
+import { byAgent } from "./byAgent";
 import type { Session, SessionAction } from "./api";
 import { gameResult } from "./gameResult";
 import { stateData } from "./setPlay";
@@ -67,7 +68,7 @@ export interface SpillwayView {
 }
 
 type Data = Record<string, unknown>;
-const obj = (v: unknown): Data => (v && typeof v === "object" && !Array.isArray(v) ? (v as Data) : {});
+const obj = (v: unknown): Data => byAgent(v);
 const int = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) ? v : null);
 const num = (v: unknown, fallback: number): number => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
 
@@ -118,8 +119,8 @@ function readResult(r: Data | null): SpillwayResult | null {
     winner: typeof r.winner === "string" ? r.winner : null,
     termination: typeof r.termination === "string" ? r.termination : "",
     line: Array.isArray(r.line) && r.line.length ? cells(r.line) : null,
-    threes: Object.keys(th).length ? Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num(n, 0)])) : null,
-    points: Object.keys(pts).length ? Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num(n, 0)])) : null,
+    threes: Object.keys(th).length ? byAgent(Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num(n, 0)]))) : null,
+    points: Object.keys(pts).length ? byAgent(Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num(n, 0)]))) : null,
   };
 }
 

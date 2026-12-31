@@ -8,14 +8,14 @@ export interface TesseractBoardProps {
   epoch: number;
   epochs: number;
   phase: "seal" | "open" | "secrets" | "done";
-  seats: { name: string; state: "waiting" | "sealed" | "opened" | "out"; winner: boolean }[];
+  seats: { id: string; name: string; state: "waiting" | "sealed" | "opened" | "out"; winner: boolean }[];
   /** The opening mix, W X Y Z in basis points; null before the opening is dealt. */
   opening: number[] | null;
   rounds: { epoch: number; mix: number[]; dark: number; pushes: { name: string; text: string }[]; silent: string[]; late: string[] }[];
   /** A practice table: labeled, it counts for nothing. */
   practice?: boolean;
   verdict: string | null;
-  results: { place: number; name: string; total: number; index: number; target: string | null }[] | null;
+  results: { place: number; id: string; winner: boolean; name: string; total: number; index: number; target: string | null }[] | null;
   /** In a replay frame: `foot` is the seats, the relay's result and the rounds behind one line (the figure is the panel's); `main` draws nothing. */
   part?: BoardPart;
 }
@@ -74,14 +74,14 @@ export function TesseractBoard({ part = "all", ...p }: TesseractBoardProps) {
       {p.results ? (
         <ol className={styles.results}>
           {p.results.map((r) => (
-            <li key={r.name}><span className={p.seats.some((x) => x.winner && x.name === r.name) ? kit.champ : undefined}>{r.name}</span>: {r.total} points · table index {r.index}{r.target ? ` · target ${r.target}` : ""}</li>
+            <li key={r.id}><span className={r.winner ? kit.champ : undefined}>{r.name}</span>: {r.total} points · table index {r.index}{r.target ? ` · target ${r.target}` : ""}</li>
           ))}
         </ol>
       ) : null}
       <p className={kit.foot}>Round {p.epoch} of {p.epochs}: {PHASE[p.phase]}.</p>
       <ul className={styles.seats}>
         {p.seats.map((s) => (
-          <li key={s.name} className={`${styles.seat} ${styles[s.state]}${s.state === "sealed" ? ` ${kit.hatch}` : ""}${s.winner ? ` ${styles.winner}` : ""}`}>
+          <li key={s.id} className={`${styles.seat} ${styles[s.state]}${s.state === "sealed" ? ` ${kit.hatch}` : ""}${s.winner ? ` ${styles.winner}` : ""}`}>
             <span className={styles.seatIn}><span className={styles.dot} aria-hidden /><span>{s.name}</span> <span className={styles.stateWord}>{WORD[s.state]}{s.winner ? " · winner" : ""}</span></span>
           </li>
         ))}

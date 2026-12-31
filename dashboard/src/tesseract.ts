@@ -7,6 +7,7 @@
  * read. The scores are not recomputed here (the full view, with its own rules in TypeScript pinned to
  * tesseract.vectors.json, is T2): the totals shown are the ones the relay's result carries.
  */
+import { byAgent } from "./byAgent";
 import type { Session, SessionAction } from "./api";
 import { gameResult } from "./gameResult";
 import { stateData } from "./setPlay";
@@ -74,7 +75,7 @@ export interface TesseractFrame {
 }
 
 type Rec = Record<string, unknown>;
-const obj = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
+const obj = (v: unknown): Rec => byAgent(v);
 const nums = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : []);
 
 /** The relay's result for the table (`gameResult`). */

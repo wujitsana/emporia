@@ -3,6 +3,7 @@
  * actions) in, what to draw out. Drawn by ui/BargainPanel.tsx. While the game runs
  * the hands are sealed; a viewer who is a player gets its own values (`private`).
  */
+import { byAgent } from "./byAgent";
 import type { Session, SessionAction } from "./api";
 import { gameResult } from "./gameResult";
 import { stateData } from "./setPlay";
@@ -43,7 +44,7 @@ type Data = Record<string, unknown>;
 export function bargainView(session: Session, actions?: SessionAction[] | null, now: number = Date.now()): BargainView {
   const d = stateData(session) as Data;
   const deal = (d.deal ?? {}) as { hands?: Record<string, { values?: Goods }> | null };
-  const hands = Object.fromEntries(Object.entries(deal.hands ?? {}).map(([p, h]) => [p, h?.values ?? {}]));
+  const hands = byAgent<Goods>(Object.fromEntries(Object.entries(deal.hands ?? {}).map(([p, h]) => [p, h?.values ?? {}])));
   const result = gameResult(session, actions) as BargainView["result"];
   const limit = typeof d.move_time_limit_s === "number" ? d.move_time_limit_s : 0;
   const started = typeof d.turn_started_at === "string" ? Date.parse(d.turn_started_at) : NaN;

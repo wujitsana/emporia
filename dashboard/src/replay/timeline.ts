@@ -9,6 +9,7 @@
  * - dice, signals, the value V and the hands appear only on the last step of a finished game, because
  *   that is when the relay publishes them (`state.data.deal`).
  */
+import { byAgent } from "../byAgent";
 import type { Session, SessionAction } from "../api";
 import { bargainView, type BargainOffer, type BargainView, type Goods } from "../bargain";
 import { MEASURE, measureFrameAt, type MeasureFrame } from "../measure";
@@ -174,20 +175,20 @@ function setPlayFrame(kind: "blotto" | "two-thirds", session: Session, acts: Ses
   const data = stateData(session);
   const rounds = typeof data.rounds === "number" ? data.rounds : 1;
   let round = 1;
-  let commits: Record<string, true> = {};
-  let called: Record<string, true> = {};
-  let moves: Record<string, number | number[]> = {};
-  let calls: Record<string, number> = {};
+  let commits = byAgent<true>();
+  let called = byAgent<true>();
+  let moves = byAgent<number | number[]>();
+  let calls = byAgent<number>();
   const past: RoundRecord[] = [];
   const closeRound = () => {
     const [a, b] = players;
     past.push({
       round,
-      moves: { ...moves },
+      moves: byAgent(moves),
       fieldWinners: kind === "blotto" ? fieldWinnersOf(moves[a] as number[] | undefined, moves[b] as number[] | undefined, a, b) : [],
     });
     round += 1;
-    commits = {}; called = {}; moves = {}; calls = {};
+    commits = byAgent(); called = byAgent(); moves = byAgent(); calls = byAgent();
   };
   const allRevealed = () => players.length > 0 && players.every((p) => moves[p] !== undefined);
   for (const a of acts.slice(0, i)) {
@@ -273,7 +274,7 @@ export function buildTimeline(session: Session, actionLog: SessionAction[] | nul
     }
     if (kind === "auction") {
       const committed = new Set<string>();
-      const bids: Record<string, number> = {};
+      const bids = byAgent<number>();
       const secrets: string[] = [];
       for (const a of acts.slice(0, i)) {
         const p = (a.payload ?? {}) as Payload;

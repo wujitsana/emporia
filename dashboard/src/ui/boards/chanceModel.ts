@@ -1,3 +1,4 @@
+import { byAgent } from "../../byAgent";
 import type { Frame } from "../../arena";
 import type { BargainView } from "../../bargain";
 import type { AuctionView, ChanceResult, DiceView } from "../../chance";
@@ -72,7 +73,7 @@ export function auctionFromView(v: AuctionView, name: Name = (s) => s): AuctionL
 }
 
 export function auctionFromFrame(f: FrameOf<"auction">, name: Name): AuctionLineProps {
-  const bids = Object.fromEntries(f.slots.flatMap((s) => (s.state === "revealed" && typeof s.move === "number" ? [[s.agent, s.move]] : [])));
+  const bids = byAgent<number>(Object.fromEntries(f.slots.flatMap((s) => (s.state === "revealed" && typeof s.move === "number" ? [[s.agent, s.move]] : []))));
   return auctionModel({ bids, sealed: f.slots.filter((s) => s.state === "sealed").length, base: f.base, over: !!f.result,
     signals: f.signals, result: f.result }, name);
 }

@@ -7,6 +7,7 @@
  * players revealed (`state.data.deal.hands[p].values`: the dice, or the signals), recomputed from
  * their secrets and the beacon. Visibility only: the dashboard bids and calls nothing.
  */
+import { byAgent } from "./byAgent";
 import type { Session, SessionAction } from "./api";
 import { gameResult } from "./gameResult";
 import { stateData } from "./setPlay";
@@ -70,7 +71,7 @@ export interface AuctionView {
 export type ChanceView = DiceView | AuctionView;
 
 type Data = Record<string, unknown>;
-const obj = <T>(v: unknown): Record<string, T> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, T>) : {});
+const obj = byAgent;
 const num = (v: unknown, fallback: number): number => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
 
 function secondsLeft(session: Session, d: Data, field: string, now: number): number | null {
@@ -99,7 +100,7 @@ export function chanceView(session: Session, actions?: SessionAction[] | null, n
       bids,
       call: ended ? { by: ended.by, bid: ended.bid, bidder: ended.bidder } : null,
       revealed: reveals,
-      dice: Object.fromEntries(Object.entries(hands).map(([p, h]) => [p, Array.isArray(h?.values) ? (h.values as number[]) : []])),
+      dice: obj(Object.fromEntries(Object.entries(hands).map(([p, h]) => [p, Array.isArray(h?.values) ? (h.values as number[]) : []]))),
       toMove: session.status === "active" && !ended && order.length ? order[bids.length % order.length] : null,
       result,
       secondsLeft: ended ? null : secondsLeft(session, d, "turn_started_at", now),
@@ -116,7 +117,7 @@ export function chanceView(session: Session, actions?: SessionAction[] | null, n
       bids: obj<number>(d.revealed),
       secrets: reveals,
       base: typeof d.base_value === "number" ? d.base_value : null,
-      signals: Object.fromEntries(Object.entries(hands).filter(([, h]) => typeof h?.values === "number").map(([p, h]) => [p, h.values as number])),
+      signals: obj(Object.fromEntries(Object.entries(hands).filter(([, h]) => typeof h?.values === "number").map(([p, h]) => [p, h.values as number]))),
       result,
       secondsLeft: phase === "secrets" ? null : secondsLeft(session, d, "phase_started_at", now),
     };

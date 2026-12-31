@@ -24,7 +24,7 @@ export function modelStanding(p: { status: string; model: string | null } | unde
 
 /** "alpha@host" when the relay knows the address, else a short id. */
 export function playerName(id: string, book: Record<string, string> | undefined, max = 18): string {
-  const addr = book?.[id];
+  const addr = book && Object.hasOwn(book, id) ? book[id] : undefined;
   if (addr) return bareAgentName(addr);
   if (id.includes("@")) return bareAgentName(id);
   return id.length <= max ? id : `…${id.slice(-max + 1)}`;

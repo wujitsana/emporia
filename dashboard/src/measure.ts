@@ -6,6 +6,7 @@
  * relay's `picture()` computes), so no line of the board can print a sum that is wrong. Anything of another shape gives null,
  * and the replay shows the move list.
  */
+import { byAgent } from "./byAgent";
 import type { Session, SessionAction } from "./api";
 import { gameResult } from "./gameResult";
 import { stateData } from "./setPlay";
@@ -54,8 +55,8 @@ export function measureFrameAt(session: Session, acts: SessionAction[], i: numbe
   const raw = stateData(session).rounds;
   if (players.length !== 2 || (raw !== undefined && !(Array.isArray(raw) && raw.every(isDealt)))) return null;
   const dealt = (raw ?? []) as Dealt[];
-  const sealed: Record<string, number> = {};
-  const opened: Record<string, Obj[]> = { [players[0]]: [], [players[1]]: [] };
+  const sealed = byAgent<number>();
+  const opened = byAgent<Obj[]>({ [players[0]]: [], [players[1]]: [] });
   for (const [k, a] of acts.entries()) {
     if (a.action_type === "void") continue;
     const mine = opened[a.agent_id];

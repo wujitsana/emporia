@@ -65,6 +65,17 @@ describe("blotto", () => {
     }), actions);
     expect(v.verdict?.winner).toBe("beta");
   });
+
+  it("a longer game the clock ended is told in the relay's words, never as rounds nobody won", () => {
+    const allocations = { alpha: [10, 90], beta: [50, 50] };
+    const at = (outcome: Record<string, unknown>) => setPlayView({ ...session(BLOTTO, "completed", ["alpha", "beta"], {
+      rounds: 3, history: [{ round: 1, allocations, winner: "beta" }], wins: { alpha: 0, beta: 1 },
+    }), outcome }).verdict;
+    expect(at({ winner: "alpha", termination: "timeout", reason: "beta did not commit in time" }))
+      .toEqual({ winner: "alpha", draw: false, why: "alpha won — beta did not commit in time" });
+    expect(at({ winner: null, termination: "timeout", reason: "neither player moved in time" })?.why).toBe("No winner — neither player moved in time");
+    expect(at({ winner: "beta", termination: "rounds" })?.why).toBe("beta won 1 of 1 rounds");
+  });
 });
 
 describe("guess two-thirds", () => {
