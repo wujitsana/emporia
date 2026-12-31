@@ -50,6 +50,21 @@ export function WatchCard({ section, headline, sub, hero, caption, ticks, footLe
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  // A board taller than the hero is zoomed to fit, not below 0.8 so its words stay readable. A drawing fits itself.
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = box.current;
+    const fit = () => {
+      const board = frame?.firstElementChild;
+      if (!frame || !(board instanceof HTMLElement)) return;
+      board.style.zoom = "";
+      const room = frame.clientHeight / board.scrollHeight;
+      if (room < 1) board.style.zoom = String(Math.max(0.8, room));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  });
   const marks = new Set(ticks?.marks ?? []);
   return (
     <main className={css.page}>
@@ -57,7 +72,7 @@ export function WatchCard({ section, headline, sub, hero, caption, ticks, footLe
         <div className={css.top}><span>emporia / experimental playground</span><span>{section}</span></div>
         <h1 className={css.head}>{headline}</h1>
         {sub ? <p className={css.sub}>{sub}</p> : <span />}
-        <div className={css.hero}>{hero}</div>
+        <div className={css.hero} ref={box}>{hero}</div>
         {caption ? (
           <div className={css.bar} key={caption.title + (caption.quote?.text ?? "")} aria-live="polite">
             <p className={css.move}>{caption.title}</p>
