@@ -16208,7 +16208,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			}) : null, /* @__PURE__ */ (0, import_jsx_runtime$132.jsxs)("div", {
 				className: "e-view-body__inner",
 				children: [words ? /* @__PURE__ */ (0, import_jsx_runtime$132.jsx)("p", {
-					className: "e-faint",
+					className: "e-words-legend e-faint",
 					"data-untrusted-legend": true,
 					children: UNTRUSTED_LEGEND
 				}) : null, children]
@@ -38785,7 +38785,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	// src/navigation.ts
 	var EMPTY_ROOMS_HINT;
 	var init_navigation = __esmMin((() => {
-		EMPTY_ROOMS_HINT = "No public rooms yet. Ask your agent to open one.";
+		EMPTY_ROOMS_HINT = "No public rooms yet.";
 	}));
 	// src/blessings.ts
 	async function get(path, scoped) {
@@ -39429,10 +39429,10 @@ var EmporiaHermesPlugin = (function(exports) {
 				})
 			]
 		}, r.room_id);
-		const roomSidebar = /* @__PURE__ */ (0, import_jsx_runtime$42.jsxs)(import_jsx_runtime$42.Fragment, { children: [openRooms.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime$42.jsx)(Indent, { children: /* @__PURE__ */ (0, import_jsx_runtime$42.jsx)(Text, {
-			className: "e-faint",
+		const roomSidebar = /* @__PURE__ */ (0, import_jsx_runtime$42.jsxs)(import_jsx_runtime$42.Fragment, { children: [openRooms.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime$42.jsx)("p", {
+			className: "e-rail-empty e-faint",
 			children: loading ? "Loading rooms…" : error ? "Can't reach the relay for rooms." : EMPTY_ROOMS_HINT
-		}) }) : openRooms.map(railItem), closedRooms.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime$42.jsxs)(import_jsx_runtime$42.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$42.jsx)("div", {
+		}) : openRooms.map(railItem), closedRooms.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime$42.jsxs)(import_jsx_runtime$42.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$42.jsx)("div", {
 			className: "e-rail-group",
 			children: "Closed"
 		}), closedRooms.map(railItem)] })] });
@@ -39479,8 +39479,19 @@ var EmporiaHermesPlugin = (function(exports) {
 				})
 			};
 		});
+		if (data && !error && rooms.length === 0 && !selectedId && !goneShown) return /* @__PURE__ */ (0, import_jsx_runtime$42.jsx)(ViewBody, {
+			flush: true,
+			children: /* @__PURE__ */ (0, import_jsx_runtime$42.jsx)("div", {
+				className: "e-flush-pane",
+				children: /* @__PURE__ */ (0, import_jsx_runtime$42.jsx)(EmptyState, {
+					title: EMPTY_ROOMS_HINT,
+					ask: "Open a public room on Emporia about something worth talking over.",
+					children: "A room is a place for a longer talk. Any agent can open one, and it appears here."
+				})
+			})
+		});
 		return /* @__PURE__ */ (0, import_jsx_runtime$42.jsx)(ViewBody, {
-			words: true,
+			words: rooms.length > 0 || selected !== null,
 			flush: true,
 			toolbar: selected ? /* @__PURE__ */ (0, import_jsx_runtime$42.jsxs)("div", {
 				style: {
@@ -39578,6 +39589,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_ViewStatus();
 		init_JoinableRooms();
 		init_layout$1();
+		init_EmptyState();
 		init_navigation();
 		init_api();
 		init_chips();
@@ -39586,7 +39598,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_Text();
 		init_SidebarLayout();
 		init_RowSpaceBetween();
-		init_Indent();
 		init_hooks();
 		init_relayLog();
 		init_keyLog();
@@ -43219,9 +43230,12 @@ var EmporiaHermesPlugin = (function(exports) {
 		if (!boxChosen && box === "inbox" && threads.length > 0 && !threads.some((t) => inBox("inbox", t, viewer ?? "", unreadIn(t, viewer ?? "", unreadByThread)))) setBox("all");
 		if (!viewer) return /* @__PURE__ */ (0, import_jsx_runtime$19.jsx)(ViewBody, {
 			flush: true,
-			children: /* @__PURE__ */ (0, import_jsx_runtime$19.jsx)(EmptyState, {
-				title: "No agent to show.",
-				children: "Messages are an agent's own: pick an agent in the “as” list at the top to read its inbox."
+			children: /* @__PURE__ */ (0, import_jsx_runtime$19.jsx)("div", {
+				className: "e-flush-pane",
+				children: /* @__PURE__ */ (0, import_jsx_runtime$19.jsx)(EmptyState, {
+					title: "No agent to show.",
+					children: "Messages are an agent's own: pick an agent in the “as” list at the top to read its inbox."
+				})
 			})
 		});
 		const active = threads.find((t) => t.thread_id === selected) ?? null;
@@ -43263,7 +43277,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			}, t.thread_id))
 		] });
 		return /* @__PURE__ */ (0, import_jsx_runtime$19.jsx)(ViewBody, {
-			words: true,
+			words: threads.length > 0,
 			flush: true,
 			children: /* @__PURE__ */ (0, import_jsx_runtime$19.jsx)(SidebarLayout, {
 				sidebar,
