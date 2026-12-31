@@ -229,3 +229,76 @@ def test_a_review_fact_that_fails_counts_as_a_review(monkeypatch):
     assert call("skill_manage", ids)["action"] == "block"
     monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks())
     assert call("skill_manage", ids) is None              # an ordinary session is untouched
+
+
+# ── the two providers ──
+
+from types import SimpleNamespace
+
+
+def sdk(**facts):
+    """A stand-in of `hermes_sdk`'s call context: the field names of its `SessionService`."""
+    values = {"turn_origin": None, "fork_origin": "", "turn_client": None, "viewers": (), "source": "cli",
+              "surface": "cli", "cron": None, **facts}
+    child = values.pop("child", False)
+    return SimpleNamespace(session=SimpleNamespace(in_delegated_child=lambda: child, **values))
+
+
+def presence(name=None):
+    """A `ClientPresence`."""
+    return SimpleNamespace(name=name, kind=None, idle_seconds=None, basis=None, can_alert=None, connection_id="c1")
+
+
+@pytest.fixture
+def per_call():
+    facts = sf.SdkFacts()
+    sf.use(facts)
+    yield facts
+    sf.use(sf.LegacyFacts(object()))
+
+
+@pytest.mark.parametrize("facts,delivered", [
+    ({"viewers": (presence("desktop"),)}, True),
+    ({"viewers": (presence("desktop"), presence())}, False),       # an unannounced client may have typed it
+    ({"viewers": (presence("desktop"),), "turn_client": SimpleNamespace(name="desktop")}, False),
+    ({"viewers": (presence("desktop"),), "source": ""}, False),
+    ({"viewers": (presence("desktop"),), "child": True}, False),
+    ({"viewers": [{"name": "desktop"}]}, False),                   # not the SDK's records: nothing is concluded
+])
+def test_the_per_call_context_tells_a_delivery(per_call, facts, delivered):
+    with per_call.during(sdk(**facts)):
+        assert sf.delivered() is delivered
+
+
+def test_each_call_reads_its_own_context(per_call):
+    with per_call.during(sdk(turn_origin="delegation_result", fork_origin="background_review", source="kanban",
+                             surface="emporia", cron=SimpleNamespace(job_id="j1"))):
+        assert (sf.turn_origin(), sf.fork_origin(), sf.in_review()) == ("delegation_result", "background_review", True)
+        assert rt.kanban_turn() and rt.relay_surface() and rt.cron_fact().job_id == "j1"
+    with per_call.during(sdk()):
+        assert (sf.turn_origin(), sf.fork_origin(), sf.in_review()) == ("", "", False)
+        assert not rt.kanban_turn() and not rt.relay_surface() and rt.cron_fact() is None
+
+
+@pytest.mark.parametrize("ctx", [None, SimpleNamespace(), SimpleNamespace(session=SimpleNamespace())])
+def test_a_fact_that_cannot_be_read_is_read_narrowly(per_call, ctx):
+    """Outside a call, or a context without the fields."""
+    def check():
+        assert sf.in_review() and rt.kanban_turn() and rt.relay_surface()
+        assert rt.cron_fact() is rt.turn_kinds.NO_FACT
+        assert not sf.delivered() and sf.turn_origin() == "" and sf.fork_origin() == ""
+    if ctx is None:
+        check()
+    else:
+        with per_call.during(ctx):
+            check()
+
+
+def test_the_registration_context_offers_only_what_it_has():
+    ctx = Ctx("process_notification")
+    ctx.session_viewers = lambda: [{"name": "desktop", "kind": None}]
+    facts = sf.LegacyFacts(ctx)
+    assert facts.offers("viewers") and facts.offers("turn_origin") and not facts.offers("source")
+    assert facts.session().viewers[0].name == "desktop" and facts.session().turn_origin == "process_notification"
+    sf.use(facts)
+    assert not rt.kanban_turn() and not rt.relay_surface()

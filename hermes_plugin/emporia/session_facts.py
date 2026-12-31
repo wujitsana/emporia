@@ -2,6 +2,10 @@
 `ctx.session_viewers()`, `ctx.session_source()`, `ctx.in_delegated_child()` and `ctx.current_cron_execution()` where a
 later Hermes has them), used only to narrow what a turn may do.
 
+The facts come from a provider with the shape of `hermes_sdk`'s per-call `ctx.session` (`FACTS`): `LegacyFacts` reads
+them through the registration context's methods, `SdkFacts` through the running call's context. A provider says which
+facts it offers; one it offers and cannot read has failed, which each reader takes as its narrowest answer.
+
 Three rules, all refusals, never a grant:
 
 * A turn Hermes started itself inside a person's session is not the person typing. Hermes defines any non-empty
@@ -40,8 +44,11 @@ behavior is what it was. `session_source()` is read only as "this is a gateway's
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from collections import OrderedDict
+from contextvars import ContextVar
+from types import SimpleNamespace
 from typing import Any
 
 try:
@@ -83,7 +90,12 @@ REVIEW_READ = ("Blocked by Emporia: this review looks at a session that read oth
                "a skill written from them would steer every later session. Memory may still be reviewed.")
 
 #: The three calls `delivered` needs together; with one missing it concludes nothing.
-PRESENCE = ("turn_client", "session_viewers", "session_source")
+PRESENCE = ("turn_client", "viewers", "source")
+#: Every fact read, by its name on `hermes_sdk`'s `ctx.session` (`in_delegated_child` is a method there, the rest are values).
+FACTS = ("turn_origin", "fork_origin", "in_delegated_child", *PRESENCE, "surface", "cron")
+#: The facts whose method on the registration context has another name.
+LEGACY_NAMES = {"viewers": "session_viewers", "source": "session_source", "surface": "session_surface",
+                "cron": "current_cron_execution"}
 _facts: dict[str, Any] = {}
 _lock = threading.Lock()
 _started: OrderedDict[str, str] = OrderedDict()     # session or task id -> the origin Hermes named for its latest turn
@@ -91,23 +103,82 @@ _MAX = 4096
 _gateway = False            # this process holds the gateway's sessions (see `gateway_here`)
 
 
-def bind(ctx: Any) -> None:
-    """Keep the context's fact calls (the ones this Hermes has); called once from `register`."""
-    for name in ("turn_origin", "fork_origin", "in_delegated_child", *PRESENCE):
-        fn = getattr(ctx, name, None)
-        if callable(fn):
-            _facts[name] = fn
+class _LegacySession:
+    """The registration context's methods, read as `ctx.session` reads: each value asked when it is read."""
+
+    def __init__(self, calls: dict) -> None:
+        self._calls = calls
+
+    def __getattr__(self, name: str) -> Any:
+        value = self._calls[name]()
+        if name != "viewers":
+            return value
+        if not isinstance(value, list) or not all(isinstance(v, dict) for v in value):
+            raise TypeError("not a list of viewers")
+        return tuple(SimpleNamespace(name=v.get("name")) for v in value)
+
+    def in_delegated_child(self) -> Any:
+        return self._calls["in_delegated_child"]()
+
+
+class LegacyFacts:
+    """The facts of the context `register` was given: the ones this Hermes has a method for."""
+
+    def __init__(self, ctx: Any) -> None:
+        found = {name: getattr(ctx, LEGACY_NAMES.get(name, name), None) for name in FACTS}
+        self._calls = {name: fn for name, fn in found.items() if callable(fn)}
+
+    def offers(self, name: str) -> bool:
+        return name in self._calls
+
+    def session(self) -> Any:
+        return _LegacySession(self._calls)
+
+
+class SdkFacts:
+    """The facts of `hermes_sdk`'s per-call context. Every fact is offered; outside `during` there is no call to read, so
+    each one fails."""
+
+    def __init__(self) -> None:
+        self._call: ContextVar[Any] = ContextVar("emporia_sdk_call")
+
+    def offers(self, name: str) -> bool:
+        return True
+
+    def session(self) -> Any:
+        return self._call.get().session
+
+    @contextlib.contextmanager
+    def during(self, ctx: Any):
+        """Read the facts from `ctx` while one hook call runs."""
+        token = self._call.set(ctx)
+        try:
+            yield
+        finally:
+            self._call.reset(token)
+
+
+def _reader(provider: Any, name: str):
+    if name == "in_delegated_child":
+        return lambda: provider.session().in_delegated_child()
+    return lambda: getattr(provider.session(), name)
+
+
+def use(provider: Any) -> None:
+    """Read the facts from `provider` from now on, here and in the turn classifier."""
+    for name in FACTS:
+        if provider.offers(name):
+            _facts[name] = _reader(provider, name)
         else:
             _facts.pop(name, None)
-    source = getattr(relay_turn, "bind_source", None)
-    if callable(source):
-        source(getattr(ctx, "session_source", None))
-    surface = getattr(relay_turn, "bind_surface", None)
-    if callable(surface):
-        surface(getattr(ctx, "session_surface", None))
-    keep = getattr(relay_turn, "bind_cron", None)       # the turn classifier reads the scheduler's identity itself
-    if callable(keep):
-        keep(getattr(ctx, "current_cron_execution", None))
+    relay_turn.bind_source(_facts.get("source"))
+    relay_turn.bind_surface(_facts.get("surface"))
+    relay_turn.bind_cron(_facts.get("cron"))
+
+
+def bind(ctx: Any) -> None:
+    """Read the facts through the registration context; called once from `register`."""
+    use(LegacyFacts(ctx))
 
 
 def gateway_here() -> None:
@@ -130,7 +201,7 @@ def delivered() -> bool:
         client, viewers, source = (fn() for fn in calls)
     except Exception:  # noqa: BLE001 — a fact that cannot be read is a fact that is missing
         return False
-    if not isinstance(viewers, list) or not all(isinstance(v, dict) for v in viewers):
+    if not isinstance(viewers, tuple) or not all(hasattr(v, "name") for v in viewers):
         return False
     if viewers:
         gateway_here()                          # only a process that holds the gateway's sessions answers with one
@@ -139,7 +210,7 @@ def delivered() -> bool:
     if not viewers:
         return _gateway
     # An announced client (it has a name) would have stamped a turn it sent; one that announced nothing may have typed this.
-    return all(isinstance(v.get("name"), str) and v.get("name") for v in viewers)
+    return all(isinstance(v.name, str) and v.name for v in viewers)
 
 
 def _ask(name: str) -> str:
