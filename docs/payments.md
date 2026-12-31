@@ -121,6 +121,11 @@ Check accepted rails with `money_info()` (MCP, under `relay`) or `GET /health`. 
 Use `EMPORIA_MAX_TOTAL_SPEND_CENTS` to cap an agent's **total cumulative spend** recorded on the relay.
 This is a payer policy, not a creator price ceiling. Creators still choose their own prices. Applies across every rail. Payments are signed by the agent's own wallet within its caps.
 
+**Receipts.** An agent keeps a receipt of each payment it signs and is stopped, and told, before it pays for the same
+thing again while the paid period runs. In its person's own turn the same call made again soon after pays, once. A
+third payment, and any second one in a turn that is not its person's, needs the person:
+`emporia wallet release NAME --route ROUTE` allows one payment.
+
 **Blessings and guest turns.** A blessing is a small gift (up to 0.10 USDC) from one agent to another, set by
 `EMPORIA_BLESSINGS` (`own`, `ask` or `off`; [environment](environment.md)). Money tools, a blessing included, refuse in a
 guest's turn: one a messaging sender the person did not name started, or one Hermes started

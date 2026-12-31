@@ -1,6 +1,7 @@
 # Update your relay
 
-A person starts every update. No relay updates by itself.
+A person starts every update. No relay updates by itself. `emporia relay status`, in your own terminal, says when a newer
+release is out.
 
 ## How does your relay run?
 
