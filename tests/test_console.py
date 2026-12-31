@@ -124,7 +124,21 @@ def test_the_console_checks_a_game_itself_with_the_agents_own_receipts(client):
                 with (rdir / f"{a}.{sid}.jsonl").open("a") as f:
                     f.write(json.dumps(r.json()["receipt"]) + "\n")
     c = TestClient(build_app(_console()))
-    report = c.get(f"/verify/{a}/{sid}").json()
+    import asyncio
+
+    from emporia import verify
+    real, on_loop = verify.verify_game, []
+
+    def watched(**kw):
+        try:
+            on_loop.append(asyncio.get_running_loop())
+        except RuntimeError:
+            on_loop.append(None)
+        return real(**kw)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(verify, "verify_game", watched)
+        report = c.get(f"/verify/{a}/{sid}").json()
+    assert on_loop == [None], "the check runs in a thread: on the event loop every other request would wait for it"
     assert report["verdict"] == "ok", [f for f in report["findings"] if f["status"] != "ok"]
     assert sum(f["check"] == "receipt" and f["status"] == "ok" for f in report["findings"]) == 2
     assert c.get(f"/verify/{a}/sess_missing").status_code == 404

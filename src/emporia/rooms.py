@@ -42,6 +42,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import os
 import threading
 import uuid
 from dataclasses import asdict, dataclass
@@ -224,6 +225,23 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     return conn
+
+
+_READER = threading.local()
+
+
+def _reader(db_path: Path | None = None) -> sqlite3.Connection:
+    """This thread's kept connection, for a read a page makes once per game: a new connection reads the whole schema
+    again (about 3 ms, the query itself 0.01). Reads only, each outside a transaction, so each sees the newest commit;
+    another file at the path (a restored copy) gets a new connection."""
+    path = db_path or config.database_path()
+    at = os.stat(path)
+    key = (str(path), at.st_dev, at.st_ino)
+    if getattr(_READER, "key", None) != key:
+        if old := getattr(_READER, "conn", None):
+            old.close()
+        _READER.conn, _READER.key = _connect(path), key
+    return _READER.conn
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
@@ -535,8 +553,7 @@ def get_room_for_session(session_id: str, db_path: Path | None = None) -> Room |
 
 def get_rooms_for_session(session_id: str, db_path: Path | None = None) -> list[Room]:
     """Every room linked to a game session, oldest first (what the session's visibility is read from)."""
-    with _LOCK, _connect(db_path) as conn:
-        rows = conn.execute("SELECT * FROM rooms WHERE linked_session_id = ? ORDER BY rowid", (session_id,)).fetchall()
+    rows = _reader(db_path).execute("SELECT * FROM rooms WHERE linked_session_id = ? ORDER BY rowid", (session_id,)).fetchall()
     return [_row_to_room(r) for r in rows]
 
 

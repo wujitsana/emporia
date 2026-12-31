@@ -633,8 +633,9 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         pins = _json.loads(pins_file.read_text()) if pins_file.exists() else {}
         pinned = next(iter(pins.values()), None) if len(pins) == 1 else pins.get(console.relay.relay_url)
         current = (await get("health")).get("relay_public_key")
-        report = verify_game(session=session, log=log, public_keys=keys, receipts=receipts,
-                             relay_key=pinned or current, relay_verdict=verdict)
+        # in a thread: a long game's signatures and draws take seconds, and every other request of the page would wait
+        report = await asyncio.to_thread(verify_game, session=session, log=log, public_keys=keys, receipts=receipts,
+                                         relay_key=pinned or current, relay_verdict=verdict)
         report["relay_key_pinned"] = bool(pinned)
         if pinned and current and pinned != current:
             report["verdict"], report["failures"] = "fail", report["failures"] + 1

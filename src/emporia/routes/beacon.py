@@ -32,6 +32,17 @@ def cached(round_no: int) -> str | None:
     return row["signature"] if row else None
 
 
+def stored(rounds: list[int]) -> dict[int, str]:
+    """The signatures this relay holds of `rounds`, in one read."""
+    if not rounds:
+        return {}
+    want = set(rounds)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute("SELECT round, signature FROM beacon_rounds WHERE round BETWEEN ? AND ?",
+                            (min(want), max(want))).fetchall()
+    return {r["round"]: r["signature"] for r in rows if r["round"] in want and r["signature"]}
+
+
 def seen_at(round_no: int) -> str | None:
     """When this relay first stored the round (the time on its cache row), or None while it holds none. What the
     relay observed, apart from when the beacon's own cadence expects the round; a view's fact, never a game's."""

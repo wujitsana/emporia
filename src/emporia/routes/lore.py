@@ -434,7 +434,14 @@ BEACON_WAIT_S = 0.25
 
 def _fetch_rounds(rounds: list[int]) -> None:
     from emporia.routes import beacon as beacon_route
-    for r in rounds:
+    try:
+        held = beacon_route.stored(rounds)      # after a restart that is every past chapter's: one read, not one each
+    except Exception:  # noqa: BLE001 - each is asked for on its own below
+        held = {}
+    with _BEACON_LOCK:
+        _BEACONS.update(held)
+        _INFLIGHT.difference_update(held)
+    for r in (r for r in rounds if r not in held):
         try:
             sig = beacon_route.signature(r)       # keeps its own failure cache
         except Exception:  # noqa: BLE001 - an unreachable beacon is a wait, never a crash
