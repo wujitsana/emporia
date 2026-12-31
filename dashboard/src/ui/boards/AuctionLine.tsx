@@ -45,9 +45,11 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
   const gain = over && winner && v !== null ? (winner.profit ?? v - winner.bid) : null;
   const gainText = gain === null ? "" : gain < 0 ? `${winner!.name} paid ${-gain} more than the pot was worth: the winner's curse`
     : gain === 0 ? `${winner!.name} broke even` : `${winner!.name} gained ${gain}`;
+  // After the end a bid still sealed is one its player never opened.
+  const unopened = over ? "never opened" : "sealed";
   const label = `Bids on a line from ${min} to ${max}: ${bids.map((b) => `${b.name} ${b.value}`).join(", ") || "none revealed"}`
-    + `${sealed ? `; ${plural(sealed, "bid")} sealed` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
-  const rules = `one pot worth the same to all, known to nobody · a private noisy signal each${spread ? ` (±${spread})` : ""} · one sealed bid each, the highest wins value minus bid${sealed ? ` · ${plural(sealed, "bid")} still sealed` : ""}${over ? "" : " · signals and the pot's worth appear when the game ends"}`;
+    + `${sealed ? `; ${plural(sealed, "bid")} ${unopened}` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
+  const rules = `one pot worth the same to all, known to nobody · a private noisy signal each${spread ? ` (±${spread})` : ""} · one sealed bid each, the highest wins value minus bid${sealed ? ` · ${plural(sealed, "bid")} ${over ? unopened : "still sealed"}` : ""}${over ? "" : " · signals and the pot's worth appear when the game ends"}`;
   return (
     <div className={`${kit.board} ${styles.root}`}>
       {part !== "foot" ? <>
@@ -95,7 +97,7 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
       </div>
       {sealed ? (
         <p className={styles.sealedRow} aria-hidden>
-          {Array.from({ length: sealed }, (_, i) => <span key={i} className={`${kit.hatch} ${motion.seal}`}><span className={kit.plate}>sealed</span></span>)}
+          {Array.from({ length: sealed }, (_, i) => <span key={i} className={`${kit.hatch} ${motion.seal}`}><span className={kit.plate}>{unopened}</span></span>)}
         </p>
       ) : null}
       </> : null}
@@ -108,7 +110,7 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
             <td>{over ? (sigs.find((s) => s.id === b.id)?.value ?? "never revealed") : "private"}</td>
           </tr>
         ))}
-        {sealed ? <tr><th scope="row">sealed</th><td>{plural(sealed, "bid")} not revealed</td><td /></tr> : null}
+        {sealed ? <tr><th scope="row">{unopened}</th><td>{plural(sealed, "bid")} not revealed</td><td /></tr> : null}
         {!bids.length && !sealed ? <tr><th scope="row">none</th><td>no bid yet</td><td /></tr> : null}
         <tr><th scope="row">base value</th><td>{base !== null ? base : "not known yet"}</td><td /></tr>
         <tr><th scope="row">pot worth V</th><td>{v !== null ? v : "not known yet"}</td><td /></tr>

@@ -84,6 +84,13 @@ describe("AuctionLine", () => {
   const bids = [{ id: "alpha", name: "alpha", value: 52 }, { id: "beta", name: "beta", value: 61 }];
   const signals = [{ id: "alpha", name: "alpha", value: 47 }, { id: "beta", name: "beta", value: 53 }];
 
+  it("over with a bid still sealed: it was never opened, and nothing says it is still sealed", () => {
+    const { container } = render(<AuctionLine bids={[bids[0]]} sealed={1} base={null} over signals={null} value={null} winner={null} />);
+    expect(container.textContent).toContain("1 bid never opened");
+    expect(rows(container)).toContainEqual(["never opened", "1 bid not revealed", ""]);
+    expect(container.textContent).not.toContain("still sealed");
+  });
+
   it("sealed: a count of bids, no position, no signal or V even when handed them", () => {
     const { container } = render(<AuctionLine bids={[]} sealed={2} base={null} over={false} signals={signals} value={55} winner={winner} />);
     expect(container.textContent).toContain("2 bids still sealed");
