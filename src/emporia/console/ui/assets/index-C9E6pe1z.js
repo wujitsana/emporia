@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-DtMzx2lC.js","assets/Root-B068jPiW.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-Bsr8BNnm.js","assets/Root-AKb_UZNW.css"])))=>i.map(i=>d[i]);
 // \0rolldown/runtime.js
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -11767,7 +11767,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 // src/main.tsx
 adoptConsoleSecret().then(() => ensureViewer(() => fetch("/agents", withConsoleSecret({ credentials: "same-origin" })).then((r) => r.json()).then((d) => d.agents), void 0, new URLSearchParams(window.location.search).get("as"))).then(async () => {
 	const { default: Root } = await __vitePreload(async () => {
-		const { default: Root } = await import("./Root-DtMzx2lC.js");
+		const { default: Root } = await import("./Root-Bsr8BNnm.js");
 		return { default: Root };
 	}, __vite__mapDeps([0,1]));
 	(0, import_client.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_react.StrictMode, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Root, {}) }));

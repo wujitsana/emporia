@@ -13182,28 +13182,32 @@ var EmporiaBoards = (function(exports) {
 		then: "motion_then_c74hq"
 	};
 	var frame_module_default = {
-		cols: "frame_cols_1ptjq",
-		brk: "frame_brk_1ptjq",
-		stage: "frame_stage_1ptjq",
-		side: "frame_side_1ptjq",
-		label: "frame_label_1ptjq",
-		caption: "frame_caption_1ptjq",
-		quote: "frame_quote_1ptjq",
-		empty: "frame_empty_1ptjq",
-		moves: "frame_moves_1ptjq",
-		move: "frame_move_1ptjq",
-		now: "frame_now_1ptjq",
-		said: "frame_said_1ptjq",
-		phoneStatus: "frame_phoneStatus_1ptjq",
-		thisMove: "frame_thisMove_1ptjq",
-		band: "frame_band_1ptjq",
-		title: "frame_title_1ptjq"
+		cols: "frame_cols_1ecp3",
+		brk: "frame_brk_1ecp3",
+		stage: "frame_stage_1ecp3",
+		side: "frame_side_1ecp3",
+		label: "frame_label_1ecp3",
+		caption: "frame_caption_1ecp3",
+		quote: "frame_quote_1ecp3",
+		empty: "frame_empty_1ecp3",
+		moves: "frame_moves_1ecp3",
+		move: "frame_move_1ecp3",
+		now: "frame_now_1ecp3",
+		said: "frame_said_1ecp3",
+		phoneStatus: "frame_phoneStatus_1ecp3",
+		thisMove: "frame_thisMove_1ecp3",
+		band: "frame_band_1ecp3",
+		bandLong: "frame_bandLong_1ecp3",
+		title: "frame_title_1ecp3"
 	};
 	// src/replay/ResultBand.tsx
+	/** The longest result that fits one line of pixel lettering on a phone; a longer one is set in plain lettering. */
+	var SHORT = 22;
 	/** The end of a game as a band above the board: a pixel headline on the look's fill. Only at the last step. */
 	function ResultBand({ children }) {
+		const long = typeof children === "string" && children.length > SHORT;
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-			className: `${frame_module_default.band} ${motion_module_default.then}`,
+			className: `${frame_module_default.band} ${long ? frame_module_default.bandLong : ""} ${motion_module_default.then}`,
 			role: "status",
 			children
 		});

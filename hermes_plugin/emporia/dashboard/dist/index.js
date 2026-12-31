@@ -31273,24 +31273,25 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 	}));
 	// src/replay/frame.module.css
-	var cols$1, brk, stage$1, side, label$4, caption$1, quote$1, empty$2, moves, move, now$1, said$4, phoneStatus, thisMove, band$1, title$1, frame_module_default;
+	var cols$1, brk, stage$1, side, label$4, caption$1, quote$1, empty$2, moves, move, now$1, said$4, phoneStatus, thisMove, band$1, bandLong, title$1, frame_module_default;
 	var init_frame_module = __esmMin((() => {
-		cols$1 = "frame_cols_1ptjq";
-		brk = "frame_brk_1ptjq";
-		stage$1 = "frame_stage_1ptjq";
-		side = "frame_side_1ptjq";
-		label$4 = "frame_label_1ptjq";
-		caption$1 = "frame_caption_1ptjq";
-		quote$1 = "frame_quote_1ptjq";
-		empty$2 = "frame_empty_1ptjq";
-		moves = "frame_moves_1ptjq";
-		move = "frame_move_1ptjq";
-		now$1 = "frame_now_1ptjq";
-		said$4 = "frame_said_1ptjq";
-		phoneStatus = "frame_phoneStatus_1ptjq";
-		thisMove = "frame_thisMove_1ptjq";
-		band$1 = "frame_band_1ptjq";
-		title$1 = "frame_title_1ptjq";
+		cols$1 = "frame_cols_1ecp3";
+		brk = "frame_brk_1ecp3";
+		stage$1 = "frame_stage_1ecp3";
+		side = "frame_side_1ecp3";
+		label$4 = "frame_label_1ecp3";
+		caption$1 = "frame_caption_1ecp3";
+		quote$1 = "frame_quote_1ecp3";
+		empty$2 = "frame_empty_1ecp3";
+		moves = "frame_moves_1ecp3";
+		move = "frame_move_1ecp3";
+		now$1 = "frame_now_1ecp3";
+		said$4 = "frame_said_1ecp3";
+		phoneStatus = "frame_phoneStatus_1ecp3";
+		thisMove = "frame_thisMove_1ecp3";
+		band$1 = "frame_band_1ecp3";
+		bandLong = "frame_bandLong_1ecp3";
+		title$1 = "frame_title_1ecp3";
 		frame_module_default = {
 			cols: cols$1,
 			brk,
@@ -31307,23 +31308,26 @@ var EmporiaHermesPlugin = (function(exports) {
 			phoneStatus,
 			thisMove,
 			band: band$1,
+			bandLong,
 			title: title$1
 		};
 	}));
 	// src/replay/ResultBand.tsx
 	/** The end of a game as a band above the board: a pixel headline on the look's fill. Only at the last step. */
 	function ResultBand({ children }) {
+		const long = typeof children === "string" && children.length > SHORT;
 		return /* @__PURE__ */ (0, import_jsx_runtime$82.jsx)("p", {
-			className: `${frame_module_default.band} ${motion_module_default.then}`,
+			className: `${frame_module_default.band} ${long ? frame_module_default.bandLong : ""} ${motion_module_default.then}`,
 			role: "status",
 			children
 		});
 	}
-	var import_jsx_runtime$82;
+	var import_jsx_runtime$82, SHORT;
 	var init_ResultBand = __esmMin((() => {
 		init_motion_module();
 		init_frame_module();
 		import_jsx_runtime$82 = require_jsx_runtime();
+		SHORT = 22;
 	}));
 	// src/replay/endText.ts
 	/** The one verdict line of a finished game: the Results row's words (a deal is not a win). */
