@@ -12,6 +12,7 @@ import { AuctionLine } from "./boards/AuctionLine";
 import { BargainSplit } from "./boards/BargainSplit";
 import { DiceTable } from "./boards/DiceTable";
 import type { BoardPart } from "./boards/BoardTable";
+import { MeasureBoard } from "./boards/MeasureBoard";
 import { SpillwayBoard } from "./boards/SpillwayBoard";
 import { spillwayFromFrame } from "./boards/spillwayModel";
 import { TesseractBoard } from "./boards/TesseractBoard";
@@ -146,6 +147,11 @@ function partsOf(frame: Frame, book: Book, part: BoardPart): Parts {
       ),
       foot: <>{part === "all" ? null : <TesseractReading framed />}{table}</>,
     };
+  }
+  if (frame.kind === "measure") {
+    const seats = frame.rounds[0].turns.map((t) => t.giver);
+    const { main, table } = split(part, (p) => <MeasureBoard rounds={frame.rounds} seats={seats} name={name} part={p} />);
+    return { band: frame.end, main, foot: table };
   }
   if (frame.kind === "log") {
     return {

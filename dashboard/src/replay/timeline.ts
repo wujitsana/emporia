@@ -11,13 +11,14 @@
  */
 import type { Session, SessionAction } from "../api";
 import { bargainView, type BargainOffer, type BargainView, type Goods } from "../bargain";
+import { MEASURE, measureFrameAt, type MeasureFrame } from "../measure";
 import { chanceView, isCvAuction, isLiarsDice, type Bid, type ChanceResult } from "../chance";
 import { isBargain, isSetPlay, gameBase, setPlayView, stateData, blottoWeights, type Verdict, fieldWinnersOf } from "../setPlay";
 import { SET_PLAYS } from "../setPlay";
 import { dropText, isSpillway, spillwayFrameAt, spillwayView, type SpillwayFrame } from "../spillway";
 import { isTesseract, pushText, tesseractFrameAt, type TesseractFrame } from "../tesseract";
 
-export type ArenaKind = "blotto" | "two-thirds" | "dice" | "auction" | "bargain" | "spillway" | "tesseract" | "log";
+export type ArenaKind = "blotto" | "two-thirds" | "dice" | "auction" | "bargain" | "spillway" | "tesseract" | "measure" | "log";
 
 export interface Step {
   /** 0 is the start; i is after the i-th action. */
@@ -97,6 +98,7 @@ export type Frame =
     }
   | SpillwayFrame
   | TesseractFrame
+  | MeasureFrame
   | { kind: "log"; rows: { n: number; agent: string; type: string; text: string }[] };
 
 export interface Timeline {
@@ -128,6 +130,7 @@ export function arenaKind(moduleType: string): ArenaKind {
   if (isCvAuction(moduleType)) return "auction";
   if (isSpillway(moduleType)) return "spillway";
   if (isTesseract(moduleType)) return "tesseract";
+  if (moduleType === MEASURE) return "measure";
   return "log";
 }
 
@@ -314,6 +317,10 @@ export function buildTimeline(session: Session, actionLog: SessionAction[] | nul
       return spillwayFrameAt(spillway, stones, atEnd);
     }
     if (kind === "tesseract") return tesseractFrameAt(session, acts, i, finished);
+    if (kind === "measure") {
+      const measure = measureFrameAt(session, acts, i, finished);
+      if (measure) return measure;
+    }
     return {
       kind: "log",
       rows: acts.slice(0, i).map((a, n) => ({ n: n + 1, agent: a.agent_id, type: a.action_type, text: stepLabel("log", a) })),
