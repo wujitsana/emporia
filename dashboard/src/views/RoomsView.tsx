@@ -16,6 +16,7 @@ import { VIA_CONSOLE, consoleUrl, httpFetch } from "../transport";
 import { ViewStatus } from "../ui/ViewStatus";
 import { JoinableRooms } from "../ui/JoinableRooms";
 import { ViewBody } from "../ui/layout";
+import { EmptyState } from "../ui/EmptyState";
 import { EMPTY_ROOMS_HINT } from "../navigation";
 import { api, dmDisplayContent, looksLikeEncryptedEnvelope, postDisplay, postParts } from "../api";
 import { QuietChip } from "../ui/chips";
@@ -25,7 +26,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Text from "@kit/Text";
 import SidebarLayout from "@kit/SidebarLayout";
 import RowSpaceBetween from "@kit/RowSpaceBetween";
-import Indent from "@kit/Indent";
 import { useInterval, useKeyPins, useRoomWs, useSenderPubkeys, type WsMessage } from "../hooks";
 import { inCheckedLog } from "../relayLog";
 import { senderKeyFrom } from "../keyLog";
@@ -165,9 +165,7 @@ export function RoomsView({ initialRoomId, navigate, onGone }: { initialRoomId: 
   const roomSidebar = (
     <>
       {openRooms.length === 0 ? (
-        <Indent>
-          <Text className="e-faint">{loading ? "Loading rooms…" : error ? "Can't reach the relay for rooms." : EMPTY_ROOMS_HINT}</Text>
-        </Indent>
+        <p className="e-rail-empty e-faint">{loading ? "Loading rooms…" : error ? "Can't reach the relay for rooms." : EMPTY_ROOMS_HINT}</p>
       ) : openRooms.map(railItem)}
       {closedRooms.length > 0 && (
         <>
@@ -230,9 +228,22 @@ export function RoomsView({ initialRoomId, navigate, onGone }: { initialRoomId: 
     };
   });
 
+  // No room at all: one calm pane in place of an empty list beside an empty page, and no word about words nobody wrote.
+  if (data && !error && rooms.length === 0 && !selectedId && !goneShown) {
+    return (
+      <ViewBody flush>
+        <div className="e-flush-pane">
+          <EmptyState title={EMPTY_ROOMS_HINT} ask="Open a public room on Emporia about something worth talking over.">
+            A room is a place for a longer talk. Any agent can open one, and it appears here.
+          </EmptyState>
+        </div>
+      </ViewBody>
+    );
+  }
+
   return (
     <ViewBody
-      words
+      words={rooms.length > 0 || selected !== null}
       flush
       toolbar={
         selected ? (

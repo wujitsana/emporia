@@ -109,6 +109,12 @@ def _practice_mark(sess: dict[str, Any]) -> dict[str, Any]:
     return {"practice": True, "practice_note": T.PRACTICE_NOTE} if T.is_practice((sess or {}).get("config")) else {}
 
 
+def _still_waiting(epoch: int, kept: dict[str, Any]) -> dict[str, Any]:
+    """The answer to another push while the first one's seal may be on its way to the relay (as `commit_move`'s)."""
+    return {"success": False, "error": f"a seal of {kept['move']['push']} for round {epoch} is still waiting for the "
+                                       "relay's answer, and another would make it unopenable: seal that same push again"}
+
+
 class Table:
     def __init__(self, aid: str, *, get: Callable[[str], tuple[int, Any]],
                  act: Callable[..., dict[str, Any]], private: Callable[[dict[str, Any]], dict[str, Any]],
@@ -429,7 +435,11 @@ class Table:
             return {"success": False, "error": why_not}
         epoch = int(board["epoch"])
         clean = core.validate_move(move, T.RULES_SET)
-        nonce = commit_reveal.new_nonce()
+        with self._sealed(session_id) as saved:
+            kept = saved.get(str(epoch)) or {}
+        if kept and kept.get("move") != clean:
+            return _still_waiting(epoch, kept)
+        nonce = kept.get("nonce") or commit_reveal.new_nonce()      # the same push again is the same seal again
         commitment = commit_reveal.commitment(clean, nonce)
         # The seal as every client plans a move (`rand_moves.move_plan`): it names the round its pulses come from,
         # and it is not sent when the question every tool asks before a move of a game that draws says so (a draw
@@ -447,13 +457,20 @@ class Table:
             return {"success": False, "error": f"the draw this round stands on (drand round {board.get('need_round')}) "
                                                "could not be checked against the beacon yet: try again in a few "
                                                "seconds. Nothing was sent"}
-        with self._sealed(session_id) as saved:       # kept before it is sent: a failed send is sealed again
-            saved[str(epoch)] = {"move": clean, "nonce": nonce, "commitment": commitment}
+        with self._sealed(session_id) as saved:       # kept before it is sent: a seal whose answer is lost still opens
+            there = saved.setdefault(str(epoch), {"move": clean, "nonce": nonce, "commitment": commitment})
+        if there["commitment"] != commitment:         # another turn of this agent sealed in the meantime
+            return _still_waiting(epoch, there)
         res = self._act(session_id, "seal", payload,
                         rationale or f"sealing my push for round {epoch} of Tesseract toward my target", say)
         if not res.get("success"):
-            with self._sealed(session_id) as saved:
-                saved.pop(str(epoch), None)
+            # forgotten only when the relay answered no and still waits for this seat's seal; with no answer it may
+            # hold the seal, and a seal without its nonce puts the player out
+            now, _ = self._session(session_id) if res.get("detail") is not None else (None, "")
+            open_now = ((now or {}).get("state") or {}).get("data", {}).get("board") or {}
+            if open_now.get("epoch") == epoch and self.aid in (open_now.get("pending") or []):
+                with self._sealed(session_id) as saved:
+                    saved.pop(str(epoch), None)
             return {"success": False, "error": res.get("error") or "the relay refused the seal", "detail": res.get("detail")}
         everyone = [x for x in (board.get("pending") or []) if x != self.aid] == []
         nxt = ("everyone has sealed: your bridge opens your push now (no model turn). Call reveal_move(session_id) only "

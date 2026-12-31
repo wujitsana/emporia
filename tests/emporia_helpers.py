@@ -169,7 +169,8 @@ def _register_keyed(client, agent_id: str) -> None:
     call /sessions/{id}/action — signatures are mandatory there."""
     from emporia.identity import get_public_key_hex
     pub_hex = get_public_key_hex(agent_id)
-    client.post("/agents/register", json={"agent_id": agent_id, "public_key_hex": pub_hex})
+    r = client.post("/agents/register", json={"agent_id": agent_id, "public_key_hex": pub_hex})
+    assert r.status_code != 400, f"{agent_id} was not registered: {r.text}"      # a random name can spell a reserved word
 
 
 def _rotate_keyed(client, agent_id: str) -> str:

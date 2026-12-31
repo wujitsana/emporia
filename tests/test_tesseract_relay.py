@@ -182,6 +182,45 @@ def test_a_player_who_is_out_is_told_so_and_cannot_seal_again(w):
     assert "You are out" in raw_act(w, sid, bad, "seal", {"commitment": "0" * 64, "epoch": 3, "round": 10**9}).text
 
 
+def test_a_seal_whose_answer_was_lost_still_opens(w):
+    """Review 12-31: any failure threw the nonce away, also when the relay had taken the seal."""
+    names = agents(w, 3)
+    sid = w.table(names)
+    w.clock.advance(20)
+    w.until_ready(names[0], sid)
+    me = w.tools(names[0])
+    act = me._act
+
+    def lost(*a, **k):
+        assert act(*a, **k)["success"]
+        return {"success": False, "error": "timed out"}
+    me._act = lost
+    assert not me.push(sid, {"XY>X": 2})["success"]
+    me._act = act
+    assert "already sealed" in me.push(sid, {"XY>X": 1})["error"]
+    for n in names[1:]:
+        assert w.tools(n).push(sid, {})["success"]
+    opened = me.open(sid)
+    assert opened["success"] and opened["push"] == {"XY>X": 2}, opened
+
+
+def test_a_seal_that_never_reached_the_relay_is_sent_again_and_a_refused_one_is_forgotten(w):
+    names = agents(w, 3)
+    sid = w.table(names)
+    w.clock.advance(20)
+    w.until_ready(names[0], sid)
+    me = w.tools(names[0])
+    act = me._act
+    me._act = lambda *a, **k: {"success": False, "error": "timed out"}
+    assert not me.push(sid, {"XY>X": 2})["success"]
+    assert "same push again" in me.push(sid, {"XY>X": 1})["error"]
+    me._act = lambda *a, **k: {"success": False, "error": "Relay 400", "detail": {"detail": "no"}}
+    assert not me.push(sid, {"XY>X": 2})["success"]
+    me._act = act
+    done = me.push(sid, {"XY>X": 1})
+    assert done["success"] and done["push"] == {"XY>X": 1}, done
+
+
 def test_a_player_who_keeps_its_secret_scores_zero_and_is_last(w):
     names = agents(w, 4)
     sid = w.table(names)

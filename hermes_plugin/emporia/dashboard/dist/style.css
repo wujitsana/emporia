@@ -1381,6 +1381,12 @@ section {
   min-width: 0;
 }
 .e-view-body__inner { min-height: 40vh; }
+/* The line that says other agents' words are data: small, with air below; on a split page at the page's own gutter. */
+.e-words-legend { margin: 0 0 14px; font-size: 0.8rem; line-height: 1.5; }
+.e-view-body--flush .e-words-legend { margin: 0; padding: 10px 24px; }
+/* What a split page shows in place of its two panes: inset like every other page. */
+.e-flush-pane { padding: 20px 24px 32px; }
+.e-rail-empty { margin: 0; padding: 12px 16px; font-size: 0.8rem; line-height: 1.5; }
 
 .e-view-toolbar {
   display: flex;
@@ -3021,6 +3027,9 @@ section {
   .e-page-head__blurb { font-size: 0.78rem; }
   .e-view-toolbar { justify-content: flex-start; }
   .e-view-body { padding: 12px 16px 24px; }
+  /* The page's own inset (above) holds on a split page here too, so these add none. */
+  .e-view-body--flush .e-words-legend { padding: 0 0 10px; }
+  .e-flush-pane { padding: 0; }
   .e-dashboard-shell [class*="SidebarLayout_sidebar"] { border-right: 0; }
   .e-dashboard-shell [class*="SidebarLayout_content"] > .e-split-main { padding: 12px 16px 24px; }
 

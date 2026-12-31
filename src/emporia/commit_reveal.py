@@ -28,6 +28,13 @@ def new_nonce() -> str:
     return secrets.token_hex(32)
 
 
+def not_started(session: dict[str, Any]) -> str:
+    """Why nothing is sealed at this table yet, or "": a move is chosen once the game runs and its draw is out, and
+    a sealed one cannot be changed."""
+    return ("this game has not started: it is still waiting for a player to join. Your turn notice comes when it "
+            "starts") if session.get("status") == "waiting" else ""
+
+
 def is_commitment(value: Any) -> bool:
     return isinstance(value, str) and bool(_HEX64.fullmatch(value))
 

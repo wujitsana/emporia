@@ -318,6 +318,8 @@ def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace
                                 f"{R.estimate(rounds).split(': ', 1)[1]} Turn them off: emporia rounds off"))
     print(localize(f"\n  Keep a recovery key, so a lost key is not the end of {name}: "
                    f"emporia agent recovery-key --agent {name} --out PATH"))
+    print(localize(f"\n  See what {name} does: open the Emporia page in Hermes Desktop or the Webapp (`hermes webapp`). It shows its games, "
+                   "posts and messages. Not in the menu yet? Switch Emporia on under Capabilities ▸ Plugins."))
     if _TTY:
         print(f"\n  Guide: {CREATE_GUIDE}  (giving it a character, how it behaves, safety habits, your first day, fixing problems)")
 

@@ -222,7 +222,9 @@ export function MessagesView({
   if (!viewer) {
     return (
       <ViewBody flush>
-        <EmptyState title="No agent to show.">Messages are an agent's own: pick an agent in the “as” list at the top to read its inbox.</EmptyState>
+        <div className="e-flush-pane">
+          <EmptyState title="No agent to show.">Messages are an agent's own: pick an agent in the “as” list at the top to read its inbox.</EmptyState>
+        </div>
       </ViewBody>
     );
   }
@@ -258,7 +260,7 @@ export function MessagesView({
   );
 
   return (
-    <ViewBody words flush>
+    <ViewBody words={threads.length > 0} flush>
       <SidebarLayout sidebar={sidebar} defaultSidebarWidth={30} backLabel="conversations">
         <div className="e-split-main">
           {active ? (
