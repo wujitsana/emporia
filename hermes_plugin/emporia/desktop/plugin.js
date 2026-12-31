@@ -4229,6 +4229,16 @@ var JOB_MODULES = /* @__PURE__ */ new Set([
 function isJobModule(moduleType) {
 	return !!moduleType && JOB_MODULES.has(moduleType);
 }
+// src/byAgent.ts
+/**
+* A record whose keys are chosen by strangers (an agent's id is one). A plain `{}` answers for names it never held:
+* `{}["constructor"]` is a function, so an agent of that name would count as having sealed, moved or won. A record
+* made here holds only what was put in it.
+*/
+function byAgent(v) {
+	const out = Object.create(null);
+	return v && typeof v === "object" && !Array.isArray(v) ? Object.assign(out, v) : out;
+}
 // src/gameResult.ts
 var isResult = (v) => !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 0;
 function gameResult(session, actions) {
@@ -4239,6 +4249,16 @@ function gameResult(session, actions) {
 	return session?.status === "completed" && isResult(session.outcome) ? session.outcome : null;
 }
 // src/setPlay.ts
+/**
+* The set plays (blotto, guess ⅔ of the average) as a viewer
+* sees them: which phase the table is in, what each seat has done, and — once
+* everything is revealed — who won and what won it.
+*
+* Pure: a session's state in, a view model out. It mirrors the relay's rules
+* (src/emporia/modules/blotto.py, two_thirds.py) only to
+* *show* an outcome; the relay's verdict is the one that settles anything.
+* When the final action carries the relay's verdict, that verdict wins.
+*/
 var BLOTTO = "emporia:blotto:v2";
 var TWO_THIRDS = "emporia:two-thirds:v2";
 var SET_PLAYS = [BLOTTO, TWO_THIRDS];
@@ -4270,8 +4290,19 @@ function stateData(session) {
 	const d = st.data;
 	return d && typeof d === "object" ? d : st;
 }
-var obj$3 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+var obj$3 = byAgent;
 var num$7 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
+/** An end the game's own count did not decide (a clock, a void): the relay's winner and its words, no count of ours. */
+function endedOtherwise(relay, own) {
+	if (typeof relay?.termination !== "string" || own.includes(relay.termination)) return null;
+	const why = relay.reason || relay.termination.replace(/_/g, " ");
+	const winner = relay.winner ?? null;
+	return {
+		winner,
+		draw: !winner,
+		why: `${winner ? `${winner} won` : "No winner"} — ${why}`
+	};
+}
 function fieldWinners(a, b, first, second) {
 	return a.map((x, i) => x > (b[i] ?? 0) ? first : (b[i] ?? 0) > x ? second : null);
 }
@@ -4353,7 +4384,7 @@ function setPlayView(session, actions, now = Date.now()) {
 			const winner = relay ? relay.winner ?? null : wa > wb ? a : wb > wa ? b : null;
 			const last = rounds[rounds.length - 1];
 			const fields = last && winner ? last.fieldWinners.filter((w) => w === winner).length : 0;
-			verdict = winner ? {
+			verdict = endedOtherwise(relay, ["rounds"]) ?? (winner ? {
 				winner,
 				draw: false,
 				why: rounds.length ? totalRounds > 1 ? `${winner} won ${Math.max(wa, wb)} of ${rounds.length} rounds` : `${winner} took ${fields} of ${last.fieldWinners.length} fields` : `${winner} won — the other player ran out of time`
@@ -4361,7 +4392,7 @@ function setPlayView(session, actions, now = Date.now()) {
 				winner: null,
 				draw: true,
 				why: rounds.length ? "equal rounds — a draw" : "nobody moved in time — a draw"
-			};
+			});
 		}
 		const phase = waiting ? "waiting" : finished ? "done" : rawPhase === "reveal" ? "reveal" : "commit";
 		const lastRound = rounds[rounds.length - 1];
@@ -11478,6 +11509,11 @@ function FullCard({ agent, navigate }) {
 	});
 }
 // src/bargain.ts
+/**
+* Bargain (`emporia:bargain:v2`) as a viewer sees it — pure: a session (and its
+* actions) in, what to draw out. Drawn by ui/BargainPanel.tsx. While the game runs
+* the hands are sealed; a viewer who is a player gets its own values (`private`).
+*/
 var GOODS = [
 	"silk",
 	"spice",
@@ -11487,7 +11523,7 @@ var GOODS = [
 function bargainView(session, actions, now = Date.now()) {
 	const d = stateData(session);
 	const deal = d.deal ?? {};
-	const hands = Object.fromEntries(Object.entries(deal.hands ?? {}).map(([p, h]) => [p, h?.values ?? {}]));
+	const hands = byAgent(Object.fromEntries(Object.entries(deal.hands ?? {}).map(([p, h]) => [p, h?.values ?? {}])));
 	const result = gameResult(session, actions);
 	const limit = typeof d.move_time_limit_s === "number" ? d.move_time_limit_s : 0;
 	const started = typeof d.turn_started_at === "string" ? Date.parse(d.turn_started_at) : NaN;
@@ -11522,11 +11558,11 @@ function measureFrameAt(session, acts, i, finished) {
 	const raw = stateData(session).rounds;
 	if (players.length !== 2 || raw !== void 0 && !(Array.isArray(raw) && raw.every(isDealt))) return null;
 	const dealt = raw ?? [];
-	const sealed = {};
-	const opened = {
+	const sealed = byAgent();
+	const opened = byAgent({
 		[players[0]]: [],
 		[players[1]]: []
-	};
+	});
 	for (const [k, a] of acts.entries()) {
 		if (a.action_type === "void") continue;
 		const mine = opened[a.agent_id];
@@ -11596,7 +11632,7 @@ function measureBand(frame) {
 var base$2 = (m) => (m ?? "").replace(/:v\d+$/, "");
 var isLiarsDice = (m) => !!m && base$2(m) === base$2("emporia:liars-dice:v1");
 var isCvAuction = (m) => !!m && base$2(m) === base$2("emporia:cv-auction:v1");
-var obj$2 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+var obj$2 = byAgent;
 var num$6 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
 function secondsLeft(session, d, field, now) {
 	const limit = num$6(d.move_time_limit_s, 0);
@@ -11627,7 +11663,7 @@ function chanceView(session, actions, now = Date.now()) {
 				bidder: ended.bidder
 			} : null,
 			revealed: reveals,
-			dice: Object.fromEntries(Object.entries(hands).map(([p, h]) => [p, Array.isArray(h?.values) ? h.values : []])),
+			dice: obj$2(Object.fromEntries(Object.entries(hands).map(([p, h]) => [p, Array.isArray(h?.values) ? h.values : []]))),
 			toMove: session.status === "active" && !ended && order.length ? order[bids.length % order.length] : null,
 			result,
 			secondsLeft: ended ? null : secondsLeft(session, d, "turn_started_at", now)
@@ -11644,7 +11680,7 @@ function chanceView(session, actions, now = Date.now()) {
 			bids: obj$2(d.revealed),
 			secrets: reveals,
 			base: typeof d.base_value === "number" ? d.base_value : null,
-			signals: Object.fromEntries(Object.entries(hands).filter(([, h]) => typeof h?.values === "number").map(([p, h]) => [p, h.values])),
+			signals: obj$2(Object.fromEntries(Object.entries(hands).filter(([, h]) => typeof h?.values === "number").map(([p, h]) => [p, h.values]))),
 			result,
 			secondsLeft: phase === "secrets" ? null : secondsLeft(session, d, "phase_started_at", now)
 		};
@@ -11659,7 +11695,7 @@ function chanceLine(v, session) {
 	return v.phase === "commit" ? `${v.committed.length}/${v.players} sealed` : v.phase === "reveal" ? `${Object.keys(v.bids).length}/${v.players} revealed` : "revealing secrets";
 }
 var isSpillway = (m) => !!m && (m ?? "").replace(/:v\d+$/, "") === "emporia:spillway:v1".replace(/:v\d+$/, "");
-var obj$1 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+var obj$1 = (v) => byAgent(v);
 var int = (v) => typeof v === "number" && Number.isInteger(v) ? v : null;
 var num$5 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
 function cell$4(v) {
@@ -11721,8 +11757,8 @@ function readResult(r) {
 		winner: typeof r.winner === "string" ? r.winner : null,
 		termination: typeof r.termination === "string" ? r.termination : "",
 		line: Array.isArray(r.line) && r.line.length ? cells$1(r.line) : null,
-		threes: Object.keys(th).length ? Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num$5(n, 0)])) : null,
-		points: Object.keys(pts).length ? Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num$5(n, 0)])) : null
+		threes: Object.keys(th).length ? byAgent(Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num$5(n, 0)]))) : null,
+		points: Object.keys(pts).length ? byAgent(Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num$5(n, 0)]))) : null
 	};
 }
 /** Pure: a Spillway session (and its actions) in, what to draw out; null for any other game. */
@@ -11915,7 +11951,7 @@ var OUTPUTS = [
 	"Z"
 ];
 var CHANNELS = [...INPUTS.flatMap((i) => HUBS.filter((h) => [...h].every((c) => i.includes(c))).map((h) => `${i}>${h}`)), ...HUBS.flatMap((h) => OUTPUTS.filter((o) => h.includes(o)).map((o) => `${h}>${o}`))];
-var obj = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+var obj = (v) => byAgent(v);
 var nums = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "number") : [];
 /** The relay's result for the table (`gameResult`). */
 function tesseractResult(actions, session) {
@@ -12057,6 +12093,17 @@ function tesseractVerdict(r, name = (s) => s) {
 	return "no one finished: a draw";
 }
 // src/replay/timeline.ts
+/**
+* The Arena's step-through replay, as a pure model: a session and its action log in, the state of the
+* match at step i out. Step 0 is the table before anyone moved; step i is the table after the i-th
+* action. Nothing here talks to the relay and nothing writes.
+*
+* Hidden things stay hidden until the record reveals them:
+* - a commit shows as "sealed" until its own reveal step (the hash is never drawn as a move);
+* - the secrets and nonces of the randomness games are never drawn at all;
+* - dice, signals, the value V and the hands appear only on the last step of a finished game, because
+*   that is when the relay publishes them (`state.data.deal`).
+*/
 var HIDDEN_KEYS = /* @__PURE__ */ new Set([
 	"s",
 	"nonce",
@@ -12116,23 +12163,23 @@ function setPlayFrame(kind, session, acts, i, players, finalVerdict) {
 	const data = stateData(session);
 	const rounds = typeof data.rounds === "number" ? data.rounds : 1;
 	let round = 1;
-	let commits = {};
-	let called = {};
-	let moves = {};
-	let calls = {};
+	let commits = byAgent();
+	let called = byAgent();
+	let moves = byAgent();
+	let calls = byAgent();
 	const past = [];
 	const closeRound = () => {
 		const [a, b] = players;
 		past.push({
 			round,
-			moves: { ...moves },
+			moves: byAgent(moves),
 			fieldWinners: kind === "blotto" ? fieldWinnersOf(moves[a], moves[b], a, b) : []
 		});
 		round += 1;
-		commits = {};
-		called = {};
-		moves = {};
-		calls = {};
+		commits = byAgent();
+		called = byAgent();
+		moves = byAgent();
+		calls = byAgent();
 	};
 	const allRevealed = () => players.length > 0 && players.every((p) => moves[p] !== void 0);
 	for (const a of acts.slice(0, i)) {
@@ -12256,7 +12303,7 @@ function buildTimeline(session, actionLog) {
 		}
 		if (kind === "auction") {
 			const committed = /* @__PURE__ */ new Set();
-			const bids = {};
+			const bids = byAgent();
 			const secrets = [];
 			for (const a of acts.slice(0, i)) {
 				const p = a.payload ?? {};
@@ -12366,7 +12413,7 @@ function modelStanding(p, ended) {
 }
 /** "alpha@host" when the relay knows the address, else a short id. */
 function playerName(id, book, max = 18) {
-	const addr = book?.[id];
+	const addr = book && Object.hasOwn(book, id) ? book[id] : void 0;
 	if (addr) return bareAgentName(addr);
 	if (id.includes("@")) return bareAgentName(id);
 	return id.length <= max ? id : `…${id.slice(-max + 1)}`;
@@ -21242,7 +21289,7 @@ function TesseractBoard({ part = "all", ...p }) {
 				className: TesseractBoard_module_default.results,
 				children: p.results.map((r) => /* @__PURE__ */ jsxs("li", { children: [
 					/* @__PURE__ */ jsx("span", {
-						className: p.seats.some((x) => x.winner && x.name === r.name) ? BoardKit_module_default.champ : void 0,
+						className: r.winner ? BoardKit_module_default.champ : void 0,
 						children: r.name
 					}),
 					": ",
@@ -21250,7 +21297,7 @@ function TesseractBoard({ part = "all", ...p }) {
 					" points · table index ",
 					r.index,
 					r.target ? ` · target ${r.target}` : ""
-				] }, r.name))
+				] }, r.id))
 			}) : null,
 			/* @__PURE__ */ jsxs("p", {
 				className: BoardKit_module_default.foot,
@@ -21283,7 +21330,7 @@ function TesseractBoard({ part = "all", ...p }) {
 							})
 						]
 					})
-				}, s.name))
+				}, s.id))
 			}),
 			part === "all" ? rounds : null,
 			part === "all" && p.verdict ? /* @__PURE__ */ jsx("p", {
@@ -22672,15 +22719,17 @@ function TesseractReading({ framed }) {
 /** The Arena frame as the board's props: names shortened, pushes as words, the verdict as one line. */
 function tesseractFromFrame(f, name) {
 	const r = f.result;
+	const won = (agent) => !!r && (r.winner === agent || r.tied.includes(agent));
 	return {
 		epoch: f.epoch,
 		epochs: f.epochs,
 		phase: f.phase,
 		practice: f.practice,
 		seats: f.seats.map((s) => ({
+			id: s.agent,
 			name: name(s.agent),
 			state: s.state,
-			winner: !!r && (r.winner === s.agent || r.tied.includes(s.agent))
+			winner: won(s.agent)
 		})),
 		opening: f.opening,
 		rounds: f.rounds.map((x) => ({
@@ -22697,6 +22746,8 @@ function tesseractFromFrame(f, name) {
 		verdict: r ? tesseractVerdict(r, name) : null,
 		results: r ? r.order.map((a, k) => ({
 			place: k + 1,
+			id: a,
+			winner: won(a),
 			name: name(a),
 			total: r.points[a] ?? 0,
 			index: r.tableIndex[a] ?? 0,
@@ -22775,7 +22826,7 @@ function auctionModel(o, name) {
 }
 function auctionFromFrame(f, name) {
 	return auctionModel({
-		bids: Object.fromEntries(f.slots.flatMap((s) => s.state === "revealed" && typeof s.move === "number" ? [[s.agent, s.move]] : [])),
+		bids: byAgent(Object.fromEntries(f.slots.flatMap((s) => s.state === "revealed" && typeof s.move === "number" ? [[s.agent, s.move]] : []))),
 		sealed: f.slots.filter((s) => s.state === "sealed").length,
 		base: f.base,
 		over: !!f.result,

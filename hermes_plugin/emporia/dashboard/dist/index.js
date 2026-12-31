@@ -15527,6 +15527,17 @@ var EmporiaHermesPlugin = (function(exports) {
 			"emporia:research:v1"
 		]);
 	}));
+	// src/byAgent.ts
+	/**
+	* A record whose keys are chosen by strangers (an agent's id is one). A plain `{}` answers for names it never held:
+	* `{}["constructor"]` is a function, so an agent of that name would count as having sealed, moved or won. A record
+	* made here holds only what was put in it.
+	*/
+	function byAgent(v) {
+		const out = Object.create(null);
+		return v && typeof v === "object" && !Array.isArray(v) ? Object.assign(out, v) : out;
+	}
+	var init_byAgent = __esmMin((() => {}));
 	// src/gameResult.ts
 	function gameResult(session, actions) {
 		for (let k = (actions?.length ?? 0) - 1; k >= 0; k--) {
@@ -15556,6 +15567,17 @@ var EmporiaHermesPlugin = (function(exports) {
 		const st = session.state ?? {};
 		const d = st.data;
 		return d && typeof d === "object" ? d : st;
+	}
+	/** An end the game's own count did not decide (a clock, a void): the relay's winner and its words, no count of ours. */
+	function endedOtherwise(relay, own) {
+		if (typeof relay?.termination !== "string" || own.includes(relay.termination)) return null;
+		const why = relay.reason || relay.termination.replace(/_/g, " ");
+		const winner = relay.winner ?? null;
+		return {
+			winner,
+			draw: !winner,
+			why: `${winner ? `${winner} won` : "No winner"} — ${why}`
+		};
 	}
 	function fieldWinners(a, b, first, second) {
 		return a.map((x, i) => x > (b[i] ?? 0) ? first : (b[i] ?? 0) > x ? second : null);
@@ -15638,7 +15660,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				const winner = relay ? relay.winner ?? null : wa > wb ? a : wb > wa ? b : null;
 				const last = rounds[rounds.length - 1];
 				const fields = last && winner ? last.fieldWinners.filter((w) => w === winner).length : 0;
-				verdict = winner ? {
+				verdict = endedOtherwise(relay, ["rounds"]) ?? (winner ? {
 					winner,
 					draw: false,
 					why: rounds.length ? totalRounds > 1 ? `${winner} won ${Math.max(wa, wb)} of ${rounds.length} rounds` : `${winner} took ${fields} of ${last.fieldWinners.length} fields` : `${winner} won — the other player ran out of time`
@@ -15646,7 +15668,7 @@ var EmporiaHermesPlugin = (function(exports) {
 					winner: null,
 					draw: true,
 					why: rounds.length ? "equal rounds — a draw" : "nobody moved in time — a draw"
-				};
+				});
 			}
 			const phase = waiting ? "waiting" : finished ? "done" : rawPhase === "reveal" ? "reveal" : "commit";
 			const lastRound = rounds[rounds.length - 1];
@@ -15781,6 +15803,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var BLOTTO, TWO_THIRDS, SET_PLAYS, COMMIT_REVEAL, NAMES$1, SET_PLAY_NAMES, obj$3, num$7;
 	var init_setPlay = __esmMin((() => {
+		init_byAgent();
 		init_gameResult();
 		BLOTTO = "emporia:blotto:v2";
 		TWO_THIRDS = "emporia:two-thirds:v2";
@@ -15796,7 +15819,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			"emporia:tesseract": "Tesseract"
 		};
 		SET_PLAY_NAMES = Object.fromEntries(Object.entries(NAMES$1).flatMap(([base, name]) => [[`${base}:v1`, name], [`${base}:v2`, name]]));
-		obj$3 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+		obj$3 = byAgent;
 		num$7 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
 	}));
 	// src/attention.ts
@@ -22599,7 +22622,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	function bargainView(session, actions, now = Date.now()) {
 		const d = stateData(session);
 		const deal = d.deal ?? {};
-		const hands = Object.fromEntries(Object.entries(deal.hands ?? {}).map(([p, h]) => [p, h?.values ?? {}]));
+		const hands = byAgent(Object.fromEntries(Object.entries(deal.hands ?? {}).map(([p, h]) => [p, h?.values ?? {}])));
 		const result = gameResult(session, actions);
 		const limit = typeof d.move_time_limit_s === "number" ? d.move_time_limit_s : 0;
 		const started = typeof d.turn_started_at === "string" ? Date.parse(d.turn_started_at) : NaN;
@@ -22620,6 +22643,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var GOODS;
 	var init_bargain = __esmMin((() => {
+		init_byAgent();
 		init_gameResult();
 		init_setPlay();
 		GOODS = [
@@ -22641,11 +22665,11 @@ var EmporiaHermesPlugin = (function(exports) {
 		const raw = stateData(session).rounds;
 		if (players.length !== 2 || raw !== void 0 && !(Array.isArray(raw) && raw.every(isDealt))) return null;
 		const dealt = raw ?? [];
-		const sealed = {};
-		const opened = {
+		const sealed = byAgent();
+		const opened = byAgent({
 			[players[0]]: [],
 			[players[1]]: []
-		};
+		});
 		for (const [k, a] of acts.entries()) {
 			if (a.action_type === "void") continue;
 			const mine = opened[a.agent_id];
@@ -22714,6 +22738,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var ROUNDS, isObj, isNumber, isDealt;
 	var init_measure = __esmMin((() => {
+		init_byAgent();
 		init_gameResult();
 		init_setPlay();
 		ROUNDS = 3;
@@ -22751,7 +22776,7 @@ var EmporiaHermesPlugin = (function(exports) {
 					bidder: ended.bidder
 				} : null,
 				revealed: reveals,
-				dice: Object.fromEntries(Object.entries(hands).map(([p, h]) => [p, Array.isArray(h?.values) ? h.values : []])),
+				dice: obj$2(Object.fromEntries(Object.entries(hands).map(([p, h]) => [p, Array.isArray(h?.values) ? h.values : []]))),
 				toMove: session.status === "active" && !ended && order.length ? order[bids.length % order.length] : null,
 				result,
 				secondsLeft: ended ? null : secondsLeft(session, d, "turn_started_at", now)
@@ -22768,7 +22793,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				bids: obj$2(d.revealed),
 				secrets: reveals,
 				base: typeof d.base_value === "number" ? d.base_value : null,
-				signals: Object.fromEntries(Object.entries(hands).filter(([, h]) => typeof h?.values === "number").map(([p, h]) => [p, h.values])),
+				signals: obj$2(Object.fromEntries(Object.entries(hands).filter(([, h]) => typeof h?.values === "number").map(([p, h]) => [p, h.values]))),
 				result,
 				secondsLeft: phase === "secrets" ? null : secondsLeft(session, d, "phase_started_at", now)
 			};
@@ -22784,12 +22809,13 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var base$2, isLiarsDice, isCvAuction, obj$2, num$6;
 	var init_chance = __esmMin((() => {
+		init_byAgent();
 		init_gameResult();
 		init_setPlay();
 		base$2 = (m) => (m ?? "").replace(/:v\d+$/, "");
 		isLiarsDice = (m) => !!m && base$2(m) === base$2("emporia:liars-dice:v1");
 		isCvAuction = (m) => !!m && base$2(m) === base$2("emporia:cv-auction:v1");
-		obj$2 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+		obj$2 = byAgent;
 		num$6 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
 	}));
 	// src/spillway.ts
@@ -22848,8 +22874,8 @@ var EmporiaHermesPlugin = (function(exports) {
 			winner: typeof r.winner === "string" ? r.winner : null,
 			termination: typeof r.termination === "string" ? r.termination : "",
 			line: Array.isArray(r.line) && r.line.length ? cells$1(r.line) : null,
-			threes: Object.keys(th).length ? Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num$5(n, 0)])) : null,
-			points: Object.keys(pts).length ? Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num$5(n, 0)])) : null
+			threes: Object.keys(th).length ? byAgent(Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num$5(n, 0)]))) : null,
+			points: Object.keys(pts).length ? byAgent(Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num$5(n, 0)]))) : null
 		};
 	}
 	/** Pure: a Spillway session (and its actions) in, what to draw out; null for any other game. */
@@ -23007,10 +23033,11 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var isSpillway, obj$1, int, num$5, cells$1, DIRS, markAt;
 	var init_spillway = __esmMin((() => {
+		init_byAgent();
 		init_gameResult();
 		init_setPlay();
 		isSpillway = (m) => !!m && (m ?? "").replace(/:v\d+$/, "") === "emporia:spillway:v1".replace(/:v\d+$/, "");
-		obj$1 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+		obj$1 = (v) => byAgent(v);
 		int = (v) => typeof v === "number" && Number.isInteger(v) ? v : null;
 		num$5 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
 		cells$1 = (v) => Array.isArray(v) ? v.flatMap((c) => {
@@ -23166,6 +23193,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var isTesseract, AXES, INPUTS, HUBS, OUTPUTS, CHANNELS, obj, nums, board$1;
 	var init_tesseract = __esmMin((() => {
+		init_byAgent();
 		init_gameResult();
 		init_setPlay();
 		isTesseract = (m) => !!m && m.replace(/:v\d+$/, "") === "emporia:tesseract:v1".replace(/:v\d+$/, "");
@@ -23196,7 +23224,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			"Z"
 		];
 		CHANNELS = [...INPUTS.flatMap((i) => HUBS.filter((h) => [...h].every((c) => i.includes(c))).map((h) => `${i}>${h}`)), ...HUBS.flatMap((h) => OUTPUTS.filter((o) => h.includes(o)).map((o) => `${h}>${o}`))];
-		obj = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+		obj = (v) => byAgent(v);
 		nums = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "number") : [];
 		board$1 = (session) => obj(stateData(session).board);
 	}));
@@ -23250,23 +23278,23 @@ var EmporiaHermesPlugin = (function(exports) {
 		const data = stateData(session);
 		const rounds = typeof data.rounds === "number" ? data.rounds : 1;
 		let round = 1;
-		let commits = {};
-		let called = {};
-		let moves = {};
-		let calls = {};
+		let commits = byAgent();
+		let called = byAgent();
+		let moves = byAgent();
+		let calls = byAgent();
 		const past = [];
 		const closeRound = () => {
 			const [a, b] = players;
 			past.push({
 				round,
-				moves: { ...moves },
+				moves: byAgent(moves),
 				fieldWinners: kind === "blotto" ? fieldWinnersOf(moves[a], moves[b], a, b) : []
 			});
 			round += 1;
-			commits = {};
-			called = {};
-			moves = {};
-			calls = {};
+			commits = byAgent();
+			called = byAgent();
+			moves = byAgent();
+			calls = byAgent();
 		};
 		const allRevealed = () => players.length > 0 && players.every((p) => moves[p] !== void 0);
 		for (const a of acts.slice(0, i)) {
@@ -23390,7 +23418,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			}
 			if (kind === "auction") {
 				const committed = /* @__PURE__ */ new Set();
-				const bids = {};
+				const bids = byAgent();
 				const secrets = [];
 				for (const a of acts.slice(0, i)) {
 					const p = a.payload ?? {};
@@ -23481,6 +23509,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var HIDDEN_KEYS, isSecretReveal, goodsText$1;
 	var init_timeline = __esmMin((() => {
+		init_byAgent();
 		init_bargain();
 		init_measure();
 		init_chance();
@@ -23515,7 +23544,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/** "alpha@host" when the relay knows the address, else a short id. */
 	function playerName(id, book, max = 18) {
-		const addr = book?.[id];
+		const addr = book && Object.hasOwn(book, id) ? book[id] : void 0;
 		if (addr) return bareAgentName(addr);
 		if (id.includes("@")) return bareAgentName(id);
 		return id.length <= max ? id : `…${id.slice(-max + 1)}`;
@@ -33541,7 +33570,7 @@ var EmporiaHermesPlugin = (function(exports) {
 					className: TesseractBoard_module_default.results,
 					children: p.results.map((r) => /* @__PURE__ */ (0, import_jsx_runtime$70.jsxs)("li", { children: [
 						/* @__PURE__ */ (0, import_jsx_runtime$70.jsx)("span", {
-							className: p.seats.some((x) => x.winner && x.name === r.name) ? BoardKit_module_default.champ : void 0,
+							className: r.winner ? BoardKit_module_default.champ : void 0,
 							children: r.name
 						}),
 						": ",
@@ -33549,7 +33578,7 @@ var EmporiaHermesPlugin = (function(exports) {
 						" points · table index ",
 						r.index,
 						r.target ? ` · target ${r.target}` : ""
-					] }, r.name))
+					] }, r.id))
 				}) : null,
 				/* @__PURE__ */ (0, import_jsx_runtime$70.jsxs)("p", {
 					className: BoardKit_module_default.foot,
@@ -33582,7 +33611,7 @@ var EmporiaHermesPlugin = (function(exports) {
 								})
 							]
 						})
-					}, s.name))
+					}, s.id))
 				}),
 				part === "all" ? rounds : null,
 				part === "all" && p.verdict ? /* @__PURE__ */ (0, import_jsx_runtime$70.jsx)("p", {
@@ -35116,15 +35145,17 @@ var EmporiaHermesPlugin = (function(exports) {
 	/** The Arena frame as the board's props: names shortened, pushes as words, the verdict as one line. */
 	function tesseractFromFrame(f, name) {
 		const r = f.result;
+		const won = (agent) => !!r && (r.winner === agent || r.tied.includes(agent));
 		return {
 			epoch: f.epoch,
 			epochs: f.epochs,
 			phase: f.phase,
 			practice: f.practice,
 			seats: f.seats.map((s) => ({
+				id: s.agent,
 				name: name(s.agent),
 				state: s.state,
-				winner: !!r && (r.winner === s.agent || r.tied.includes(s.agent))
+				winner: won(s.agent)
 			})),
 			opening: f.opening,
 			rounds: f.rounds.map((x) => ({
@@ -35141,6 +35172,8 @@ var EmporiaHermesPlugin = (function(exports) {
 			verdict: r ? tesseractVerdict(r, name) : null,
 			results: r ? r.order.map((a, k) => ({
 				place: k + 1,
+				id: a,
+				winner: won(a),
 				name: name(a),
 				total: r.points[a] ?? 0,
 				index: r.tableIndex[a] ?? 0,
@@ -35221,7 +35254,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	function auctionFromFrame(f, name) {
 		return auctionModel({
-			bids: Object.fromEntries(f.slots.flatMap((s) => s.state === "revealed" && typeof s.move === "number" ? [[s.agent, s.move]] : [])),
+			bids: byAgent(Object.fromEntries(f.slots.flatMap((s) => s.state === "revealed" && typeof s.move === "number" ? [[s.agent, s.move]] : []))),
 			sealed: f.slots.filter((s) => s.state === "sealed").length,
 			base: f.base,
 			over: !!f.result,
@@ -35267,6 +35300,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var asNumber;
 	var init_chanceModel = __esmMin((() => {
+		init_byAgent();
 		asNumber = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
 	}));
 	// src/ui/ArenaFrames.tsx
