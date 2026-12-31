@@ -1,6 +1,8 @@
 import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import { plural } from "./boardKit";
 import kit from "./BoardKit.module.css";
+import type { CSSProperties } from "react";
+import motion from "./motion.module.css";
 import styles from "./AuctionLine.module.css";
 
 export interface AuctionPoint { id: string; name: string; value: number }
@@ -23,6 +25,8 @@ export interface AuctionLineProps {
   /** The relay named a winner's curse (the bidder lost, the rest share the win). */
   curse?: boolean;
   spread?: number;
+  /** Who made the step on screen: their bid is marked. */
+  latest?: string | null;
   /** In a replay frame: `main` the drawing, `foot` the rules and the table. */
   part?: BoardPart;
 }
@@ -32,7 +36,7 @@ export interface AuctionLineProps {
  * count, never a place on the scale. After the reveal: each signal and bid as a bar, the base value and V as lines
  * through every row, and the winner's gain or loss as the stretch of its bar between V and its bid.
  */
-export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals, value, winner, spread, part = "all" }: AuctionLineProps) {
+export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals, value, winner, spread, latest, part = "all" }: AuctionLineProps) {
   const range = max - min;
   const span = (x: number) => ((Math.min(max, Math.max(min, x)) - min) / range) * 100;
   const at = (x: number) => `${span(x)}%`;
@@ -47,17 +51,17 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
   return (
     <div className={`${kit.board} ${styles.root}`}>
       {part !== "foot" ? <>
-      {gainText ? <p className={kit.headline}><strong>{gainText}</strong> (bid {winner!.bid}, pot {v})</p> : null}
+      {gainText ? <p className={`${kit.headline} ${motion.then}`}><strong>{gainText}</strong> (bid {winner!.bid}, pot {v})</p> : null}
       <div className={styles.line} role="img" aria-label={label}>
         <div className={styles.guides}>
           {base !== null ? <span className={styles.base} style={{ left: at(base) }} /> : null}
-          {v !== null ? <span className={styles.pot} style={{ left: at(v) }} /> : null}
+          {v !== null ? <span className={`${styles.pot} ${motion.then}`} style={{ left: at(v), "--after": 1 } as CSSProperties} /> : null}
         </div>
         {base !== null ? <div className={styles.row}><span className={styles.name}>base {base}</span></div> : null}
         {sigs.map((s) => (
           <div key={s.id} className={styles.row}>
             <span className={styles.name}>{s.name} signal {s.value}</span>
-            <span className={styles.track}><span className={styles.sig} style={{ width: at(s.value) }} /></span>
+            <span className={styles.track}><span className={`${styles.sig} ${motion.grow}`} style={{ width: at(s.value) }} /></span>
           </div>
         ))}
         {v !== null ? <div className={styles.row}><span className={`${styles.name} ${styles.worth}`}>V {v}</span></div> : null}
@@ -67,14 +71,14 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
           const far = off ? span(Math.max(b.value, v)) : 0;
           return (
             <div key={b.id} className={`${styles.row}${won ? ` ${styles.won}` : ""}`}>
-              <span className={styles.name}><span className={won ? kit.champ : undefined}>{won ? "★ " : ""}{b.name} bid {b.value}</span></span>
+              <span className={styles.name}><span className={[won ? kit.champ : "", b.id === latest ? kit.latest : ""].join(" ")}>{won ? "★ " : ""}{b.name} bid {b.value}</span></span>
               <span className={styles.track}>
-                <span className={styles.pin} style={{ width: `${off ? span(Math.min(b.value, v)) : span(b.value)}%` }} />
+                <span className={`${styles.pin} ${motion.grow}`} style={{ width: `${off ? span(Math.min(b.value, v)) : span(b.value)}%` }} />
                 {off ? (
                   <>
-                    <span className={gain < 0 ? styles.loss : styles.gain}
+                    <span className={`${gain < 0 ? styles.loss : styles.gain} ${motion.then}`}
                       style={{ left: `${span(Math.min(b.value, v))}%`, width: `${Math.abs(span(b.value) - span(v))}%` }} />
-                    <span className={styles.outcome} style={far > 55 ? { right: `${100 - span(Math.min(b.value, v))}%` } : { left: `${far}%` }}>
+                    <span className={`${styles.outcome} ${motion.then}`} style={far > 55 ? { right: `${100 - span(Math.min(b.value, v))}%` } : { left: `${far}%` }}>
                       {gain < 0 ? `${gain} (curse)` : `+${gain}`}
                     </span>
                   </>
@@ -91,7 +95,7 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
       </div>
       {sealed ? (
         <p className={styles.sealedRow} aria-hidden>
-          {Array.from({ length: sealed }, (_, i) => <span key={i} className={kit.hatch}><span className={kit.plate}>sealed</span></span>)}
+          {Array.from({ length: sealed }, (_, i) => <span key={i} className={`${kit.hatch} ${motion.seal}`}><span className={kit.plate}>sealed</span></span>)}
         </p>
       ) : null}
       </> : null}

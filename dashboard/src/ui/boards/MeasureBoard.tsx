@@ -1,10 +1,14 @@
+import type { CSSProperties } from "react";
 import type { MeasureRound, MeasureTurn, Part } from "../../measure";
 import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import kit from "./BoardKit.module.css";
+import motion from "./motion.module.css";
 import styles from "./MeasureBoard.module.css";
 
 export interface MeasureBoardProps {
   rounds: MeasureRound[];
+  /** Who made the step on screen: their name is marked in the round in play. */
+  latest?: string | null;
   /** The two player ids in seat order, and the display name of each. */
   seats: string[];
   name: (id: string) => string;
@@ -22,33 +26,40 @@ const Sealed = () => <span className={kit.hatch}><span className={kit.plate}>sea
  * Nothing sealed reaches it: a sealed part has no value to draw. The clues and lines of why are the players' words,
  * set as text.
  */
-export function MeasureBoard({ rounds, seats, name, part = "all" }: MeasureBoardProps) {
+export function MeasureBoard({ rounds, seats, name, latest, part = "all" }: MeasureBoardProps) {
   const gaps = rounds.flatMap((r) => r.turns.flatMap((t) => (t.gap === null ? [] : [t.gap])));
   const mark = (id: string) => (seats.indexOf(id) % 2 ? kit.markB : kit.markA);
+  // The round whose guesses opened last, and the one after it with its new clues: what a short view keeps.
+  const focus = Math.max(1, ...rounds.filter((r) => r.turns.some((t) => t.guess.state === "shown")).map((r) => r.n));
   const turn = (r: MeasureRound, t: MeasureTurn) => {
     const guess = t.guess.state === "shown" ? t.guess.value : null;
     return (
       <div key={t.giver} className={styles.turn}>
-        <p className={styles.who}><span className={mark(t.giver)}>{name(t.giver)}</span></p>
-        {t.clue.state === "shown" ? <p className={styles.clue}>“{t.clue.value}”</p>
-          : t.clue.state === "sealed" ? <p className={styles.clue}><Sealed /></p> : <p className={styles.none}>no clue yet</p>}
+        <p className={styles.who}><span className={`${mark(t.giver)}${t.giver === latest && r.n === focus ? ` ${kit.latest}` : ""}`}>{name(t.giver)}</span></p>
+        {t.clue.state === "shown" ? <p className={`${styles.clue} ${motion.open}`}>“{t.clue.value}”</p>
+          : t.clue.state === "sealed" ? <p className={`${styles.clue} ${motion.seal}`}><Sealed /></p> : <p className={styles.none}>no clue yet</p>}
         <div className={styles.line}>
           {t.number !== null && guess ? (
-            <span className={styles.gap} style={{ left: `${at(Math.min(t.number, guess.guess))}%`, width: `${Math.abs(at(t.number) - at(guess.guess))}%` }} />
+            <span className={`${styles.gap} ${motion.grow}`} style={{ left: `${at(Math.min(t.number, guess.guess))}%`, width: `${Math.abs(at(t.number) - at(guess.guess))}%`, "--after": 2 } as CSSProperties} />
           ) : null}
-          {t.number !== null ? <span className={styles.number} style={{ left: `${at(t.number)}%` }} /> : null}
-          {guess ? <span className={styles.guess} style={{ left: `${at(guess.guess)}%` }} /> : null}
+          {t.number !== null ? <span className={`${styles.number} ${motion.then}`} style={{ left: `${at(t.number)}%`, "--after": 1 } as CSSProperties} /> : null}
+          {guess ? (
+            // the mark rides a box as wide as the line, so it can travel from the line's start by transform alone
+            <span className={`${styles.ride} ${motion.travel}`} style={{ "--x": at(guess.guess) } as CSSProperties}>
+              <span className={styles.guess} style={{ left: `${at(guess.guess)}%` }} />
+            </span>
+          ) : null}
         </div>
         <p className={styles.ends}><span>{r.scale?.[0] ?? "1"}</span><span>{r.scale?.[1] ?? "100"}</span></p>
         {t.clue.state === "shown" ? (
-          <p className={styles.facts}>
+          <p className={`${styles.facts} ${motion.open}`}>
             {t.number !== null ? <span><i className={styles.keyNumber} /> number <b>{t.number}</b></span> : null}
             {guess ? <span><i className={styles.keyGuess} /> {name(t.guesser)} guessed <b>{guess.guess}</b></span>
               : <span>{name(t.guesser)}'s guess {t.guess.state === "sealed" ? <Sealed /> : "not yet"}</span>}
-            {t.gap !== null ? <span className={styles.off}>off by <b>{t.gap}</b></span> : null}
+            {t.gap !== null ? <span className={`${styles.off} ${motion.then}`}>off by <b>{t.gap}</b></span> : null}
           </p>
         ) : null}
-        {guess ? <p className={styles.why}>{guess.why}</p> : null}
+        {guess ? <p className={`${styles.why} ${motion.then}`}>{guess.why}</p> : null}
       </div>
     );
   };
@@ -58,7 +69,7 @@ export function MeasureBoard({ rounds, seats, name, part = "all" }: MeasureBoard
         <div aria-hidden>
           {gaps.length ? <p className={kit.headline}>mean gap <b>{(gaps.reduce((n, g) => n + g, 0) / gaps.length).toFixed(1)}</b> over {gaps.length === 1 ? "1 guess" : `${gaps.length} guesses`}</p> : null}
           {rounds.map((r) => (
-            <div key={r.n} className={styles.round} data-past={r.n < rounds.length || undefined}>
+            <div key={r.n} className={styles.round} data-past={r.n < focus || r.n > focus + 1 || undefined}>
               <p className={styles.head}>round {r.n}{r.place ? ` · ${r.place}` : ""}</p>
               {r.turns.map((t) => turn(r, t))}
             </div>

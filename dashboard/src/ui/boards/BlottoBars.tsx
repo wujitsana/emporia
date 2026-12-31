@@ -2,6 +2,7 @@ import { Fragment, type CSSProperties } from "react";
 import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import { STATE_WORD, plural, type BoardSeat } from "./boardKit";
 import kit from "./BoardKit.module.css";
+import motion from "./motion.module.css";
 import styles from "./BlottoBars.module.css";
 
 export interface BlottoSeat extends BoardSeat {
@@ -22,6 +23,8 @@ export interface BlottoBarsProps {
   rounds?: number;
   /** Rounds won so far, per seat id, for a game of several rounds. */
   roundWins?: Record<string, number>;
+  /** Who made the step on screen: their name is marked. */
+  latest?: string | null;
   /** In a replay frame: `main` the bars, `foot` the rules and the table. */
   part?: BoardPart;
 }
@@ -31,7 +34,7 @@ export interface BlottoBarsProps {
  * bar's end, a mark (◆) on the side that took the field, the field's weight when dealt. A sealed move is
  * a hatched placeholder with the word "sealed". Pure; the Arena and the Games panel draw the same thing.
  */
-export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, rounds, roundWins, part = "all" }: BlottoBarsProps) {
+export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, rounds, roundWins, latest, part = "all" }: BlottoBarsProps) {
   const rows = Array.from({ length: fields }, (_, i) => i);
   const [a, b] = seats;
   const allocOf = (s: BoardSeat & { alloc?: number[] } | undefined) => (s && s.state === "revealed" ? s.alloc : undefined);
@@ -51,14 +54,14 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
       <div className={`${styles.cell} ${left ? styles.left : styles.right}`}>
         {alloc === undefined ? (
           s.state === "sealed"
-            ? <span className={`${kit.hatch} ${styles.full}`} />
+            ? <span className={`${kit.hatch} ${styles.full} ${motion.seal}`} />
             : <span className={styles.none}>{s.state === "out" ? "×" : "·"}</span>
         ) : (
-          <span className={styles.wrap} style={{ width: `${(100 * (value ?? 0)) / scale}%` } as CSSProperties}>
+          <span className={`${styles.wrap} ${motion.open}`} style={{ width: `${(100 * (value ?? 0)) / scale}%`, "--i": f } as CSSProperties}>
             <span className={`${styles.bar} ${left ? styles.barA : styles.barB}${took ? ` ${styles.took}` : ""}${winners && winners[f] !== null && !took ? ` ${styles.lost}` : ""}`} />
             <span className={styles.end}>
               <span className={styles.num}>{value}</span>
-              {took ? <span className={styles.mark}>◆</span> : null}
+              {took ? <span className={`${styles.mark} ${motion.then}`}>◆</span> : null}
             </span>
           </span>
         )}
@@ -78,7 +81,7 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
     <div className={`${kit.board} ${styles.root}`}>
       {part !== "foot" ? <>
       {winners ? (
-        <p className={kit.headline}>
+        <p className={`${kit.headline} ${motion.then}`}>
           {seats.map((s, i) => <Fragment key={s.id}>{i ? " · " : ""}{s.name} <b>{points(s)}</b></Fragment>)} {unit} this round
           {roundWins && rounds && rounds > 1 ? ` · rounds won: ${seats.map((s) => `${s.name} ${roundWins[s.id] ?? 0}`).join(" · ")}` : ""}
         </p>
@@ -86,9 +89,9 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
       <div className={kit.scroll}>
         <div className={styles.grid} aria-hidden>
           <div className={styles.head}>
-            <span className={styles.who}><span className={`${kit.markA}${a?.winner ? ` ${kit.champ}` : ""}`}>{a?.winner ? "★ " : ""}{a?.name}</span></span>
+            <span className={styles.who}><span className={`${kit.markA}${a?.winner ? ` ${kit.champ}` : ""}${a?.id === latest ? ` ${kit.latest}` : ""}`}>{a?.winner ? "★ " : ""}{a?.name}</span></span>
             <span />
-            <span className={`${styles.who} ${styles.whoB}`}><span className={`${kit.markB}${b?.winner ? ` ${kit.champ}` : ""}`}>{b?.winner ? "★ " : ""}{b?.name}</span></span>
+            <span className={`${styles.who} ${styles.whoB}`}><span className={`${kit.markB}${b?.winner ? ` ${kit.champ}` : ""}${b?.id === latest ? ` ${kit.latest}` : ""}`}>{b?.winner ? "★ " : ""}{b?.name}</span></span>
           </div>
           {rows.map((f) => (
             <div className={styles.row} key={f}>

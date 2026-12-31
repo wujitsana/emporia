@@ -59,12 +59,12 @@ const split = (part: BoardPart, draw: (p: BoardPart) => ReactNode): Pick<Parts, 
   table: part === "all" ? null : draw("foot"),
 });
 
-function partsOf(frame: Frame, book: Book, part: BoardPart): Parts {
+function partsOf(frame: Frame, book: Book, part: BoardPart, latest?: string | null): Parts {
   const name = (id: string) => playerName(id, book, 10);
   if (frame.kind === "blotto" || frame.kind === "two-thirds") {
     const unit = frame.kind === "blotto" ? "fields" : "pick";
     const model = modelFromFrame(frame, name);
-    const { main, table } = split(part, (p) => <SetPlayBoard model={model} part={p} />);
+    const { main, table } = split(part, (p) => <SetPlayBoard model={model} latest={latest} part={p} />);
     return {
       band: frame.verdict ? frame.verdict.why : null, main,
       foot: (
@@ -109,7 +109,7 @@ function partsOf(frame: Frame, book: Book, part: BoardPart): Parts {
   }
   if (frame.kind === "auction") {
     const props = auctionFromFrame(frame, name);
-    const { main, table } = split(part, (p) => <AuctionLine {...props} part={p} />);
+    const { main, table } = split(part, (p) => <AuctionLine {...props} latest={latest} part={p} />);
     return {
       band: frame.result ? endText(frame.result, book) : null, main,
       foot: (
@@ -150,7 +150,7 @@ function partsOf(frame: Frame, book: Book, part: BoardPart): Parts {
   }
   if (frame.kind === "measure") {
     const seats = frame.rounds[0].turns.map((t) => t.giver);
-    const { main, table } = split(part, (p) => <MeasureBoard rounds={frame.rounds} seats={seats} name={name} part={p} />);
+    const { main, table } = split(part, (p) => <MeasureBoard rounds={frame.rounds} seats={seats} name={name} latest={latest} part={p} />);
     return { band: frame.end, main, foot: table };
   }
   if (frame.kind === "log") {
@@ -175,8 +175,10 @@ function partsOf(frame: Frame, book: Book, part: BoardPart): Parts {
  * The state of the match at one step, whatever the game: the result band (at the end), the board, and what sits under
  * the step bar.
  */
-export function ArenaFrame({ frame, book, part = "all" }: {
+export function ArenaFrame({ frame, book, latest, part = "all" }: {
   frame: Frame; book: Book;
+  /** Who made the step on screen (a step's `agent`), so the board can mark it. */
+  latest?: string | null;
   /** `main` is the band and the drawing, `foot` what a replay frame puts under its step bar (the key, the board as a table). */
   part?: "all" | "main" | "foot";
 }) {
@@ -189,7 +191,7 @@ export function ArenaFrame({ frame, book, part = "all" }: {
       </div>
     );
   }
-  const p = partsOf(frame, book, part);
+  const p = partsOf(frame, book, part, latest);
   return (
     <>
       {part !== "foot" && p.band ? <ResultBand>{p.band}</ResultBand> : null}

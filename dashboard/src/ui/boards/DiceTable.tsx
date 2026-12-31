@@ -1,6 +1,8 @@
 import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import { plural } from "./boardKit";
 import kit from "./BoardKit.module.css";
+import type { CSSProperties } from "react";
+import motion from "./motion.module.css";
 import styles from "./DiceTable.module.css";
 
 export interface DiceBid { n: number; name: string; quantity: number; face: number }
@@ -49,11 +51,15 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
   const verdict = called && count !== null ? (held ?? count >= called.quantity) : null;
   const caption = `Liar's dice: ${plural(bids.length, "bid")}${call ? `, bid ${call.bid} called` : ""}`;
   const rules = `${diceEach ? `${diceEach} dice each, ` : ""}bids rise: more dice, or a higher face${onesWild ? " · ones are wild" : ""}${over ? "" : " · every cup stays closed until the game ends"}`;
+  // the dice that count are turned up one after another, across both cups
+  const flags = open.flatMap((c) => c.values!.map(mine));
+  const turn = flags.map((f, i) => (f ? flags.slice(0, i + 1).filter(Boolean).length : 0));
+  const last = bids[bids.length - 1];
   return (
     <div className={`${kit.board} ${styles.root}`}>
       {part !== "foot" ? <>
       {over && called && count !== null ? (
-        <div className={styles.meter} aria-hidden>
+        <div className={`${styles.meter} ${motion.then}`} aria-hidden>
           <p className={kit.headline}>needed <b>{called.quantity}</b>, showed <b>{count}</b>{verdict === null ? "" : <strong>{verdict ? " — the bid held" : " — the bid failed"}</strong>}</p>
           <span className={styles.track}>
             <span className={`${styles.fill}${verdict ? "" : ` ${styles.short}`}`} style={{ width: `${(count / scale) * 100}%` }} />
@@ -63,12 +69,13 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
       ) : null}
       {over && open.length ? (
         <div className={styles.cups} aria-hidden>
-          {open.map((c) => (
+          {open.map((c, at) => (
             <div key={c.id} className={styles.cup}>
               <span className={`${styles.cupName} ${markOf(c.name)}`}>{c.name}</span>
               <span className={styles.dice}>
                 {c.values!.map((v, i) => (
-                  <span key={i} className={`${styles.die}${mine(v) ? ` ${styles.counts}` : ""}`}>{v}</span>
+                  <span key={i} className={`${styles.die} ${motion.open}${mine(v) ? ` ${styles.counts}` : ""}`}
+                    style={{ "--i": turn[open.slice(0, at).reduce((n, o) => n + o.values!.length, 0) + i] } as CSSProperties}>{v}</span>
                 ))}
               </span>
             </div>
@@ -90,7 +97,12 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
                   const isCalled = !!b && call?.bid === b.n;
                   return (
                     <span key={f} className={`${styles.cell}${b ? ` ${styles.bid}` : ""}${isCalled ? ` ${styles.called}` : ""}`}>
-                      {b ? <><span className={styles.no}>#{b.n}</span> <span className={markOf(b.name)}>{b.name}</span>{isCalled ? " ⚑" : ""}</> : null}
+                      {b ? (
+                        <span className={motion.open}>
+                          <span className={styles.no}>#{b.n}</span> <span className={`${markOf(b.name)}${b === last && !call ? ` ${kit.latest}` : ""}`}>{b.name}</span>
+                          {isCalled ? <span className={motion.then}> ⚑</span> : ""}
+                        </span>
+                      ) : null}
                     </span>
                   );
                 })}
@@ -99,7 +111,7 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
           </div>
         </div>
       ) : <p className={kit.foot}>No bid yet.</p>}
-      {call ? <p className={kit.foot}>⚑ {call.byName} called liar on bid {call.bid}{called ? ` (${called.quantity} × ${called.face} by ${called.name})` : ""}</p> : null}
+      {call ? <p className={`${kit.foot} ${motion.open}`}>⚑ {call.byName} called liar on bid {call.bid}{called ? ` (${called.quantity} × ${called.face} by ${called.name})` : ""}</p> : null}
 
       </> : null}
       {part === "all" ? <p className={kit.rules}>{rules}</p> : null}

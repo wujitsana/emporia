@@ -71,7 +71,7 @@ function GameWatch({ sessionId, step, around, foot }: { sessionId: string; step:
       section={timeline.kind}
       headline={game}
       sub={rec.session.participants.map((p) => name(p)).join("  v  ")}
-      hero={spill ? <SpillwaySvg {...spill} /> : <ArenaFrame frame={frame} book={undefined} part="main" />}
+      hero={spill ? <SpillwaySvg {...spill} /> : <ArenaFrame frame={frame} book={undefined} latest={timeline.steps[replay.at]?.agent} part="main" />}
       caption={{ title, quote: quoteAt(said, at, name) }}
       ticks={{ count: hi - lo + 1, at: replay.at, marks: timeline.moments.filter((m) => m >= lo && m <= hi).map((m) => m - lo) }}
       footLeft={foot}

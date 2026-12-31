@@ -78,5 +78,8 @@
 .markA::before { background: var(--board-line); }
 .markB::before { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
 
+/* Who made the step on screen, marked whether or not anything moves. */
+.latest { text-decoration: underline 2px var(--board-line); text-underline-offset: 4px; }
+
 /* The winner's name: a filled chip (the star stays in the text). */
 .champ { background: var(--board-fill); color: var(--board-ink); padding: 1px 6px; }

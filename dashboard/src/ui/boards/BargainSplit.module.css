@@ -27,9 +27,3 @@
 
 .hands { list-style: none; margin: 10px 0 0; padding: 0; font-size: 0.8rem; display: grid; gap: 4px; }
 .hands li { border-left: 2px solid var(--board-rule); padding-left: 8px; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .fill { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
-  .taken { animation: boardIn 0.3s ease-out both; }
-}
-@keyframes boardIn { from { opacity: 0; } to { opacity: 1; } }

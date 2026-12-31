@@ -28,7 +28,4 @@
 .tick:last-child { transform: translateX(-100%); }
 
 .sealedRow { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; font-size: 0.75rem; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .pin, .sig { transition: width 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
-}
+.pin, .sig { transform-origin: left; }

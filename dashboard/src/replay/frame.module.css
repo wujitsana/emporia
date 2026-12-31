@@ -51,10 +51,9 @@
 @media (max-width: 760px) { .stage { padding: 10px; } .moves { max-height: 16rem; } }
 .thisMove { display: flex; flex-direction: column; gap: 14px; margin: 0; }
 
-/* The result band: the verdict as a pixel headline on the look's fill; it rises once under motion. */
+/* The result band: the verdict as a pixel headline on the look's fill; while a game plays out it comes last. */
 .band { display: block; margin: 0 0 16px; padding: 12px 14px; background: var(--f-fill, var(--anim-fill, var(--theme-focused-foreground))); color: var(--f-ink, var(--anim-ink, var(--theme-background))); font-family: var(--f-pixel, var(--anim-pixel, var(--font-family-mono, monospace))); text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.1rem; line-height: 1.2; overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: no-preference) { .band { animation: rise 0.4s var(--anim-ease, ease-out) both; } }
-@keyframes rise { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) { .band { --after: 3; } }
 
 /* The match title: a pixel headline. */
 .title { font-family: var(--anim-pixel, var(--font-family-mono, monospace)); font-weight: 400; text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.5rem; line-height: 1.1; }

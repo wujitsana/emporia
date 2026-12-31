@@ -59,7 +59,13 @@ export function useReplay({ total, step, onStep, followLive = false }: UseReplay
       atRef.current += 1;
       emit(atRef.current);
     }, STEP_MS / speed);
-    return () => clearInterval(t);
+    // a page nobody sees stops playing: no timer is left running behind it
+    const hidden = () => { if (document.hidden) setPlaying(false); };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", hidden);
+    return () => {
+      clearInterval(t);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", hidden);
+    };
   }, [playing, last, speed, emit]);
 
   const go = useCallback((n: number) => { setPlaying(false); emit(Math.max(0, Math.min(last, n))); }, [emit, last]);

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useStage } from "../replay/useStage";
 import css from "./watch.module.css";
 
 export interface WatchCaption {
@@ -50,6 +51,7 @@ export function WatchCard({ section, headline, sub, hero, caption, ticks, footLe
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  const stage = useStage<HTMLElement>(1, false);
   // A board taller than the hero is zoomed to fit, not below 0.8 so its words stay readable. A drawing fits itself.
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -68,7 +70,7 @@ export function WatchCard({ section, headline, sub, hero, caption, ticks, footLe
   const marks = new Set(ticks?.marks ?? []);
   return (
     <main className={css.page}>
-      <article className={css.card} aria-label={`${headline}, ${footRight}`} data-testid="watch-card">
+      <article ref={stage} className={css.card} aria-label={`${headline}, ${footRight}`} data-testid="watch-card">
         <div className={css.top}><span>emporia / experimental playground</span><span>{section}</span></div>
         <h1 className={css.head}>{headline}</h1>
         {sub ? <p className={css.sub}>{sub}</p> : <span />}

@@ -16,4 +16,4 @@
 /* A sealed move steps back, marked with the hatch every board uses for it. */
 .log .sealed { opacity: 0.75; font-size: 0.75rem; }
 .sealed::before { content: ""; display: inline-block; width: 0.8rem; height: 0.8rem; margin-right: 0.5em; vertical-align: -0.1em; border: 1px dashed var(--theme-text); background: repeating-linear-gradient(135deg, var(--theme-text) 0 1px, transparent 1px 4px); }
-
+.log p:last-child { font-weight: 700; }

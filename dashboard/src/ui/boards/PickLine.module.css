@@ -27,7 +27,3 @@
 
 /* Picks not yet opened: one sealed chip each, never a place on the line. */
 .sealedRow { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; font-size: 0.75rem; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .pick, .mark { transition: left 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
-}

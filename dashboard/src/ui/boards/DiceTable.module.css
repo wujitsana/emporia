@@ -22,14 +22,3 @@
 /* A bid the table could not meet falls short as a hatched bar (shape, not only color); one that held is solid. */
 .short { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border-right: 2px solid var(--board-line); }
 .need { position: absolute; top: -5px; bottom: -5px; width: 0; border-left: 2px solid var(--theme-text); }
-
-@media (prefers-reduced-motion: no-preference) {
-  .fill { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
-  .die { animation: boardIn 0.3s ease-out both; }
-}
-/* A phone: the six faces share the width, so none is off screen; names wrap inside their cell. */
-@media (max-width: 480px) {
-  .row { grid-template-columns: 1.6rem repeat(6, minmax(0, 1fr)); }
-  .cell { font-size: 0.7rem; padding: 2px 1px; }
-}
-@keyframes boardIn { from { opacity: 0; } to { opacity: 1; } }

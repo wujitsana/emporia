@@ -2,6 +2,8 @@ import { GOODS, type Goods } from "../../bargain";
 import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import { plural } from "./boardKit";
 import kit from "./BoardKit.module.css";
+import type { CSSProperties } from "react";
+import motion from "./motion.module.css";
 import styles from "./BargainSplit.module.css";
 
 export interface BargainSide { id: string; name: string }
@@ -61,10 +63,10 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
   return (
     <div className={`${kit.board} ${styles.root}`}>
       {part !== "foot" ? <>
-      {over && how ? <p className={kit.headline}>{how === "accepted" ? `deal: offer ${accepted ?? offers.length} accepted` : "no deal: the last offer was declined"}</p> : null}
+      {over && how ? <p className={`${kit.headline} ${motion.then}`}>{how === "accepted" ? `deal: offer ${accepted ?? offers.length} accepted` : "no deal: the last offer was declined"}</p> : null}
 
       {shownPoints ? (
-        <div className={styles.scores} aria-hidden>
+        <div className={`${styles.scores} ${motion.then}`} aria-hidden>
           {sides.map((s) => {
             const p = shownPoints[s.id];
             const w = over ? walkAways?.[s.id] : undefined;
@@ -85,7 +87,7 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
         <div className={styles.offers} aria-hidden>
             {offers.map((o) => (
               <div key={o.n} className={`${styles.offer}${accepted === o.n ? ` ${styles.taken}` : ""}`}>
-                <p className={styles.head}><span className={styles.no}>#{o.n}</span> <span className={o.byName === b?.name ? kit.markB : kit.markA}>{o.byName}</span>{accepted === o.n ? <span className={styles.ribbon}> ✓ accepted</span> : ""}</p>
+                <p className={styles.head}><span className={styles.no}>#{o.n}</span> <span className={`${o.byName === b?.name ? kit.markB : kit.markA}${o === offers[offers.length - 1] ? ` ${kit.latest}` : ""}`}>{o.byName}</span>{accepted === o.n ? <span className={`${styles.ribbon} ${motion.then}`}> ✓ accepted</span> : ""}</p>
                 {GOODS.map((k) => {
                   const total = units(pool, k);
                   const mine = share(o, a, k);
@@ -95,7 +97,8 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
                       <span className={styles.name}>{k}</span>
                       <span className={styles.cells}>
                         {Array.from({ length: Math.max(total, mine + theirs) }, (_, i) => (
-                          <span key={i} className={`${styles.unit} ${i < mine ? styles.a : i < mine + theirs ? styles.b : styles.free}`} />
+                          <span key={i} className={`${styles.unit} ${motion.open} ${i < mine ? styles.a : i < mine + theirs ? styles.b : styles.free}`}
+                            style={{ "--i": i } as CSSProperties} />
                         ))}
                       </span>
                       <span className={styles.count}>{mine} | {theirs}</span>

@@ -85,3 +85,14 @@ describe("MeasureBoard", () => {
     expect(c.textContent).toContain(LONG);
   });
 });
+
+describe("MeasureBoard in play", () => {
+  const shown = (step: number) => [...at(step).querySelectorAll('[aria-hidden] > div')]
+    .filter((d) => !d.hasAttribute("data-past")).map((d) => d.querySelector("p")?.textContent?.slice(0, 7));
+
+  it("keeps the round whose guesses just opened in view, with the next one's clues", () => {
+    expect(shown(7)).toEqual(["round 1", "round 2"]);
+    cleanup();
+    expect(shown(actions.length)).toEqual(["round 3"]);
+  });
+});
