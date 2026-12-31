@@ -1,4 +1,4 @@
-import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-DVwSut7_.js";
+import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-DeJWGDvY.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -19558,7 +19558,7 @@ function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, round
 		" takes the round"
 	] });
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: `${BoardKit_module_default.board} ${BlottoBars_module_default.root}`,
+		className: BoardKit_module_default.board,
 		children: [
 			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [winners ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 				className: `${BoardKit_module_default.headline} ${motion_module_default.then}`,
@@ -19714,7 +19714,7 @@ function PickLine({ min, max, picks, hidden = 0, average, target, draw, latest, 
 	].map((f) => Math.round(min + f * (max - min)));
 	const rules = `pick ${min}–${max} · the pick closest to ⅔ of the average wins${hidden ? ` · ${plural$2(hidden, "pick")} still hidden — the target appears when all are revealed` : ""}`;
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: `${BoardKit_module_default.board} ${PickLine_module_default.root}`,
+		className: BoardKit_module_default.board,
 		children: [
 			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -19883,23 +19883,23 @@ function modelFromFrame(f, name) {
 	};
 }
 var AuctionLine_module_default = {
-	line: "AuctionLine_line_1flk3",
-	row: "AuctionLine_row_1flk3",
-	name: "AuctionLine_name_1flk3",
-	worth: "AuctionLine_worth_1flk3",
-	won: "AuctionLine_won_1flk3",
-	track: "AuctionLine_track_1flk3",
-	sig: "AuctionLine_sig_1flk3",
-	pin: "AuctionLine_pin_1flk3",
-	gain: "AuctionLine_gain_1flk3",
-	loss: "AuctionLine_loss_1flk3",
-	outcome: "AuctionLine_outcome_1flk3",
-	guides: "AuctionLine_guides_1flk3",
-	base: "AuctionLine_base_1flk3",
-	pot: "AuctionLine_pot_1flk3",
-	axis: "AuctionLine_axis_1flk3",
-	tick: "AuctionLine_tick_1flk3",
-	sealedRow: "AuctionLine_sealedRow_1flk3"
+	line: "AuctionLine_line_1xvy3",
+	row: "AuctionLine_row_1xvy3",
+	name: "AuctionLine_name_1xvy3",
+	worth: "AuctionLine_worth_1xvy3",
+	won: "AuctionLine_won_1xvy3",
+	track: "AuctionLine_track_1xvy3",
+	sig: "AuctionLine_sig_1xvy3",
+	pin: "AuctionLine_pin_1xvy3",
+	gain: "AuctionLine_gain_1xvy3",
+	loss: "AuctionLine_loss_1xvy3",
+	outcome: "AuctionLine_outcome_1xvy3",
+	guides: "AuctionLine_guides_1xvy3",
+	base: "AuctionLine_base_1xvy3",
+	pot: "AuctionLine_pot_1xvy3",
+	axis: "AuctionLine_axis_1xvy3",
+	tick: "AuctionLine_tick_1xvy3",
+	sealedRow: "AuctionLine_sealedRow_1xvy3"
 };
 // src/ui/boards/AuctionLine.tsx
 /**
@@ -19919,7 +19919,7 @@ function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals
 	const label = `Bids on a line from ${min} to ${max}: ${bids.map((b) => `${b.name} ${b.value}`).join(", ") || "none revealed"}${sealed ? `; ${plural$2(sealed, "bid")} ${unopened}` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
 	const rules = `one pot worth the same to all, known to nobody · a private noisy signal each${spread ? ` (±${spread})` : ""} · one sealed bid each, the highest wins value minus bid${sealed ? ` · ${plural$2(sealed, "bid")} ${over ? unopened : "still sealed"}` : ""}${over ? "" : " · signals and the pot's worth appear when the game ends"}`;
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: `${BoardKit_module_default.board} ${AuctionLine_module_default.root}`,
+		className: BoardKit_module_default.board,
 		children: [
 			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 				gainText ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
@@ -20166,7 +20166,7 @@ function BargainSplit({ sides, pool, offers, accepted, over, hands, points, walk
 	};
 	const rules = `pool ${goodsText(pool)} · each offer splits it · solid cells go to ${a?.name ?? "the first player"}, hatched cells to ${b?.name ?? "the second"}${over ? "" : " · each player's values stay private until the end"}`;
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: `${BoardKit_module_default.board} ${BargainSplit_module_default.root}`,
+		className: BoardKit_module_default.board,
 		children: [
 			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 				over && how ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -20404,7 +20404,7 @@ function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, held, p
 	const turn = flags.map((f, i) => f ? flags.slice(0, i + 1).filter(Boolean).length : 0);
 	const last = bids[bids.length - 1];
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: `${BoardKit_module_default.board} ${DiceTable_module_default.root}`,
+		className: BoardKit_module_default.board,
 		children: [
 			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 				over && called && count !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -21269,7 +21269,7 @@ function TesseractBoard({ part = "all", ...p }) {
 		})
 	});
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: `${BoardKit_module_default.board} ${TesseractBoard_module_default.root}`,
+		className: BoardKit_module_default.board,
 		children: [
 			part === "all" && p.practice ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 				className: BoardKit_module_default.foot,

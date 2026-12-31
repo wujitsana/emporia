@@ -31607,7 +31607,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			" takes the round"
 		] });
 		return /* @__PURE__ */ (0, import_jsx_runtime$79.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${BlottoBars_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime$79.jsxs)(import_jsx_runtime$79.Fragment, { children: [winners ? /* @__PURE__ */ (0, import_jsx_runtime$79.jsxs)("p", {
 					className: `${BoardKit_module_default.headline} ${motion_module_default.then}`,
@@ -31790,7 +31790,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		].map((f) => Math.round(min + f * (max - min)));
 		const rules = `pick ${min}–${max} · the pick closest to ⅔ of the average wins${hidden ? ` · ${plural$2(hidden, "pick")} still hidden — the target appears when all are revealed` : ""}`;
 		return /* @__PURE__ */ (0, import_jsx_runtime$78.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${PickLine_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime$78.jsxs)(import_jsx_runtime$78.Fragment, { children: [
 					/* @__PURE__ */ (0, import_jsx_runtime$78.jsxs)("div", {
@@ -31979,23 +31979,23 @@ var EmporiaHermesPlugin = (function(exports) {
 	// src/ui/boards/AuctionLine.module.css
 	var line$4, row$5, name$4, worth, won, track$2, sig, pin, gain, loss, outcome, guides, base$1, pot, axis, tick$2, sealedRow, AuctionLine_module_default;
 	var init_AuctionLine_module = __esmMin((() => {
-		line$4 = "AuctionLine_line_1flk3";
-		row$5 = "AuctionLine_row_1flk3";
-		name$4 = "AuctionLine_name_1flk3";
-		worth = "AuctionLine_worth_1flk3";
-		won = "AuctionLine_won_1flk3";
-		track$2 = "AuctionLine_track_1flk3";
-		sig = "AuctionLine_sig_1flk3";
-		pin = "AuctionLine_pin_1flk3";
-		gain = "AuctionLine_gain_1flk3";
-		loss = "AuctionLine_loss_1flk3";
-		outcome = "AuctionLine_outcome_1flk3";
-		guides = "AuctionLine_guides_1flk3";
-		base$1 = "AuctionLine_base_1flk3";
-		pot = "AuctionLine_pot_1flk3";
-		axis = "AuctionLine_axis_1flk3";
-		tick$2 = "AuctionLine_tick_1flk3";
-		sealedRow = "AuctionLine_sealedRow_1flk3";
+		line$4 = "AuctionLine_line_1xvy3";
+		row$5 = "AuctionLine_row_1xvy3";
+		name$4 = "AuctionLine_name_1xvy3";
+		worth = "AuctionLine_worth_1xvy3";
+		won = "AuctionLine_won_1xvy3";
+		track$2 = "AuctionLine_track_1xvy3";
+		sig = "AuctionLine_sig_1xvy3";
+		pin = "AuctionLine_pin_1xvy3";
+		gain = "AuctionLine_gain_1xvy3";
+		loss = "AuctionLine_loss_1xvy3";
+		outcome = "AuctionLine_outcome_1xvy3";
+		guides = "AuctionLine_guides_1xvy3";
+		base$1 = "AuctionLine_base_1xvy3";
+		pot = "AuctionLine_pot_1xvy3";
+		axis = "AuctionLine_axis_1xvy3";
+		tick$2 = "AuctionLine_tick_1xvy3";
+		sealedRow = "AuctionLine_sealedRow_1xvy3";
 		AuctionLine_module_default = {
 			line: line$4,
 			row: row$5,
@@ -32034,7 +32034,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		const label = `Bids on a line from ${min} to ${max}: ${bids.map((b) => `${b.name} ${b.value}`).join(", ") || "none revealed"}${sealed ? `; ${plural$2(sealed, "bid")} ${unopened}` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
 		const rules = `one pot worth the same to all, known to nobody · a private noisy signal each${spread ? ` (±${spread})` : ""} · one sealed bid each, the highest wins value minus bid${sealed ? ` · ${plural$2(sealed, "bid")} ${over ? unopened : "still sealed"}` : ""}${over ? "" : " · signals and the pot's worth appear when the game ends"}`;
 		return /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${AuctionLine_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)(import_jsx_runtime$76.Fragment, { children: [
 					gainText ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("p", {
@@ -32315,7 +32315,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 		const rules = `pool ${goodsText(pool)} · each offer splits it · solid cells go to ${a?.name ?? "the first player"}, hatched cells to ${b?.name ?? "the second"}${over ? "" : " · each player's values stay private until the end"}`;
 		return /* @__PURE__ */ (0, import_jsx_runtime$75.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${BargainSplit_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime$75.jsxs)(import_jsx_runtime$75.Fragment, { children: [
 					over && how ? /* @__PURE__ */ (0, import_jsx_runtime$75.jsx)("p", {
@@ -32579,7 +32579,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		const turn = flags.map((f, i) => f ? flags.slice(0, i + 1).filter(Boolean).length : 0);
 		const last = bids[bids.length - 1];
 		return /* @__PURE__ */ (0, import_jsx_runtime$74.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${DiceTable_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime$74.jsxs)(import_jsx_runtime$74.Fragment, { children: [
 					over && called && count !== null ? /* @__PURE__ */ (0, import_jsx_runtime$74.jsxs)("div", {
@@ -33560,7 +33560,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			})
 		});
 		return /* @__PURE__ */ (0, import_jsx_runtime$70.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${TesseractBoard_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part === "all" && p.practice ? /* @__PURE__ */ (0, import_jsx_runtime$70.jsxs)("p", {
 					className: BoardKit_module_default.foot,

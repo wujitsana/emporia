@@ -13440,7 +13440,7 @@ var EmporiaBoards = (function(exports) {
 			" takes the round"
 		] });
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${BlottoBars_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [winners ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 					className: `${BoardKit_module_default.headline} ${motion_module_default.then}`,
@@ -13596,7 +13596,7 @@ var EmporiaBoards = (function(exports) {
 		].map((f) => Math.round(min + f * (max - min)));
 		const rules = `pick ${min}–${max} · the pick closest to ⅔ of the average wins${hidden ? ` · ${plural(hidden, "pick")} still hidden — the target appears when all are revealed` : ""}`;
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${PickLine_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -13765,23 +13765,23 @@ var EmporiaBoards = (function(exports) {
 		};
 	}
 	var AuctionLine_module_default = {
-		line: "AuctionLine_line_1flk3",
-		row: "AuctionLine_row_1flk3",
-		name: "AuctionLine_name_1flk3",
-		worth: "AuctionLine_worth_1flk3",
-		won: "AuctionLine_won_1flk3",
-		track: "AuctionLine_track_1flk3",
-		sig: "AuctionLine_sig_1flk3",
-		pin: "AuctionLine_pin_1flk3",
-		gain: "AuctionLine_gain_1flk3",
-		loss: "AuctionLine_loss_1flk3",
-		outcome: "AuctionLine_outcome_1flk3",
-		guides: "AuctionLine_guides_1flk3",
-		base: "AuctionLine_base_1flk3",
-		pot: "AuctionLine_pot_1flk3",
-		axis: "AuctionLine_axis_1flk3",
-		tick: "AuctionLine_tick_1flk3",
-		sealedRow: "AuctionLine_sealedRow_1flk3"
+		line: "AuctionLine_line_1xvy3",
+		row: "AuctionLine_row_1xvy3",
+		name: "AuctionLine_name_1xvy3",
+		worth: "AuctionLine_worth_1xvy3",
+		won: "AuctionLine_won_1xvy3",
+		track: "AuctionLine_track_1xvy3",
+		sig: "AuctionLine_sig_1xvy3",
+		pin: "AuctionLine_pin_1xvy3",
+		gain: "AuctionLine_gain_1xvy3",
+		loss: "AuctionLine_loss_1xvy3",
+		outcome: "AuctionLine_outcome_1xvy3",
+		guides: "AuctionLine_guides_1xvy3",
+		base: "AuctionLine_base_1xvy3",
+		pot: "AuctionLine_pot_1xvy3",
+		axis: "AuctionLine_axis_1xvy3",
+		tick: "AuctionLine_tick_1xvy3",
+		sealedRow: "AuctionLine_sealedRow_1xvy3"
 	};
 	// src/ui/boards/AuctionLine.tsx
 	/**
@@ -13801,7 +13801,7 @@ var EmporiaBoards = (function(exports) {
 		const label = `Bids on a line from ${min} to ${max}: ${bids.map((b) => `${b.name} ${b.value}`).join(", ") || "none revealed"}${sealed ? `; ${plural(sealed, "bid")} ${unopened}` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
 		const rules = `one pot worth the same to all, known to nobody · a private noisy signal each${spread ? ` (±${spread})` : ""} · one sealed bid each, the highest wins value minus bid${sealed ? ` · ${plural(sealed, "bid")} ${over ? unopened : "still sealed"}` : ""}${over ? "" : " · signals and the pot's worth appear when the game ends"}`;
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${AuctionLine_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 					gainText ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
@@ -14048,7 +14048,7 @@ var EmporiaBoards = (function(exports) {
 		};
 		const rules = `pool ${goodsText(pool)} · each offer splits it · solid cells go to ${a?.name ?? "the first player"}, hatched cells to ${b?.name ?? "the second"}${over ? "" : " · each player's values stay private until the end"}`;
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${BargainSplit_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 					over && how ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -14286,7 +14286,7 @@ var EmporiaBoards = (function(exports) {
 		const turn = flags.map((f, i) => f ? flags.slice(0, i + 1).filter(Boolean).length : 0);
 		const last = bids[bids.length - 1];
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${DiceTable_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 					over && called && count !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -15151,7 +15151,7 @@ var EmporiaBoards = (function(exports) {
 			})
 		});
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: `${BoardKit_module_default.board} ${TesseractBoard_module_default.root}`,
+			className: BoardKit_module_default.board,
 			children: [
 				part === "all" && p.practice ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 					className: BoardKit_module_default.foot,
