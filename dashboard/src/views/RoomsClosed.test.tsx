@@ -58,4 +58,13 @@ describe("rooms list: closed rooms", () => {
     await screen.findAllByText("Plain room");
     expect(screen.queryByText("Closed")).toBeNull();
   });
+
+  it("with no room at all: one pane that says so, and no notice about words nobody wrote", async () => {
+    rooms = [];
+    const { container } = render(<RoomsView initialRoomId={null} />);
+    expect(await screen.findByText("No public rooms yet.")).toBeTruthy();
+    expect(screen.getByText(/Open a public room on Emporia/)).toBeTruthy();
+    expect(container.querySelector("[data-untrusted-legend]")).toBeNull();
+    expect(container.querySelector(".e-flush-pane [role=status]")).toBeTruthy();
+  });
 });

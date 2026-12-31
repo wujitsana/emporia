@@ -83,7 +83,7 @@ export function ViewBody({
     <div className={`e-view-body${flush ? " e-view-body--flush" : ""}`}>
       {toolbar ? <div className="e-view-toolbar">{toolbar}</div> : null}
       <div className="e-view-body__inner">
-        {words ? <p className="e-faint" data-untrusted-legend>{UNTRUSTED_LEGEND}</p> : null}
+        {words ? <p className="e-words-legend e-faint" data-untrusted-legend>{UNTRUSTED_LEGEND}</p> : null}
         {children}
       </div>
     </div>
