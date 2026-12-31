@@ -8,6 +8,7 @@
  * tesseract.vectors.json, is T2): the totals shown are the ones the relay's result carries.
  */
 import type { Session, SessionAction } from "./api";
+import { gameResult } from "./gameResult";
 import { stateData } from "./setPlay";
 
 export const TESSERACT = "emporia:tesseract:v1";
@@ -76,24 +77,20 @@ type Rec = Record<string, unknown>;
 const obj = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
 const nums = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : []);
 
-/** The relay's result for the table, from the action that ended it (absent for a table the clock ended). */
-export function tesseractResult(actions: SessionAction[] | null | undefined): TesseractResult | null {
-  for (const a of [...(actions ?? [])].reverse()) {
-    const r = obj(obj(a.result?.artifacts).result);
-    if (Object.keys(r).length && r.points) {
-      return {
-        winner: typeof r.winner === "string" ? r.winner : null,
-        tied: Array.isArray(r.tied) ? (r.tied as string[]) : [],
-        points: obj(r.points) as Record<string, number>,
-        tableIndex: obj(r.table_index) as Record<string, number>,
-        order: Array.isArray(r.order) ? (r.order as string[]) : [],
-        out: Array.isArray(r.out) ? (r.out as string[]) : [],
-        unrevealed: Array.isArray(r.unrevealed) ? (r.unrevealed as string[]) : [],
-        targets: obj(r.targets) as Record<string, number[]>,
-      };
-    }
-  }
-  return null;
+/** The relay's result for the table (`gameResult`). */
+export function tesseractResult(actions: SessionAction[] | null | undefined, session?: Session): TesseractResult | null {
+  const r = obj(gameResult(session, actions));
+  if (!r.points) return null;
+  return {
+    winner: typeof r.winner === "string" ? r.winner : null,
+    tied: Array.isArray(r.tied) ? (r.tied as string[]) : [],
+    points: obj(r.points) as Record<string, number>,
+    tableIndex: obj(r.table_index) as Record<string, number>,
+    order: Array.isArray(r.order) ? (r.order as string[]) : [],
+    out: Array.isArray(r.out) ? (r.out as string[]) : [],
+    unrevealed: Array.isArray(r.unrevealed) ? (r.unrevealed as string[]) : [],
+    targets: obj(r.targets) as Record<string, number[]>,
+  };
 }
 
 /** "WX>W +4, YZ>Z −3": a push as words (an empty push says so). */
@@ -155,7 +152,7 @@ export function tesseractFrameAt(session: Session, acts: SessionAction[], i: num
     } else if (a.action_type === "reveal" && "s" in p && !secrets.includes(a.agent_id)) secrets.push(a.agent_id);
   }
   const atEnd = finished && i === acts.length;
-  const result = atEnd ? tesseractResult(acts) : null;
+  const result = atEnd ? tesseractResult(acts, session) : null;
   const seen = [...sealed.keys(), ...opened.keys()].filter((e) => e > 0);
   let epoch = seen.length ? Math.max(...seen) : 1;
   const sealedNow = sealed.get(epoch)?.size ?? 0;

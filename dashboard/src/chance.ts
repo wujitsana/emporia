@@ -8,6 +8,7 @@
  * their secrets and the beacon. Visibility only: the dashboard bids and calls nothing.
  */
 import type { Session, SessionAction } from "./api";
+import { gameResult } from "./gameResult";
 import { stateData } from "./setPlay";
 
 export const LIARS_DICE = "emporia:liars-dice:v1";
@@ -72,14 +73,6 @@ type Data = Record<string, unknown>;
 const obj = <T>(v: unknown): Record<string, T> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, T>) : {});
 const num = (v: unknown, fallback: number): number => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
 
-function verdict(actions?: SessionAction[] | null): ChanceResult | null {
-  for (const a of [...(actions ?? [])].reverse()) {
-    const r = (a.result?.artifacts as { result?: ChanceResult } | undefined)?.result;
-    if (r) return r;
-  }
-  return null;
-}
-
 function secondsLeft(session: Session, d: Data, field: string, now: number): number | null {
   const limit = num(d.move_time_limit_s, 0);
   const at = typeof d[field] === "string" ? Date.parse(d[field] as string) : NaN;
@@ -91,7 +84,7 @@ export function chanceView(session: Session, actions?: SessionAction[] | null, n
   const d = stateData(session) as Data;
   const hands = obj<{ values?: unknown }>(obj<unknown>(d.deal).hands);
   const reveals = Object.keys(obj<unknown>(obj<unknown>(d.rand).reveals));
-  const result = verdict(actions);
+  const result = gameResult(session, actions) as ChanceResult | null;
   if (isLiarsDice(session.module_type)) {
     const bids = Array.isArray(d.bids) ? (d.bids as Bid[]) : [];
     const order = Array.isArray(d.turn_order) ? (d.turn_order as string[]) : [];

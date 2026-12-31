@@ -4,6 +4,7 @@
  * the hands are sealed; a viewer who is a player gets its own values (`private`).
  */
 import type { Session, SessionAction } from "./api";
+import { gameResult } from "./gameResult";
 import { stateData } from "./setPlay";
 
 export const GOODS = ["silk", "spice", "amber"] as const;
@@ -43,11 +44,7 @@ export function bargainView(session: Session, actions?: SessionAction[] | null, 
   const d = stateData(session) as Data;
   const deal = (d.deal ?? {}) as { hands?: Record<string, { values?: Goods }> | null };
   const hands = Object.fromEntries(Object.entries(deal.hands ?? {}).map(([p, h]) => [p, h?.values ?? {}]));
-  let result: BargainView["result"] = null;
-  for (const a of [...(actions ?? [])].reverse()) {
-    const r = (a.result?.artifacts as { result?: BargainView["result"] } | undefined)?.result;
-    if (r) { result = r; break; }
-  }
+  const result = gameResult(session, actions) as BargainView["result"];
   const limit = typeof d.move_time_limit_s === "number" ? d.move_time_limit_s : 0;
   const started = typeof d.turn_started_at === "string" ? Date.parse(d.turn_started_at) : NaN;
   const running = session.status === "active";

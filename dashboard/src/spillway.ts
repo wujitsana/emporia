@@ -8,6 +8,7 @@
  * never drops a stone. Cells are `[channel, row]`: channel 1-6 left to right, row 1-5 from the bottom.
  */
 import type { Session, SessionAction } from "./api";
+import { gameResult } from "./gameResult";
 import { stateData } from "./setPlay";
 
 export const SPILLWAY = "emporia:spillway:v1";
@@ -109,21 +110,17 @@ function endedResult(d: Data, seats: string[]): SpillwayResult | null {
   };
 }
 
-function readResult(actions?: SessionAction[] | null): SpillwayResult | null {
-  for (const a of [...(actions ?? [])].reverse()) {
-    const r = (a.result?.artifacts as { result?: Data } | undefined)?.result;
-    if (!r || typeof r !== "object") continue;
-    const pts = obj(r.points);
-    const th = obj(r.threes);
-    return {
-      winner: typeof r.winner === "string" ? r.winner : null,
-      termination: typeof r.termination === "string" ? r.termination : "",
-      line: Array.isArray(r.line) && r.line.length ? cells(r.line) : null,
-      threes: Object.keys(th).length ? Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num(n, 0)])) : null,
-      points: Object.keys(pts).length ? Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num(n, 0)])) : null,
-    };
-  }
-  return null;
+function readResult(r: Data | null): SpillwayResult | null {
+  if (!r) return null;
+  const pts = obj(r.points);
+  const th = obj(r.threes);
+  return {
+    winner: typeof r.winner === "string" ? r.winner : null,
+    termination: typeof r.termination === "string" ? r.termination : "",
+    line: Array.isArray(r.line) && r.line.length ? cells(r.line) : null,
+    threes: Object.keys(th).length ? Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num(n, 0)])) : null,
+    points: Object.keys(pts).length ? Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num(n, 0)])) : null,
+  };
 }
 
 /** Pure: a Spillway session (and its actions) in, what to draw out; null for any other game. */
@@ -154,7 +151,7 @@ export function spillwayView(session: Session, actions?: SessionAction[] | null,
     gateReady: dv.gate_ready !== false,
     gateAt: typeof dv.gate_at === "string" ? dv.gate_at : null,
     nameRound: int(dv.name_round) ?? int(obj(d.rand).round),
-    result: readResult(actions) ?? endedResult(d, seats),
+    result: readResult(gameResult(session, actions)) ?? endedResult(d, seats),
     secondsLeft: session.status === "active" && !ended && limit && Number.isFinite(at) ? Math.max(0, Math.round(limit - (now - at) / 1000)) : null,
   };
 }

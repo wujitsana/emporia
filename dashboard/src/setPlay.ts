@@ -9,6 +9,7 @@
  * When the final action carries the relay's verdict, that verdict wins.
  */
 import type { Session, SessionAction } from "./api";
+import { gameResult } from "./gameResult";
 
 // The set plays take calls (src/emporia/calls.py).
 export const BLOTTO = "emporia:blotto:v2";
@@ -127,14 +128,8 @@ export function stateData(session: Pick<Session, "state">): Data {
 const obj = <T>(v: unknown): Record<string, T> => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, T> : {});
 const num = (v: unknown, fallback: number): number => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
 
-/** The relay's own verdict, if the action that ended the game carried one. */
-export function relayVerdict(actions: SessionAction[] | null | undefined): { winner: string | null; outcome_type?: string } | null {
-  for (const a of [...(actions ?? [])].reverse()) {
-    const r = (a.result?.artifacts as { result?: { winner?: string | null; outcome_type?: string } } | undefined)?.result;
-    if (r) return { winner: r.winner ?? null, outcome_type: r.outcome_type };
-  }
-  return null;
-}
+/** What is read here of the relay's result. */
+interface RelayVerdict { winner?: string | null }
 
 function fieldWinners(a: number[], b: number[], first: string, second: string): (string | null)[] {
   return a.map((x, i) => (x > (b[i] ?? 0) ? first : (b[i] ?? 0) > x ? second : null));
@@ -214,8 +209,8 @@ export function setPlayView(session: Session, actions?: SessionAction[] | null, 
     if (finished) {
       const [a, b] = parts;
       const wa = wins[a] ?? 0, wb = wins[b] ?? 0;
-      const relay = relayVerdict(actions);
-      const winner = relay ? relay.winner : wa > wb ? a : wb > wa ? b : null;
+      const relay = gameResult(session, actions) as RelayVerdict | null;
+      const winner = relay ? relay.winner ?? null : wa > wb ? a : wb > wa ? b : null;
       const last = rounds[rounds.length - 1];
       const fields = last && winner ? last.fieldWinners.filter((w) => w === winner).length : 0;
       verdict = winner
@@ -262,8 +257,8 @@ export function setPlayView(session: Session, actions?: SessionAction[] | null, 
       if (t) ({ average, target, verdict } = t);
     }
     if (finished && !verdict) verdict = { winner: null, draw: true, why: "not everyone committed in time — a draw" };
-    const relay = finished ? relayVerdict(actions) : null;
-    if (relay && verdict && relay.winner !== verdict.winner) {
+    const relay = finished ? gameResult(session, actions) as RelayVerdict | null : null;
+    if (relay && verdict && (relay.winner ?? null) !== verdict.winner) {
       verdict = relay.winner ? { winner: relay.winner, draw: false, why: `${relay.winner} won (the relay's verdict)` }
         : { winner: null, draw: true, why: "a draw (the relay's verdict)" };
     }

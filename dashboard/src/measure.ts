@@ -7,6 +7,7 @@
  * and the replay shows the move list.
  */
 import type { Session, SessionAction } from "./api";
+import { gameResult } from "./gameResult";
 import { stateData } from "./setPlay";
 
 export const MEASURE = "emporia:measure:v1";
@@ -86,8 +87,8 @@ export function measureFrameAt(session: Session, acts: SessionAction[], i: numbe
       }),
     };
   });
-  const last = (acts[acts.length - 1]?.result as { artifacts?: { result?: Obj } } | undefined)?.artifacts?.result;
-  const end = finished && i === acts.length && typeof last?.reason === "string" ? last.reason : null;
+  const reason = finished && i === acts.length ? gameResult(session, acts)?.reason : null;
+  const end = typeof reason === "string" ? reason : null;
   return { kind: "measure", rounds, end };
 }
 
