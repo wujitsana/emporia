@@ -101,6 +101,13 @@ def test_markup_is_text_and_the_preview_holds_no_message(client, owner):
     assert "alert(2)" not in head and "example.org" not in head
 
 
+def test_a_message_cannot_turn_the_reading_order_around(client, owner):
+    rid = _room(owner)
+    _say(rid, "first line\nsafe" + chr(0x202E) + "drow" + chr(0x2066) + " end")
+    text = client.get(f"/browse/rooms/{rid}").text
+    assert "first line\nsafedrow end" in text
+
+
 def test_the_pages_are_bounded(client, owner):
     rid = _room(owner)
     for i in range(public_records.INDEX_PAGE + 1):

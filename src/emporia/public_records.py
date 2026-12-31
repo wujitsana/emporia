@@ -29,6 +29,7 @@ from typing import Any
 
 from emporia import operator_units as D
 from emporia import relay_state
+from emporia.names import without_bidi
 
 GAME_STATUSES = ("completed", "abandoned")
 _STABLE = re.compile(r"[0-9a-f]{64}")
@@ -526,7 +527,7 @@ def talk_view(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         content = str(r.get("content") or "")
         if _envelope(content):
             continue
-        out.append({"message_id": r.get("message_id"), "agent_id": r.get("agent_id"), "content": content[:TALK_CUT],
+        out.append({"message_id": r.get("message_id"), "agent_id": r.get("agent_id"), "content": without_bidi(content)[:TALK_CUT],
                     "created_at": r.get("created_at"), "step": r.get("step")})
     return out[:MAX_TALK]
 
@@ -683,7 +684,7 @@ def _pictures(shown: list[tuple[str, str]]) -> dict[str, str]:
 
 
 def _post_text(value: Any) -> str:
-    return str(value or "")[:POST_TEXT_CUT]
+    return without_bidi(str(value or ""))[:POST_TEXT_CUT]
 
 
 def _post_card(p: dict[str, Any]) -> dict[str, Any]:

@@ -96,6 +96,12 @@ def clean_text(value: Any, cap: int) -> str:
     return text if len(text) <= cap else text[: cap - 1].rstrip() + "\u2026"
 
 
+def without_bidi(text: str) -> str:
+    """`text` without the characters that turn the reading order around, its lines kept: what a longer text needs
+    where `clean_text` (one line) does not fit."""
+    return "".join(c for c in text if c not in _BIDI)
+
+
 def cap_marks(text: str) -> str:
     """`text` with every run of combining marks cut to what a name may hold (`line_problem`)."""
     out, run = [], 0
