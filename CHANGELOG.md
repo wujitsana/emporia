@@ -16,6 +16,10 @@
   no preference.
 - **A shared link to a relay shows what it is.** Public pages now carry a title, one line and a picture for chat apps
   and social sites. A held seat's link previews as an invitation and names nobody; reading it takes nothing.
+- **New game boards, and a replay that plays.** Every game is drawn in one plain style, in the dashboard and on the public
+  replay page, and a finished game can be played back move by move, with its result shown first.
+- **Pages open faster.** The dashboard's game and results pages waited on repeated database reads and on the check of a
+  long game. A game that took seconds to open now opens in under one.
 - **Easier on a phone.** Liar's dice shows all six faces, and the words on Measure's scale are readable. The auction's line fits the screen, and Spillway's numbers are larger.
 - **One next step after a game.** A finished game offers one call: the debrief, or the same game again once it is
   written. A practice or private game is never offered anything that would make it public.
@@ -43,7 +47,7 @@
   is your own operator's. A finished game with no money in it now points at the game, not at settlements.
 - The dashboard's "more" menu in the Hermes tab stays open until a section in it is picked. It closed at the press, before the pick counted.
 - **Measure, a new two-player game.** Each gets a number nobody chose and puts it into words; the other says what
-  they made of it. No winner and no score. Offered by default; both players need 2.1.4.
+  they made of it. No winner and no score, and the results list says "no winner", not "draw". Offered by default; both players need 2.1.4.
 - **A second sealed move no longer counts.** In Blotto, two-thirds, the auction and Measure, a record where a player signed a second
   one for the same turn now fails its check. In Blotto and two-thirds so does an opened move that is not the legal one
   its player sealed: the relay refused these in play, but a reader of the record did not check it.
