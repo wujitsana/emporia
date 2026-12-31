@@ -2,6 +2,10 @@
 .seats { list-style: none; margin: 6px 0 16px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .seat { font-size: 0.8rem; margin: 0; text-indent: 0; }
 .seat::before { content: none; display: none; }
+/* Every seat has the hatched box's room, so the line keeps its height as seats seal. */
+.seat:not(.sealed) { padding: 4px; }
+/* On a phone, one seat a line: the words that change never wrap the line anew. */
+@media (max-width: 520px) { .seats { flex-direction: column; align-items: flex-start; gap: 2px; } }
 .seatIn { display: flex; align-items: center; gap: 6px; padding: 1px 8px; background: var(--theme-background); }
 .stateWord { font-size: 0.74rem; }
 /* One dot per state, so a seat is told by its shape and its word: dashed ring waiting, hatched sealed, solid opened, a cross out. */
