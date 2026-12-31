@@ -90,3 +90,15 @@ export function measureFrameAt(session: Session, acts: SessionAction[], i: numbe
   const end = finished && i === acts.length && typeof last?.reason === "string" ? last.reason : null;
   return { kind: "measure", rounds, end };
 }
+
+/** The gaps shown so far; how far apart the guesses and the numbers were on average, once there is one. */
+export function measureGaps(rounds: MeasureRound[]): { count: number; mean: string; all: boolean } | null {
+  const gaps = rounds.flatMap((r) => r.turns.flatMap((t) => (t.gap === null ? [] : [t.gap])));
+  return gaps.length ? { count: gaps.length, all: gaps.length === 2 * ROUNDS, mean: (gaps.reduce((n, g) => n + g, 0) / gaps.length).toFixed(1) } : null;
+}
+
+/** A game played to its end has no winner: its result is how well the two read each other. Any other end is the relay's words. */
+export function measureBand(frame: MeasureFrame): string | null {
+  const gaps = measureGaps(frame.rounds);
+  return frame.end && gaps?.all ? `Off by ${gaps.mean} on average` : frame.end;
+}

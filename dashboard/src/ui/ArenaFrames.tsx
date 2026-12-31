@@ -12,6 +12,7 @@ import { AuctionLine } from "./boards/AuctionLine";
 import { BargainSplit } from "./boards/BargainSplit";
 import { DiceTable } from "./boards/DiceTable";
 import type { BoardPart } from "./boards/BoardTable";
+import { measureBand } from "../measure";
 import { MeasureBoard } from "./boards/MeasureBoard";
 import { SpillwayBoard } from "./boards/SpillwayBoard";
 import { spillwayFromFrame } from "./boards/spillwayModel";
@@ -151,7 +152,7 @@ function partsOf(frame: Frame, book: Book, part: BoardPart, latest?: string | nu
   if (frame.kind === "measure") {
     const seats = frame.rounds[0].turns.map((t) => t.giver);
     const { main, table } = split(part, (p) => <MeasureBoard rounds={frame.rounds} seats={seats} name={name} latest={latest} part={p} />);
-    return { band: frame.end, main, foot: table };
+    return { band: measureBand(frame), main, foot: table };
   }
   if (frame.kind === "log") {
     return {

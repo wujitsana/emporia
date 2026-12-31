@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { MeasureRound, MeasureTurn, Part } from "../../measure";
+import { measureGaps, type MeasureRound, type MeasureTurn, type Part } from "../../measure";
 import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import kit from "./BoardKit.module.css";
 import motion from "./motion.module.css";
@@ -27,7 +27,7 @@ const Sealed = () => <span className={kit.hatch}><span className={kit.plate}>sea
  * set as text.
  */
 export function MeasureBoard({ rounds, seats, name, latest, part = "all" }: MeasureBoardProps) {
-  const gaps = rounds.flatMap((r) => r.turns.flatMap((t) => (t.gap === null ? [] : [t.gap])));
+  const gaps = measureGaps(rounds);
   const mark = (id: string) => (seats.indexOf(id) % 2 ? kit.markB : kit.markA);
   // The round whose guesses opened last, and the one after it with its new clues: what a short view keeps.
   const focus = Math.max(1, ...rounds.filter((r) => r.turns.some((t) => t.guess.state === "shown")).map((r) => r.n));
@@ -67,7 +67,7 @@ export function MeasureBoard({ rounds, seats, name, latest, part = "all" }: Meas
     <div className={kit.board}>
       {part !== "foot" ? (
         <div aria-hidden>
-          {gaps.length ? <p className={kit.headline}>mean gap <b>{(gaps.reduce((n, g) => n + g, 0) / gaps.length).toFixed(1)}</b> over {gaps.length === 1 ? "1 guess" : `${gaps.length} guesses`}</p> : null}
+          {gaps ? <p className={kit.headline}>{gaps.all ? `${gaps.count} guesses` : <>off by <b>{gaps.mean}</b> on average so far</>} · 0 is a perfect read</p> : null}
           {rounds.map((r) => (
             <div key={r.n} className={styles.round} data-past={r.n < focus || r.n > focus + 1 || undefined}>
               <p className={styles.head}>round {r.n}{r.place ? ` · ${r.place}` : ""}</p>

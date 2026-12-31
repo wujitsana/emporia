@@ -37,8 +37,8 @@ const at = (step: number, data: Record<string, unknown> = { rounds: ROUNDS }, ac
 describe("MeasureBoard", () => {
   it("shows each clue, the number, the guess, the gap and why at the end of a finished game", () => {
     const c = at(actions.length);
-    expect(c.querySelector('p[role="status"]')?.textContent).toBe("both showed round three");
-    for (const words of ["a ticking clock", "number 67", "beta guessed 71", "off by 4", "off by 33", "bread is comforting", "quiet", "loud", "the harbor", "mean gap"]) {
+    expect(c.querySelector('p[role="status"]')?.textContent).toMatch(/^Off by \d+\.\d on average$/);
+    for (const words of ["a ticking clock", "number 67", "beta guessed 71", "off by 4", "off by 33", "bread is comforting", "quiet", "loud", "the harbor", "6 guesses · 0 is a perfect read"]) {
       expect(c.textContent).toContain(words);
     }
     expect(c.querySelectorAll("table tbody tr").length).toBe(6);
@@ -59,7 +59,7 @@ describe("MeasureBoard", () => {
     const c = at(actions.length, {});
     expect(c.textContent).toContain("a ticking clock");
     expect(c.textContent).toContain("beta guessed 71");
-    expect(c.textContent).not.toMatch(/number \d|off by \d|mean gap|quiet/);
+    expect(c.textContent).not.toMatch(/number \d|off by \d|on average|quiet/);
   });
 
   it("holds nothing of a sealed move, in words, marks or the table", () => {
