@@ -81,7 +81,7 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
                     <span className={`${gain < 0 ? styles.loss : styles.gain} ${motion.then}`}
                       style={{ left: `${span(Math.min(b.value, v))}%`, width: `${Math.abs(span(b.value) - span(v))}%` }} />
                     <span className={`${styles.outcome} ${motion.then}`} style={far > 55 ? { right: `${100 - span(Math.min(b.value, v))}%` } : { left: `${far}%` }}>
-                      {gain < 0 ? `${gain} (curse)` : `+${gain}`}
+                      {gain < 0 ? gain : `+${gain}`}
                     </span>
                   </>
                 ) : null}

@@ -110,7 +110,7 @@ describe("AuctionLine", () => {
   it("finished, the winner's curse: the segment is the relay's loss", () => {
     const { container } = render(<AuctionLine bids={bids} base={40} over signals={signals} value={55} winner={winner} />);
     expect(container.textContent).toContain("beta paid 6 more than the pot was worth: the winner's curse");
-    expect(container.textContent).toContain("-6 (curse)");
+    expect(container.textContent).toContain("-6");
     expect(rows(container)).toContainEqual(["winner's result", "-6", "beta paid 6 more than the pot was worth: the winner's curse"]);
   });
 
@@ -129,7 +129,7 @@ describe("AuctionLine", () => {
     expect(p.value).toBe(55);
     expect(p.winner!.profit).toBe(p.value! - p.winner!.bid);
     const { container } = render(<AuctionLine {...p} />);
-    expect(container.textContent).toContain("-6 (curse)");
+    expect(container.textContent).toContain("-6");
   });
 
   it("Arena: bids are public as revealed, V and signals only on the last step; secrets never", () => {
