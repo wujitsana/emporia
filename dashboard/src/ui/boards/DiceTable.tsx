@@ -97,10 +97,12 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
                   const isCalled = !!b && call?.bid === b.n;
                   return (
                     <span key={f} className={`${styles.cell}${b ? ` ${styles.bid}` : ""}${isCalled ? ` ${styles.called}` : ""}`}>
+                      {/* the number carries the player's mark; the name under it stays on one line, whole on hover */}
                       {b ? (
-                        <span className={motion.open}>
-                          <span className={styles.no}>#{b.n}</span> <span className={`${markOf(b.name)}${b === last && !call ? ` ${kit.latest}` : ""}`}>{b.name}</span>
-                          {isCalled ? <span className={motion.then}> ⚑</span> : ""}
+                        <span className={motion.open} title={b.name}>
+                          <span className={`${styles.no} ${markOf(b.name)}`}>#{b.n}</span>
+                          {isCalled ? <span className={motion.then}> ⚑</span> : ""}{" "}
+                          <span className={`${styles.name}${b === last && !call ? ` ${kit.latest}` : ""}`}>{b.name}</span>
                         </span>
                       ) : null}
                     </span>

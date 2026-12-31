@@ -2,17 +2,20 @@
 .row { display: grid; grid-template-columns: 2.4rem repeat(6, minmax(0, 1fr)); gap: 2px; align-items: stretch; border-bottom: 1px solid var(--board-rule); padding: 1px 0; }
 .qty { font-size: 0.75rem; text-align: right; padding-right: 6px; align-self: center; }
 .faceHead { font-size: 0.7rem; text-align: center; opacity: 0.8; }
-.cell { min-height: 1.6rem; font-size: 0.75rem; padding: 3px 4px; overflow-wrap: anywhere; }
+.cell { min-width: 0; min-height: 1.6rem; font-size: 0.75rem; padding: 3px 4px; }
+.name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .no { font-weight: 700; }
 .bid { background: var(--board-rule); }
 /* The called bid is the focal cell: filled like a winner, and flagged. */
-.called { font-weight: 700; background: var(--board-fill); color: var(--board-ink); }
+.called { font-weight: 700; background: var(--board-fill); color: var(--board-ink); --board-line: var(--board-ink); }
 .called > span { color: inherit; }
 
 .cups { display: grid; gap: 8px; margin-top: 16px; }
 .cup { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cupName { min-width: 5rem; font-weight: 700; font-size: 0.9rem; overflow-wrap: anywhere; }
 .dice { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+/* A phone's cells are narrow: a little more of the name fits. */
+@media (max-width: 520px) { .cell { padding: 3px 1px; font-size: 0.7rem; } }
 .die { width: 2.6rem; height: 2.6rem; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--theme-text); font-size: 1.35rem; }
 /* A die that counts for the called face is filled and underlined, not only colored. */
 .counts { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; text-decoration: underline; }
