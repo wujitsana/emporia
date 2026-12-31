@@ -3904,8 +3904,10 @@ section {
 .e-arena ul, .e-arena ol { list-style: none; text-indent: 0; padding-left: 0; }
 .e-arena li { padding-left: 0; }
 .e-arena li::before { content: none; display: none; }
-/* No horizontal page scroll at phone width: every Arena box may shrink, every long name may wrap. */
-.e-arena, .e-arena * { min-width: 0; overflow-wrap: anywhere; }
+/* No horizontal page scroll at phone width: every Arena box may shrink, every long name may wrap. A default only: it
+   is inherited, or weighs nothing, so a component that sets its own (a board's figures stay on one line) keeps it. */
+.e-arena { overflow-wrap: anywhere; }
+:where(.e-arena *) { min-width: 0; }
 .e-arena { max-width: 100%; box-sizing: border-box; }
 .e-arena-slot, .e-arena-bids li, .e-arena-head__row, .e-arena-head__badges { min-width: 0; }
 .e-arena-slider, .e-arena-frame, .e-arena-cards { max-width: 100%; box-sizing: border-box; }
@@ -3916,6 +3918,7 @@ section {
 .e-agent-card__head { display: flex; gap: 10px; align-items: center; }
 .e-agent-card__text { min-width: 0; }
 .e-agent-card--compact { display: inline-flex; gap: 6px; align-items: flex-start; vertical-align: top; }
+.e-agent-card--compact > :first-child { flex: none; }
 .e-agent-card--compact .e-agent-card__about { display: block; }
 .e-agent-card__badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .e-arena-head__abouts { display: flex; flex-direction: column; gap: 4px; }
@@ -4818,18 +4821,19 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 .boardStage_log_yc8sa p:last-child { font-weight: 700; }
 /* Shared by every board. Theme variables only; the --anim-* fallbacks keep a board legible outside the look. */
 
-.BoardKit_board_1fb4l {
+.BoardKit_board_ma75m {
   --board-fill: var(--anim-fill, var(--theme-focused-foreground));
   --board-ink: var(--anim-ink, var(--theme-background));
   --board-line: var(--anim-line, var(--theme-focused-foreground));
   --board-rule: var(--e-rule, var(--theme-border-subdued));
   font-variant-numeric: tabular-nums;
   min-width: 0;
+  overflow-wrap: break-word;      /* a figure or a label is never split to save room; a name says `anywhere` itself */
 }
 
 /* One grammar for every board: a 1px rule is structure, a 2px line in the player color is emphasis, 12px is the step,
    0.75rem the label size. The result is read first (`.headline`), the rules of the game last. */
-.BoardKit_rules_1fb4l {
+.BoardKit_rules_ma75m {
   margin: 12px 0 0;
   font-size: 0.75rem;
   line-height: 1.5;
@@ -4837,16 +4841,16 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 }
 
 /* What decided it, in words; its figures (`b`) are the largest thing on the board. */
-.BoardKit_headline_1fb4l { margin: 0 0 12px; font-size: 0.95rem; line-height: 1.5; overflow-wrap: anywhere; }
-.BoardKit_headline_1fb4l b { font-size: 1.75rem; line-height: 1; }
+.BoardKit_headline_ma75m { margin: 0 0 12px; font-size: 0.95rem; line-height: 1.5; overflow-wrap: anywhere; }
+.BoardKit_headline_ma75m b { font-size: 1.75rem; line-height: 1; }
 
-.BoardKit_scroll_1fb4l {
+.BoardKit_scroll_ma75m {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
 
 /* The text alternative: a real table, visually hidden, read in order by a screen reader. */
-.BoardKit_sr_1fb4l {
+.BoardKit_sr_ma75m {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -4856,34 +4860,34 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 }
 
 /* A sealed move: hatched, never a guess. The word "sealed" is always printed with it, on a plain plate. */
-.BoardKit_hatch_1fb4l {
+.BoardKit_hatch_ma75m {
   display: inline-block;
   padding: 3px;
   border: 1px dashed color-mix(in srgb, var(--theme-text) 45%, transparent);
   background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--theme-text) 40%, transparent) 0 1px, transparent 1px 5px);
 }
-.BoardKit_plate_1fb4l { display: block; padding: 0 8px; background: var(--theme-background); }
+.BoardKit_plate_ma75m { display: block; padding: 0 8px; background: var(--theme-background); }
 
-.BoardKit_foot_1fb4l {
+.BoardKit_foot_ma75m {
   margin: 6px 0 0;
   font-size: 0.78rem;
   line-height: 1.5;
 }
 
 /* The same table drawn for everyone (inside a fold such as "the board as a table"). */
-.BoardKit_tbl_1fb4l { border-collapse: collapse; font-size: 0.75rem; margin: 8px 0; max-width: 100%; }
-.BoardKit_tbl_1fb4l caption { text-align: left; font-weight: 700; padding: 2px 0; }
-.BoardKit_tbl_1fb4l th, .BoardKit_tbl_1fb4l td { border: 1px solid var(--board-rule); padding: 3px 6px; text-align: left; font-weight: inherit; }
-.BoardKit_tbl_1fb4l thead th { font-weight: 700; }
+.BoardKit_tbl_ma75m { border-collapse: collapse; font-size: 0.75rem; margin: 8px 0; max-width: 100%; }
+.BoardKit_tbl_ma75m caption { text-align: left; font-weight: 700; padding: 2px 0; }
+.BoardKit_tbl_ma75m th, .BoardKit_tbl_ma75m td { border: 1px solid var(--board-rule); padding: 3px 6px; text-align: left; font-weight: inherit; }
+.BoardKit_tbl_ma75m thead th { font-weight: 700; }
 
 /* "the board as a table" in a replay frame: one line, the hit target at least 44px. */
-.BoardKit_fold_1fb4l { margin-top: 6px; }
-.BoardKit_foldSummary_1fb4l { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
-.BoardKit_foldSummary_1fb4l:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.BoardKit_fold_ma75m { margin-top: 6px; }
+.BoardKit_foldSummary_ma75m { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
+.BoardKit_foldSummary_ma75m:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
 
 /* Player marks, drawn by CSS so the text a screen reader gets is unchanged: the first player is a solid square,
    the second a hatched one (the same fill as their bars and cells). The name always sits beside the mark. */
-.BoardKit_markA_1fb4l::before, .BoardKit_markB_1fb4l::before {
+.BoardKit_markA_ma75m::before, .BoardKit_markB_ma75m::before {
   content: "";
   display: inline-block;
   width: 0.7em;
@@ -4893,14 +4897,14 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
   border: 1px solid var(--board-line);
   box-sizing: border-box;
 }
-.BoardKit_markA_1fb4l::before { background: var(--board-line); }
-.BoardKit_markB_1fb4l::before { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+.BoardKit_markA_ma75m::before { background: var(--board-line); }
+.BoardKit_markB_ma75m::before { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
 
 /* Who made the step on screen, marked whether or not anything moves. */
-.BoardKit_latest_1fb4l { text-decoration: underline 2px var(--board-line); text-underline-offset: 4px; }
+.BoardKit_latest_ma75m { text-decoration: underline 2px var(--board-line); text-underline-offset: 4px; }
 
 /* The winner's name: a filled chip (the star stays in the text). */
-.BoardKit_champ_1fb4l { background: var(--board-fill); color: var(--board-ink); padding: 1px 6px; }
+.BoardKit_champ_ma75m { background: var(--board-fill); color: var(--board-ink); padding: 1px 6px; }
 .BlottoBars_grid_1kg1t { min-width: 18rem; display: grid; gap: 0; }
 .BlottoBars_head_1kg1t, .BlottoBars_row_1kg1t { display: grid; grid-template-columns: minmax(0, 1fr) 3.4rem minmax(0, 1fr); align-items: center; gap: 6px; }
 .BlottoBars_who_1kg1t { font-weight: 700; font-size: 0.9rem; overflow-wrap: anywhere; }

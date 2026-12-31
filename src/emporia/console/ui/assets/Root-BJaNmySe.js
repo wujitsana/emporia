@@ -1,4 +1,4 @@
-import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-ClzMIBnF.js";
+import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-CgqZ2Zo2.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -15383,6 +15383,7 @@ function fieldRows(line) {
 /** P134: how a finished game ended, in a few words. */
 function verdict$1(r) {
 	if (r.termination === "deal" && r.points && Object.keys(r.points).length > 1) return `deal: ${(r.participants?.length ? r.participants : Object.keys(r.points)).map((p) => r.points[p] ?? 0).join(" vs ")} points`;
+	if (r.unscored) return "no winner";
 	if (r.outcome_type === "draw") return "draw";
 	if (!r.winner) return r.outcome_type ?? "ended";
 	const how = r.termination === "timeout" ? " on time" : r.termination?.includes("CHECKMATE") ? " by checkmate" : "";
@@ -19398,21 +19399,21 @@ var boardStage_module_default = {
 	sealed: "boardStage_sealed_yc8sa"
 };
 var BoardKit_module_default = {
-	board: "BoardKit_board_1fb4l",
-	rules: "BoardKit_rules_1fb4l",
-	headline: "BoardKit_headline_1fb4l",
-	scroll: "BoardKit_scroll_1fb4l",
-	sr: "BoardKit_sr_1fb4l",
-	hatch: "BoardKit_hatch_1fb4l",
-	plate: "BoardKit_plate_1fb4l",
-	foot: "BoardKit_foot_1fb4l",
-	tbl: "BoardKit_tbl_1fb4l",
-	fold: "BoardKit_fold_1fb4l",
-	foldSummary: "BoardKit_foldSummary_1fb4l",
-	markA: "BoardKit_markA_1fb4l",
-	markB: "BoardKit_markB_1fb4l",
-	latest: "BoardKit_latest_1fb4l",
-	champ: "BoardKit_champ_1fb4l"
+	board: "BoardKit_board_ma75m",
+	rules: "BoardKit_rules_ma75m",
+	headline: "BoardKit_headline_ma75m",
+	scroll: "BoardKit_scroll_ma75m",
+	sr: "BoardKit_sr_ma75m",
+	hatch: "BoardKit_hatch_ma75m",
+	plate: "BoardKit_plate_ma75m",
+	foot: "BoardKit_foot_ma75m",
+	tbl: "BoardKit_tbl_ma75m",
+	fold: "BoardKit_fold_ma75m",
+	foldSummary: "BoardKit_foldSummary_ma75m",
+	markA: "BoardKit_markA_ma75m",
+	markB: "BoardKit_markB_ma75m",
+	latest: "BoardKit_latest_ma75m",
+	champ: "BoardKit_champ_ma75m"
 };
 // src/ui/boards/BoardTable.tsx
 /** Set by `TableFold` in the replay frame: every `BoardTable` inside is drawn for everyone, not only read aloud. */

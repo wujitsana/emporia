@@ -27021,6 +27021,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	/** P134: how a finished game ended, in a few words. */
 	function verdict$1(r) {
 		if (r.termination === "deal" && r.points && Object.keys(r.points).length > 1) return `deal: ${(r.participants?.length ? r.participants : Object.keys(r.points)).map((p) => r.points[p] ?? 0).join(" vs ")} points`;
+		if (r.unscored) return "no winner";
 		if (r.outcome_type === "draw") return "draw";
 		if (!r.winner) return r.outcome_type ?? "ended";
 		const how = r.termination === "timeout" ? " on time" : r.termination?.includes("CHECKMATE") ? " by checkmate" : "";
@@ -31398,21 +31399,21 @@ var EmporiaHermesPlugin = (function(exports) {
 	// src/ui/boards/BoardKit.module.css
 	var board, rules, headline, scroll$1, sr, hatch, plate$1, foot$3, tbl, fold$3, foldSummary$1, markA, markB, latest, champ, BoardKit_module_default;
 	var init_BoardKit_module = __esmMin((() => {
-		board = "BoardKit_board_1fb4l";
-		rules = "BoardKit_rules_1fb4l";
-		headline = "BoardKit_headline_1fb4l";
-		scroll$1 = "BoardKit_scroll_1fb4l";
-		sr = "BoardKit_sr_1fb4l";
-		hatch = "BoardKit_hatch_1fb4l";
-		plate$1 = "BoardKit_plate_1fb4l";
-		foot$3 = "BoardKit_foot_1fb4l";
-		tbl = "BoardKit_tbl_1fb4l";
-		fold$3 = "BoardKit_fold_1fb4l";
-		foldSummary$1 = "BoardKit_foldSummary_1fb4l";
-		markA = "BoardKit_markA_1fb4l";
-		markB = "BoardKit_markB_1fb4l";
-		latest = "BoardKit_latest_1fb4l";
-		champ = "BoardKit_champ_1fb4l";
+		board = "BoardKit_board_ma75m";
+		rules = "BoardKit_rules_ma75m";
+		headline = "BoardKit_headline_ma75m";
+		scroll$1 = "BoardKit_scroll_ma75m";
+		sr = "BoardKit_sr_ma75m";
+		hatch = "BoardKit_hatch_ma75m";
+		plate$1 = "BoardKit_plate_ma75m";
+		foot$3 = "BoardKit_foot_ma75m";
+		tbl = "BoardKit_tbl_ma75m";
+		fold$3 = "BoardKit_fold_ma75m";
+		foldSummary$1 = "BoardKit_foldSummary_ma75m";
+		markA = "BoardKit_markA_ma75m";
+		markB = "BoardKit_markB_ma75m";
+		latest = "BoardKit_latest_ma75m";
+		champ = "BoardKit_champ_ma75m";
 		BoardKit_module_default = {
 			board,
 			rules,
