@@ -45,22 +45,22 @@ export function PickLine({ min, max, picks, hidden = 0, average, target, draw, p
         {ticks.map((t) => (
           <span key={t} className={styles.tick} style={{ left: at(t) }}><span>{t}</span></span>
         ))}
-        {average !== null ? (
-          <span className={`${styles.mark} ${styles.avg}`} style={{ left: at(average) }}><span>avg {average.toFixed(1)}</span></span>
-        ) : null}
-        {target !== null ? (
-          <span className={`${styles.mark} ${styles.target}${target < 40 ? ` ${styles.low}` : ""}`} style={{ left: at(target) }}>
-            <span>target {target.toFixed(1)}</span>
-          </span>
-        ) : null}
+        {average !== null ? <span className={`${styles.mark} ${styles.avg}`} style={{ left: at(average) }} /> : null}
+        {target !== null ? <span className={`${styles.mark} ${styles.target}`} style={{ left: at(target) }} /> : null}
         {placed.map(({ s, row }) => (
           <span key={s.id} className={`${styles.pick}${s.winner ? ` ${styles.winner}` : ""}`}
-            style={{ left: at(s.value), "--row": row } as CSSProperties}>
+            style={{ left: at(s.value), "--row": row, zIndex: height - row } as CSSProperties}>
             <span className={styles.pin} />
             <span className={styles.label}>{s.winner ? "★ " : ""}{s.name} {s.value}</span>
           </span>
         ))}
       </div>
+      {average !== null || target !== null ? (
+        <p className={styles.key} aria-hidden>
+          {target !== null ? <span className={styles.keyTarget}>target {target.toFixed(1)}</span> : null}
+          {average !== null ? <span className={styles.keyAvg}>avg {average.toFixed(1)}</span> : null}
+        </p>
+      ) : null}
       {hidden ? (
         <p className={styles.sealedRow} aria-hidden>
           {Array.from({ length: hidden }, (_, i) => <span key={i} className={kit.hatch}><span className={kit.plate}>sealed</span></span>)}

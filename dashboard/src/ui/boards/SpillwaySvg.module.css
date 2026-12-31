@@ -29,7 +29,7 @@
 .siltBox { fill: none; stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
 .stoneA { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 2; }
 .stoneB { fill: none; stroke: var(--s-line); stroke-width: 9; }
-.n { font-family: var(--s-mono); font-size: 18px; fill: var(--s-faint); text-anchor: end; }
+.n { font-family: var(--s-mono); font-size: 18px; font-weight: 700; fill: var(--theme-text); stroke: var(--theme-background); stroke-width: 5px; paint-order: stroke; text-anchor: end; }
 .win { fill: var(--anim-wash, var(--s-rule)); stroke: var(--s-line); stroke-width: 4; }
 .winLine { stroke: var(--theme-text); stroke-width: 8; stroke-linecap: square; fill: none; }
 .last { fill: none; stroke: var(--s-line); stroke-width: 3; }

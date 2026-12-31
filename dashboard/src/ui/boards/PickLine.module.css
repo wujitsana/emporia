@@ -8,20 +8,22 @@
 .tick { position: absolute; top: -6px; width: 1px; height: 14px; background: color-mix(in srgb, var(--theme-text) 55%, transparent); }
 .tick > span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 0.7rem; }
 .mark { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 1px dashed color-mix(in srgb, var(--theme-text) 60%, transparent); }
-.mark > span { position: absolute; bottom: -2px; left: 5px; font-size: 0.75rem; white-space: nowrap; }
 .target { border-left: 2px solid var(--board-line); }
 /* The target is the focal mark: a diamond sits on the axis where the line meets it. */
 .target::before { content: ""; position: absolute; top: 4px; left: -7px; width: 11px; height: 11px; background: var(--board-line); transform: rotate(45deg); }
-.target > span { left: auto; right: 5px; color: var(--theme-text); font-size: 0.95rem; font-weight: 700; }
-.target.low > span { left: 5px; right: auto; bottom: 16px; }
-
-.pick { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }
+.pick { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
 .pin { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; position: relative; }
 .pin::before { content: ""; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; background: var(--theme-text); border-radius: 50%; }
 .label { font-size: 0.85rem; white-space: nowrap; padding: 1px 5px; background: var(--theme-background); }
 .winner .pin { background: var(--board-line); opacity: 1; }
 .winner .pin::before { background: var(--board-line); width: 12px; height: 12px; top: -5px; left: -4.5px; }
 .winner .label { background: var(--board-fill); color: var(--board-ink); font-weight: 700; }
+
+/* The two marks by name: a diamond for the target, a dashed stroke for the average. */
+.key { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 8px 0 0; font-size: 0.8rem; }
+.keyTarget { font-size: 0.95rem; font-weight: 700; }
+.keyTarget::before { content: ""; display: inline-block; width: 0.6em; height: 0.6em; margin: 0 0.6em 0 0.2em; background: var(--board-line); transform: rotate(45deg); }
+.keyAvg::before { content: ""; display: inline-block; height: 0.9em; margin-right: 0.5em; vertical-align: -0.1em; border-left: 2px dashed var(--theme-text); }
 
 /* Picks not yet opened: one sealed chip each, never a place on the line. */
 .sealedRow { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; font-size: 0.75rem; }
