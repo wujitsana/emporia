@@ -54,8 +54,11 @@ Links: link unlink links
 def _newer_release_line(running: str) -> str:
     """For the relay's operator: a release newer than the version `/health` gave. Reads the public release list, only
     because a person just ran `relay status`; nothing about the relay is sent."""
-    from emporia import release_source, update_managed
     if not running:
+        return ""
+    try:
+        from emporia import release_source, update_managed
+    except ImportError:     # a runtime the Hermes plugin installed has no updater files, so nothing here reads the list
         return ""
     try:
         latest = release_source.latest(lambda url: release_source.fetch_text(url, 5.0))["version"]

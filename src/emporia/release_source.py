@@ -13,7 +13,8 @@ import re
 import urllib.request
 from collections.abc import Callable
 
-REPO_URL = "https://github.com/wujitsana/emporia"
+from emporia.extras_hint import REPO_URL as REPO_URL
+
 RELEASES_URL = "https://raw.githubusercontent.com/wujitsana/emporia/main/releases.json"
 COMPARE_URL = "https://api.github.com/repos/wujitsana/emporia/compare/main...{sha}"
 SHA = re.compile(r"[0-9a-f]{40}")

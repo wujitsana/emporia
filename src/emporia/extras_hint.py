@@ -8,7 +8,9 @@ import sys
 from importlib import metadata
 
 from emporia import cli_hints
-from emporia.release_source import REPO_URL
+
+#: The project's repository. Here and not in `release_source`: a runtime the Hermes plugin installs has no updater files.
+REPO_URL = "https://github.com/wujitsana/emporia"
 
 
 def installed_extras() -> set[str]:
