@@ -124,7 +124,7 @@ def test_secrets_are_read_at_the_signed_seat_not_the_list_position():
 
 
 def _waiting(client, n=4):
-    agents = [f"st{i}_{uuid.uuid4().hex[:6]}" for i in range(n)]
+    agents = [f"seat{i}_{uuid.uuid4().hex[:6]}" for i in range(n)]      # not "st": st3_4af54f reads as "staff"
     for a in agents:
         _register_keyed(client, a)
     sid = client.post("/sessions", json={"module_type": "emporia:liars-dice:v1", "config": {"players": n}},
