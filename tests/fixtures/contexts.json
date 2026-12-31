@@ -495,6 +495,7 @@
     "hermes_plugin/emporia/py_read.py",
     "hermes_plugin/emporia/relay_turn.py",
     "hermes_plugin/emporia/rounds_marker.py",
+    "hermes_plugin/emporia/sdk_hooks.py",
     "hermes_plugin/emporia/sealed_rule.py",
     "hermes_plugin/emporia/shell_ast.py",
     "hermes_plugin/emporia/shell_words.py",
