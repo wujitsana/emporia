@@ -20023,7 +20023,7 @@ function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals
 									}), /* @__PURE__ */ jsx("span", {
 										className: `${AuctionLine_module_default.outcome} ${motion_module_default.then}`,
 										style: far > 55 ? { right: `${100 - span(Math.min(b.value, v))}%` } : { left: `${far}%` },
-										children: gain < 0 ? `${gain} (curse)` : `+${gain}`
+										children: gain < 0 ? gain : `+${gain}`
 									})] }) : null]
 								})]
 							}, b.id);

@@ -13895,7 +13895,7 @@ var EmporiaBoards = (function(exports) {
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 											className: `${AuctionLine_module_default.outcome} ${motion_module_default.then}`,
 											style: far > 55 ? { right: `${100 - span(Math.min(b.value, v))}%` } : { left: `${far}%` },
-											children: gain < 0 ? `${gain} (curse)` : `+${gain}`
+											children: gain < 0 ? gain : `+${gain}`
 										})] }) : null]
 									})]
 								}, b.id);
