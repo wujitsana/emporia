@@ -31996,8 +31996,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		const v = over ? value : null;
 		const gain = over && winner && v !== null ? winner.profit ?? v - winner.bid : null;
 		const gainText = gain === null ? "" : gain < 0 ? `${winner.name} paid ${-gain} more than the pot was worth: the winner's curse` : gain === 0 ? `${winner.name} broke even` : `${winner.name} gained ${gain}`;
-		const label = `Bids on a line from ${min} to ${max}: ${bids.map((b) => `${b.name} ${b.value}`).join(", ") || "none revealed"}${sealed ? `; ${plural$2(sealed, "bid")} sealed` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
-		const rules = `one pot worth the same to all, known to nobody · a private noisy signal each${spread ? ` (±${spread})` : ""} · one sealed bid each, the highest wins value minus bid${sealed ? ` · ${plural$2(sealed, "bid")} still sealed` : ""}${over ? "" : " · signals and the pot's worth appear when the game ends"}`;
+		const unopened = over ? "never opened" : "sealed";
+		const label = `Bids on a line from ${min} to ${max}: ${bids.map((b) => `${b.name} ${b.value}`).join(", ") || "none revealed"}${sealed ? `; ${plural$2(sealed, "bid")} ${unopened}` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
+		const rules = `one pot worth the same to all, known to nobody · a private noisy signal each${spread ? ` (±${spread})` : ""} · one sealed bid each, the highest wins value minus bid${sealed ? ` · ${plural$2(sealed, "bid")} ${over ? unopened : "still sealed"}` : ""}${over ? "" : " · signals and the pot's worth appear when the game ends"}`;
 		return /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("div", {
 			className: `${BoardKit_module_default.board} ${AuctionLine_module_default.root}`,
 			children: [
@@ -32124,7 +32125,7 @@ var EmporiaHermesPlugin = (function(exports) {
 							className: `${BoardKit_module_default.hatch} ${motion_module_default.seal}`,
 							children: /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", {
 								className: BoardKit_module_default.plate,
-								children: "sealed"
+								children: unopened
 							})
 						}, i))
 					}) : null
@@ -32155,7 +32156,7 @@ var EmporiaHermesPlugin = (function(exports) {
 							sealed ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("tr", { children: [
 								/* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("th", {
 									scope: "row",
-									children: "sealed"
+									children: unopened
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("td", { children: [plural$2(sealed, "bid"), " not revealed"] }),
 								/* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("td", {})
