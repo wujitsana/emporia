@@ -40,13 +40,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from gateway.config import Platform
-from gateway.platforms._shared import get_scoped_secret as _get_scoped_secret
-from gateway.platforms.base import BasePlatformAdapter, SendResult
-from gateway.platforms.event import MessageEvent, MessageType
-from gateway.platforms.helpers import MessageDeduplicator, cancel_task
-
-from . import _common, conversations, runtime_swap, turn_flight, wake_scope
+from . import _common, conversations, host, runtime_swap, turn_flight, wake_scope
 from ._wake_table import (
     CAPPED_FRAMES as _CAPPED_FRAMES,
     DEFAULT_THREAD_LIMIT,
@@ -62,6 +56,13 @@ from ._wake_table import (
     WAKE_MODES,
 )
 from .platform_entry import setting as _setting
+
+# The gateway's own names, asked for as this file loads: a Hermes without one of them cannot run the platform.
+_gateway = host.adapter_contract()
+Platform, BasePlatformAdapter, SendResult = _gateway.Platform, _gateway.BasePlatformAdapter, _gateway.SendResult
+MessageEvent, MessageType = _gateway.MessageEvent, _gateway.MessageType
+MessageDeduplicator, cancel_task = _gateway.MessageDeduplicator, _gateway.cancel_task
+_get_scoped_secret = _gateway.get_scoped_secret
 
 logger = logging.getLogger(__name__)
 
@@ -205,8 +206,7 @@ def _profile_values() -> dict[str, str]:
     get_scoped_secret. Called where the gateway builds the adapter, inside that profile's
     scope."""
     try:
-        from agent.secret_scope import current_secret_scope
-        scope = current_secret_scope()
+        scope = host.current_secret_scope()
     except Exception:  # noqa: BLE001 — a failed lookup falls back to the default; the caller carries on
         scope = None
     names = set(scope) if scope is not None else set(os.environ)
@@ -250,8 +250,7 @@ def _profile_home(extra: dict | None = None) -> str:
     process's own HERMES_HOME is the ROOT home, shared by every profile: the bridge must never write its files
     there, so it is the last resort. Called where the gateway builds the adapter, inside the profile's scope."""
     try:
-        from agent.secret_scope import current_secret_scope_home
-        held = current_secret_scope_home()
+        held = host.current_secret_scope_home()
         if held:
             return str(held)
     except Exception:  # noqa: BLE001 — an older Hermes has no scope home; the next source answers
@@ -259,8 +258,7 @@ def _profile_home(extra: dict | None = None) -> str:
     process = os.environ.get("HERMES_HOME", "").strip()
     current = ""
     try:
-        from hermes_constants import get_hermes_home
-        current = str(get_hermes_home())
+        current = str(host.hermes_home())
     except Exception:  # noqa: BLE001
         pass
     if current and current != process:

@@ -55,6 +55,7 @@ except ImportError:                                  # loaded as a bare file (te
     _common, name_words, profile_mark, runtime_swap = (_neighbor("_common"), _neighbor("name_words"), _neighbor("profile_mark"),
                                                        _neighbor("runtime_swap"))
 hermes_home, _setting, make_folder, AGENT_MARK = _common.home, _common.setting, _common.make_folder, _common.AGENT_MARK
+_host = _common.host
 
 HERE = Path(__file__).resolve().parent
 SOURCE_FILE = HERE / "emporia_source.json"
@@ -248,8 +249,7 @@ def _profile_values() -> dict[str, str]:
     scope, the environment Hermes loaded the profile into) holds that an agent's runtime reads, a
     key linked by name (`env:NAME`), and the vault variables of a linked vault key source."""
     try:
-        from agent.secret_scope import current_secret_scope
-        scope = current_secret_scope()
+        scope = _host.current_secret_scope()
     except Exception:  # noqa: BLE001 — a failed lookup falls back to the default; the caller carries on
         scope = None
     names = set(scope) if scope is not None else set(os.environ)
@@ -290,8 +290,7 @@ def _real_home() -> Path:
     answers this itself (`hermes_constants.get_real_home`); without Hermes's module, the
     launcher's HERMES_REAL_HOME, else this process's home."""
     try:
-        from hermes_constants import get_real_home
-        return Path(get_real_home())
+        return Path(_host.real_home())
     except Exception:  # noqa: BLE001 — any failure falls back to the default home
         return Path(os.environ.get("HERMES_REAL_HOME") or Path.home())
 

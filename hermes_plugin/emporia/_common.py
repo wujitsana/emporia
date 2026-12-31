@@ -9,16 +9,18 @@ import contextlib
 import contextvars
 import os
 import re
-import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
 try:
-    from . import profile_paths
-except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    from . import host, profile_paths
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("emporia_host", Path(__file__).with_name("host.py"))
+    host = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(host)
     _spec = _ilu.spec_from_file_location("emporia_profile_paths", Path(__file__).with_name("profile_paths.py"))
     profile_paths = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(profile_paths)
@@ -37,11 +39,10 @@ FILE_WRITE_TOOLS = frozenset({"write_file", "patch", "edit_file", "create_file",
 
 def setting(name: str) -> str:
     """A profile setting, read the way Hermes scopes them (the gateway may serve several profiles; this
-    profile's value), else the process environment. Never the .env file itself. Read from `agent.secret_scope`, not through
+    profile's value), else the process environment. Never the .env file itself. Read from `agent.secret_scope` (`host.get_secret`), not through
     `gateway.platforms`, whose import loads Hermes's whole gateway: a guard asks this inside its first hook call."""
     try:
-        from agent.secret_scope import get_secret
-        value = get_secret(name, "")
+        value = host.get_secret(name, "")
     except Exception:  # noqa: BLE001 — no Hermes, or no profile bound to this call (Hermes raises): the environment is it
         value = None
     return str(value if value is not None else os.environ.get(name, "")).strip()
@@ -135,7 +136,7 @@ def _plugin_server_collides() -> bool:
     """Whether a plugin ships an MCP server that takes Emporia's prefix. Emporia's own server lives in config.yaml
     (`hermes emporia setup`), so a plugin-shipped one with that prefix is somebody else's."""
     try:
-        from hermes_cli.plugins import get_portable_mcp_server_names_nowait
+        get_portable_mcp_server_names_nowait = host.portable_mcp_names_reader()
     except ModuleNotFoundError as exc: # no Hermes here: no plugin of it ships a server, and the config check stands alone
         return exc.name not in ("hermes_cli", "hermes_cli.plugins")
     except ImportError:                # a Hermes without this call: nobody can say who ships a server, so none is Emporia's
@@ -204,19 +205,6 @@ def existing_folder(path: str) -> str:
         return _home_or_empty()
 
 
-def _visible_to_hermes_index() -> None:
-    """Hermes keeps an index of the core names each catalog plugin imports, and warns the author of a core change that removes
-    one. `call_folder` reads these through the module object it finds in `sys.modules` (an import of a module that is not
-    loaded would run its start-up), which that index cannot see. Called only once the module is loaded, so this import is a
-    lookup in `sys.modules`, binds nothing the code below uses and changes nothing; a Hermes without one of the names
-    raises ImportError here, and the reads below decide as they always did."""
-    try:
-        from tools.terminal_tool import (  # noqa: F401
-            _get_env_config, get_session_cwd, resolve_task_overrides, task_env_type, tool_session_cwd)
-    except ImportError:
-        pass
-
-
 def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
     """The folder Hermes will run a call in, as the guards must read its relative paths and globs ("" = the guard
     process's own folder, which is also what Hermes uses when it is not loaded). The order is Hermes's own
@@ -224,18 +212,18 @@ def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
     relative one from the folder the call would otherwise run in, as Hermes's local backend joins it), then the
     session's recorded folder (`tool_session_cwd(task_id)`, the last `cd` of an earlier call), then the task's `cwd`
     override, then the configured terminal folder (`TERMINAL_CWD` / `terminal.cwd`). Hermes's module is only looked up
-    in `sys.modules`, never imported. A folder that is gone runs in its nearest enterable parent (`existing_folder`); code
+    in `sys.modules`, never imported (`host.loaded_terminal_tool`). A folder that is gone runs in its nearest enterable parent (`existing_folder`); code
     execution runs in the next rung that exists instead (`code_execution_env._child_cwd_ladder`: the process's own folder
     last), which this cannot name, so a gone folder there is the profile home. A read that raises, or a container or remote
     backend (its folders are not this host's), is not known: the profile home is returned, so a relative path or glob counts
     as possibly inside it."""
     if workdir:
         return _workdir_folders(workdir, task_id, tool)[0]
-    tt = sys.modules.get("tools.terminal_tool")
+    tt = host.loaded_terminal_tool()
     if tt is None:
         return ""
     try:
-        _visible_to_hermes_index()
+        host.index_terminal_reads()
         reader = getattr(tt, "tool_session_cwd", None)
         if reader is None:                           # a Hermes without the session's folder: not known
             return _home_or_empty()

@@ -273,16 +273,16 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
 
     | Where | Import | What it reads | When it is absent or fails |
     |---|---|---|---|
-    | `_common.py:135` | `hermes_cli.plugins.get_portable_mcp_server_names_nowait` | the names of MCP servers other plugins ship, to see whether one takes Emporia's tool prefix | a Hermes without it, or after a rename, or a call that raises: "a server collides", so no tool counts as Emporia's own (the stricter answer). Only where there is no `hermes_cli.plugins` at all (no Hermes, so no plugin of it) does the config check stand alone |
-    | `_common.py:211` | `tools.terminal_tool._get_env_config` | the terminal backend settings (local or not, the configured folder) | `ImportError` is ignored and the read below fails; any failure in the read returns the profile home, so a relative path counts as possibly inside it |
-    | `_common.py:211` | `tools.terminal_tool.get_session_cwd` | the folder of the last call in a session | same |
-    | `_common.py:211` | `tools.terminal_tool.resolve_task_overrides` | a task's folder and backend override | same |
-    | `_common.py:211` | `tools.terminal_tool.task_env_type` | whether the task runs on the local backend | same; a non-local backend is "not known", so the profile home |
-    | `_common.py:211` | `tools.terminal_tool.tool_session_cwd` | the recorded folder of a session (the last `cd`) | same; a Hermes without it: the profile home |
+    | `host.py:98` | `hermes_cli.plugins.get_portable_mcp_server_names_nowait` | the names of MCP servers other plugins ship, to see whether one takes Emporia's tool prefix | a Hermes without it, or after a rename, or a call that raises: "a server collides", so no tool counts as Emporia's own (the stricter answer). Only where there is no `hermes_cli.plugins` at all (no Hermes, so no plugin of it) does the config check stand alone |
+    | `host.py:87` | `tools.terminal_tool._get_env_config` | the terminal backend settings (local or not, the configured folder) | `ImportError` is ignored and the read below fails; any failure in the read returns the profile home, so a relative path counts as possibly inside it |
+    | `host.py:87` | `tools.terminal_tool.get_session_cwd` | the folder of the last call in a session | same |
+    | `host.py:87` | `tools.terminal_tool.resolve_task_overrides` | a task's folder and backend override | same |
+    | `host.py:87` | `tools.terminal_tool.task_env_type` | whether the task runs on the local backend | same; a non-local backend is "not known", so the profile home |
+    | `host.py:87` | `tools.terminal_tool.tool_session_cwd` | the recorded folder of a session (the last `cd`) | same; a Hermes without it: the profile home |
 
     **Public route: none** for any of the six (checked on Hermes 1.0.6 against `hermes_cli/data/plugin_api.json`, `hermes_cli/plugins_context.py` and `hermes_cli/plugin_events.py`: the list names no `tools.terminal_tool` or `hermes_cli.plugins` function, and `PluginContext` offers no equivalent; Hermes 1.1.1 has a public `SessionService.cwd` in `hermes_sdk/services.py`, a session's folder, which has not been shown to cover what the five terminal reads need: the task's own folder and the container or remote backend), so each stays a guarded read. `hermes_tree.py:163` is not on a hook path: the hooks use only the recorded tree (`hermes_tree.json`, recorded at release by `scripts/record_hermes_tree.py`); the private parser build is used only by that release script.
 
-    The five `terminal_tool` names are imported once, inside `_visible_to_hermes_index` and only after the module is already
+    The five `terminal_tool` names are imported once, inside `host.index_terminal_reads` and only after the module is already
     loaded (a lookup in `sys.modules`), so that Hermes's index of the core names catalog plugins use sees them; the
     reads then go through the module object.
   - The key guard does not build Hermes's CLI parser (through 2.1.2 and the first 2.1.3 candidate it did, in-process, through

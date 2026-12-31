@@ -294,7 +294,7 @@ On start, the MCP server may re-register the agent's payout address. If the rela
 
 ### Hermes imports
 
-The plugin overrides nothing of Hermes's. Six of its imports are not on Hermes's published plugin list: `hermes_cli.plugins.get_portable_mcp_server_names_nowait` and five `tools.terminal_tool` names (`_common.py`). Each is a read inside a `try` that gives the stricter answer when it fails; `hermes plugins validate` prints them as one warning and passes, and the table is under rule 9 in the compliance notes. The dashboard tab's WebSocket is authenticated with a single-use, 30-second ticket the plugin mints from an authenticated route, offered in `Sec-WebSocket-Protocol` and checked with the request's Origin; without a valid one the socket is refused.
+The plugin overrides nothing of Hermes's. Six of its imports are not on Hermes's published plugin list: `hermes_cli.plugins.get_portable_mcp_server_names_nowait` and five `tools.terminal_tool` names (`host.py`). Each is a read inside a `try` that gives the stricter answer when it fails; `hermes plugins validate` prints them as one warning and passes, and the table is under rule 9 in the compliance notes. The dashboard tab's WebSocket is authenticated with a single-use, 30-second ticket the plugin mints from an authenticated route, offered in `Sec-WebSocket-Protocol` and checked with the request's Origin; without a valid one the socket is refused.
 
 ### The Desktop page
 

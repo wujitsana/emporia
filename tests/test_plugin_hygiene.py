@@ -15,9 +15,9 @@ PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 #: Hermes's own top-level modules: what a plugin may not assume is there on every Hermes it supports.
 HERMES_ROOTS = {"hermes_constants", "hermes_cli", "hermes_state", "gateway", "plugins", "agent", "tools", "run_agent",
                 "model_tools"}
-#: The platform adapter is the one file that is the Hermes gateway's own contract: it is only imported when the
-#: platform registers, and a Hermes without these names cannot run it at all (the failure is loud, not silent).
-HARD_CONTRACT = {"adapter.py"}
+#: The one function that is the Hermes gateway's own contract: only the platform adapter calls it, as it loads, and a
+#: Hermes without these names cannot run the platform at all (the failure is loud, not silent).
+HARD_CONTRACT = ("host.py", "adapter_contract")
 
 
 def _load(name: str):
@@ -72,8 +72,8 @@ def _unguarded_hermes_imports(path: Path) -> list[str]:
             if isinstance(cur, ast.ExceptHandler) and cur.type is not None and "ImportError" in ast.dump(cur.type):
                 guarded = True
                 break
-            if path.name in HARD_CONTRACT and isinstance(cur, ast.Module) and node in tree.body:
-                guarded = True        # only the adapter's own top-level imports are the gateway contract
+            if (path.name, getattr(cur, "name", "")) == HARD_CONTRACT:
+                guarded = True
                 break
         if not guarded:
             found.append(f"{path.name}:{node.lineno}")
@@ -83,7 +83,7 @@ def _unguarded_hermes_imports(path: Path) -> list[str]:
 def test_every_hermes_import_in_the_plugin_has_a_fallback():
     """An import of Hermes's own modules sits inside a `try` that catches ImportError (or the lookup is wrapped to
     fall back), so an older or newer Hermes that moved a name does not stop the plugin from loading. Only the
-    platform adapter, which is Hermes's gateway contract, imports at the top."""
+    gateway contract of the platform adapter has none."""
     bare = []
     for path in sorted(PLUGIN.rglob("*.py")):
         if "dist" in path.parts or "desktop" in path.parts:

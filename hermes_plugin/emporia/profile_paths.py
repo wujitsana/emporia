@@ -29,6 +29,16 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
+try:
+    from . import host                                # the Hermes reads (this folder's `host.py`)
+except ImportError:                                  # loaded as a bare file: its neighbor, by path, when there is one
+    import importlib.util as _ilu
+    host = None                                      # a copy of this file alone: no Hermes to ask
+    if Path(__file__).with_name("host.py").is_file():
+        _spec = _ilu.spec_from_file_location("emporia_host", Path(__file__).with_name("host.py"))
+        host = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(host)
+
 DEFAULT = "default"
 #: Hermes's profile-id shape (`hermes_cli/profiles.py`): lowercase, digits, `-`, `_`, at most 64.
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")
@@ -166,8 +176,7 @@ def _from_hermes() -> str:
     """The home Hermes holds for this call (its secret scope, else its override-aware home), "" without Hermes."""
     if _worth_trying("agent.secret_scope"):
         try:
-            from agent.secret_scope import current_secret_scope_home
-            held = current_secret_scope_home()
+            held = host.current_secret_scope_home()
             if held:
                 return str(held)
         except ImportError:
@@ -176,8 +185,7 @@ def _from_hermes() -> str:
             pass
     if _worth_trying("hermes_constants"):
         try:
-            from hermes_constants import get_hermes_home
-            return str(get_hermes_home())
+            return str(host.hermes_home())
         except ImportError:
             _MISSING.add("hermes_constants")
         except Exception:  # noqa: BLE001 — no Hermes in this interpreter (the runtime): HERMES_HOME as Hermes handed it
@@ -311,7 +319,7 @@ def ensure(home: Home, path: Path | str, *, by: str = "person") -> Path:
 
 def _mkdir(path: Path) -> Path:
     try:
-        from hermes_constants import mkdir_under_hermes_home as guarded
+        guarded = host.mkdir_under_hermes_home() if host is not None else None
     except ImportError:
         guarded = None
     if guarded is None:

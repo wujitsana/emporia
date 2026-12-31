@@ -40,15 +40,15 @@ from datetime import datetime
 from pathlib import Path
 
 try:
-    from ._common import (TOOL_ENV, HERMES_ENV, _own_server_alone, base_env as _base_env, data_of, home as _home, make_folder,
-                          profile_config, profile_paths, setting as _setting)
+    from ._common import (TOOL_ENV, HERMES_ENV, _own_server_alone, base_env as _base_env, data_of, home as _home, host,
+                          make_folder, profile_config, profile_paths, setting as _setting)
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
-    _home, make_folder = _common.home, _common.make_folder
+    _home, host, make_folder = _common.home, _common.host, _common.make_folder
     data_of, profile_paths = _common.data_of, _common.profile_paths
     _own_server_alone, profile_config, _setting = _common._own_server_alone, _common.profile_config, _common.setting
     TOOL_ENV, HERMES_ENV, _base_env = _common.TOOL_ENV, _common.HERMES_ENV, _common.base_env
@@ -731,8 +731,7 @@ def channels() -> list[str]:
     config (Hermes's own `gateway.config`; no credential is read here). Sorted; [] when there is none or Hermes
     cannot say."""
     try:
-        from gateway.config import load_gateway_config
-        cfg = load_gateway_config()
+        cfg = host.load_gateway_config()
         names = [str(getattr(p, "value", p)) for p, c in cfg.platforms.items()
                  if getattr(c, "home_channel", None) and getattr(c, "enabled", True)]
     except Exception:  # noqa: BLE001
@@ -864,7 +863,7 @@ def push_state() -> str:
     connector's own pre-flight, the entry's `check_fn`: true once its push relay address and install key are set (it
     reads them itself; this gets a yes or no, no value). PUSH_NONE when Hermes cannot say."""
     try:
-        from gateway.platform_registry import platform_registry
+        platform_registry = host.platform_registry()
         if not platform_registry.is_registered(PUSH):
             return PUSH_NONE
         entry = platform_registry.get(PUSH)

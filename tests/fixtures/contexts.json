@@ -627,7 +627,9 @@
     "src/emporia/update_view.py",
     "src/emporia/version_line.py",
     "hermes_plugin/emporia/profile_paths.py",
-    "src/emporia/profile_paths.py"
+    "src/emporia/profile_paths.py",
+    "hermes_plugin/emporia/host.py",
+    "src/emporia/host.py"
    ]
   },
   "shared_kernel": {

@@ -80,6 +80,7 @@ packages = ["src/emporia"]
 "hermes_plugin/emporia/hermes_policy.py" = "emporia/guard_files/hermes_policy.py"
 "hermes_plugin/emporia/hermes_tree.py" = "emporia/guard_files/hermes_tree.py"
 "hermes_plugin/emporia/hermes_tree.json" = "emporia/guard_files/hermes_tree.json"
+"hermes_plugin/emporia/host.py" = "emporia/guard_files/host.py"
 "hermes_plugin/emporia/job_call.py" = "emporia/guard_files/job_call.py"
 "hermes_plugin/emporia/key_guard.py" = "emporia/guard_files/key_guard.py"
 "hermes_plugin/emporia/key_guard_config.py" = "emporia/guard_files/key_guard_config.py"
