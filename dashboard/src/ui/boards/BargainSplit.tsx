@@ -61,7 +61,7 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
   };
   const rules = `pool ${goodsText(pool)} · each offer splits it · solid cells go to ${a?.name ?? "the first player"}, hatched cells to ${b?.name ?? "the second"}${over ? "" : " · each player's values stay private until the end"}`;
   return (
-    <div className={`${kit.board} ${styles.root}`}>
+    <div className={kit.board}>
       {part !== "foot" ? <>
       {over && how ? <p className={`${kit.headline} ${motion.then}`}>{how === "accepted" ? `deal: offer ${accepted ?? offers.length} accepted` : "no deal: the last offer was declined"}</p> : null}
 

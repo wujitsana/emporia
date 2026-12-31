@@ -41,7 +41,7 @@ export function PickLine({ min, max, picks, hidden = 0, average, target, draw, l
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(min + f * (max - min)));
   const rules = `pick ${min}–${max} · the pick closest to ⅔ of the average wins${hidden ? ` · ${plural(hidden, "pick")} still hidden — the target appears when all are revealed` : ""}`;
   return (
-    <div className={`${kit.board} ${styles.root}`}>
+    <div className={kit.board}>
       {part !== "foot" ? <>
       <div className={styles.line} style={{ "--rows": height } as CSSProperties} role="img" aria-label={label}>
         <div className={styles.axis} />

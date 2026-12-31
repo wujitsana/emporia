@@ -56,7 +56,7 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
   const turn = flags.map((f, i) => (f ? flags.slice(0, i + 1).filter(Boolean).length : 0));
   const last = bids[bids.length - 1];
   return (
-    <div className={`${kit.board} ${styles.root}`}>
+    <div className={kit.board}>
       {part !== "foot" ? <>
       {over && called && count !== null ? (
         <div className={`${styles.meter} ${motion.then}`} aria-hidden>

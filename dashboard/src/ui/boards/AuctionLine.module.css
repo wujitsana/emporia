@@ -17,12 +17,12 @@
 .outcome { position: absolute; top: 50%; transform: translateY(-50%); padding: 0 7px; font-size: 0.9rem; font-weight: 700; white-space: nowrap; }
 
 /* V and the base value run down through every row. */
-.guides { position: absolute; top: 0; bottom: 1.75rem; left: calc(var(--names) + 8px); right: 0; pointer-events: none; }
+.guides { position: absolute; top: 0; bottom: 1.95rem; left: calc(var(--names) + 8px); right: 0; pointer-events: none; }
 .base, .pot { position: absolute; top: 0; bottom: 0; width: 0; }
 .base { border-left: 1px dashed var(--theme-text); }
 .pot { border-left: 2px solid var(--theme-text); }
 
-.axis { grid-column: 2; position: relative; display: block; height: 1.4rem; border-top: 1px solid var(--board-rule); }
+.axis { grid-column: 2; position: relative; display: block; height: 1.6rem; border-top: 1px solid var(--board-rule); }
 .tick { position: absolute; top: 3px; transform: translateX(-50%); font-size: 0.7rem; white-space: nowrap; }
 .tick:first-child { transform: none; }
 .tick:last-child { transform: translateX(-100%); }

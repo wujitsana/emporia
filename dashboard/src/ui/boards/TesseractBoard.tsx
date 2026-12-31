@@ -69,7 +69,7 @@ export function TesseractBoard({ part = "all", ...p }: TesseractBoardProps) {
         </div>
       );
   return (
-    <div className={`${kit.board} ${styles.root}`}>
+    <div className={kit.board}>
       {part === "all" && p.practice ? <p className={kit.foot} role="note"><strong>Practice table: counts for nothing</strong> (no standing, XP, badges or quests)</p> : null}
       {p.results ? (
         <ol className={styles.results}>

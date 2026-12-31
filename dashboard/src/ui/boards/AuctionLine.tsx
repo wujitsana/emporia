@@ -51,7 +51,7 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
     + `${sealed ? `; ${plural(sealed, "bid")} ${unopened}` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
   const rules = `one pot worth the same to all, known to nobody · a private noisy signal each${spread ? ` (±${spread})` : ""} · one sealed bid each, the highest wins value minus bid${sealed ? ` · ${plural(sealed, "bid")} ${over ? unopened : "still sealed"}` : ""}${over ? "" : " · signals and the pot's worth appear when the game ends"}`;
   return (
-    <div className={`${kit.board} ${styles.root}`}>
+    <div className={kit.board}>
       {part !== "foot" ? <>
       {gainText ? <p className={`${kit.headline} ${motion.then}`}><strong>{gainText}</strong> (bid {winner!.bid}, pot {v})</p> : null}
       <div className={styles.line} role="img" aria-label={label}>

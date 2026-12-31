@@ -78,7 +78,7 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
     </>
   );
   return (
-    <div className={`${kit.board} ${styles.root}`}>
+    <div className={kit.board}>
       {part !== "foot" ? <>
       {winners ? (
         <p className={`${kit.headline} ${motion.then}`}>
