@@ -4967,36 +4967,36 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 /* Picks not yet opened: one sealed chip each, never a place on the line. */
 .PickLine_sealedRow_1c11e { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; font-size: 0.75rem; }
 /* One row per value: its words, then its bar on the shared scale. */
-.AuctionLine_line_11brq { --names: 8.5rem; position: relative; display: grid; gap: 6px; }
-.AuctionLine_row_11brq { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); gap: 0 8px; align-items: center; min-height: 1.5rem; }
-.AuctionLine_name_11brq { font-size: 0.8rem; overflow-wrap: anywhere; }
-.AuctionLine_worth_11brq { font-weight: 700; }
-.AuctionLine_won_11brq .AuctionLine_name_11brq { font-weight: 700; }
-.AuctionLine_track_11brq { position: relative; display: block; height: 1.1rem; }
+.AuctionLine_line_1flk3 { --names: 8.5rem; position: relative; display: grid; gap: 6px; }
+.AuctionLine_row_1flk3 { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); gap: 0 8px; align-items: center; min-height: 1.5rem; }
+.AuctionLine_name_1flk3 { font-size: 0.8rem; overflow-wrap: anywhere; }
+.AuctionLine_worth_1flk3 { font-weight: 700; }
+.AuctionLine_won_1flk3 .AuctionLine_name_1flk3 { font-weight: 700; }
+.AuctionLine_track_1flk3 { position: relative; display: block; height: 1.1rem; }
 
 /* A signal is an outline, a bid is solid; the losers step back. */
-.AuctionLine_sig_11brq { position: absolute; inset: 3px auto 3px 0; box-sizing: border-box; border: 1px solid var(--board-line); }
-.AuctionLine_pin_11brq { position: absolute; inset: 0 auto 0 0; background: var(--board-line); opacity: 0.45; }
-.AuctionLine_won_11brq .AuctionLine_pin_11brq { opacity: 1; }
+.AuctionLine_sig_1flk3 { position: absolute; inset: 3px auto 3px 0; box-sizing: border-box; border: 1px solid var(--board-line); }
+.AuctionLine_pin_1flk3 { position: absolute; inset: 0 auto 0 0; background: var(--board-line); opacity: 0.45; }
+.AuctionLine_won_1flk3 .AuctionLine_pin_1flk3 { opacity: 1; }
 /* The winner's gain or loss: the stretch between its bid and V. A curse is hatched, a gain solid. */
-.AuctionLine_gain_11brq, .AuctionLine_loss_11brq { position: absolute; top: -3px; bottom: -3px; min-width: 3px; }
-.AuctionLine_gain_11brq { background: var(--board-line); outline: 2px solid var(--theme-text); }
-.AuctionLine_loss_11brq { background: repeating-linear-gradient(45deg, var(--theme-text) 0 2px, transparent 2px 4px); outline: 2px solid var(--theme-text); }
-.AuctionLine_outcome_11brq { position: absolute; top: 50%; transform: translateY(-50%); padding: 0 7px; font-size: 0.9rem; font-weight: 700; white-space: nowrap; }
+.AuctionLine_gain_1flk3, .AuctionLine_loss_1flk3 { position: absolute; top: -3px; bottom: -3px; min-width: 3px; }
+.AuctionLine_gain_1flk3 { background: var(--board-line); outline: 2px solid var(--theme-text); }
+.AuctionLine_loss_1flk3 { background: repeating-linear-gradient(45deg, var(--theme-text) 0 2px, transparent 2px 4px); outline: 2px solid var(--theme-text); }
+.AuctionLine_outcome_1flk3 { position: absolute; top: 50%; transform: translateY(-50%); padding: 0 7px; font-size: 0.9rem; font-weight: 700; white-space: nowrap; }
 
 /* V and the base value run down through every row. */
-.AuctionLine_guides_11brq { position: absolute; top: 0; bottom: 1.75rem; left: calc(var(--names) + 8px); right: 0; pointer-events: none; }
-.AuctionLine_base_11brq, .AuctionLine_pot_11brq { position: absolute; top: 0; bottom: 0; width: 0; }
-.AuctionLine_base_11brq { border-left: 1px dashed var(--theme-text); }
-.AuctionLine_pot_11brq { border-left: 2px solid var(--theme-text); }
+.AuctionLine_guides_1flk3 { position: absolute; top: 0; bottom: 1.75rem; left: calc(var(--names) + 8px); right: 0; pointer-events: none; }
+.AuctionLine_base_1flk3, .AuctionLine_pot_1flk3 { position: absolute; top: 0; bottom: 0; width: 0; }
+.AuctionLine_base_1flk3 { border-left: 1px dashed var(--theme-text); }
+.AuctionLine_pot_1flk3 { border-left: 2px solid var(--theme-text); }
 
-.AuctionLine_axis_11brq { grid-column: 2; position: relative; display: block; height: 1.4rem; border-top: 1px solid var(--board-rule); }
-.AuctionLine_tick_11brq { position: absolute; top: 3px; transform: translateX(-50%); font-size: 0.7rem; }
-.AuctionLine_tick_11brq:first-child { transform: none; }
-.AuctionLine_tick_11brq:last-child { transform: translateX(-100%); }
+.AuctionLine_axis_1flk3 { grid-column: 2; position: relative; display: block; height: 1.4rem; border-top: 1px solid var(--board-rule); }
+.AuctionLine_tick_1flk3 { position: absolute; top: 3px; transform: translateX(-50%); font-size: 0.7rem; white-space: nowrap; }
+.AuctionLine_tick_1flk3:first-child { transform: none; }
+.AuctionLine_tick_1flk3:last-child { transform: translateX(-100%); }
 
-.AuctionLine_sealedRow_11brq { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; font-size: 0.75rem; }
-.AuctionLine_pin_11brq, .AuctionLine_sig_11brq { transform-origin: left; }
+.AuctionLine_sealedRow_1flk3 { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; font-size: 0.75rem; }
+.AuctionLine_pin_1flk3, .AuctionLine_sig_1flk3 { transform-origin: left; }
 /* The offers share the width, and stack on a phone: none is off screen. */
 .BargainSplit_offers_1mqgj { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 12px; margin-top: 16px; }
 .BargainSplit_offer_1mqgj { border: 1px solid var(--board-rule); padding: 8px 10px; display: grid; gap: 6px; align-content: start; }

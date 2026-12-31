@@ -23,7 +23,7 @@
 .pot { border-left: 2px solid var(--theme-text); }
 
 .axis { grid-column: 2; position: relative; display: block; height: 1.4rem; border-top: 1px solid var(--board-rule); }
-.tick { position: absolute; top: 3px; transform: translateX(-50%); font-size: 0.7rem; }
+.tick { position: absolute; top: 3px; transform: translateX(-50%); font-size: 0.7rem; white-space: nowrap; }
 .tick:first-child { transform: none; }
 .tick:last-child { transform: translateX(-100%); }
 
