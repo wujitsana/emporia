@@ -359,6 +359,8 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
                          f'\n<script>{_inline("boards-mount.js")}</script>')
     read_html = _decision_read_html(line)
     rounds_html = _rounds_html(line)
+    if board_html and rounds_html:      # the board draws the same rounds, step by step; these are for a reader without scripts
+        rounds_html = f"<noscript>\n{rounds_html}</noscript>\n"
     facts_html = "".join(f"<dt>{e(k)}</dt><dd>{e(v)}</dd>" for k, v in rows)
     from emporia import brand
     title, mark = brand.game_mark(f["module"])

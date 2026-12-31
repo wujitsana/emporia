@@ -168,6 +168,8 @@ class MeasureModule(BeaconGame, InteractionModule):
                   words={"not_dealt": "No scale is drawn yet, so nothing to seal"})
     #: The join commits to link 1 of a chain of three (`committed_secret`), and says so (`chain` in the request).
     COMMIT_CHAIN = ROUNDS
+    #: a finished game is still served with its rounds (scales, numbers, gaps), which the board draws
+    SERVE_DERIVED_WHEN_OVER = True
     #: The player's client opens a sealed turn by itself once both are sealed (no model turn).
     AUTO_OPEN = True
     #: the rationale of a seal and an opening is public at once, so the player's client writes it, and a seal posts

@@ -3,6 +3,8 @@ and the record check."""
 
 from __future__ import annotations
 
+import json
+import re
 import copy
 
 import pytest
@@ -52,6 +54,13 @@ def test_a_whole_game_is_played_through_the_tools_shown_and_verified(relay):  # 
     assert verify_line(line, line["referee"]["relay_public_key"])["verdict"] == "ok"
     page = replay_page.render(line)
     assert "<h2>Rounds</h2>" in page and page.count("<svg viewBox=\"0 0 600 52\"") == 3 and "no winner" in page
+    assert "<noscript>" not in page, "a page with no board draws the rounds itself"
+    served = relay.client.get(f"/replay/{t.sid}").text
+    assert served.count("<h2>Rounds</h2>") == 1 and "<noscript>\n<h2>Rounds</h2>" in served, "the board draws them once"
+    seen = relay.client.get(f"/sessions/{t.sid}").json()["state"]["data"]
+    assert seen["rounds"] == json.loads(json.dumps(rows)), "a finished game is served with what its board draws"
+    drawn = json.loads(re.search(r'id="board-data">(.*?)</script>', served, re.S)[1])
+    assert drawn["session"]["state"]["data"]["rounds"] == seen["rounds"], "and so is the replay page's board"
     assert MEASURE in standing.game_module_types() and MEASURE not in standing.winner_module_types()
     board = relay.client.get(f"/leaderboard?module_type={MEASURE}").json()
     assert board["standings"] == [] and board["count"] == 0, "a game with no winner has no board"
