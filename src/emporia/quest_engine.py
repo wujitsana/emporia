@@ -266,6 +266,8 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
                     "new_rival": bool(set(ops) - seen),
                     # whether every opponent is another operator's (vouched) agent
                     "all_other": bool(kinds) and all(k == "other" for k, _ in kinds.values())})
+        if kind == "held":      # whether whoever took the seat ever played: a game the clock ended for them was not
+            out[-1]["all_moved"] = all(moved(g, p) for p in kinds)
         seen |= set(ops)
     for c in comments:
         k, ops = counter(c.get("with"), c.get("at"))

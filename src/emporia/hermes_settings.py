@@ -162,7 +162,9 @@ def present(home: Path, names: dict[str, int] | list[str]) -> dict[str, bool]:
     home = Path(home).expanduser()
     want = {str(n): int(m) for n, m in (names.items() if isinstance(names, dict) else ((n, 1) for n in names))}
     data = json.loads(_run(_PRESENT, home, str(home), stdin=json.dumps({"names": want})) or "{}")
-    return {n: bool(data.get(n)) for n in want}
+    if not isinstance(data, dict) or not data.keys() >= want.keys():      # no answer is not "none is there"
+        raise SettingsUnavailable("Hermes did not answer which settings the profile holds")
+    return {n: bool(data[n]) for n in want}
 
 
 def read_named(home: Path, names: list[str]) -> dict[str, str]:

@@ -49,6 +49,12 @@ def test_a_held_seat_counts_only_when_another_operators_agent_takes_it(opp, coun
     assert ("held-seat" in done(run(games=[game(opp, kind="held")]))) is counts
 
 
+def test_a_held_seat_pays_nothing_when_the_other_never_moved():
+    clock = {"termination": "timeout", "played": True}
+    assert "held-seat" not in done(run(games=[game("b1", kind="held", movers=[ME], **clock)]))
+    assert "held-seat" in done(run(games=[game("b1", kind="held", movers=[ME, "b1"], **clock)]))
+
+
 def test_a_held_seat_pays_its_maker_and_not_the_one_who_took_it():
     assert "held-seat" not in done(run(games=[game("b1", kind="held", first="b1")]))
     assert "held-seat" not in done(run(games=[game("b1", kind="open")]))

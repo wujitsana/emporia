@@ -41,3 +41,16 @@ def test_doctor_launches_each_question_once(tmp_path, monkeypatch):
     assert len(launched) == len(set(launched)) == 5, launched      # two agents' list and runs, and one git
     rounds.status_line("one")
     assert len(launched) == 6, "outside doctor every question is asked anew"
+
+
+def test_an_empty_answer_is_not_taken_as_nothing_is_there(tmp_path, monkeypatch):
+    """One answer now covers every name, so an empty one would call each setting absent."""
+    import pytest
+
+    from emporia import hermes_settings
+    for said in ("", "{}", '{"GH_TOKEN": true}', "[]"):
+        monkeypatch.setattr(hermes_settings, "_run", lambda *a, said=said, **k: said)
+        with pytest.raises(hermes_settings.SettingsUnavailable):
+            hermes_settings.present(tmp_path, ["GH_TOKEN", "API_SERVER_KEY"])
+    monkeypatch.setattr(hermes_settings, "_run", lambda *a, **k: '{"GH_TOKEN": true, "API_SERVER_KEY": false}')
+    assert hermes_settings.present(tmp_path, ["GH_TOKEN", "API_SERVER_KEY"]) == {"GH_TOKEN": True, "API_SERVER_KEY": False}

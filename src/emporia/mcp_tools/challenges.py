@@ -10,7 +10,7 @@ from emporia import mcp_server as ms
 from emporia import challenges as C
 from emporia import addresses, compat, table_invites
 from emporia.game_kit import clock
-from emporia.game_kit.offered import no_preference, short
+from emporia.game_kit.offered import SECOND_GAME, no_preference, short
 from emporia.module_sdk import PRICE_PURCHASE, load_bundled_modules, names_no_winner
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware
@@ -83,7 +83,7 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     if others and (refusal := ms._operator_cap_refusal(ms.AGENT_ID, others)):
         return refusal
     if not module_type:
-        return _choose_a_game()
+        return _choose_a_game(others=others)
     asked: dict[str, Any] = {"expires_in_s": expires_in_s, "with_call": with_call}
     if rematch_of:
         asked["rematch_of"] = rematch_of
@@ -127,6 +127,9 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
         else:
             out["next"] = ("wait: an open challenge is on the board for anyone to take" if ch.get("kind") == "open"
                            else f"wait for {(out.get('config') or {}).get('opponent')} to join or decline")
+        load_bundled_modules()
+        if (others or held) and (needs := compat.client_needed(ms._full_module_type(module_type))):      # the game's need: whose version is what stays private
+            out["next"] += f". This game needs Emporia {needs} or newer on the other side too"
         if isinstance(out.get("practice_note"), str):       # the relay's word that this game is a practice game
             out["next"] += "; a practice game: it counts for nothing, for you and for them"
         elif cfg.get("practice") is True and not _OWN_PRACTICE.get(module_type):
@@ -149,10 +152,12 @@ def _seats_needed(m: dict[str, Any]) -> int:
     return low if isinstance(low, int) else 2
 
 
-def _choose_a_game(mods: list[dict[str, Any]] | None = None, seats: int = 0, why: str = "") -> dict[str, Any]:
+def _choose_a_game(mods: list[dict[str, Any]] | None = None, seats: int = 0, why: str = "",
+                   others: list[str] | None = None) -> dict[str, Any]:
     """The answer to a call that names no game it can be made with: the games that fit, from the relay's own answer
     (offered, won by their rules or with no winner, so no service or purchase; `seats`: playable by that many), in a
-    new order each time, since a model leans to the first of a list, and the one to take with no preference."""
+    new order each time, since a model leans to the first of a list, and the one to take with no preference. For named
+    `others`, whose version no relay tells, it says what that game needs and names the one to take instead."""
     try:
         mods = _games() if mods is None else mods
     except Exception as e:  # noqa: BLE001 — games that cannot be read are not guessed
@@ -163,11 +168,15 @@ def _choose_a_game(mods: list[dict[str, Any]] | None = None, seats: int = 0, why
             and (not seats or _seats_needed(m) <= seats) and m.get("offered", True) and not m.get("retired_for")]
     random.shuffle(rows)
     fallback = no_preference(g["module_type"] for g in rows)
+    needs = compat.client_needed(fallback) if fallback and others else ""
+    second = SECOND_GAME if needs and any(g["module_type"] == SECOND_GAME for g in rows) else ""
+    instead = (f" (it needs Emporia {needs} on their side too" + (f"; if they may run an older one: {second}" if second else "")
+               + ")") if needs else ""
     again = "Call again with one of `games` as module_type" + (" (a held seat gets two hours a move)" if seats else "")
     return {"success": False, "games": [{k: v for k, v in g.items() if k != "offered"} for g in rows],
             **({"no_preference": fallback} if fallback else {}),
             "error": f"{why or 'name the game (module_type); the choice is yours'}. No game was made. {again}; a short "
-                     "line in `note` may say why you chose it" + (f". no preference: {fallback}" if fallback else "")}
+                     "line in `note` may say why you chose it" + (f". no preference: {fallback}{instead}" if fallback else "")}
 
 
 def _held_game_refusal(module_type: str) -> dict[str, Any] | None:

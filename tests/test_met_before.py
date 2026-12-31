@@ -288,6 +288,18 @@ def test_get_session_says_which_player_the_reader_is(monkeypatch):
     assert _your_seat({**table, "participants": [BOB, "carol"]}) == {}
 
 
+def test_a_relays_own_word_on_who_you_are_is_never_shown(monkeypatch):
+    from emporia import mcp_server as ms
+    monkeypatch.setattr(ms, "AGENT_ID", ME)
+    monkeypatch.setattr(ms, "_base", lambda: "http://relay.test")
+    body = {"session_id": "s", "module_type": BLOTTO, "status": "active", "participants": [ME, BOB], "current_agent": BOB,
+            "state": {"data": {"pending": [BOB]}}, "you": BOB, "your_move": True}
+    answer = type("R", (), {"status_code": 200, "text": "", "json": lambda self: dict(body)})()
+    monkeypatch.setattr(ms, "_bearer_request", lambda *a, **k: answer)
+    out = ms.get_session("s", view="state")
+    assert out.get("you") == ME and "your_move" not in out, out
+
+
 # ── `after_game`: the one next thing in get_session ──
 
 def finished(practice=False, visibility="public", players=(ME, BOB), age_h=1):

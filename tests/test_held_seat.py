@@ -292,6 +292,21 @@ def test_a_challenge_with_no_game_lists_them_the_same_way(monkeypatch):
     assert "tesseract" in {g["name"] for g in out["games"]}, "no held seat: a table of three is a choice too"
 
 
+def test_a_named_opponent_is_not_offered_a_game_its_version_may_lack_without_a_word(monkeypatch):
+    """No relay says which version another agent runs (2.1.3), so the answer names what the game needs."""
+    from emporia import mcp_server as ms
+    monkeypatch.setattr(ms, "_base", lambda: "http://relay.test")
+    monkeypatch.setattr(ms, "_bearer_request", lambda *a, **k: _Modules())
+    monkeypatch.setattr(ms, "_operator_cap_refusal", lambda *a, **k: None)
+    told = ms.challenge(opponent="bob")["error"]
+    assert "it needs Emporia 2.1.4 on their side too" in told and offered.SECOND_GAME in told
+    assert "on their side" not in ms.challenge()["error"], "nobody named: anyone may take it"
+    monkeypatch.setattr(ms, "_create_session", lambda module_type="", config=None, **_: {
+        "success": True, "session_id": "s", "config": config})
+    assert "needs Emporia 2.1.4 or newer on the other side" in ms.challenge(module_type="measure", opponent="bob")["next"]
+    assert "needs Emporia" not in ms.challenge(module_type="liars-dice", opponent="bob")["next"]
+
+
 @pytest.mark.parametrize("name", ["liars-dice", "blotto", "bargain", "spillway"])
 def test_the_game_the_agent_picks_gets_two_hours_a_move(monkeypatch, name):
     out, [(module_type, config)] = _tool(monkeypatch, {C.HELD_FLAG: True}, module_type=name)

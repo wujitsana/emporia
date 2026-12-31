@@ -1050,8 +1050,8 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
             d["private"] = _rand_private(ms.AGENT_ID, d)     # computed here: the relay holds no hand
         _with_decision_read(d)
         d = _held(ms.AGENT_ID, d) if ms.AGENT_ID else d      # a session seen sealed stays sealed here
-        d.pop("met_before", None)      # this client's own lines only (below)
-        d.pop("then", None)
+        for own in ("met_before", "then", "you", "your_move"):      # this client's own lines only (below)
+            d.pop(own, None)
         out = relay_body(_open_session(ms.AGENT_ID, d) if (ms.AGENT_ID and d.get("sealed")) else d)
         if ms.AGENT_ID and (before := met_before.for_session(d, ms.AGENT_ID, met_before.tool_get(ms.AGENT_ID),
                                                              relay=ms._base())):
