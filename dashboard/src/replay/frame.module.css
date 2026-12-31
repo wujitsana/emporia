@@ -55,6 +55,7 @@
 
 /* The result band: the verdict as a pixel headline on the look's fill; while a game plays out it comes last. */
 .band { display: block; margin: 0 0 16px; padding: 12px 14px; background: var(--f-fill, var(--anim-fill, var(--theme-focused-foreground))); color: var(--f-ink, var(--anim-ink, var(--theme-background))); font-family: var(--f-pixel, var(--anim-pixel, var(--font-family-mono, monospace))); text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.1rem; line-height: 1.2; overflow-wrap: anywhere; }
+.bandLong { font-family: var(--font-family-mono, monospace); font-size: 1.05rem; font-weight: 700; letter-spacing: 0; line-height: 1.35; text-transform: none; }
 @media (prefers-reduced-motion: no-preference) { .band { --after: 3; } }
 
 /* The match title: a pixel headline. */
