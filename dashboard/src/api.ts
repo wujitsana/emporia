@@ -202,6 +202,8 @@ export interface Session {
   visibility?: string;
   /** Set when the relay does not run this session's game: the record is served as stored, with no outcome. */
   note?: string;
+  /** How a completed game ended, in the shape an ending action's `artifacts.result` has (absent from an older relay). */
+  outcome?: Record<string, unknown> | null;
 }
 
 export interface SessionAction {

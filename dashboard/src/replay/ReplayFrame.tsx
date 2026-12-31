@@ -4,6 +4,7 @@ import { playerName } from "../arena";
 import { SaidLine } from "../ui/GameTalk";
 import f from "./frame.module.css";
 import { Transport } from "./Transport";
+import { useStage } from "./useStage";
 import type { Step } from "./timeline";
 import type { Replay } from "./useReplay";
 
@@ -46,13 +47,14 @@ export function ReplayFrame({ replay, steps, moments, said, opened, book, status
   const stepInfo = steps[at];
   const talkAt = useMemo(() => new Set([...said].filter(([, m]) => m.length > 0).map(([i]) => i)), [said]);
   const spoken = said.get(at) ?? [];
+  const stage = useStage(replay.speed, true, replay.at < replay.last);
   return (
     <div className={f.cols}>
       <section className={`${f.stage} ${f.brk}`} aria-label="Game replay">
         {notice ?? (
           <>
             {banner}
-            {board}
+            <div ref={stage}>{board}</div>
             <Transport replay={replay} status={status} talkAt={talkAt} moments={moments} />
             {boardFoot}
             {stageFoot}
@@ -63,7 +65,7 @@ export function ReplayFrame({ replay, steps, moments, said, opened, book, status
         {notice ? null : (
           <div className={`${f.thisMove} e-arena-stepline`}>
             <div>
-              <p className={f.label}>This move</p>
+              <p className={f.label}>This move<span className={f.phoneStatus}> · {status}</span></p>
               <div className={f.caption}>
                 {stepInfo.agent ? `${playerName(stepInfo.agent, book, 20)} ` : ""}{stepInfo.label}
               </div>

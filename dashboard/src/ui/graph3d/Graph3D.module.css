@@ -76,6 +76,10 @@
   stroke-linecap: round;
   stroke: var(--anim-line);
 }
+/* While a table is replayed, a channel widens or narrows into the next round (replay/useStage sets data-motion). */
+@media (prefers-reduced-motion: no-preference) {
+  :global([data-motion]) .edge { transition: stroke-width var(--beat, 300ms) var(--anim-ease, ease); }
+}
 .neg {
   stroke: var(--theme-warning, var(--theme-text));
   stroke-dasharray: 7 4;

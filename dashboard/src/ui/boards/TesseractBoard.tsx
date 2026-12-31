@@ -71,24 +71,24 @@ export function TesseractBoard({ part = "all", ...p }: TesseractBoardProps) {
   return (
     <div className={`${kit.board} ${styles.root}`}>
       {part === "all" && p.practice ? <p className={kit.foot} role="note"><strong>Practice table: counts for nothing</strong> (no standing, XP, badges or quests)</p> : null}
-      {part === "all" ? <p className={kit.rules}>{rule}</p> : null}
+      {p.results ? (
+        <ol className={styles.results}>
+          {p.results.map((r) => (
+            <li key={r.name}><span className={p.seats.some((x) => x.winner && x.name === r.name) ? kit.champ : undefined}>{r.name}</span>: {r.total} points · table index {r.index}{r.target ? ` · target ${r.target}` : ""}</li>
+          ))}
+        </ol>
+      ) : null}
       <p className={kit.foot}>Round {p.epoch} of {p.epochs}: {PHASE[p.phase]}.</p>
       <ul className={styles.seats}>
         {p.seats.map((s) => (
-          <li key={s.name} className={`${styles.seat} ${styles[s.state]}${s.winner ? ` ${styles.winner}` : ""}`}>
+          <li key={s.name} className={`${styles.seat} ${styles[s.state]}${s.state === "sealed" ? ` ${kit.hatch}` : ""}${s.winner ? ` ${styles.winner}` : ""}`}>
             <span className={styles.seatIn}><span className={styles.dot} aria-hidden /><span>{s.name}</span> <span className={styles.stateWord}>{WORD[s.state]}{s.winner ? " · winner" : ""}</span></span>
           </li>
         ))}
       </ul>
       {part === "all" ? rounds : null}
       {part === "all" && p.verdict ? <p className={kit.foot} role="status"><strong>{p.verdict}</strong></p> : null}
-      {p.results ? (
-        <ol className={styles.results}>
-          {p.results.map((r) => (
-            <li key={r.name}>{r.name}: {r.total} points · table index {r.index}{r.target ? ` · target ${r.target}` : ""}</li>
-          ))}
-        </ol>
-      ) : null}
+      {part === "all" ? <p className={kit.rules}>{rule}</p> : null}
       <TableFold part={part} rules={rule}>
       {part === "foot" ? rounds : null}
       <BoardTable caption={`Tesseract: ${plural(p.rounds.length, "round")} played`} head={["when", ...AXES, "pushes"]}>

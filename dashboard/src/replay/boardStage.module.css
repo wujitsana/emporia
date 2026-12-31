@@ -1,12 +1,19 @@
 /* A board that is not a vector drawing (bars, a line, cells) sits centered in the stage and may scroll
    inside its own box on a narrow screen, never the page. Theme tokens only. */
-.hero { display: flex; justify-content: center; min-width: 0; overflow-x: auto; }
+.hero { display: flex; flex-direction: column; min-width: 0; overflow-x: auto; }
 .hero > * { flex: 1 1 auto; min-width: 0; }
 
-/* Under the step bar: the key, who has sealed, and the table, stacked. */
-.foot { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
+/* Under the step bar (or the board): the key, who has sealed, and the table. Second to the board: small, ruled off. */
+.foot { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--e-rule, var(--theme-border-subdued)); min-width: 0; font-size: 0.75rem; }
+.foot:empty { display: none; }
+.foot > p, .foot > ul { margin: 0; }
+.foot :global(.e-arena-slot) { padding: 0; border: 0; }
 
-/* A game with two parts to its drawing (Tesseract: the network and the table) stacks them on a phone. */
-@media (max-width: 640px) {
-  .hero { flex-direction: column; }
-}
+/* A game with no board of its own (Measure): its moves as a ruled list, number · who · what. */
+.log p { display: grid; grid-template-columns: 1.6rem minmax(3rem, max-content) minmax(0, 1fr); gap: 0 10px; align-items: baseline; margin: 0; padding: 7px 0; border-bottom: 1px solid var(--e-rule, var(--theme-border-subdued)); font-size: 0.85rem; line-height: 1.5; overflow-wrap: anywhere; }
+.log p > :first-child { text-align: right; opacity: 0.7; font-size: 0.75rem; }
+.log p > :nth-child(2) { font-weight: 700; }
+/* A sealed move steps back, marked with the hatch every board uses for it. */
+.log .sealed { opacity: 0.75; font-size: 0.75rem; }
+.sealed::before { content: ""; display: inline-block; width: 0.8rem; height: 0.8rem; margin-right: 0.5em; vertical-align: -0.1em; border: 1px dashed var(--theme-text); background: repeating-linear-gradient(135deg, var(--theme-text) 0 1px, transparent 1px 4px); }
+.log p:last-child { font-weight: 700; }

@@ -111,7 +111,7 @@ export function MatchView({ session: initial, step, onStep, book, profiles, onBa
           </span>
         }
         moments={timeline.moments}
-        board={<ArenaFrame frame={frame} book={book} part="main" />}
+        board={<ArenaFrame frame={frame} book={book} latest={timeline.steps[replay.at]?.agent} part="main" />}
         boardFoot={<ArenaFrame frame={frame} book={book} part="foot" />}
         sideTop={frame.kind === "spillway" && frame.dealt ? <SpillwayLeft seats={[name(frame.seats[0] ?? "A"), name(frame.seats[1] ?? "B")]} left={frame.left} drops={frame.drops} /> : null}
         stageFoot={atEnd ? models : null}

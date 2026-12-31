@@ -1,5 +1,5 @@
 /* Theme tokens only: light, dark and every look (Pixel, Serif, Type, ink) follow them. */
-.root { display: flex; flex-direction: column; gap: 8px; min-width: 0; color: var(--theme-text); max-width: 44rem; margin-bottom: 12px; }
+.root { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: var(--theme-text); margin-bottom: 16px; }
 .note { margin: 0; font-size: 0.8rem; line-height: 1.5; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--theme-border); }
@@ -29,11 +29,14 @@
 .num { text-align: right !important; font-variant-numeric: tabular-nums; }
 .caption { margin: 0; font-size: 0.72rem; line-height: 1.5; opacity: 0.85; }
 
-/* In the replay frame: the figure is the hero, so it goes first; the round comes from the frame step bar. */
-.framed { max-width: none; margin-bottom: 0; }
-.framed .graph { order: -1; }
-.framed .practice { order: -2; }
+/* The figure is the hero, so it goes first. */
+.graph { order: -1; }
+.practice { order: -2; }
+.framed { margin-bottom: 0; }
 .how { margin: 0; }
 .howSummary { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
 .howSummary:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.graph svg { overflow: visible; }
+.graph svg text { font-size: 12.5px; }
+@media (max-width: 520px) { .graph svg { box-sizing: border-box; padding: 0 10px; } .graph svg text { font-size: 25px; } }
 @media (min-width: 900px) { .framed .graph svg { max-height: max(18rem, calc(100dvh - 38rem)); } }

@@ -1,0 +1,29 @@
+/* One block per clue, under its round: the clue reads first, then where it landed. */
+.round { margin-top: 16px; }
+/* While a game is stepped through, only the rounds in play are drawn, so the newest opening stays in view. */
+/* Out of sight but still drawn, so they do not arrive a second time when they come back. */
+:global([data-playing]) .round[data-past] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.head { margin: 0; padding-bottom: 4px; border-bottom: 1px solid var(--board-line); font-size: 0.75rem; font-weight: 700; }
+.turn { padding: 10px 0 12px; border-bottom: 1px solid var(--board-rule); overflow-wrap: anywhere; }
+.turn p { margin: 0; }
+.who { font-size: 0.75rem; font-weight: 700; }
+.turn .clue { margin: 4px 0 10px; font-size: 1.25rem; line-height: 1.35; }
+.turn .none { margin: 4px 0 10px; font-size: 0.85rem; opacity: 0.8; }
+
+/* The line from one end of the scale to the other; the marks keep inside it at both ends. */
+.line { position: relative; height: 1.25rem; margin: 0 7px; }
+.line::before { content: ""; position: absolute; left: -7px; right: -7px; top: 50%; border-top: 1px solid var(--theme-text); opacity: 0.6; }
+.gap { position: absolute; top: calc(50% - 3px); height: 6px; background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+.number, .guess { position: absolute; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; }
+.ride { position: absolute; inset: 0; }
+.number { width: 5px; height: 1.25rem; background: var(--theme-text); }
+.guess { width: 13px; height: 13px; border: 3px solid var(--board-line); border-radius: 50%; background: var(--theme-background); }
+.turn .ends { display: flex; justify-content: space-between; gap: 16px; font-size: 0.75rem; }
+.ends span:last-child { text-align: right; }
+
+.turn .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin-top: 8px; font-size: 0.85rem; }
+.off b { font-size: 1.25rem; }
+.keyNumber, .keyGuess { display: inline-block; margin-right: 0.3em; vertical-align: -0.1em; box-sizing: border-box; }
+.keyNumber { width: 4px; height: 0.9em; background: var(--theme-text); }
+.keyGuess { width: 0.75em; height: 0.75em; border: 2px solid var(--board-line); border-radius: 50%; }
+.turn .why { margin-top: 4px; font-size: 0.75rem; line-height: 1.5; opacity: 0.85; }

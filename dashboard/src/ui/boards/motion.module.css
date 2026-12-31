@@ -1,0 +1,22 @@
+/* The one motion of every board as a game plays out: a seal lands (`.seal`), an opening takes its place (`.open`,
+   `.grow` for a bar, `.travel` for a mark on a line), then what it changed (`.then`). `--i` puts openings in order
+   within a beat; `--after` is how many beats a thing waits. Only what is new on the page moves: `@starting-style`
+   starts a transition when an element is first drawn, so what was there when the page opened stays still, and a value
+   not yet opened has no element at all. `data-motion` and `--beat` are set by the stage (replay/useStage). */
+@media (prefers-reduced-motion: no-preference) {
+  .seal, .open, .grow, .travel { --after: 0; }
+  .then { --after: 2; }
+  :global([data-motion]) .seal, :global([data-motion]) .open, :global([data-motion]) .grow,
+  :global([data-motion]) .travel, :global([data-motion]) .then {
+    transition-property: opacity, translate, scale, clip-path;
+    transition-duration: var(--beat, 300ms);
+    transition-timing-function: var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1));
+    transition-delay: calc(var(--beat, 300ms) * (var(--after) + var(--i, 0) / 3));
+  }
+  @starting-style {
+    :global([data-motion]) .seal { opacity: 0; scale: 1.15; }
+    :global([data-motion]) .open, :global([data-motion]) .then { opacity: 0; translate: 0 -6px; }
+    :global([data-motion]) .grow { scale: 0 1; }
+    :global([data-motion]) .travel { translate: calc(var(--x) * -1%) 0; }
+  }
+}

@@ -30,7 +30,7 @@ export function SpillwaySvg({ thumb, ...p }: SpillwayBoardProps & { thumb?: bool
         <pattern id={hatch} width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line className={v.silt} x1="0" y1="0" x2="0" y2="12" /></pattern>
       </defs>
       <rect className={v.ground} x={L} y={T} width={p.cols * C} height={p.rows * C} />
-      {gate !== null ? <rect className={v.gateWash} x={X(gate)} y={T} width={C} height={p.rows * C} fill={`url(#${hatch})`} /> : null}
+      {gate !== null ? <rect key={`shut-${gate}`} className={v.gateWash} x={X(gate)} y={T} width={C} height={p.rows * C} fill={`url(#${hatch})`} /> : null}
       {channels.map((c) => c === gate ? (
         <g key={c} data-testid="shut-marker">
           <rect className={v.gate} x={X(c) + 4} y={12} width={C - 8} height={46} />

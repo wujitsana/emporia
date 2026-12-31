@@ -1,54 +1,36 @@
-.root { max-width: 44rem; }
-
 .grid { min-width: 18rem; display: grid; gap: 0; }
-.head, .row { display: grid; grid-template-columns: minmax(0, 1fr) 4.2rem minmax(0, 1fr); align-items: center; gap: 6px; }
+.head, .row { display: grid; grid-template-columns: minmax(0, 1fr) 3.4rem minmax(0, 1fr); align-items: center; gap: 6px; }
 .who { font-weight: 700; font-size: 0.9rem; overflow-wrap: anywhere; }
 .whoB { text-align: right; }
-.state { font-size: 0.68rem; letter-spacing: 0.04em; opacity: 0.8; }
+.state { font-size: 0.7rem; letter-spacing: 0.04em; opacity: 0.8; }
 
-.cell { display: flex; align-items: center; min-height: 2.1rem; }
+.cell { display: flex; align-items: center; min-height: 2.5rem; }
 .row { border-top: 1px solid var(--board-rule); }
 .head { padding: 4px 0; }
 .left { justify-content: flex-end; padding-left: 3.4rem; }
 .right { justify-content: flex-start; padding-right: 3.4rem; }
-.wrap { position: relative; display: block; height: 1.2rem; min-width: 2px; }
+.wrap { position: relative; display: block; height: 1.6rem; min-width: 2px; }
 .bar { display: block; width: 100%; height: 100%; }
-.full { display: block; width: 100%; height: 1.1rem; }
+.full { width: 100%; height: 1.6rem; }
 .none { opacity: 0.6; padding: 0 4px; }
 /* The number and the mark sit just past the bar's end. */
 .end { position: absolute; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 3px; }
 .left .end { right: 100%; flex-direction: row-reverse; padding-right: 4px; }
 .right .end { left: 100%; padding-left: 4px; }
 
-/* Two players, told apart by side and by fill vs outline, not by color alone. */
+/* Two players, told apart by side and by solid vs hatched, not by color alone. The side that took a field stays solid. */
 .barA { background: var(--board-line); }
 .barB {
   background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px);
   border: 1px solid var(--board-line);
 }
-.took { outline: 2px solid var(--theme-text); outline-offset: 1px; }
-/* The side that lost a field steps back, so the eye goes to the side that took it (a graphic, never the number). */
-.lost { opacity: 0.45; }
+/* The side that lost it steps back (a graphic, never the number). */
+.lost { opacity: 0.3; }
 
-.num { font-size: 0.95rem; font-weight: 700; }
+.num { font-size: 1.05rem; font-weight: 700; }
 .mark { font-size: 0.95rem; }
 
-/* The centre line the bars grow from. */
-.centre {
-  text-align: center;
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
-  border: 1px solid var(--board-rule);
-  background: var(--theme-background);
-  align-self: stretch;
-  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 3px;
-  margin: 3px 0;
-  padding: 0 0;
-}
+/* The field's name, between the two halves. */
+.centre { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 3px; font-size: 0.75rem; text-align: center; }
 .weight { font-weight: 700; }
 .tie { font-weight: 700; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .wrap { transition: width 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); animation: boardIn 0.3s ease-out both; }
-}
-@keyframes boardIn { from { opacity: 0; } to { opacity: 1; } }
