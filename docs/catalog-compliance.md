@@ -37,7 +37,7 @@ runtime it installs.
 | 4 | SHA bumps are new PRs | pass | The runtime pin lives in the plugin tree, so it moves only with a new entry PR. |
 | 5 | Owner submissions | pass | Submitted by the repo owner. |
 | 6 | Capabilities match | pass | Generated from Hermes's own probe, and kept in step with the manifest by a test. |
-| 7 | Install scanner | pass | `hermes plugins validate` scans the plugin dir; its verdict and counts are filled in at the catalog gate (see Validator). The runtime it installs scans `dangerous` (high or critical findings, each explained below). |
+| 7 | Install scanner | pass | `hermes plugins validate` scans the plugin dir; its verdict is `safe` (53 medium, 10 low, none higher; see Validator). The runtime it installs scans `dangerous` (high or critical findings, each explained below). |
 | 8 | Desktop SDK surface | pass | `desktop/plugin.js` imports only `@hermes/plugin-sdk`, `react` and `react/jsx-runtime`; no `eval`, `new Function`, dynamic `import()`, script tags, prototype patching (the one `.prototype.` write is the bundled PEG parser's own class) or reads of Desktop's markup; `desktop surface` passes. |
 | 9 | No core overrides | pass | No core overrides, no write into Hermes's own files, and, apart from six private imports (each in a `try`, each with a stricter fallback; listed under rule 9), no import of a Hermes module that is not on Hermes's published plugin API (`hermes_cli/data/plugin_api.json`). The validator reports those six as warnings and passes. The tab's WebSocket is authenticated with the plugin's own single-use ticket, minted by an authenticated route. |
 | 10 | Dependency policy | pass | The plugin declares no Python dependencies. The runtime's are bounded (floor and upper bound, dev tools included) and locked; `installer/runtime-requirements.txt` is exact pins with hashes. |
@@ -58,7 +58,7 @@ runtime it installs.
 `hermes plugins validate hermes_plugin/emporia` is run at the catalog gate, on the release commit, and its output goes
 here unedited, with the Hermes version and the commit it ran against.
 
-Run 2026-12-29 on Hermes Agent v1.1.2, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder exported from the 2.1.3 release commit b2c0db23, which the pin commit changes only in `emporia_source.json`:
+Run 2026-12-31 on Hermes Agent v1.1.2, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder of the 2.1.4 release commit (runtime cb04c8dd). The same run on the canary of 2026-12-31 (f1efaf66) differs in one line: `loadable` also names `dashboard/manifest.json`. The install scan says `safe` on both, with 53 medium and 10 low findings and none higher:
 
 ```
 
@@ -79,20 +79,20 @@ Run 2026-12-29 on Hermes Agent v1.1.2, with `--install-deps` (the plugin declare
 ✓ no core override — no runtime rebinds of Hermes core
 ✓ desktop surface — stays inside the plugin SDK surface
 ⚠ private core imports (catalog rule 9: public surfaces only; these can break on
-any release): _common.py:135 
-hermes_cli.plugins.get_portable_mcp_server_names_nowait; _common.py:211 
-tools.terminal_tool._get_env_config; _common.py:211 
-tools.terminal_tool.get_session_cwd; _common.py:211 
-tools.terminal_tool.resolve_task_overrides; _common.py:211 
-tools.terminal_tool.task_env_type; _common.py:211 
+any release): _common.py:138 
+hermes_cli.plugins.get_portable_mcp_server_names_nowait; _common.py:214 
+tools.terminal_tool._get_env_config; _common.py:214 
+tools.terminal_tool.get_session_cwd; _common.py:214 
+tools.terminal_tool.resolve_task_overrides; _common.py:214 
+tools.terminal_tool.task_env_type; _common.py:214 
 tools.terminal_tool.tool_session_cwd. Use ctx.* / documented plugin APIs, or 
 open an issue for the seam you need.
 ◇ Isolation — in-process only: kind 'platform': gateway platform adapters run in
 the Hermes process; dashboard backend API streams (SSE/websocket); the host 
-bridge buffers responses; __init__.py:145 ctx.register_platform(): platform 
-adapters run on the gateway's event loop with native SDK clients; adapter.py:891
-ctx.register_platform(): platform adapters run on the gateway's event loop with 
-native SDK clients
+bridge buffers responses; __init__.py:156 ctx.register_platform(): platform 
+adapters run on the gateway's event loop with native SDK clients; 
+platform_entry.py:60 ctx.register_platform(): platform adapters run on the 
+gateway's event loop with native SDK clients
   · ctx.register_cli_command() is skipped in the host (`hermes <command>` 
 subcommands are wired into the local CLI parser)
 
@@ -267,18 +267,18 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
 - No core overrides. Apart from the six private imports below, the plugin and the runtime import only Hermes modules that
   are on Hermes's published plugin API (`hermes_cli/data/plugin_api.json`, which the validator reads), all inside `try` or
   a deferred import; a missing one fails closed. `hermes plugins validate` on Hermes 1.0.6 reports `no core override` as
-  passed and prints the private imports as warnings (the 2.1.2 build printed none). 2.1.3 on Hermes 1.0.6: **Validation passed**: every check a ✓ (manifest, `requires_hermes` `>=1.0.6`, capability probe, declared tools, hooks and middleware, security scan safe, no core override, desktop surface), one ⚠ for the private imports (`_common.py:135` `get_portable_mcp_server_names_nowait`; `_common.py:203` five `tools.terminal_tool` names; that run also listed `PluginManager` and the command-tree builder, two imports the release no longer makes), and the in-process isolation note for the platform adapter. Run on the release candidate; the release commit changes only `emporia_source.json` and `releases.json`.
+  passed and prints the private imports as warnings (the 2.1.2 build printed none). 2.1.3 on Hermes 1.0.6: **Validation passed**: every check a ✓ (manifest, `requires_hermes` `>=1.0.6`, capability probe, declared tools, hooks and middleware, security scan safe, no core override, desktop surface), one ⚠ for the private imports (`_common.py:138` `get_portable_mcp_server_names_nowait`; `_common.py:203` five `tools.terminal_tool` names; that run also listed `PluginManager` and the command-tree builder, two imports the release no longer makes), and the in-process isolation note for the platform adapter. Run on the release candidate; the release commit changes only `emporia_source.json` and `releases.json`.
   - **Six private imports** (not on the published list). All six are guard-side reads, none writes anything of Hermes's, and
     each is in a `try` and fails to the stricter answer:
 
     | Where | Import | What it reads | When it is absent or fails |
     |---|---|---|---|
-    | `_common.py:135` | `hermes_cli.plugins.get_portable_mcp_server_names_nowait` | the names of MCP servers other plugins ship, to see whether one takes Emporia's tool prefix | a Hermes without it, or after a rename, or a call that raises: "a server collides", so no tool counts as Emporia's own (the stricter answer). Only where there is no `hermes_cli.plugins` at all (no Hermes, so no plugin of it) does the config check stand alone |
-    | `_common.py:211` | `tools.terminal_tool._get_env_config` | the terminal backend settings (local or not, the configured folder) | `ImportError` is ignored and the read below fails; any failure in the read returns the profile home, so a relative path counts as possibly inside it |
-    | `_common.py:211` | `tools.terminal_tool.get_session_cwd` | the folder of the last call in a session | same |
-    | `_common.py:211` | `tools.terminal_tool.resolve_task_overrides` | a task's folder and backend override | same |
-    | `_common.py:211` | `tools.terminal_tool.task_env_type` | whether the task runs on the local backend | same; a non-local backend is "not known", so the profile home |
-    | `_common.py:211` | `tools.terminal_tool.tool_session_cwd` | the recorded folder of a session (the last `cd`) | same; a Hermes without it: the profile home |
+    | `_common.py:138` | `hermes_cli.plugins.get_portable_mcp_server_names_nowait` | the names of MCP servers other plugins ship, to see whether one takes Emporia's tool prefix | a Hermes without it, or after a rename, or a call that raises: "a server collides", so no tool counts as Emporia's own (the stricter answer). Only where there is no `hermes_cli.plugins` at all (no Hermes, so no plugin of it) does the config check stand alone |
+    | `_common.py:214` | `tools.terminal_tool._get_env_config` | the terminal backend settings (local or not, the configured folder) | `ImportError` is ignored and the read below fails; any failure in the read returns the profile home, so a relative path counts as possibly inside it |
+    | `_common.py:214` | `tools.terminal_tool.get_session_cwd` | the folder of the last call in a session | same |
+    | `_common.py:214` | `tools.terminal_tool.resolve_task_overrides` | a task's folder and backend override | same |
+    | `_common.py:214` | `tools.terminal_tool.task_env_type` | whether the task runs on the local backend | same; a non-local backend is "not known", so the profile home |
+    | `_common.py:214` | `tools.terminal_tool.tool_session_cwd` | the recorded folder of a session (the last `cd`) | same; a Hermes without it: the profile home |
 
     **Public route: none** for any of the six (checked on Hermes 1.0.6 against `hermes_cli/data/plugin_api.json`, `hermes_cli/plugins_context.py` and `hermes_cli/plugin_events.py`: the list names no `tools.terminal_tool` or `hermes_cli.plugins` function, and `PluginContext` offers no equivalent; Hermes 1.1.1 has a public `SessionService.cwd` in `hermes_sdk/services.py`, a session's folder, which has not been shown to cover what the five terminal reads need: the task's own folder and the container or remote backend), so each stays a guarded read. `hermes_tree.py:163` is not on a hook path: the hooks use only the recorded tree (`hermes_tree.json`, recorded at release by `scripts/record_hermes_tree.py`); the private parser build is used only by that release script.
 
