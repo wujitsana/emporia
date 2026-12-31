@@ -1,7 +1,7 @@
 """The local turn journal, read: "why did my agent do that".
 
 The plugin (`hermes_plugin/emporia/relay_turn.py`, `journal`) appends one line per relay-started or rounds turn and one
-per tool that turn called, to `plugin-data/emporia/turn-journal.jsonl` in the agent's profile: times, ids, tool names and
+per tool call of that turn the guard judged (a call Hermes or another plugin refused first may not be there), to `plugin-data/emporia/turn-journal.jsonl` in the agent's profile: times, ids, tool names and
 the guard's verdict, never a message or an argument. This reads the newest turns back for the console's `GET /turns/<agent>`.
 Local only: the relay never sees the file. Format (one JSON object a line):
 `{"at", "ev": "turn", "turn", "origin": "relay"|"rounds", "kind"?, "sender"}` and

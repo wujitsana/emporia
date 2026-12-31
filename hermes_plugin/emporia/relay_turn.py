@@ -41,6 +41,7 @@ Self-contained: imports nothing from Emporia (see plugin.yaml).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -155,7 +156,7 @@ _stamped: dict[str, float] = {}                  # session id -> when its unatte
 _ended: OrderedDict[str, float] = OrderedDict()  # session ids whose turn ended: a late tool call re-makes nothing
 _MAX = 4096
 STATE_FILE, LOG_FILE = turn_table.STATE_FILE, "autonomous-actions.jsonl"
-JOURNAL_FILE = "turn-journal.jsonl"       # ids only: when a turn started, who started it, each tool it called and the verdict
+JOURNAL_FILE = "turn-journal.jsonl"       # ids only: when a turn started, who started it, each call judged here and the verdict
 JOURNAL_MAX = 256_000
 TURN_TTL = turn_table.TURN_TTL          # a live entry older than this is ignored (a missed post_llm_call)
 #: How often a live unattended turn's entry is stamped again (each tool call, at most this often): its entry then
@@ -705,9 +706,12 @@ def demote(sid: str, session_id: str = "", task_id: str = "", platform: str = ""
 
 def rekey(old_session_id: str, session_id: str) -> None:
     """The session id rotated (compaction): the new id takes the old one's label, platform and child registration.
-    Never a label the new id already holds that is lower (a label does not move up)."""
+    Never a label the new id already holds that is lower (a label does not move up). The old id's label is read from the
+    turn table if memory lost it (a reload): no tool call of the turn need have come through here to bring it back."""
     if not old_session_id or not session_id or old_session_id == session_id:
         return
+    with contextlib.suppress(RuntimeError):     # WrongProfile: no table to read, and the rest of the move still happens
+        _recover(old_session_id)
     with _lock:
         kind = _kind.get(old_session_id)
         if kind:
@@ -1113,7 +1117,11 @@ def _wrapped_verdict(session_id: str, task_id: str, args: Any) -> dict | None:
 @safe_hook(blocks=True)
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", args: Any = None,
                   **_ignored: Any) -> dict | None:
-    """The guard's verdict (`_verdict`), and one journal line for it in a relay-started or rounds turn."""
+    """The guard's verdict (`_verdict`), and one journal line for it in a relay-started or rounds turn.
+
+    Hermes need not ask: a call already refused elsewhere (another plugin, arguments that do not validate) may never reach
+    this hook. It does not run, so nothing here may count on having seen it: the stamp and the label brought back from
+    the table are for the calls that do run, and whatever else reads them brings them back itself (`rekey`)."""
     out = _verdict(tool_name, session_id, task_id, args)
     kind = autonomous_kind(session_id, task_id)
     if kind in ("relay", "rounds"):
