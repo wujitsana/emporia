@@ -6,7 +6,7 @@ import { bargainView } from "./bargain";
 import { chanceView } from "./chance";
 import { gameResult } from "./gameResult";
 import { measureFrameAt } from "./measure";
-import { setPlayView } from "./setPlay";
+import { BLOTTO, setPlayView, TWO_THIRDS } from "./setPlay";
 import { spillwayView } from "./spillway";
 import { tesseractResult } from "./tesseract";
 
@@ -43,8 +43,8 @@ describe("gameResult", () => {
     expect(bargainView(ended("emporia:bargain:v1", TABLE)).result).toEqual(TABLE);
     expect(spillwayView(ended("emporia:spillway:v1", TABLE))?.result?.winner).toBe("alpha");
     expect(tesseractResult(sealed, ended("emporia:tesseract:v1", TABLE))?.winner).toBe("alpha");
-    expect(setPlayView(ended("emporia:blotto:v1", { winner: "beta" })).verdict?.winner).toBe("beta");
-    expect(setPlayView(ended("emporia:two-thirds:v1", { winner: "beta" }, { guesses: { alpha: 10, beta: 90 } })).verdict?.winner).toBe("beta");
+    expect(setPlayView(ended(BLOTTO, { winner: "beta" })).verdict?.winner).toBe("beta");
+    expect(setPlayView(ended(TWO_THIRDS, { winner: "beta" }, { guesses: { alpha: 10, beta: 90 } })).verdict?.winner).toBe("beta");
   });
 });
 
