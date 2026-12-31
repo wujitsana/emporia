@@ -1,4 +1,5 @@
 """P127: the `emporia` command — doctor, setup agent/relay, the .env merge."""
+import argparse
 import os
 import stat
 from pathlib import Path
@@ -434,6 +435,75 @@ def test_doctor_checks_each_agent_against_its_own_relay(profiles, capsys, monkey
     for name, port in (("ann", 7001), ("bob", 7002), ("cy", 7003)):
         relay_at, agent_at = out.index(f"Relay  http://127.0.0.1:{port}"), out.index(f"Agent  {name}")
         assert relay_at < agent_at, "each relay's section comes before its agents"
+
+
+def _two_relays(root):
+    for name, port in (("ann", 7001), ("bob", 7002)):
+        prof = _agent_profile(root, name)
+        cfg = yaml.safe_load((prof / "config.yaml").read_text())
+        cfg["mcp_servers"]["emporia"]["env"]["EMPORIA_RELAY_URL"] = f"http://127.0.0.1:{port}"
+        (prof / "config.yaml").write_text(yaml.dump(cfg))
+
+
+@pytest.mark.parametrize("asked_as", (["ann"], ["--profile", "ann"]))
+def test_doctor_with_a_name_reads_and_contacts_that_agent_only(profiles, capsys, monkeypatch, asked_as):
+    import builtins
+    import io
+
+    root, _ = profiles
+    _two_relays(root)
+    asked, opened, real = [], [], io.open
+    monkeypatch.setattr(cli, "health", lambda timeout=3.0: asked.append(cli.relay_url()) or None)
+
+    def spy(file, *args, **kwargs):
+        opened.append(str(file))
+        return real(file, *args, **kwargs)
+
+    monkeypatch.setattr(io, "open", spy)
+    monkeypatch.setattr(builtins, "open", spy)
+    cli.main(["doctor", *asked_as, "--all", "--profiles-root", str(root)])
+    out = capsys.readouterr().out
+    assert "Agent  ann" in out and "bob" not in out
+    assert asked == ["http://127.0.0.1:7001"]
+    assert not [f for f in opened if f.startswith(str(root / "bob"))]
+
+
+def test_doctor_with_an_unknown_name_lists_the_profiles_and_checks_nothing(profiles, capsys, monkeypatch):
+    root, _ = profiles
+    _two_relays(root)
+    asked = []
+    monkeypatch.setattr(cli, "health", lambda timeout=3.0: asked.append(cli.relay_url()) or None)
+    for name in ("zz", "op", "../ann"):      # no such folder, a profile without Emporia, a path
+        assert cli.main(["doctor", name, "--profiles-root", str(root)]) == 1
+        out = capsys.readouterr().out
+        assert f"no agent named {name}." in out and "ann, bob, op" in out and "Relay  " not in out
+    assert not asked
+
+
+def test_doctor_with_the_name_of_an_unwired_profile_says_so_and_asks_no_relay(profiles, capsys, monkeypatch):
+    root, _ = profiles
+    (root / "op" / "plugins" / "emporia").mkdir(parents=True)
+    asked = []
+    monkeypatch.setattr(cli, "health", lambda timeout=3.0: asked.append(1) or None)
+    cli.main(["doctor", "op", "--profiles-root", str(root)])
+    assert "has no mcp_servers.emporia" in capsys.readouterr().out and not asked
+
+
+def test_package_doctor_with_a_name_looks_at_that_key_folder_only(tmp_path, capsys, monkeypatch):
+    from emporia import agent_init
+
+    base = tmp_path / "agents"
+    for name in ("ann", "bob"):
+        (base / name).mkdir(parents=True)
+        (base / name / agent_init.MARKER).write_text("")
+    monkeypatch.setattr(agent_init, "default_dir", lambda n: base / n)
+    monkeypatch.delenv("EMPORIA_KEYS_DIR", raising=False)
+    monkeypatch.delenv("EMPORIA_RELAY_URL", raising=False)
+    cli.doctor_package(argparse.Namespace(name="ann", profile="", all=True))
+    out = capsys.readouterr().out
+    assert str(base / "ann") in out and str(base / "bob") not in out
+    assert cli.doctor_package(argparse.Namespace(name="zz", profile="", all=True)) == 1
+    assert "ann, bob" in capsys.readouterr().out
 
 
 def test_doctor_says_where_the_plugin_came_from(tmp_path):

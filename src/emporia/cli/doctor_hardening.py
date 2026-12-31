@@ -464,28 +464,39 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 def _doctor(args: argparse.Namespace) -> int:
     rep = Report(compact=not getattr(args, "all", False))
-    agents = [(p, e) for p, e in _agent_profiles(Path(args.profiles_root) if args.profiles_root
-                                                  else profiles_root())
-              if not args.profile or p.name == args.profile]
+    root = Path(args.profiles_root) if args.profiles_root else profiles_root()
+    name = _doctor_name(args)
+    one = _named_profile(root, name) if name else None
+    agents = _agent_profiles(root, name) if name else _agent_profiles(root)
+    if name and not agents and not (one and _was_emporia_profile(one)):
+        known = [hermes_layout.name_of(c.parent) for c in _profile_configs(root)]
+        print(f"doctor: no agent named {name}. Profiles here: {', '.join(known) or 'none'}")
+        return 1
+    alone = {"alone": True} if name else {}      # named: no other profile is read
     # Found by the end-to-end run: every agent was checked against this process's relay
     # (EMPORIA_RELAY_URL, default localhost:8088), not its own. Each relay once, then its agents.
-    ask_first([p for p, _ in agents])
+    ask_first([p for p, _ in agents], **alone)
     by_relay: dict[str, list[tuple[Path, dict]]] = {}
     for profile, entry in agents:
         by_relay.setdefault(_agent_relay(profile, entry), []).append((profile, entry))
     healths: dict[str, dict | None] = {}
-    for url, group in (by_relay or {relay_url(): []}).items():
+    # a named profile that lost its wiring has no relay of its own to ask
+    for url, group in (by_relay or ({} if name else {relay_url(): []})).items():
         with _RelayAs(url):
             h = healths[url] = doctor_relay(rep)
             for profile, entry in group:
-                doctor_agent(rep, profile, entry, relay_up=h is not None)
+                doctor_agent(rep, profile, entry, relay_up=h is not None, **alone)
                 doctor_first_run(rep, profile, entry, h)
-    if not args.profile:
-        doctor_unwired_profiles(rep, Path(args.profiles_root) if args.profiles_root else profiles_root())
+    if not name:
+        doctor_unwired_profiles(rep, root)
+    elif not agents:
+        doctor_unwired_profiles(rep, root, only=name)
     from emporia import update_view
     update_view.doctor_versions(rep, relays=healths)
-    doctor_dashboard(rep, [p for p, _ in agents])
-    doctor_hermes_plugins(rep)
+    if agents or not name:       # an unwired profile was named: its wiring is what there is to say
+        doctor_dashboard(rep, [p for p, _ in agents])
+    if name in ("", hermes_layout.DEFAULT):     # the root profile's plugins folder
+        doctor_hermes_plugins(rep)
     import shutil
     if not shutil.which("emporia") and not via_plugin():   # P210: every doc says `emporia …`
         rep.warn("`emporia` is not on PATH (it is in this checkout's .venv)",
@@ -499,7 +510,8 @@ def _doctor(args: argparse.Namespace) -> int:
 
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.cli.doctor import _agent_profiles, doctor_first_run, doctor_package, doctor_relay, doctor_unwired_profiles
+from emporia.cli.doctor import (_agent_profiles, _doctor_name, _named_profile, _profile_configs, _was_emporia_profile,
+                                doctor_first_run, doctor_package, doctor_relay, doctor_unwired_profiles)
 from emporia.cli.doctor_ask import GITHUB_TOKEN_NAMES, ask_first, held
 from emporia.cli.doctor_profile import doctor_agent
 from emporia.cli.roles import _has_wallet, profile_role

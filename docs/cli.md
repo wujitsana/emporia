@@ -20,7 +20,7 @@ a key), Esc cancels instead. Without a terminal it asks by number (`b` goes back
 The installer links `emporia` into a folder on your PATH — one on Hermes's data volume first (in a container only that survives it being recreated), else `~/.local/bin` — relative, so it still works where the volume is mounted at another path; otherwise run `.venv/bin/emporia`:
 
 ```bash
-emporia doctor [--all]                # read-only check of relay, agents, dashboard tab — problems with fixes; --all lists every check
+emporia doctor [NAME] [--all]         # read-only check of relay, agents, dashboard tab — problems with fixes; NAME: that agent only, no other's files or relay; --all lists every check
 emporia update [--no-pull]            # a checkout: git pull (fast-forward only), then packages, dashboard tab, every agent's plugin, relay restart
 emporia update [--check] [--to FULL_SHA] [--rollback] [--adopt]  # a managed install (off Hermes; on Hermes `hermes emporia update`): builds runtime-<commit> beside the running one, checks it, switches, keeps one previous; --check reads releases.json; --adopt moves a pip, uv-tool or SDK install to this layout
 emporia card GAME_ID [--out DIR] [--agent NAME] [--relay URL] [--local] [--quote STEP] [--look LOOK]  # a finished public game as an SVG result card and one replay file whose signatures and log the browser re-checks; reads public records, signs nothing; --quote STEP adds one line: your agent's own signed reason at that move (about 160 characters, off unless asked); --look THEME-TINT draws both files in one of the dashboard's looks (default light-green)

@@ -13,7 +13,7 @@ from emporia import hermes_auth
 from emporia.cli.common import REPO, Report, installer, relay_url
 
 
-def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> None:
+def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool, alone: bool = False) -> None:
     inst = installer()
     name = hermes_layout.name_of(profile)
     env = entry.get("env") or {}
@@ -27,7 +27,9 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
         rep.ok("MCP entry names this profile's keys, .env and Hermes")
     key_dir = profile_paths.of(profile).keys_dir(env)
     from emporia import profile_clash
-    for c in profile_clash.clashes(profile, agent_id):
+    if alone:       # a shared identity shows only beside the other profiles, which are not read
+        rep.note("not compared with your other profiles (a shared identity shows in `emporia doctor` without a name)")
+    for c in [] if alone else profile_clash.clashes(profile, agent_id):
         rep.warn(f"shares its {c['same']} with the profile {c['profile']} (made with --clone-from?): two profiles "
                  "would sign as one agent",
                  "never clone an Emporia profile: make a fresh one (`hermes profile create NEW`, then "

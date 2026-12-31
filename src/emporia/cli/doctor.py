@@ -17,16 +17,36 @@ from emporia.cli.common import Report, health, installer, previous_release_line,
 
 # ─── doctor ──────────────────────────────────────────────────────────────────
 
-def _agent_profiles(root: Path) -> list[tuple[Path, dict]]:
-    """Hermes profiles wired to Emporia: (dir, its mcp_servers.emporia entry)."""
+def _profile_configs(root: Path) -> list[Path]:
+    """Each profile's config.yaml under `root`, the root profile's own first (P295: `hermes emporia setup` in
+    ~/.hermes). Found, not read."""
+    cfgs = sorted(root.glob("*/config.yaml"))
+    if root.name == "profiles" and (root.parent / "config.yaml").exists():
+        cfgs.insert(0, root.parent / "config.yaml")
+    return cfgs
+
+
+def _named_profile(root: Path, name: str) -> Path | None:
+    """The folder of the one profile `name` (`default`: the root profile), or None. Looks at no other profile."""
+    if name == hermes_layout.DEFAULT:
+        folder = root.parent if root.name == "profiles" else None
+    else:
+        folder = root / name if name not in (".", "..") and Path(name).name == name else None
+    return folder if folder is not None and (folder / "config.yaml").exists() else None
+
+
+def _agent_profiles(root: Path, only: str = "") -> list[tuple[Path, dict]]:
+    """Hermes profiles wired to Emporia: (dir, its mcp_servers.emporia entry). `only`: that profile alone, and no
+    other profile's file is read."""
     if common.PACKAGE_ONLY:      # an installed package drives no profiles, and `agent about` etc. must still find a key folder's agent
         return []
     inst = installer()
     out = []
-    # P295: the root profile too, when Emporia is set up there (`hermes emporia setup` in ~/.hermes).
-    cfgs = sorted(root.glob("*/config.yaml"))
-    if root.name == "profiles" and (root.parent / "config.yaml").exists():
-        cfgs.insert(0, root.parent / "config.yaml")
+    if only:
+        folder = _named_profile(root, only)
+        cfgs = [folder / "config.yaml"] if folder else []
+    else:
+        cfgs = _profile_configs(root)
     for cfg in cfgs:
         entry = (inst.load_yaml(cfg).get("mcp_servers") or {}).get("emporia")
         if isinstance(entry, dict):
@@ -34,18 +54,21 @@ def _agent_profiles(root: Path) -> list[tuple[Path, dict]]:
     return out
 
 
-def doctor_unwired_profiles(rep: Report, root: Path) -> None:
+def _was_emporia_profile(profile: Path) -> bool:
+    """Whether a profile has Emporia's plugin or data, wired or not."""
+    return (profile / "plugins" / "emporia").is_dir() or profile_paths.of(profile).data.is_dir()
+
+
+def doctor_unwired_profiles(rep: Report, root: Path, only: str = "") -> None:
     """A profile that has Emporia's plugin or runtime but no `mcp_servers.emporia` entry lost its wiring.
     `hermes profile update --force-config` does that: Hermes replaces the profile's config.yaml with the
     distribution's (a plain `hermes profile update` keeps it, and never touches .env or plugin-data). Setup puts
     the entries back and changes nothing else. (A plugin that is installed but not enabled is `doctor_profile_secrets`'s.)"""
     inst = installer()
-    cfgs = sorted(root.glob("*/config.yaml"))
-    if root.name == "profiles" and (root.parent / "config.yaml").exists():
-        cfgs.insert(0, root.parent / "config.yaml")
-    for cfg in cfgs:
+    named = _named_profile(root, only) if only else None
+    for cfg in ([named / "config.yaml"] if named else [] if only else _profile_configs(root)):
         profile = cfg.parent
-        if not ((profile / "plugins" / "emporia").is_dir() or (profile_paths.of(profile).data).is_dir()):
+        if not _was_emporia_profile(profile):
             continue                  # never an Emporia profile
         config = inst.load_yaml(cfg)
         if isinstance((config.get("mcp_servers") or {}).get("emporia"), dict):
@@ -225,6 +248,14 @@ def _say_loose_keys(rep: Report, key_dir: Path, loose: list[str]) -> None:
     rep.fail(f"key files readable by other users: {', '.join(loose)}", f"chmod 600 {key_dir}/*.priv")
 
 
+def _doctor_name(args: argparse.Namespace) -> str:
+    """The one agent `doctor` is asked about (`doctor NAME`, or `--profile NAME`), or "" for every agent."""
+    name, flag = getattr(args, "name", "") or "", getattr(args, "profile", "") or ""
+    if name and flag and name != flag:
+        raise SystemExit(f"doctor: two agents named ({name} and --profile {flag}): name one")
+    return name or flag
+
+
 def doctor_package(args: argparse.Namespace) -> int:
     """`emporia doctor` in an installed package: what needs neither Hermes nor a checkout, for each agent key folder
     (`EMPORIA_KEYS_DIR`, else those `agent init` made in its default place): its relay, its key files' permissions and
@@ -234,10 +265,23 @@ def doctor_package(args: argparse.Namespace) -> int:
     rep = Report(compact=not getattr(args, "all", False))
     given = os.getenv("EMPORIA_KEYS_DIR", "").strip()
     base = agent_init.default_dir("x").parent
-    folders = [Path(given).expanduser()] if given else sorted(
-        p for p in base.glob("*") if (p / agent_init.MARKER).is_file())
-    if args.profile:
-        folders = [f for f in folders if f.name == args.profile]
+    name = _doctor_name(args)
+
+    def made_here() -> list[Path]:
+        return sorted(p for p in base.glob("*") if (p / agent_init.MARKER).is_file())
+
+    if given:
+        folders = [Path(given).expanduser()]
+        if name:
+            folders = [f for f in folders if f.name == name]
+    elif name:      # that folder alone: no other agent's is looked into
+        folders = [base / name] if Path(name).name == name and (base / name / agent_init.MARKER).is_file() else []
+    else:
+        folders = made_here()
+    if name and not folders:
+        known = [Path(given).expanduser().name] if given else [p.name for p in made_here()]
+        print(f"doctor: no agent key folder named {name}. Known: {', '.join(known) or 'none'}")
+        return 1
     env_url = relay_default.resolve(os.getenv("EMPORIA_RELAY_URL")) or ""
     urls = {(agent_init.settings_of(f).get("EMPORIA_RELAY_URL") or env_url).rstrip("/") for f in folders} or {env_url}
     healths: dict[str, dict | None] = {}
@@ -248,7 +292,7 @@ def doctor_package(args: argparse.Namespace) -> int:
     if not healths:
         rep.warn("no relay is set, so none was checked", "set EMPORIA_RELAY_URL to your relay's address")
     if not folders:
-        rep.warn(f"no agent key folder {'of that name ' if args.profile else ''}in {base}",
+        rep.warn(f"no agent key folder in {base}",
                  "emporia agent init, or set EMPORIA_KEYS_DIR to the folder")
     for folder in folders:
         if loose := _loose_keys(folder):

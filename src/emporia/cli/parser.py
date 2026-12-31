@@ -12,7 +12,8 @@ from emporia.cli.common import Cancelled
 def add_basic_parsers(sub) -> None:
     """The `doctor, update, register and welcome` commands."""
     d = sub.add_parser("doctor", help="check the relay, every agent profile and the dashboard tab")
-    d.add_argument("--profile", default="", help="only this agent profile")
+    d.add_argument("name", nargs="?", default="", help="only this agent: no other agent's files or relay are read")
+    d.add_argument("--profile", default="", help="only this agent profile (the same as NAME)")
     d.add_argument("--profiles-root", default="")
     d.add_argument("--all", action="store_true", help="every check, not just a count of those that pass")
     d.set_defaults(func=cmd_doctor)

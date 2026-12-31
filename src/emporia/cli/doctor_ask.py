@@ -34,10 +34,11 @@ def held(profile: Path, names: dict[str, int]) -> dict[str, bool]:
     return profile_env.present(profile / ".env", names)
 
 
-def ask_first(agents: list[Path]) -> None:
+def ask_first(agents: list[Path], alone: bool = False) -> None:
     from emporia import hermes_layout, profile_env, rounds
     from emporia.cli.wake import this_profile_name
-    everyone = dict.fromkeys([*agents, *(p for a in agents for p in hermes_layout.profiles(hermes_layout.root_of(a)))])
+    others = [] if alone else [p for a in agents for p in hermes_layout.profiles(hermes_layout.root_of(a))]
+    everyone = dict.fromkeys([*agents, *others])
     questions = [lambda p=p: rounds.jobs_or_none(this_profile_name(p)) for p in agents]
     questions += [lambda p=p: held(p, {"API_SERVER_KEY": 16}) for p in agents]
     questions += [lambda p=p: profile_env.read(p / ".env") for p in everyone]       # `profile_clash` compares them all
