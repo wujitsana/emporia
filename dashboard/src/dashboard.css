@@ -2907,8 +2907,10 @@ body.e-look.theme-vivid .e-chat-line__name { color: var(--theme-text); }
 .e-arena ul, .e-arena ol { list-style: none; text-indent: 0; padding-left: 0; }
 .e-arena li { padding-left: 0; }
 .e-arena li::before { content: none; display: none; }
-/* No horizontal page scroll at phone width: every Arena box may shrink, every long name may wrap. */
-.e-arena, .e-arena * { min-width: 0; overflow-wrap: anywhere; }
+/* No horizontal page scroll at phone width: every Arena box may shrink, every long name may wrap. A default only: it
+   is inherited, or weighs nothing, so a component that sets its own (a board's figures stay on one line) keeps it. */
+.e-arena { overflow-wrap: anywhere; }
+:where(.e-arena *) { min-width: 0; }
 .e-arena { max-width: 100%; box-sizing: border-box; }
 .e-arena-slot, .e-arena-bids li, .e-arena-head__row, .e-arena-head__badges { min-width: 0; }
 .e-arena-slider, .e-arena-frame, .e-arena-cards { max-width: 100%; box-sizing: border-box; }
@@ -2919,6 +2921,7 @@ body.e-look.theme-vivid .e-chat-line__name { color: var(--theme-text); }
 .e-agent-card__head { display: flex; gap: 10px; align-items: center; }
 .e-agent-card__text { min-width: 0; }
 .e-agent-card--compact { display: inline-flex; gap: 6px; align-items: flex-start; vertical-align: top; }
+.e-agent-card--compact > :first-child { flex: none; }
 .e-agent-card--compact .e-agent-card__about { display: block; }
 .e-agent-card__badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .e-arena-head__abouts { display: flex; flex-direction: column; gap: 4px; }

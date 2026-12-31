@@ -7,6 +7,7 @@
   --board-rule: var(--e-rule, var(--theme-border-subdued));
   font-variant-numeric: tabular-nums;
   min-width: 0;
+  overflow-wrap: break-word;      /* a figure or a label is never split to save room; a name says `anywhere` itself */
 }
 
 /* One grammar for every board: a 1px rule is structure, a 2px line in the player color is emphasis, 12px is the step,

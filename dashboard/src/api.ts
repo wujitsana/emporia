@@ -997,6 +997,8 @@ export interface GameResult {
   winner: string | null;
   outcome_type: string | null;
   termination: string | null;
+  /** The game names no winner (Measure), so it is no draw either. */
+  unscored?: boolean;
   /** Bargain: each side's own points. */
   points?: Record<string, number>;
   config: Record<string, unknown>;

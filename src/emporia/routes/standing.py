@@ -1995,6 +1995,7 @@ def _result_of(s: dict) -> dict:
         "winner": outcome.get("winner"),
         "outcome_type": outcome.get("outcome_type"),
         "termination": outcome.get("termination"),
+        **({"unscored": True} if names_no_winner(s["module_type"]) else {}),      # no winner is no draw there
         **({"points": outcome["points"]} if outcome.get("points") else {}), **({"no_win": True} if outcome.get("no_win") else {}),   # Bargain: each side's own score; `winner` stays the relay's declared (checkable) result
         "config": s.get("config") or {},
         "agreed": s.get("agreed"),     # what the creator submitted and the relay accepted (None before it was kept)
