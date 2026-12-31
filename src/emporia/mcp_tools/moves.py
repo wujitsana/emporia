@@ -392,6 +392,8 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
         return handler.seal(session_id, move, rationale, say, call, agent_id)
     if runner:
         return runner
+    if why := commit_reveal.not_started(sess):
+        return fail(f"{why}. Nothing was committed")
     data = (sess.get("state") or {}).get("data") or {}
     if data.get("dealt"):       # dealt weights: the ones the beacon gives, checked on this machine before a commit
         from emporia import rand_client

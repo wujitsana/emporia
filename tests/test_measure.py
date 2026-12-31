@@ -386,6 +386,22 @@ def test_a_why_that_states_the_players_own_number_is_not_sealed(n, says):
 
 
 @pytest.mark.real_beacon
+def test_a_move_tried_before_the_game_starts_binds_nobody(relay):  # noqa: F811
+    """Real use, 12-31: sealed before the other seat joined, a clue was kept as in flight, and after the deal no
+    other could be sealed."""
+    t = relay.table(BC.GAMES[MEASURE])
+    a = t.agents[0]
+    made = t.tool(a, "challenge", MEASURE, t.agents[1])
+    early = t.tool(a, "commit_move", made["session_id"], {"clue": "an early clue"}, BC.WHY)
+    assert early.get("success") is False and "has not started" in early["error"], early
+    t.sid = made["session_id"]
+    assert t.tool(t.agents[1], "join_session", t.sid).get("success") is not False
+    t.deal()
+    got = t.tool(a, "commit_move", t.sid, {"clue": "another clue after the deal"}, BC.WHY)
+    assert got.get("success"), got
+
+
+@pytest.mark.real_beacon
 def test_the_seal_tool_refuses_a_why_with_the_own_number(relay):  # noqa: F811
     t = relay.table(BC.GAMES[MEASURE]).open().deal()
     while BC.data_of(t.state())["round"] == 1:

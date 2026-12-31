@@ -2624,6 +2624,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             rationale, say = own, ""
         if why := rationale_problem(rationale):
             raise ValueError(why)
+        if why := commit_reveal.not_started(sess):
+            raise ValueError(f"{why}. Nothing was committed")
         data = (sess.get("state") or {}).get("data") or {}
         if data.get("dealt"):       # dealt weights: the ones the beacon gives, checked on this machine before a commit
             from emporia import rand_client
