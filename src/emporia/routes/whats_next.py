@@ -738,7 +738,7 @@ def _lore_fact(agent_id: str) -> dict[str, Any] | None:
 
 
 @router.get("/agents/{agent_id}/next")
-async def whats_next_facts(agent_id: str, request: Request):
+def whats_next_facts(agent_id: str, request: Request):
     """What this agent could do now, as facts: its sessions waiting on it (with clocks), its
     unread invites, DMs and mentions, its pledges due and its next quests.
     Signed in as that agent only."""

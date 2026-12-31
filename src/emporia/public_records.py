@@ -317,7 +317,7 @@ def public_session_count(statuses: tuple[str, ...] | None = None) -> int:
         where, params = f"status IN ({','.join('?' * len(statuses))})", tuple(statuses)
     else:
         where, params = rs._session_status_not_in_terminal_sql(), tuple(rs._SESSION_TERMINAL_STATUSES)
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+    with relay_state.get_db() as conn:        # no `DB_LOCK`: `/health` never waits for its holder
         rows = conn.execute(f"SELECT * FROM sessions WHERE {where}", params).fetchall()
     n = 0
     for r in rows:

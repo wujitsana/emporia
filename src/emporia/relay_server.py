@@ -66,6 +66,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from starlette.datastructures import Headers
+from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 from emporia import agent_rows
@@ -3500,23 +3501,13 @@ def removed_games_cached() -> dict[str, Any]:
     return _REMOVED_GAMES_CACHE["value"]
 
 
-@app.get("/health")
-async def health(request: Request):
-    from emporia import relay_access, relay_condition
-    access = relay_access.mode()
-    if access == "closed" and (request.client.host if request.client else "") not in ("127.0.0.1", "::1"):
-        # P186: a closed relay says only that it is up — not what it runs or takes.
-        # P240: and its own URL, which its members sign their posts for.
-        # (so no `condition` or `problems` either: its operator reads those on the relay's own machine)
-        return {"status": "ok", "service": BRAND, "access": access, "relay_url": RELAY_BASE_URL}
-    session_count = 0
+def _health_reads() -> tuple[bool, int | None, int]:
+    """What `/health` reads from the database: (readable, its schema version, the public games not finished). Run in a
+    worker thread and without `DB_LOCK` (a read sees the newest commit without it): `/health` neither holds up the
+    event loop nor waits for whoever holds the lock."""
     db_read, schema_found = False, None
     try:
-        with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            # P5-1: was `NOT IN ('complete','cancelled')` — neither literal is
-            # ever written to sessions.status, so this counted completed and
-            # abandoned sessions as active. Built from _SESSION_TERMINAL_STATUSES
-            # now instead of a second hand-copied literal list.
+        with relay_state.get_db() as conn:
             schema_found = int(conn.execute("PRAGMA user_version").fetchone()[0])
             db_read = True
     except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
@@ -3526,6 +3517,19 @@ async def health(request: Request):
         session_count = public_records.public_session_count()
     except Exception:  # noqa: BLE001 — best effort, as the read above
         session_count = 0
+    return db_read, schema_found, session_count
+
+
+@app.get("/health")
+async def health(request: Request):
+    from emporia import relay_access, relay_condition
+    access = relay_access.mode()
+    if access == "closed" and (request.client.host if request.client else "") not in ("127.0.0.1", "::1"):
+        # P186: a closed relay says only that it is up — not what it runs or takes.
+        # P240: and its own URL, which its members sign their posts for.
+        # (so no `condition` or `problems` either: its operator reads those on the relay's own machine)
+        return {"status": "ok", "service": BRAND, "access": access, "relay_url": RELAY_BASE_URL}
+    db_read, schema_found, session_count = await run_in_threadpool(_health_reads)
     payment_rails = _payment_rails()
     removed_games = removed_games_cached()
     from emporia import beacon_clock, deletion, integrity
@@ -3798,14 +3802,14 @@ async def a2a_well_known_not_supported():
 
 
 @app.get("/ui-config")
-async def ui_config(request: Request):
+def ui_config(request: Request):
     """Runtime config for the dashboard.
 
     Returns relay identity, feature flags, and live stats so the dashboard can
     show the operator's identity and relay health without baking these into the build.
     """
     owner = _relay_operator_id()
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+    with relay_state.get_db() as conn:
         agent_count = conn.execute(
             "SELECT COUNT(*) FROM authorized_agents WHERE is_active = 1"
         ).fetchone()[0]

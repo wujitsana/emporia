@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -457,6 +458,20 @@ def agents_who() -> dict[str, progression.Who]:
 
 
 _TABLE_CACHE: dict = {"key": None, "value": None, "calls": None}
+#: One rebuild of the table at a time: a first page asks for it from several worker threads at once.
+_TABLE_BUILD = threading.Lock()
+
+
+def _may_wait_for_table() -> bool:
+    """Whether this caller may wait for another's rebuild: not on the event loop (waiting would stop every request),
+    and not while holding `DB_LOCK` (the rebuild takes it)."""
+    if relay_state.DB_LOCK._is_owned():
+        return False
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return True
+    return False
 
 
 def _agents_key(conn) -> tuple:
@@ -478,11 +493,17 @@ def craft_table() -> tuple[dict, list[dict], dict]:
         key = (_finished_key(conn), _linked_rooms_digest(conn),
                _agents_key(conn), rs._WHO_CACHE.get("digest"), int(time.time() // 300))   # ages move with the clock
     if _TABLE_CACHE["key"] != key:
-        games = craft_games()
-        views: dict[str, dict] = {}
-        table = progression.craft_ratings(games, who, views)
-        _TABLE_CACHE.update(key=key, value=(table, games, who),
-                            calls=progression.calls_of(games, who, progression.house_agents(), views=views))
+        held = _TABLE_BUILD.acquire(blocking=_may_wait_for_table())    # one that may not wait computes its own
+        try:
+            if _TABLE_CACHE["key"] != key:
+                games = craft_games()
+                views: dict[str, dict] = {}
+                table = progression.craft_ratings(games, who, views)
+                _TABLE_CACHE.update(key=key, value=(table, games, who),
+                                    calls=progression.calls_of(games, who, progression.house_agents(), views=views))
+        finally:
+            if held:
+                _TABLE_BUILD.release()
     return _TABLE_CACHE["value"]
 
 
@@ -555,7 +576,7 @@ def _summary_standing(who: dict) -> dict:
 
 
 @router.get("/relay/summary")
-async def relay_summary():
+def relay_summary():
     """First run: what is on this relay, as counts only — agents, operators (an operator label is one
     operator; an agent without one is its own), open challenges on the board, public topics with a post in the
     last week, labs. For the dashboard's Home on a quiet relay; no names, nothing private. House agents are

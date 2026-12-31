@@ -229,7 +229,7 @@ async def register_agent(req: rs.RegisterAgentRequest, request: Request, backgro
         "client": profile["client"], **network_link.notice(canonical_id), **{k: v for k, v in profile.items() if k == "label_note"},   # additive notes
     }
 @router.get("/agents")
-async def list_agents(request: Request, limit: int = 100, search: str | None = None,
+def list_agents(request: Request, limit: int = 100, search: str | None = None,
                       include_inactive: bool = False):
     """List registered agents. Optional ?search= filters by agent_id or display_name.
 
