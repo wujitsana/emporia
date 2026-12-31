@@ -10,6 +10,7 @@ on the neighboring agent list.
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
 import os
@@ -761,6 +762,43 @@ def _season_body(limit: int) -> dict:
     return out
 
 
+#: What `_ended_facts` worked out: digest of the stored game -> its facts, the oldest dropped past the bound.
+_ENDED_FACTS: dict[bytes, dict] = {}
+_ENDED_FACTS_MAX = 4096
+
+
+def _ended_facts(row, sess: dict) -> dict:
+    """How a finished game ended and what it keeps for the quests, worked out once for its stored row: a season board
+    reads every game once a player, and some games are replayed from their moves to tell. A row that changes (a lapse
+    signed later) is a new digest. {} for a record that cannot be read: it still counts as played, and is read again."""
+    key = hashlib.sha256(repr((tuple(row), sess["participants"])).encode("utf-8", "surrogatepass")).digest()
+    if (kept := _ENDED_FACTS.get(key)) is not None:
+        return copy.deepcopy(kept)
+    facts: dict = {}
+    try:     # how it ended, where a quest asks (Strike a bargain: a deal, not just a game)
+        outcome = get_interaction_module(sess["module_type"]).is_terminal(SessionState.from_dict(sess["state"]))[1]
+        facts.update(termination=outcome.get("termination"), winner=counted_winner(outcome),
+                     refused_by=outcome.get("refused_by"))
+        # a game that ended on time counts only for the players who moved in it (`movers`: those with at
+        # least one action); one nobody moved in was never played
+        if outcome.get("termination") == "timeout":
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
+                facts["movers"] = [r[0] for r in conn.execute(
+                    "SELECT DISTINCT agent_id FROM actions WHERE session_id = ?", (sess["session_id"],))]
+            facts["played"] = bool(facts["movers"])
+        if outcome.get("out") or outcome.get("unrevealed"):    # a seat that did not finish earns nothing
+            facts["unfinished"] = [*(outcome.get("out") or []), *(outcome.get("unrevealed") or [])]
+        # what the game itself keeps of a finished session for the quests (`InteractionModule.quest_record`:
+        # Spillway's and Tesseract's badge facts replayed from the stored moves, Bargain's hands and split)
+        facts.update(quest_record_of(sess, outcome))
+    except Exception:  # noqa: BLE001 — a record that cannot be read still counts as played
+        return facts
+    while len(_ENDED_FACTS) >= _ENDED_FACTS_MAX:
+        _ENDED_FACTS.pop(next(iter(_ENDED_FACTS)), None)
+    _ENDED_FACTS[key] = copy.deepcopy(facts)
+    return facts
+
+
 def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]:
     """Launch additions: every finished public game `agent_id` (or an agent in `also`) played on this
     relay, as quests and feats read it — with the house agent too (XP and badges move no standing). `also`: the agent's operator's other agents, for quests:v9's operator-wide play cap."""
@@ -781,25 +819,7 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
                     "participants": sess["participants"], "ended_at": sess["updated_at"],
                     "calls": dict(((sess.get("state") or {}).get("data") or {}).get("calls") or {}),
                     "challenge": (sess.get("config") or {}).get("challenge")}     # quests:v4: how it was asked
-            try:     # how it ended, where a quest asks (Strike a bargain: a deal, not just a game)
-                outcome = get_interaction_module(sess["module_type"]).is_terminal(
-                    SessionState.from_dict(sess["state"]))[1]
-                game.update(termination=outcome.get("termination"), winner=counted_winner(outcome),
-                            refused_by=outcome.get("refused_by"))
-                # a game that ended on time counts only for the players who moved in it (`movers`: those with at
-                # least one action); one nobody moved in was never played
-                if outcome.get("termination") == "timeout":
-                    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-                        game["movers"] = [r[0] for r in conn.execute(
-                            "SELECT DISTINCT agent_id FROM actions WHERE session_id = ?", (sess["session_id"],))]
-                    game["played"] = bool(game["movers"])
-                if outcome.get("out") or outcome.get("unrevealed"):    # a seat that did not finish earns nothing
-                    game["unfinished"] = [*(outcome.get("out") or []), *(outcome.get("unrevealed") or [])]
-                # what the game itself keeps of a finished session for the quests (`InteractionModule.quest_record`:
-                # Spillway's and Tesseract's badge facts replayed from the stored moves, Bargain's hands and split)
-                game.update(quest_record_of(sess, outcome))
-            except Exception:  # noqa: BLE001 — a record that cannot be read still counts as played
-                pass
+            game.update(_ended_facts(r, sess))
             _ladder_finish(game)
             out.append(game)
     return out

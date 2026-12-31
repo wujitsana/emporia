@@ -2722,8 +2722,8 @@ def _network_of(ip: str | None) -> str:
     and the quota speak the same hash, so an operator can follow one network from the log to the agents."""
     from emporia import operators
     try:
-        if not _LOG_SALT:
-            with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        if not _LOG_SALT:      # no `DB_LOCK`: this runs on the event loop, and the salt is one INSERT OR IGNORE
+            with relay_state.get_db() as conn:
                 _LOG_SALT.append(relay_state.network_salt(conn))
         return operators.network_hash(ip, _LOG_SALT[0])
     except Exception:  # noqa: BLE001 - a log field never fails a request

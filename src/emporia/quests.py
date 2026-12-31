@@ -154,8 +154,10 @@ def set_play_words(house: bool) -> dict[str, str]:
     from emporia import brand
     from emporia.game_kit import offered
 
+    here = offered.parse()[0]
+
     def names(types: Iterable[str]) -> str:
-        found = list(dict.fromkeys(brand.game_mark(t)[0] for t in types if offered.offered(offered.short(t))))
+        found = list(dict.fromkeys(brand.game_mark(t)[0] for t in types if offered.short(t) in here))
         return f"{', '.join(found[:-1])} or {found[-1]}" if len(found) > 1 else "".join(found)
 
     theirs = names(module_sdk.call_set_plays())

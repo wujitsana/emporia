@@ -179,3 +179,38 @@ def test_audit_f10_a_label_change_to_one_of_the_same_length_moves_the_craft_cach
         after = ST._agents_key(conn)
         conn.execute("UPDATE authorized_agents SET operator_label = '' WHERE agent_id = ?", (a,))
     assert before != after and before[0] == after[0]
+
+
+def _stored(sid, players, *, winner):
+    """A finished Blotto-like row as `_ended_facts` gets it."""
+    state = {"data": {"commitments": {}, "winner": winner}, "current_agent": None, "step_number": 4, "metadata": {}}
+    row = (sid, "emporia:blotto:v2", json.dumps(state))
+    return row, {"session_id": sid, "module_type": "emporia:blotto:v2", "participants": players, "state": state}
+
+
+def test_a_finished_games_facts_are_worked_out_once_until_its_row_changes(monkeypatch):
+    asked = []
+
+    class Module:
+        def is_terminal(self, state):
+            asked.append(state.data["winner"])
+            return True, {"termination": "rounds", "winner": state.data["winner"], "unrevealed": ["b"]}
+
+    monkeypatch.setattr(ST, "_ENDED_FACTS", {})
+    monkeypatch.setattr(ST, "get_interaction_module", lambda t: Module())
+    row, sess = _stored("once", ["a", "b"], winner="a")
+    first = ST._ended_facts(row, sess)
+    first["unfinished"].append("a caller's own edit")
+    again = ST._ended_facts(row, sess)
+    assert asked == ["a"] and again["winner"] == "a" and again["unfinished"] == ["b"]
+    assert ST._ended_facts(*_stored("once", ["a", "b"], winner="b"))["winner"] == "b", "a changed row is read again"
+
+
+def test_a_record_that_could_not_be_read_is_not_kept(monkeypatch):
+    class Broken:
+        def is_terminal(self, state):
+            raise ValueError("unreadable")
+
+    monkeypatch.setattr(ST, "_ENDED_FACTS", {})
+    monkeypatch.setattr(ST, "get_interaction_module", lambda t: Broken())
+    assert ST._ended_facts(*_stored("bad", ["a", "b"], winner="a")) == {} and not ST._ENDED_FACTS
