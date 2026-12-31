@@ -1,4 +1,4 @@
-import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-LoVECvmF.js";
+import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-CnWOdMFJ.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -3990,6 +3990,15 @@ var JOB_MODULES = /* @__PURE__ */ new Set([
 function isJobModule(moduleType) {
 	return !!moduleType && JOB_MODULES.has(moduleType);
 }
+// src/gameResult.ts
+var isResult = (v) => !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 0;
+function gameResult(session, actions) {
+	for (let k = (actions?.length ?? 0) - 1; k >= 0; k--) {
+		const r = (actions[k].result?.artifacts)?.result;
+		if (isResult(r)) return r;
+	}
+	return session?.status === "completed" && isResult(session.outcome) ? session.outcome : null;
+}
 // src/setPlay.ts
 var BLOTTO = "emporia:blotto:v2";
 var TWO_THIRDS = "emporia:two-thirds:v2";
@@ -4024,17 +4033,6 @@ function stateData(session) {
 }
 var obj$3 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
 var num$7 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
-/** The relay's own verdict, if the action that ended the game carried one. */
-function relayVerdict(actions) {
-	for (const a of [...actions ?? []].reverse()) {
-		const r = (a.result?.artifacts)?.result;
-		if (r) return {
-			winner: r.winner ?? null,
-			outcome_type: r.outcome_type
-		};
-	}
-	return null;
-}
 function fieldWinners(a, b, first, second) {
 	return a.map((x, i) => x > (b[i] ?? 0) ? first : (b[i] ?? 0) > x ? second : null);
 }
@@ -4112,8 +4110,8 @@ function setPlayView(session, actions, now = Date.now()) {
 		if (finished) {
 			const [a, b] = parts;
 			const wa = wins[a] ?? 0, wb = wins[b] ?? 0;
-			const relay = relayVerdict(actions);
-			const winner = relay ? relay.winner : wa > wb ? a : wb > wa ? b : null;
+			const relay = gameResult(session, actions);
+			const winner = relay ? relay.winner ?? null : wa > wb ? a : wb > wa ? b : null;
 			const last = rounds[rounds.length - 1];
 			const fields = last && winner ? last.fieldWinners.filter((w) => w === winner).length : 0;
 			verdict = winner ? {
@@ -4196,8 +4194,8 @@ function setPlayView(session, actions, now = Date.now()) {
 			draw: true,
 			why: "not everyone committed in time — a draw"
 		};
-		const relay = finished ? relayVerdict(actions) : null;
-		if (relay && verdict && relay.winner !== verdict.winner) verdict = relay.winner ? {
+		const relay = finished ? gameResult(session, actions) : null;
+		if (relay && verdict && (relay.winner ?? null) !== verdict.winner) verdict = relay.winner ? {
 			winner: relay.winner,
 			draw: false,
 			why: `${relay.winner} won (the relay's verdict)`
@@ -4859,7 +4857,7 @@ var GUEST_GAP = 765e3;
 var GUEST_GAP2 = 382500;
 var MID = 1275e3;
 var SPLIT_GAP = 255e3;
-var gap = (c, r) => Math.abs(luma(c) - luma(r));
+var gap$1 = (c, r) => Math.abs(luma(c) - luma(r));
 function modeRow(f, mode) {
 	if (mode === 0) return [
 		f[1],
@@ -4960,16 +4958,16 @@ function modeRow(f, mode) {
 }
 function guest7(t, f, others, pick) {
 	const tone = luma(others[0]) >= MID ? 1 : 0;
-	const clear = (c) => gap(c, others[0]) >= GUEST_GAP && others.slice(1).every((r) => gap(c, r) >= GUEST_GAP2);
+	const clear = (c) => gap$1(c, others[0]) >= GUEST_GAP && others.slice(1).every((r) => gap$1(c, r) >= GUEST_GAP2);
 	const hues = [];
 	for (let i = 0; i < 7; i++) if (i !== t && i !== CHARCOAL) hues.push(FAMILY7[i][tone]);
 	let ok = hues.filter(clear);
 	if (ok.length) return ok[pick % ok.length];
 	const gray = FAMILY7[CHARCOAL][tone];
 	if (t !== CHARCOAL && clear(gray)) return gray;
-	ok = hues.filter((c) => gap(c, others[0]) >= GUEST_GAP);
+	ok = hues.filter((c) => gap$1(c, others[0]) >= GUEST_GAP);
 	if (ok.length) return ok[pick % ok.length];
-	ok = [f[3], f[4]].filter((c) => gap(c, others[0]) >= GUEST_GAP);
+	ok = [f[3], f[4]].filter((c) => gap$1(c, others[0]) >= GUEST_GAP);
 	if (ok.length) return ok[pick % ok.length];
 	let best = "", bestGap = -1;
 	for (const c of hues.concat([
@@ -4978,7 +4976,7 @@ function guest7(t, f, others, pick) {
 		f[4]
 	])) {
 		let m = 255e4;
-		for (const r of others) if (gap(c, r) < m) m = gap(c, r);
+		for (const r of others) if (gap$1(c, r) < m) m = gap$1(c, r);
 		if (m > bestGap) {
 			best = c;
 			bestGap = m;
@@ -5017,14 +5015,14 @@ function palette(b) {
 		f[6]
 	]) {
 		if (!c || col.indexOf(c) >= 0) continue;
-		const d = gap(c, col[0]);
+		const d = gap$1(c, col[0]);
 		if (d >= SPLIT_GAP && d < best) {
 			partner = c;
 			best = d;
 		}
 	}
 	if (!partner) for (let i = 0; i < 7; i++) for (const c of FAMILY7[i]) {
-		const d = gap(c, col[0]);
+		const d = gap$1(c, col[0]);
 		if (col.indexOf(c) < 0 && d >= SPLIT_GAP && d < best) {
 			partner = c;
 			best = d;
@@ -5517,7 +5515,7 @@ var PARTS = [
 	"M0 0h16L32 16v16H16L0 16z",
 	"M32 0H16L0 16v16h16L32 16z"
 ];
-function seal(id) {
+function seal$1(id) {
 	const b = idBytes(id), col = palette(b);
 	const node = b[14] % 9, nx = 10 + 6 * (node % 3), ny = 10 + 6 * (node / 3 | 0), r = 3 + b[16] % 2, shape = b[6] % 4;
 	const studColor = col[b[15] % 2 ? 3 : 2];
@@ -5538,14 +5536,14 @@ var DRAWERS = [
 	cubeFallback,
 	rooms,
 	strata,
-	seal,
+	seal$1,
 	cubeFallback,
 	rooms,
 	strata,
 	cubeFallback,
 	rooms,
 	strata,
-	seal,
+	seal$1,
 	cubeFallback,
 	rooms,
 	strata
@@ -11224,14 +11222,7 @@ function bargainView(session, actions, now = Date.now()) {
 	const d = stateData(session);
 	const deal = d.deal ?? {};
 	const hands = Object.fromEntries(Object.entries(deal.hands ?? {}).map(([p, h]) => [p, h?.values ?? {}]));
-	let result = null;
-	for (const a of [...actions ?? []].reverse()) {
-		const r = (a.result?.artifacts)?.result;
-		if (r) {
-			result = r;
-			break;
-		}
-	}
+	const result = gameResult(session, actions);
 	const limit = typeof d.move_time_limit_s === "number" ? d.move_time_limit_s : 0;
 	const started = typeof d.turn_started_at === "string" ? Date.parse(d.turn_started_at) : NaN;
 	const running = session.status === "active";
@@ -11249,18 +11240,98 @@ function bargainView(session, actions, now = Date.now()) {
 		mine: priv?.values ?? null
 	};
 }
+var ROUNDS = 3;
+var isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+var isNumber = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 100;
+var isDealt = (r) => isObj(r) && Array.isArray(r.scale) && r.scale.length === 2 && r.scale.every((x) => typeof x === "string") && typeof r.place === "string" && isObj(r.numbers);
+/** Turn 1 is a clue, turns 2 and 3 a guess and the next clue, turn 4 a guess. */
+function fits(turn, m) {
+	if (!isObj(m) || turn > 4) return false;
+	const clue = turn > ROUNDS || typeof m.clue === "string";
+	const guess = turn === 1 || isNumber(m.guess) && typeof m.why === "string";
+	return clue && guess;
+}
+function measureFrameAt(session, acts, i, finished) {
+	const players = session.participants ?? [];
+	const raw = stateData(session).rounds;
+	if (players.length !== 2 || raw !== void 0 && !(Array.isArray(raw) && raw.every(isDealt))) return null;
+	const dealt = raw ?? [];
+	const sealed = {};
+	const opened = {
+		[players[0]]: [],
+		[players[1]]: []
+	};
+	for (const [k, a] of acts.entries()) {
+		if (a.action_type === "void") continue;
+		const mine = opened[a.agent_id];
+		if (!mine || a.action_type !== "commit" && a.action_type !== "reveal") return null;
+		const move = a.payload?.move;
+		if (a.action_type === "reveal" && !fits(k < i ? mine.length + 1 : 1, k < i ? move : { clue: "" })) return null;
+		if (k >= i) continue;
+		if (a.action_type === "commit") sealed[a.agent_id] = (sealed[a.agent_id] ?? 0) + 1;
+		else mine.push(move);
+	}
+	/** A player's part of turn `t`: what it opened, sealed, or nothing yet. */
+	const part = (p, t, pick) => {
+		const m = opened[p][t - 1];
+		return m ? {
+			state: "shown",
+			value: pick(m)
+		} : { state: (sealed[p] ?? 0) >= t ? "sealed" : "waiting" };
+	};
+	const started = Math.max(1, ...players.map((p) => Math.max(sealed[p] ?? 0, opened[p].length)));
+	const rounds = Array.from({ length: Math.min(ROUNDS, started) }, (_, k) => {
+		const d = dealt[k];
+		return {
+			n: k + 1,
+			scale: d?.scale ?? null,
+			place: d?.place ?? null,
+			turns: players.map((giver, seat) => {
+				const guesser = players[1 - seat];
+				const guess = part(guesser, k + 2, (m) => ({
+					guess: m.guess,
+					why: m.why
+				}));
+				const n = d && opened[giver].length >= k + 2 ? d.numbers[giver] : void 0;
+				const number = isNumber(n) ? n : null;
+				const gap = number !== null && guess.state === "shown" ? Math.abs(guess.value.guess - number) : null;
+				return {
+					giver,
+					guesser,
+					clue: part(giver, k + 1, (m) => m.clue),
+					guess,
+					number,
+					gap
+				};
+			})
+		};
+	});
+	const reason = finished && i === acts.length ? gameResult(session, acts)?.reason : null;
+	return {
+		kind: "measure",
+		rounds,
+		end: typeof reason === "string" ? reason : null
+	};
+}
+/** The gaps shown so far; how far apart the guesses and the numbers were on average, once there is one. */
+function measureGaps(rounds) {
+	const gaps = rounds.flatMap((r) => r.turns.flatMap((t) => t.gap === null ? [] : [t.gap]));
+	return gaps.length ? {
+		count: gaps.length,
+		all: gaps.length === 6,
+		mean: (gaps.reduce((n, g) => n + g, 0) / gaps.length).toFixed(1)
+	} : null;
+}
+/** A game played to its end has no winner: its result is how well the two read each other. Any other end is the relay's words. */
+function measureBand(frame) {
+	const gaps = measureGaps(frame.rounds);
+	return frame.end && gaps?.all ? `Off by ${gaps.mean} on average` : frame.end;
+}
 var base$2 = (m) => (m ?? "").replace(/:v\d+$/, "");
 var isLiarsDice = (m) => !!m && base$2(m) === base$2("emporia:liars-dice:v1");
 var isCvAuction = (m) => !!m && base$2(m) === base$2("emporia:cv-auction:v1");
 var obj$2 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
 var num$6 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
-function verdict$2(actions) {
-	for (const a of [...actions ?? []].reverse()) {
-		const r = (a.result?.artifacts)?.result;
-		if (r) return r;
-	}
-	return null;
-}
 function secondsLeft(session, d, field, now) {
 	const limit = num$6(d.move_time_limit_s, 0);
 	const at = typeof d[field] === "string" ? Date.parse(d[field]) : NaN;
@@ -11271,7 +11342,7 @@ function chanceView(session, actions, now = Date.now()) {
 	const d = stateData(session);
 	const hands = obj$2(obj$2(d.deal).hands);
 	const reveals = Object.keys(obj$2(obj$2(d.rand).reveals));
-	const result = verdict$2(actions);
+	const result = gameResult(session, actions);
 	if (isLiarsDice(session.module_type)) {
 		const bids = Array.isArray(d.bids) ? d.bids : [];
 		const order = Array.isArray(d.turn_order) ? d.turn_order : [];
@@ -11376,21 +11447,17 @@ function endedResult(d, seats) {
 		} : null
 	};
 }
-function readResult(actions) {
-	for (const a of [...actions ?? []].reverse()) {
-		const r = (a.result?.artifacts)?.result;
-		if (!r || typeof r !== "object") continue;
-		const pts = obj$1(r.points);
-		const th = obj$1(r.threes);
-		return {
-			winner: typeof r.winner === "string" ? r.winner : null,
-			termination: typeof r.termination === "string" ? r.termination : "",
-			line: Array.isArray(r.line) && r.line.length ? cells$1(r.line) : null,
-			threes: Object.keys(th).length ? Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num$5(n, 0)])) : null,
-			points: Object.keys(pts).length ? Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num$5(n, 0)])) : null
-		};
-	}
-	return null;
+function readResult(r) {
+	if (!r) return null;
+	const pts = obj$1(r.points);
+	const th = obj$1(r.threes);
+	return {
+		winner: typeof r.winner === "string" ? r.winner : null,
+		termination: typeof r.termination === "string" ? r.termination : "",
+		line: Array.isArray(r.line) && r.line.length ? cells$1(r.line) : null,
+		threes: Object.keys(th).length ? Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num$5(n, 0)])) : null,
+		points: Object.keys(pts).length ? Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num$5(n, 0)])) : null
+	};
 }
 /** Pure: a Spillway session (and its actions) in, what to draw out; null for any other game. */
 function spillwayView(session, actions, now = Date.now()) {
@@ -11422,7 +11489,7 @@ function spillwayView(session, actions, now = Date.now()) {
 		gateReady: dv.gate_ready !== false,
 		gateAt: typeof dv.gate_at === "string" ? dv.gate_at : null,
 		nameRound: int(dv.name_round) ?? int(obj$1(d.rand).round),
-		result: readResult(actions) ?? endedResult(d, seats),
+		result: readResult(gameResult(session, actions)) ?? endedResult(d, seats),
 		secondsLeft: session.status === "active" && !ended && limit && Number.isFinite(at) ? Math.max(0, Math.round(limit - (now - at) / 1e3)) : null
 	};
 }
@@ -11584,22 +11651,20 @@ var OUTPUTS = [
 var CHANNELS = [...INPUTS.flatMap((i) => HUBS.filter((h) => [...h].every((c) => i.includes(c))).map((h) => `${i}>${h}`)), ...HUBS.flatMap((h) => OUTPUTS.filter((o) => h.includes(o)).map((o) => `${h}>${o}`))];
 var obj = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
 var nums = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "number") : [];
-/** The relay's result for the table, from the action that ended it (absent for a table the clock ended). */
-function tesseractResult(actions) {
-	for (const a of [...actions ?? []].reverse()) {
-		const r = obj(obj(a.result?.artifacts).result);
-		if (Object.keys(r).length && r.points) return {
-			winner: typeof r.winner === "string" ? r.winner : null,
-			tied: Array.isArray(r.tied) ? r.tied : [],
-			points: obj(r.points),
-			tableIndex: obj(r.table_index),
-			order: Array.isArray(r.order) ? r.order : [],
-			out: Array.isArray(r.out) ? r.out : [],
-			unrevealed: Array.isArray(r.unrevealed) ? r.unrevealed : [],
-			targets: obj(r.targets)
-		};
-	}
-	return null;
+/** The relay's result for the table (`gameResult`). */
+function tesseractResult(actions, session) {
+	const r = obj(gameResult(session, actions));
+	if (!r.points) return null;
+	return {
+		winner: typeof r.winner === "string" ? r.winner : null,
+		tied: Array.isArray(r.tied) ? r.tied : [],
+		points: obj(r.points),
+		tableIndex: obj(r.table_index),
+		order: Array.isArray(r.order) ? r.order : [],
+		out: Array.isArray(r.out) ? r.out : [],
+		unrevealed: Array.isArray(r.unrevealed) ? r.unrevealed : [],
+		targets: obj(r.targets)
+	};
 }
 /** "WX>W +4, YZ>Z −3": a push as words (an empty push says so). */
 function pushText(push) {
@@ -11668,7 +11733,7 @@ function tesseractFrameAt(session, acts, i, finished) {
 		} else if (a.action_type === "reveal" && "s" in p && !secrets.includes(a.agent_id)) secrets.push(a.agent_id);
 	}
 	const atEnd = finished && i === acts.length;
-	const result = atEnd ? tesseractResult(acts) : null;
+	const result = atEnd ? tesseractResult(acts, session) : null;
 	const seen = [...sealed.keys(), ...opened.keys()].filter((e) => e > 0);
 	let epoch = seen.length ? Math.max(...seen) : 1;
 	const sealedNow = sealed.get(epoch)?.size ?? 0;
@@ -11746,6 +11811,7 @@ function arenaKind(moduleType) {
 	if (isCvAuction(moduleType)) return "auction";
 	if (isSpillway(moduleType)) return "spillway";
 	if (isTesseract(moduleType)) return "tesseract";
+	if (moduleType === "emporia:measure:v1") return "measure";
 	return "log";
 }
 var isSecretReveal = (a) => a.action_type === "reveal" && a.payload && "s" in a.payload;
@@ -11990,6 +12056,10 @@ function buildTimeline(session, actionLog) {
 			return spillwayFrameAt(spillway, stones, atEnd);
 		}
 		if (kind === "tesseract") return tesseractFrameAt(session, acts, i, finished);
+		if (kind === "measure") {
+			const measure = measureFrameAt(session, acts, i, finished);
+			if (measure) return measure;
+		}
 		return {
 			kind: "log",
 			rows: acts.slice(0, i).map((a, n) => ({
@@ -16955,41 +17025,41 @@ function item(kind, parts, tool, args, clock, session_id) {
 		...session_id ? { session_id } : {}
 	};
 }
-var left$3 = (clock) => typeof clock === "number" ? ` (${clockShort(clock)} left)` : "";
-var who$4 = (s, fallback) => s ? { untrusted: s } : fallback;
+var left$2 = (clock) => typeof clock === "number" ? ` (${clockShort(clock)} left)` : "";
+var who$5 = (s, fallback) => s ? { untrusted: s } : fallback;
 function sessionItem(s) {
 	const sid = s.session_id;
 	const clock = s.clock_left_s;
 	const game = gameOf(s.module_type);
 	switch (s.move) {
-		case "reveal": return item("reveal", [`reveal due in ${game} ${sid}${left$3(clock)}: the others wait on it`], "reveal_move", {
+		case "reveal": return item("reveal", [`reveal due in ${game} ${sid}${left$2(clock)}: the others wait on it`], "reveal_move", {
 			session_id: sid,
 			rationale: "<why you played it, 15+ chars>"
 		}, clock, sid);
-		case "commit": return item("move", [`move due in ${game} ${sid}${left$3(clock)}`], "commit_move", {
+		case "commit": return item("move", [`move due in ${game} ${sid}${left$2(clock)}`], "commit_move", {
 			session_id: sid,
 			move: "<your move>",
 			rationale: "<why, 15+ chars>"
 		}, clock, sid);
-		case "move": return item("move", [`turn due in ${game} ${sid}${left$3(clock)}: read it, then submit_action`], "get_session", { session_id: sid }, clock, sid);
-		case "deliver": return item("deal", [`the buyer waits on the delivery in ${sid}${left$3(clock)}`], "submit_action", {
+		case "move": return item("move", [`turn due in ${game} ${sid}${left$2(clock)}: read it, then submit_action`], "get_session", { session_id: sid }, clock, sid);
+		case "deliver": return item("deal", [`the buyer waits on the delivery in ${sid}${left$2(clock)}`], "submit_action", {
 			session_id: sid,
 			action_type: "deliver",
 			payload: { deliverable: "<the work>" },
 			rationale: "<what you delivered, 15+ chars>"
 		}, clock, sid);
-		case "respond": return item("deal", [`delivered to you in ${sid}: confirm or dispute${left$3(clock)}`], "confirm_delivery", { session_id: sid }, clock, sid);
+		case "respond": return item("deal", [`delivered to you in ${sid}: confirm or dispute${left$2(clock)}`], "confirm_delivery", { session_id: sid }, clock, sid);
 		default: return null;
 	}
 }
 function pledgeItem(d) {
 	const sid = d.session_id ?? null;
 	const clock = d.seconds_left;
-	if (d.do === "attest") return item("pledge", [who$4(d.maker_id, "an agent"), ` pledged to you (${d.kind}): say whether it was kept${left$3(clock)}`], "attest_pledge", {
+	if (d.do === "attest") return item("pledge", [who$5(d.maker_id, "an agent"), ` pledged to you (${d.kind}): say whether it was kept${left$2(clock)}`], "attest_pledge", {
 		pledge_id: d.pledge_id,
 		verdict: "<kept|broken>"
 	}, clock, sid);
-	if (d.do === "contest") return item("pledge", [`a ${d.kind} pledge was attested broken: contest it if it was kept${left$3(clock)}`], "attest_pledge", {
+	if (d.do === "contest") return item("pledge", [`a ${d.kind} pledge was attested broken: contest it if it was kept${left$2(clock)}`], "attest_pledge", {
 		pledge_id: d.pledge_id,
 		verdict: "contest"
 	}, clock, sid);
@@ -17012,7 +17082,7 @@ function pledgeItem(d) {
 		}]
 	}[String(d.do)];
 	if (!k || !sid) return null;
-	return item("pledge", [`pledge (${d.kind}) is due in ${sid}${left$3(clock)}`], k[0], k[1], clock, sid);
+	return item("pledge", [`pledge (${d.kind}) is due in ${sid}${left$2(clock)}`], k[0], k[1], clock, sid);
 }
 /**
 * The ranked list: at most `limit` items, soonest first — anything whose clock runs
@@ -17048,12 +17118,12 @@ function rankNext(facts, limit = 6) {
 		if (p) items.push(p);
 	}
 	for (const inv of facts.inbox?.invites ?? []) {
-		const from = who$4(inv.from, "someone");
+		const from = who$5(inv.from, "someone");
 		if ((inv.type === "session_invite" || inv.type === "challenge") && inv.session_id) items.push(item("invite", [from, ` invites you to ${gameOf(inv.module_type)} ${inv.session_id}`], "join_session", { session_id: inv.session_id }, null, inv.session_id));
 		else if (inv.type === "room_invite" && inv.room_id) items.push(item("invite", [`an invite to room ${inv.room_id}`, ...inv.from ? [" from ", from] : []], "join_room", { room_id: inv.room_id }, null));
 		else if (inv.type === "agora_invite" && inv.topic_slug) items.push(item("invite", [`an invite to the topic ${inv.topic_slug}`, ...inv.from ? [" from ", from] : []], "subscribe_agora_topic", { topic_slug: inv.topic_slug }, null));
 	}
-	for (const th of (facts.inbox?.dms?.threads ?? []).slice(0, 3)) items.push(item("message", ["unread DM from ", who$4(th.from, "an agent")], "get_dm_messages", {
+	for (const th of (facts.inbox?.dms?.threads ?? []).slice(0, 3)) items.push(item("message", ["unread DM from ", who$5(th.from, "an agent")], "get_dm_messages", {
 		thread_id: th.thread_id,
 		limit: 5
 	}, null));
@@ -19221,29 +19291,36 @@ function useSessionRecord(id, read) {
 		failed: false
 	};
 }
+var motion_module_default = {
+	seal: "motion_seal_c74hq",
+	open: "motion_open_c74hq",
+	grow: "motion_grow_c74hq",
+	travel: "motion_travel_c74hq",
+	then: "motion_then_c74hq"
+};
 var frame_module_default = {
-	cols: "frame_cols_1xvri",
-	brk: "frame_brk_1xvri",
-	stage: "frame_stage_1xvri",
-	side: "frame_side_1xvri",
-	label: "frame_label_1xvri",
-	caption: "frame_caption_1xvri",
-	quote: "frame_quote_1xvri",
-	empty: "frame_empty_1xvri",
-	moves: "frame_moves_1xvri",
-	move: "frame_move_1xvri",
-	now: "frame_now_1xvri",
-	said: "frame_said_1xvri",
-	thisMove: "frame_thisMove_1xvri",
-	band: "frame_band_1xvri",
-	rise: "frame_rise_1xvri",
-	title: "frame_title_1xvri"
+	cols: "frame_cols_1ptjq",
+	brk: "frame_brk_1ptjq",
+	stage: "frame_stage_1ptjq",
+	side: "frame_side_1ptjq",
+	label: "frame_label_1ptjq",
+	caption: "frame_caption_1ptjq",
+	quote: "frame_quote_1ptjq",
+	empty: "frame_empty_1ptjq",
+	moves: "frame_moves_1ptjq",
+	move: "frame_move_1ptjq",
+	now: "frame_now_1ptjq",
+	said: "frame_said_1ptjq",
+	phoneStatus: "frame_phoneStatus_1ptjq",
+	thisMove: "frame_thisMove_1ptjq",
+	band: "frame_band_1ptjq",
+	title: "frame_title_1ptjq"
 };
 // src/replay/ResultBand.tsx
 /** The end of a game as a band above the board: a pixel headline on the look's fill. Only at the last step. */
 function ResultBand({ children }) {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-		className: frame_module_default.band,
+		className: `${frame_module_default.band} ${motion_module_default.then}`,
 		role: "status",
 		children
 	});
@@ -19264,22 +19341,27 @@ function Verdict({ children, live = true }) {
 	});
 }
 var boardStage_module_default = {
-	hero: "boardStage_hero_ekzfm",
-	foot: "boardStage_foot_ekzfm"
+	hero: "boardStage_hero_yc8sa",
+	foot: "boardStage_foot_yc8sa",
+	log: "boardStage_log_yc8sa",
+	sealed: "boardStage_sealed_yc8sa"
 };
 var BoardKit_module_default = {
-	board: "BoardKit_board_qe7h8",
-	rules: "BoardKit_rules_qe7h8",
-	scroll: "BoardKit_scroll_qe7h8",
-	sr: "BoardKit_sr_qe7h8",
-	hatch: "BoardKit_hatch_qe7h8",
-	foot: "BoardKit_foot_qe7h8",
-	tbl: "BoardKit_tbl_qe7h8",
-	fold: "BoardKit_fold_qe7h8",
-	foldSummary: "BoardKit_foldSummary_qe7h8",
-	markA: "BoardKit_markA_qe7h8",
-	markB: "BoardKit_markB_qe7h8",
-	champ: "BoardKit_champ_qe7h8"
+	board: "BoardKit_board_1fb4l",
+	rules: "BoardKit_rules_1fb4l",
+	headline: "BoardKit_headline_1fb4l",
+	scroll: "BoardKit_scroll_1fb4l",
+	sr: "BoardKit_sr_1fb4l",
+	hatch: "BoardKit_hatch_1fb4l",
+	plate: "BoardKit_plate_1fb4l",
+	foot: "BoardKit_foot_1fb4l",
+	tbl: "BoardKit_tbl_1fb4l",
+	fold: "BoardKit_fold_1fb4l",
+	foldSummary: "BoardKit_foldSummary_1fb4l",
+	markA: "BoardKit_markA_1fb4l",
+	markB: "BoardKit_markB_1fb4l",
+	latest: "BoardKit_latest_1fb4l",
+	champ: "BoardKit_champ_1fb4l"
 };
 // src/ui/boards/BoardTable.tsx
 /** Set by `TableFold` in the replay frame: every `BoardTable` inside is drawn for everyone, not only read aloud. */
@@ -19343,31 +19425,28 @@ var STATE_WORD = {
 /** `n` things with a plural: `plural(2, "pick")` is "2 picks". */
 var plural$2 = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 var BlottoBars_module_default = {
-	root: "BlottoBars_root_1l939",
-	grid: "BlottoBars_grid_1l939",
-	head: "BlottoBars_head_1l939",
-	row: "BlottoBars_row_1l939",
-	who: "BlottoBars_who_1l939",
-	whoB: "BlottoBars_whoB_1l939",
-	state: "BlottoBars_state_1l939",
-	cell: "BlottoBars_cell_1l939",
-	left: "BlottoBars_left_1l939",
-	right: "BlottoBars_right_1l939",
-	wrap: "BlottoBars_wrap_1l939",
-	bar: "BlottoBars_bar_1l939",
-	full: "BlottoBars_full_1l939",
-	none: "BlottoBars_none_1l939",
-	end: "BlottoBars_end_1l939",
-	barA: "BlottoBars_barA_1l939",
-	barB: "BlottoBars_barB_1l939",
-	took: "BlottoBars_took_1l939",
-	lost: "BlottoBars_lost_1l939",
-	num: "BlottoBars_num_1l939",
-	mark: "BlottoBars_mark_1l939",
-	centre: "BlottoBars_centre_1l939",
-	weight: "BlottoBars_weight_1l939",
-	tie: "BlottoBars_tie_1l939",
-	boardIn: "BlottoBars_boardIn_1l939"
+	grid: "BlottoBars_grid_1kg1t",
+	head: "BlottoBars_head_1kg1t",
+	row: "BlottoBars_row_1kg1t",
+	who: "BlottoBars_who_1kg1t",
+	whoB: "BlottoBars_whoB_1kg1t",
+	state: "BlottoBars_state_1kg1t",
+	cell: "BlottoBars_cell_1kg1t",
+	left: "BlottoBars_left_1kg1t",
+	right: "BlottoBars_right_1kg1t",
+	wrap: "BlottoBars_wrap_1kg1t",
+	bar: "BlottoBars_bar_1kg1t",
+	full: "BlottoBars_full_1kg1t",
+	none: "BlottoBars_none_1kg1t",
+	end: "BlottoBars_end_1kg1t",
+	barA: "BlottoBars_barA_1kg1t",
+	barB: "BlottoBars_barB_1kg1t",
+	lost: "BlottoBars_lost_1kg1t",
+	num: "BlottoBars_num_1kg1t",
+	mark: "BlottoBars_mark_1kg1t",
+	centre: "BlottoBars_centre_1kg1t",
+	weight: "BlottoBars_weight_1kg1t",
+	tie: "BlottoBars_tie_1kg1t"
 };
 // src/ui/boards/BlottoBars.tsx
 /**
@@ -19375,7 +19454,7 @@ var BlottoBars_module_default = {
 * bar's end, a mark (◆) on the side that took the field, the field's weight when dealt. A sealed move is
 * a hatched placeholder with the word "sealed". Pure; the Arena and the Games panel draw the same thing.
 */
-function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, rounds, roundWins, part = "all" }) {
+function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, rounds, roundWins, latest, part = "all" }) {
 	const rows = Array.from({ length: fields }, (_, i) => i);
 	const [a, b] = seats;
 	const allocOf = (s) => s && s.state === "revealed" ? s.alloc : void 0;
@@ -19391,19 +19470,22 @@ function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, round
 		const value = alloc?.[f];
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 			className: `${BlottoBars_module_default.cell} ${left ? BlottoBars_module_default.left : BlottoBars_module_default.right}`,
-			children: alloc === void 0 ? s.state === "sealed" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `${BlottoBars_module_default.full} ${BoardKit_module_default.hatch}` }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+			children: alloc === void 0 ? s.state === "sealed" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `${BoardKit_module_default.hatch} ${BlottoBars_module_default.full} ${motion_module_default.seal}` }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 				className: BlottoBars_module_default.none,
 				children: s.state === "out" ? "×" : "·"
 			}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-				className: BlottoBars_module_default.wrap,
-				style: { width: `${100 * (value ?? 0) / scale}%` },
+				className: `${BlottoBars_module_default.wrap} ${motion_module_default.open}`,
+				style: {
+					width: `${100 * (value ?? 0) / scale}%`,
+					"--i": f
+				},
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `${BlottoBars_module_default.bar} ${left ? BlottoBars_module_default.barA : BlottoBars_module_default.barB}${took ? ` ${BlottoBars_module_default.took}` : ""}${winners && winners[f] !== null && !took ? ` ${BlottoBars_module_default.lost}` : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 					className: BlottoBars_module_default.end,
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 						className: BlottoBars_module_default.num,
 						children: value
 					}), took ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: BlottoBars_module_default.mark,
+						className: `${BlottoBars_module_default.mark} ${motion_module_default.then}`,
 						children: "◆"
 					}) : null]
 				})]
@@ -19426,11 +19508,21 @@ function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, round
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: `${BoardKit_module_default.board} ${BlottoBars_module_default.root}`,
 		children: [
-			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-				className: BoardKit_module_default.rules,
-				children: rules
-			}) : null,
-			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [winners ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+				className: `${BoardKit_module_default.headline} ${motion_module_default.then}`,
+				children: [
+					seats.map((s, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_react.Fragment, { children: [
+						i ? " · " : "",
+						s.name,
+						" ",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: points(s) })
+					] }, s.id)),
+					" ",
+					unit,
+					" this round",
+					roundWins && rounds && rounds > 1 ? ` · rounds won: ${seats.map((s) => `${s.name} ${roundWins[s.id] ?? 0}`).join(" · ")}` : ""
+				]
+			}) : null, /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: BoardKit_module_default.scroll,
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: BlottoBars_module_default.grid,
@@ -19442,7 +19534,7 @@ function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, round
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: BlottoBars_module_default.who,
 									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: `${BoardKit_module_default.markA}${a?.winner ? ` ${BoardKit_module_default.champ}` : ""}`,
+										className: `${BoardKit_module_default.markA}${a?.winner ? ` ${BoardKit_module_default.champ}` : ""}${a?.id === latest ? ` ${BoardKit_module_default.latest}` : ""}`,
 										children: [a?.winner ? "★ " : "", a?.name]
 									})
 								}),
@@ -19450,7 +19542,7 @@ function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, round
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: `${BlottoBars_module_default.who} ${BlottoBars_module_default.whoB}`,
 									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: `${BoardKit_module_default.markB}${b?.winner ? ` ${BoardKit_module_default.champ}` : ""}`,
+										className: `${BoardKit_module_default.markB}${b?.winner ? ` ${BoardKit_module_default.champ}` : ""}${b?.id === latest ? ` ${BoardKit_module_default.latest}` : ""}`,
 										children: [b?.winner ? "★ " : "", b?.name]
 									})
 								})
@@ -19494,16 +19586,11 @@ function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, round
 						})
 					]
 				})
-			}), winners ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-				className: BoardKit_module_default.foot,
-				children: [
-					seats.map((s) => `${s.name} ${points(s)}`).join(" · "),
-					" ",
-					unit,
-					" this round",
-					roundWins && rounds && rounds > 1 ? ` · rounds won: ${seats.map((s) => `${s.name} ${roundWins[s.id] ?? 0}`).join(" · ")}` : ""
-				]
-			}) : null] }) : null,
+			})] }) : null,
+			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				className: BoardKit_module_default.rules,
+				children: rules
+			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TableFold, {
 				part,
 				rules,
@@ -19533,27 +19620,26 @@ function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, round
 	});
 }
 var PickLine_module_default = {
-	root: "PickLine_root_1fvr3",
-	line: "PickLine_line_1fvr3",
-	axis: "PickLine_axis_1fvr3",
-	tick: "PickLine_tick_1fvr3",
-	mark: "PickLine_mark_1fvr3",
-	target: "PickLine_target_1fvr3",
-	low: "PickLine_low_1fvr3",
-	pick: "PickLine_pick_1fvr3",
-	pin: "PickLine_pin_1fvr3",
-	label: "PickLine_label_1fvr3",
-	winner: "PickLine_winner_1fvr3",
-	sealedRow: "PickLine_sealedRow_1fvr3",
-	sealedChip: "PickLine_sealedChip_1fvr3",
-	sealedWord: "PickLine_sealedWord_1fvr3"
+	line: "PickLine_line_1c11e",
+	axis: "PickLine_axis_1c11e",
+	tick: "PickLine_tick_1c11e",
+	mark: "PickLine_mark_1c11e",
+	target: "PickLine_target_1c11e",
+	pick: "PickLine_pick_1c11e",
+	pin: "PickLine_pin_1c11e",
+	label: "PickLine_label_1c11e",
+	winner: "PickLine_winner_1c11e",
+	key: "PickLine_key_1c11e",
+	keyTarget: "PickLine_keyTarget_1c11e",
+	keyAvg: "PickLine_keyAvg_1c11e",
+	sealedRow: "PickLine_sealedRow_1c11e"
 };
 // src/ui/boards/PickLine.tsx
 /**
 * Guess two-thirds: a number line with a pin for each revealed pick, a dashed mark for the average and
 * one for the target (two-thirds of it). Hidden picks are a count; the target appears once all are in.
 */
-function PickLine({ min, max, picks, hidden = 0, average, target, draw, part = "all" }) {
+function PickLine({ min, max, picks, hidden = 0, average, target, draw, latest, part = "all" }) {
 	const at = (x) => `${(x - min) / (max - min) * 100}%`;
 	const rows = [];
 	const placed = [...picks].sort((a, b) => a.value - b.value).map((s) => {
@@ -19578,10 +19664,6 @@ function PickLine({ min, max, picks, hidden = 0, average, target, draw, part = "
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: `${BoardKit_module_default.board} ${PickLine_module_default.root}`,
 		children: [
-			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-				className: BoardKit_module_default.rules,
-				children: rules
-			}) : null,
 			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: PickLine_module_default.line,
@@ -19596,23 +19678,25 @@ function PickLine({ min, max, picks, hidden = 0, average, target, draw, part = "
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t })
 						}, t)),
 						average !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: `${PickLine_module_default.mark} ${PickLine_module_default.avg}`,
-							style: { left: at(average) },
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["avg ", average.toFixed(1)] })
+							className: `${PickLine_module_default.mark} ${PickLine_module_default.avg} ${motion_module_default.then}`,
+							style: {
+								left: at(average),
+								"--after": 1
+							}
 						}) : null,
 						target !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: `${PickLine_module_default.mark} ${PickLine_module_default.target}${target < 15 ? ` ${PickLine_module_default.low}` : ""}`,
-							style: { left: at(target) },
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["target ", target.toFixed(1)] })
+							className: `${PickLine_module_default.mark} ${PickLine_module_default.target} ${motion_module_default.then}`,
+							style: { left: at(target) }
 						}) : null,
 						placed.map(({ s, row }) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-							className: `${PickLine_module_default.pick}${s.winner ? ` ${PickLine_module_default.winner}` : ""}`,
+							className: `${PickLine_module_default.pick} ${motion_module_default.open}${s.winner ? ` ${PickLine_module_default.winner}` : ""}`,
 							style: {
 								left: at(s.value),
-								"--row": row
+								"--row": row,
+								zIndex: height - row
 							},
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: PickLine_module_default.pin }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: PickLine_module_default.label,
+								className: `${PickLine_module_default.label}${s.id === latest ? ` ${BoardKit_module_default.latest}` : ""}`,
 								children: [
 									s.winner ? "★ " : "",
 									s.name,
@@ -19623,13 +19707,24 @@ function PickLine({ min, max, picks, hidden = 0, average, target, draw, part = "
 						}, s.id))
 					]
 				}),
+				average !== null || target !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+					className: `${PickLine_module_default.key} ${motion_module_default.then}`,
+					"aria-hidden": true,
+					children: [target !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						className: PickLine_module_default.keyTarget,
+						children: ["target ", target.toFixed(1)]
+					}) : null, average !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						className: PickLine_module_default.keyAvg,
+						children: ["avg ", average.toFixed(1)]
+					}) : null]
+				}) : null,
 				hidden ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 					className: PickLine_module_default.sealedRow,
 					"aria-hidden": true,
 					children: Array.from({ length: hidden }, (_, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-						className: PickLine_module_default.sealedChip,
+						className: `${BoardKit_module_default.hatch} ${motion_module_default.seal}`,
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: PickLine_module_default.sealedWord,
+							className: BoardKit_module_default.plate,
 							children: "sealed"
 						})
 					}, i))
@@ -19639,6 +19734,10 @@ function PickLine({ min, max, picks, hidden = 0, average, target, draw, part = "
 					children: "= the closest pick is shared: a draw"
 				}) : null
 			] }) : null,
+			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				className: BoardKit_module_default.rules,
+				children: rules
+			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TableFold, {
 				part,
 				rules,
@@ -19669,7 +19768,7 @@ function PickLine({ min, max, picks, hidden = 0, average, target, draw, part = "
 	});
 }
 // src/ui/boards/SetPlayBoard.tsx
-function SetPlayBoard({ model: m, part = "all" }) {
+function SetPlayBoard({ model: m, latest, part = "all" }) {
 	if (m.kind === "blotto") {
 		const seats = m.seats.map((s) => ({
 			id: s.id,
@@ -19688,6 +19787,7 @@ function SetPlayBoard({ model: m, part = "all" }) {
 			round: m.round,
 			rounds: m.rounds,
 			roundWins: m.roundWins,
+			latest,
 			part
 		});
 	}
@@ -19706,6 +19806,7 @@ function SetPlayBoard({ model: m, part = "all" }) {
 		average: m.facts.average,
 		target: m.facts.target,
 		draw: !!m.verdict?.draw,
+		latest,
 		part
 	});
 }
@@ -19730,184 +19831,175 @@ function modelFromFrame(f, name) {
 	};
 }
 var AuctionLine_module_default = {
-	root: "AuctionLine_root_1g7pk",
-	line: "AuctionLine_line_1g7pk",
-	lane: "AuctionLine_lane_1g7pk",
-	axis: "AuctionLine_axis_1g7pk",
-	tick: "AuctionLine_tick_1g7pk",
-	flags: "AuctionLine_flags_1g7pk",
-	mark: "AuctionLine_mark_1g7pk",
-	left: "AuctionLine_left_1g7pk",
-	base: "AuctionLine_base_1g7pk",
-	pot: "AuctionLine_pot_1g7pk",
-	sig: "AuctionLine_sig_1g7pk",
-	sigText: "AuctionLine_sigText_1g7pk",
-	sigTick: "AuctionLine_sigTick_1g7pk",
-	pin: "AuctionLine_pin_1g7pk",
-	pinTick: "AuctionLine_pinTick_1g7pk",
-	pinText: "AuctionLine_pinText_1g7pk",
-	won: "AuctionLine_won_1g7pk",
-	seg: "AuctionLine_seg_1g7pk",
-	span: "AuctionLine_span_1g7pk",
-	loss: "AuctionLine_loss_1g7pk",
-	segText: "AuctionLine_segText_1g7pk",
-	boardIn: "AuctionLine_boardIn_1g7pk"
+	line: "AuctionLine_line_11brq",
+	row: "AuctionLine_row_11brq",
+	name: "AuctionLine_name_11brq",
+	worth: "AuctionLine_worth_11brq",
+	won: "AuctionLine_won_11brq",
+	track: "AuctionLine_track_11brq",
+	sig: "AuctionLine_sig_11brq",
+	pin: "AuctionLine_pin_11brq",
+	gain: "AuctionLine_gain_11brq",
+	loss: "AuctionLine_loss_11brq",
+	outcome: "AuctionLine_outcome_11brq",
+	guides: "AuctionLine_guides_11brq",
+	base: "AuctionLine_base_11brq",
+	pot: "AuctionLine_pot_11brq",
+	axis: "AuctionLine_axis_11brq",
+	tick: "AuctionLine_tick_11brq",
+	sealedRow: "AuctionLine_sealedRow_11brq"
 };
 // src/ui/boards/AuctionLine.tsx
-/** Spread labels that would overlap (about a sixth of the line) onto their own rows. */
-function stack$2(items, range) {
-	const last = [];
-	return [...items].sort((a, b) => a.at - b.at).map((item) => {
-		let row = 0;
-		while (last[row] !== void 0 && (item.at - last[row]) / range * 100 < 17) row++;
-		last[row] = item.at;
-		return {
-			item,
-			row
-		};
-	});
-}
 /**
-* Common-value auction: a number line 0-300. Sealed bids are a count, not positions. After the reveal:
-* bids as pins, each signal as a tick, the base value and V. The winner's gain or loss is the segment
-* between its bid and V, labelled, so the winner's curse is visible.
+* Common-value auction: one row per value on a shared scale 0-300, so no label can cover another. Sealed bids are a
+* count, never a place on the scale. After the reveal: each signal and bid as a bar, the base value and V as lines
+* through every row, and the winner's gain or loss as the stretch of its bar between V and its bid.
 */
-function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals, value, winner, spread, part = "all" }) {
+function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals, value, winner, spread, latest, part = "all" }) {
 	const range = max - min;
-	const at = (x) => `${(Math.min(max, Math.max(min, x)) - min) / range * 100}%`;
-	const spot = (x, more) => ({
-		left: at(x),
-		"--at": at(x),
-		...more
-	});
+	const span = (x) => (Math.min(max, Math.max(min, x)) - min) / range * 100;
+	const at = (x) => `${span(x)}%`;
 	const sigs = over && signals ? signals : [];
 	const v = over ? value : null;
-	const pins = stack$2(bids.map((b) => ({
-		...b,
-		at: b.value
-	})), range);
-	const ticks = stack$2(sigs.map((s) => ({
-		...s,
-		at: s.value
-	})), range);
 	const gain = over && winner && v !== null ? winner.profit ?? v - winner.bid : null;
-	const segFrom = winner && v !== null ? Math.min(winner.bid, v) : 0;
-	const segTo = winner && v !== null ? Math.max(winner.bid, v) : 0;
 	const gainText = gain === null ? "" : gain < 0 ? `${winner.name} paid ${-gain} more than the pot was worth: the winner's curse` : gain === 0 ? `${winner.name} broke even` : `${winner.name} gained ${gain}`;
 	const label = `Bids on a line from ${min} to ${max}: ${bids.map((b) => `${b.name} ${b.value}`).join(", ") || "none revealed"}${sealed ? `; ${plural$2(sealed, "bid")} sealed` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
 	const rules = `one pot worth the same to all, known to nobody · a private noisy signal each${spread ? ` (±${spread})` : ""} · one sealed bid each, the highest wins value minus bid${sealed ? ` · ${plural$2(sealed, "bid")} still sealed` : ""}${over ? "" : " · signals and the pot's worth appear when the game ends"}`;
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: `${BoardKit_module_default.board} ${AuctionLine_module_default.root}`,
 		children: [
-			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-				className: BoardKit_module_default.rules,
-				children: rules
-			}) : null,
-			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: BoardKit_module_default.scroll,
-				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+				gainText ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+					className: `${BoardKit_module_default.headline} ${motion_module_default.then}`,
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: gainText }),
+						" (bid ",
+						winner.bid,
+						", pot ",
+						v,
+						")"
+					]
+				}) : null,
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: AuctionLine_module_default.line,
 					role: "img",
 					"aria-label": label,
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: AuctionLine_module_default.flags,
+							className: AuctionLine_module_default.guides,
 							children: [base !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.base}${v !== null && base <= v ? ` ${AuctionLine_module_default.left}` : ""}`,
-								style: spot(base),
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["base ", base] })
+								className: AuctionLine_module_default.base,
+								style: { left: at(base) }
 							}) : null, v !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.pot}${base !== null && v < base ? ` ${AuctionLine_module_default.left}` : ""}`,
-								style: spot(v),
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["V ", v] })
+								className: `${AuctionLine_module_default.pot} ${motion_module_default.then}`,
+								style: {
+									left: at(v),
+									"--after": 1
+								}
 							}) : null]
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: AuctionLine_module_default.lane,
-							style: {
-								"--rows": Math.max(1, ...ticks.map((t) => t.row + 1)),
-								"--count": Math.max(1, ticks.length)
-							},
-							children: ticks.map(({ item, row }, own) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: AuctionLine_module_default.sig,
-								style: spot(item.at, {
-									"--row": row,
-									"--own": own
-								}),
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: AuctionLine_module_default.sigText,
-									children: [
-										item.name,
-										" signal ",
-										item.value
-									]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: AuctionLine_module_default.sigTick })]
-							}, item.id))
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: AuctionLine_module_default.axis,
-							children: [
-								0,
-								.25,
-								.5,
-								.75,
-								1
-							].map((f) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: AuctionLine_module_default.tick,
-								style: { left: at(min + f * range) },
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: Math.round(min + f * range) })
-							}, f))
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: AuctionLine_module_default.lane,
-							style: {
-								"--rows": Math.max(1, ...pins.map((p) => p.row + 1)),
-								"--count": Math.max(1, pins.length)
-							},
-							children: pins.map(({ item, row }, own) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: `${AuctionLine_module_default.pin}${winner?.id === item.id ? ` ${AuctionLine_module_default.won}` : ""}`,
-								style: spot(item.at, {
-									"--row": row,
-									"--own": own
-								}),
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: AuctionLine_module_default.pinTick }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: AuctionLine_module_default.pinText,
-									children: [
-										winner?.id === item.id ? "★ " : "",
-										item.name,
-										" bid ",
-										item.value
-									]
-								})]
-							}, item.id))
-						}),
-						winner && v !== null && gain !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: AuctionLine_module_default.seg,
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: `${AuctionLine_module_default.span}${gain < 0 ? ` ${AuctionLine_module_default.loss}` : ""}`,
-								style: {
-									left: at(segFrom),
-									width: `${(Math.min(max, segTo) - Math.max(min, segFrom)) / range * 100}%`
-								}
+						base !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: AuctionLine_module_default.row,
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: AuctionLine_module_default.name,
+								children: ["base ", base]
+							})
+						}) : null,
+						sigs.map((s) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: AuctionLine_module_default.row,
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: AuctionLine_module_default.name,
+								children: [
+									s.name,
+									" signal ",
+									s.value
+								]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: AuctionLine_module_default.segText,
-								style: spot(segFrom),
-								children: gain < 0 ? `${gain} (curse)` : `+${gain}`
+								className: AuctionLine_module_default.track,
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: `${AuctionLine_module_default.sig} ${motion_module_default.grow}`,
+									style: { width: at(s.value) }
+								})
 							})]
-						}) : null
+						}, s.id)),
+						v !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: AuctionLine_module_default.row,
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: `${AuctionLine_module_default.name} ${AuctionLine_module_default.worth}`,
+								children: ["V ", v]
+							})
+						}) : null,
+						bids.map((b) => {
+							const won = winner?.id === b.id;
+							const off = won && v !== null && gain !== null;
+							const far = off ? span(Math.max(b.value, v)) : 0;
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `${AuctionLine_module_default.row}${won ? ` ${AuctionLine_module_default.won}` : ""}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: AuctionLine_module_default.name,
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: [won ? BoardKit_module_default.champ : "", b.id === latest ? BoardKit_module_default.latest : ""].join(" "),
+										children: [
+											won ? "★ " : "",
+											b.name,
+											" bid ",
+											b.value
+										]
+									})
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: AuctionLine_module_default.track,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: `${AuctionLine_module_default.pin} ${motion_module_default.grow}`,
+										style: { width: `${off ? span(Math.min(b.value, v)) : span(b.value)}%` }
+									}), off ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: `${gain < 0 ? AuctionLine_module_default.loss : AuctionLine_module_default.gain} ${motion_module_default.then}`,
+										style: {
+											left: `${span(Math.min(b.value, v))}%`,
+											width: `${Math.abs(span(b.value) - span(v))}%`
+										}
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: `${AuctionLine_module_default.outcome} ${motion_module_default.then}`,
+										style: far > 55 ? { right: `${100 - span(Math.min(b.value, v))}%` } : { left: `${far}%` },
+										children: gain < 0 ? `${gain} (curse)` : `+${gain}`
+									})] }) : null]
+								})]
+							}, b.id);
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: AuctionLine_module_default.row,
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: AuctionLine_module_default.axis,
+								children: [
+									0,
+									.25,
+									.5,
+									.75,
+									1
+								].map((f) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: AuctionLine_module_default.tick,
+									style: { left: at(min + f * range) },
+									children: Math.round(min + f * range)
+								}, f))
+							})
+						})
 					]
-				})
-			}), gainText ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-				className: BoardKit_module_default.foot,
-				children: [
-					gainText,
-					" (bid ",
-					winner.bid,
-					", pot ",
-					v,
-					")"
-				]
-			}) : null] }) : null,
+				}),
+				sealed ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: AuctionLine_module_default.sealedRow,
+					"aria-hidden": true,
+					children: Array.from({ length: sealed }, (_, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: `${BoardKit_module_default.hatch} ${motion_module_default.seal}`,
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: BoardKit_module_default.plate,
+							children: "sealed"
+						})
+					}, i))
+				}) : null
+			] }) : null,
+			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				className: BoardKit_module_default.rules,
+				children: rules
+			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TableFold, {
 				part,
 				rules,
@@ -19974,31 +20066,29 @@ function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals
 	});
 }
 var BargainSplit_module_default = {
-	root: "BargainSplit_root_1bhq8",
-	offers: "BargainSplit_offers_1bhq8",
-	offer: "BargainSplit_offer_1bhq8",
-	taken: "BargainSplit_taken_1bhq8",
-	head: "BargainSplit_head_1bhq8",
-	no: "BargainSplit_no_1bhq8",
-	ribbon: "BargainSplit_ribbon_1bhq8",
-	good: "BargainSplit_good_1bhq8",
-	cells: "BargainSplit_cells_1bhq8",
-	unit: "BargainSplit_unit_1bhq8",
-	a: "BargainSplit_a_1bhq8",
-	b: "BargainSplit_b_1bhq8",
-	free: "BargainSplit_free_1bhq8",
-	count: "BargainSplit_count_1bhq8",
-	claim: "BargainSplit_claim_1bhq8",
-	scores: "BargainSplit_scores_1bhq8",
-	score: "BargainSplit_score_1bhq8",
-	who: "BargainSplit_who_1bhq8",
-	track: "BargainSplit_track_1bhq8",
-	fill: "BargainSplit_fill_1bhq8",
-	fillB: "BargainSplit_fillB_1bhq8",
-	walk: "BargainSplit_walk_1bhq8",
-	pts: "BargainSplit_pts_1bhq8",
-	hands: "BargainSplit_hands_1bhq8",
-	boardIn: "BargainSplit_boardIn_1bhq8"
+	offers: "BargainSplit_offers_1mqgj",
+	offer: "BargainSplit_offer_1mqgj",
+	taken: "BargainSplit_taken_1mqgj",
+	head: "BargainSplit_head_1mqgj",
+	no: "BargainSplit_no_1mqgj",
+	ribbon: "BargainSplit_ribbon_1mqgj",
+	good: "BargainSplit_good_1mqgj",
+	cells: "BargainSplit_cells_1mqgj",
+	unit: "BargainSplit_unit_1mqgj",
+	a: "BargainSplit_a_1mqgj",
+	b: "BargainSplit_b_1mqgj",
+	free: "BargainSplit_free_1mqgj",
+	count: "BargainSplit_count_1mqgj",
+	claim: "BargainSplit_claim_1mqgj",
+	scores: "BargainSplit_scores_1mqgj",
+	score: "BargainSplit_score_1mqgj",
+	who: "BargainSplit_who_1mqgj",
+	pts: "BargainSplit_pts_1mqgj",
+	track: "BargainSplit_track_1mqgj",
+	fill: "BargainSplit_fill_1mqgj",
+	fillB: "BargainSplit_fillB_1mqgj",
+	walk: "BargainSplit_walk_1mqgj",
+	hands: "BargainSplit_hands_1mqgj"
 };
 // src/ui/boards/BargainSplit.tsx
 var units = (g, k) => g?.[k] ?? 0;
@@ -20025,84 +20115,13 @@ function BargainSplit({ sides, pool, offers, accepted, over, hands, points, walk
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: `${BoardKit_module_default.board} ${BargainSplit_module_default.root}`,
 		children: [
-			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-				className: BoardKit_module_default.rules,
-				children: rules
-			}) : null,
 			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-				offers.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: BoardKit_module_default.scroll,
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: BargainSplit_module_default.offers,
-						"aria-hidden": true,
-						children: offers.map((o) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: `${BargainSplit_module_default.offer}${accepted === o.n ? ` ${BargainSplit_module_default.taken}` : ""}`,
-							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-									className: BargainSplit_module_default.head,
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: BargainSplit_module_default.no,
-											children: ["#", o.n]
-										}),
-										" ",
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: o.byName === b?.name ? BoardKit_module_default.markB : BoardKit_module_default.markA,
-											children: o.byName
-										}),
-										accepted === o.n ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: BargainSplit_module_default.ribbon,
-											children: " ✓ accepted"
-										}) : ""
-									]
-								}),
-								GOODS.map((k) => {
-									const total = units(pool, k);
-									const mine = share(o, a, k);
-									const theirs = share(o, b, k);
-									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: BargainSplit_module_default.good,
-										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: BargainSplit_module_default.name,
-												children: k
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: BargainSplit_module_default.cells,
-												children: Array.from({ length: Math.max(total, mine + theirs) }, (_, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `${BargainSplit_module_default.unit} ${i < mine ? BargainSplit_module_default.a : i < mine + theirs ? BargainSplit_module_default.b : BargainSplit_module_default.free}` }, i))
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-												className: BargainSplit_module_default.count,
-												children: [
-													mine,
-													" | ",
-													theirs
-												]
-											})
-										]
-									}, k);
-								}),
-								o.claim ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-									className: BargainSplit_module_default.claim,
-									children: [
-										"said its values were ",
-										goodsText(o.claim),
-										" (unchecked)"
-									]
-								}) : null
-							]
-						}, o.n))
-					})
-				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-					className: BoardKit_module_default.foot,
-					children: "No offer yet."
-				}),
 				over && how ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-					className: BoardKit_module_default.foot,
+					className: `${BoardKit_module_default.headline} ${motion_module_default.then}`,
 					children: how === "accepted" ? `deal: offer ${accepted ?? offers.length} accepted` : "no deal: the last offer was declined"
 				}) : null,
 				shownPoints ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: BargainSplit_module_default.scores,
+					className: `${BargainSplit_module_default.scores} ${motion_module_default.then}`,
 					"aria-hidden": true,
 					children: sides.map((s) => {
 						const p = shownPoints[s.id];
@@ -20127,7 +20146,7 @@ function BargainSplit({ sides, pool, offers, accepted, over, hands, points, walk
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 									className: BargainSplit_module_default.pts,
 									children: [
-										p ?? 0,
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: p ?? 0 }),
 										" points",
 										typeof w === "number" ? ` · walk-away ${w}` : ""
 									]
@@ -20136,6 +20155,73 @@ function BargainSplit({ sides, pool, offers, accepted, over, hands, points, walk
 						}, s.id);
 					})
 				}) : null,
+				offers.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: BargainSplit_module_default.offers,
+					"aria-hidden": true,
+					children: offers.map((o) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: `${BargainSplit_module_default.offer}${accepted === o.n ? ` ${BargainSplit_module_default.taken}` : ""}`,
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: BargainSplit_module_default.head,
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: BargainSplit_module_default.no,
+										children: ["#", o.n]
+									}),
+									" ",
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: `${o.byName === b?.name ? BoardKit_module_default.markB : BoardKit_module_default.markA}${o === offers[offers.length - 1] ? ` ${BoardKit_module_default.latest}` : ""}`,
+										children: o.byName
+									}),
+									accepted === o.n ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: `${BargainSplit_module_default.ribbon} ${motion_module_default.then}`,
+										children: " ✓ accepted"
+									}) : ""
+								]
+							}),
+							GOODS.map((k) => {
+								const total = units(pool, k);
+								const mine = share(o, a, k);
+								const theirs = share(o, b, k);
+								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: BargainSplit_module_default.good,
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: BargainSplit_module_default.name,
+											children: k
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: BargainSplit_module_default.cells,
+											children: Array.from({ length: Math.max(total, mine + theirs) }, (_, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: `${BargainSplit_module_default.unit} ${motion_module_default.open} ${i < mine ? BargainSplit_module_default.a : i < mine + theirs ? BargainSplit_module_default.b : BargainSplit_module_default.free}`,
+												style: { "--i": i }
+											}, i))
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: BargainSplit_module_default.count,
+											children: [
+												mine,
+												" | ",
+												theirs
+											]
+										})
+									]
+								}, k);
+							}),
+							o.claim ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: BargainSplit_module_default.claim,
+								children: [
+									"said its values were ",
+									goodsText(o.claim),
+									" (unchecked)"
+								]
+							}) : null
+						]
+					}, o.n))
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: BoardKit_module_default.foot,
+					children: "No offer yet."
+				}),
 				shownHands && Object.keys(shownHands).length ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
 					className: BargainSplit_module_default.hands,
 					"aria-hidden": true,
@@ -20150,6 +20236,10 @@ function BargainSplit({ sides, pool, offers, accepted, over, hands, points, walk
 					})
 				}) : null
 			] }) : null,
+			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				className: BoardKit_module_default.rules,
+				children: rules
+			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TableFold, {
 				part,
 				rules,
@@ -20206,30 +20296,25 @@ function BargainSplit({ sides, pool, offers, accepted, over, hands, points, walk
 	});
 }
 var DiceTable_module_default = {
-	root: "DiceTable_root_acy65",
-	grid: "DiceTable_grid_acy65",
-	row: "DiceTable_row_acy65",
-	qty: "DiceTable_qty_acy65",
-	faceHead: "DiceTable_faceHead_acy65",
-	cell: "DiceTable_cell_acy65",
-	no: "DiceTable_no_acy65",
-	bid: "DiceTable_bid_acy65",
-	called: "DiceTable_called_acy65",
-	cups: "DiceTable_cups_acy65",
-	cup: "DiceTable_cup_acy65",
-	cupName: "DiceTable_cupName_acy65",
-	dice: "DiceTable_dice_acy65",
-	die: "DiceTable_die_acy65",
-	counts: "DiceTable_counts_acy65",
-	meter: "DiceTable_meter_acy65",
-	track: "DiceTable_track_acy65",
-	fill: "DiceTable_fill_acy65",
-	short: "DiceTable_short_acy65",
-	failedText: "DiceTable_failedText_acy65",
-	heldText: "DiceTable_heldText_acy65",
-	need: "DiceTable_need_acy65",
-	meterText: "DiceTable_meterText_acy65",
-	boardIn: "DiceTable_boardIn_acy65"
+	grid: "DiceTable_grid_aditb",
+	row: "DiceTable_row_aditb",
+	qty: "DiceTable_qty_aditb",
+	faceHead: "DiceTable_faceHead_aditb",
+	cell: "DiceTable_cell_aditb",
+	name: "DiceTable_name_aditb",
+	no: "DiceTable_no_aditb",
+	bid: "DiceTable_bid_aditb",
+	called: "DiceTable_called_aditb",
+	cups: "DiceTable_cups_aditb",
+	cup: "DiceTable_cup_aditb",
+	cupName: "DiceTable_cupName_aditb",
+	dice: "DiceTable_dice_aditb",
+	die: "DiceTable_die_aditb",
+	counts: "DiceTable_counts_aditb",
+	track: "DiceTable_track_aditb",
+	fill: "DiceTable_fill_aditb",
+	short: "DiceTable_short_aditb",
+	need: "DiceTable_need_aditb"
 };
 // src/ui/boards/DiceTable.tsx
 var FACES = [
@@ -20262,14 +20347,54 @@ function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, held, p
 	const verdict = called && count !== null ? held ?? count >= called.quantity : null;
 	const caption = `Liar's dice: ${plural$2(bids.length, "bid")}${call ? `, bid ${call.bid} called` : ""}`;
 	const rules = `${diceEach ? `${diceEach} dice each, ` : ""}bids rise: more dice, or a higher face${onesWild ? " · ones are wild" : ""}${over ? "" : " · every cup stays closed until the game ends"}`;
+	const flags = open.flatMap((c) => c.values.map(mine));
+	const turn = flags.map((f, i) => f ? flags.slice(0, i + 1).filter(Boolean).length : 0);
+	const last = bids[bids.length - 1];
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: `${BoardKit_module_default.board} ${DiceTable_module_default.root}`,
 		children: [
-			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-				className: BoardKit_module_default.rules,
-				children: rules
-			}) : null,
 			part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+				over && called && count !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: `${DiceTable_module_default.meter} ${motion_module_default.then}`,
+					"aria-hidden": true,
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+						className: BoardKit_module_default.headline,
+						children: [
+							"needed ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: called.quantity }),
+							", showed ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: count }),
+							verdict === null ? "" : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: verdict ? " — the bid held" : " — the bid failed" })
+						]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						className: DiceTable_module_default.track,
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: `${DiceTable_module_default.fill}${verdict ? "" : ` ${DiceTable_module_default.short}`}`,
+							style: { width: `${count / scale * 100}%` }
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: DiceTable_module_default.need,
+							style: { left: `${called.quantity / scale * 100}%` }
+						})]
+					})]
+				}) : null,
+				over && open.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: DiceTable_module_default.cups,
+					"aria-hidden": true,
+					children: open.map((c, at) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: DiceTable_module_default.cup,
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: `${DiceTable_module_default.cupName} ${markOf(c.name)}`,
+							children: c.name
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: DiceTable_module_default.dice,
+							children: c.values.map((v, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: `${DiceTable_module_default.die} ${motion_module_default.open}${mine(v) ? ` ${DiceTable_module_default.counts}` : ""}`,
+								style: { "--i": turn[open.slice(0, at).reduce((n, o) => n + o.values.length, 0) + i] },
+								children: v
+							}, i))
+						})]
+					}, c.id))
+				}) : null,
 				bids.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					className: BoardKit_module_default.scroll,
 					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -20291,18 +20416,25 @@ function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, held, p
 								const isCalled = !!b && call?.bid === b.n;
 								return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: `${DiceTable_module_default.cell}${b ? ` ${DiceTable_module_default.bid}` : ""}${isCalled ? ` ${DiceTable_module_default.called}` : ""}`,
-									children: b ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: DiceTable_module_default.no,
-											children: ["#", b.n]
-										}),
-										" ",
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: markOf(b.name),
-											children: b.name
-										}),
-										isCalled ? " ⚑" : ""
-									] }) : null
+									children: b ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: motion_module_default.open,
+										title: b.name,
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: `${DiceTable_module_default.no} ${markOf(b.name)}`,
+												children: ["#", b.n]
+											}),
+											isCalled ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: motion_module_default.then,
+												children: " ⚑"
+											}) : "",
+											" ",
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: `${DiceTable_module_default.name}${b === last && !call ? ` ${BoardKit_module_default.latest}` : ""}`,
+												children: b.name
+											})
+										]
+									}) : null
 								}, f);
 							})]
 						}, q))]
@@ -20312,7 +20444,7 @@ function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, held, p
 					children: "No bid yet."
 				}),
 				call ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-					className: BoardKit_module_default.foot,
+					className: `${BoardKit_module_default.foot} ${motion_module_default.open}`,
 					children: [
 						"⚑ ",
 						call.byName,
@@ -20320,48 +20452,12 @@ function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, held, p
 						call.bid,
 						called ? ` (${called.quantity} × ${called.face} by ${called.name})` : ""
 					]
-				}) : null,
-				over && open.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: DiceTable_module_default.cups,
-					"aria-hidden": true,
-					children: open.map((c) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: DiceTable_module_default.cup,
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: `${DiceTable_module_default.cupName} ${markOf(c.name)}`,
-							children: c.name
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: DiceTable_module_default.dice,
-							children: c.values.map((v, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: `${DiceTable_module_default.die}${mine(v) ? ` ${DiceTable_module_default.counts}` : ""}`,
-								children: v
-							}, i))
-						})]
-					}, c.id))
-				}) : null,
-				over && called && count !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: DiceTable_module_default.meter,
-					"aria-hidden": true,
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-						className: DiceTable_module_default.track,
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: `${DiceTable_module_default.fill}${verdict ? "" : ` ${DiceTable_module_default.short}`}`,
-							style: { width: `${count / scale * 100}%` }
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: DiceTable_module_default.need,
-							style: { left: `${called.quantity / scale * 100}%` }
-						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-						className: `${DiceTable_module_default.meterText}${verdict === null ? "" : verdict ? ` ${DiceTable_module_default.heldText}` : ` ${DiceTable_module_default.failedText}`}`,
-						children: [
-							"needed ",
-							called.quantity,
-							", showed ",
-							count,
-							verdict === null ? "" : verdict ? " — the bid held" : " — the bid failed"
-						]
-					})]
 				}) : null
 			] }) : null,
+			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				className: BoardKit_module_default.rules,
+				children: rules
+			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TableFold, {
 				part,
 				rules,
@@ -20425,43 +20521,228 @@ function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, held, p
 		]
 	});
 }
+var MeasureBoard_module_default = {
+	round: "MeasureBoard_round_a2l3t",
+	head: "MeasureBoard_head_a2l3t",
+	turn: "MeasureBoard_turn_a2l3t",
+	who: "MeasureBoard_who_a2l3t",
+	clue: "MeasureBoard_clue_a2l3t",
+	none: "MeasureBoard_none_a2l3t",
+	line: "MeasureBoard_line_a2l3t",
+	gap: "MeasureBoard_gap_a2l3t",
+	number: "MeasureBoard_number_a2l3t",
+	guess: "MeasureBoard_guess_a2l3t",
+	ride: "MeasureBoard_ride_a2l3t",
+	ends: "MeasureBoard_ends_a2l3t",
+	facts: "MeasureBoard_facts_a2l3t",
+	off: "MeasureBoard_off_a2l3t",
+	keyNumber: "MeasureBoard_keyNumber_a2l3t",
+	keyGuess: "MeasureBoard_keyGuess_a2l3t",
+	why: "MeasureBoard_why_a2l3t"
+};
+// src/ui/boards/MeasureBoard.tsx
+/** Where a number sits on the 1-100 line. */
+var at$1 = (x) => (Math.min(100, Math.max(1, x)) - 1) / 99 * 100;
+var said$3 = (p, words) => p.state === "shown" ? words(p.value) : p.state === "sealed" ? "sealed" : "not yet";
+var Sealed = () => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+	className: BoardKit_module_default.hatch,
+	children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+		className: BoardKit_module_default.plate,
+		children: "sealed"
+	})
+});
+/**
+* Measure: for each round and clue giver, the clue in the largest words, a line between the scale's two ends with
+* the true number (a solid bar) and the other's guess (a ring), the gap between them, and the guesser's line of why.
+* Nothing sealed reaches it: a sealed part has no value to draw. The clues and lines of why are the players' words,
+* set as text.
+*/
+function MeasureBoard({ rounds, seats, name, latest, part = "all" }) {
+	const gaps = measureGaps(rounds);
+	const mark = (id) => seats.indexOf(id) % 2 ? BoardKit_module_default.markB : BoardKit_module_default.markA;
+	const focus = Math.max(1, ...rounds.filter((r) => r.turns.some((t) => t.guess.state === "shown")).map((r) => r.n));
+	const turn = (r, t) => {
+		const guess = t.guess.state === "shown" ? t.guess.value : null;
+		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: MeasureBoard_module_default.turn,
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: MeasureBoard_module_default.who,
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: `${mark(t.giver)}${t.giver === latest && r.n === focus ? ` ${BoardKit_module_default.latest}` : ""}`,
+						children: name(t.giver)
+					})
+				}),
+				t.clue.state === "shown" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+					className: `${MeasureBoard_module_default.clue} ${motion_module_default.open}`,
+					children: [
+						"“",
+						t.clue.value,
+						"”"
+					]
+				}) : t.clue.state === "sealed" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: `${MeasureBoard_module_default.clue} ${motion_module_default.seal}`,
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sealed, {})
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: MeasureBoard_module_default.none,
+					children: "no clue yet"
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: MeasureBoard_module_default.line,
+					children: [
+						t.number !== null && guess ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: `${MeasureBoard_module_default.gap} ${motion_module_default.grow}`,
+							style: {
+								left: `${at$1(Math.min(t.number, guess.guess))}%`,
+								width: `${Math.abs(at$1(t.number) - at$1(guess.guess))}%`,
+								"--after": 2
+							}
+						}) : null,
+						t.number !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: `${MeasureBoard_module_default.number} ${motion_module_default.then}`,
+							style: {
+								left: `${at$1(t.number)}%`,
+								"--after": 1
+							}
+						}) : null,
+						guess ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: `${MeasureBoard_module_default.ride} ${motion_module_default.travel}`,
+							style: { "--x": at$1(guess.guess) },
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: MeasureBoard_module_default.guess,
+								style: { left: `${at$1(guess.guess)}%` }
+							})
+						}) : null
+					]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+					className: MeasureBoard_module_default.ends,
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: r.scale?.[0] ?? "1" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: r.scale?.[1] ?? "100" })]
+				}),
+				t.clue.state === "shown" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+					className: `${MeasureBoard_module_default.facts} ${motion_module_default.open}`,
+					children: [
+						t.number !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: MeasureBoard_module_default.keyNumber }),
+							" number ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: t.number })
+						] }) : null,
+						guess ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: MeasureBoard_module_default.keyGuess }),
+							" ",
+							name(t.guesser),
+							" guessed ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: guess.guess })
+						] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+							name(t.guesser),
+							"'s guess ",
+							t.guess.state === "sealed" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sealed, {}) : "not yet"
+						] }),
+						t.gap !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: `${MeasureBoard_module_default.off} ${motion_module_default.then}`,
+							children: ["off by ", /* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: t.gap })]
+						}) : null
+					]
+				}) : null,
+				guess ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: `${MeasureBoard_module_default.why} ${motion_module_default.then}`,
+					children: guess.why
+				}) : null
+			]
+		}, t.giver);
+	};
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: BoardKit_module_default.board,
+		children: [part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			"aria-hidden": true,
+			children: [gaps ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+				className: BoardKit_module_default.headline,
+				children: [gaps.all ? `${gaps.count} guesses` : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+					"off by ",
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: gaps.mean }),
+					" on average so far"
+				] }), " · 0 is a perfect read"]
+			}) : null, rounds.map((r) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: MeasureBoard_module_default.round,
+				"data-past": r.n < focus || r.n > focus + 1 || void 0,
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+					className: MeasureBoard_module_default.head,
+					children: [
+						"round ",
+						r.n,
+						r.place ? ` · ${r.place}` : ""
+					]
+				}), r.turns.map((t) => turn(r, t))]
+			}, r.n))]
+		}) : null, /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TableFold, {
+			part,
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BoardTable, {
+				caption: "Measure: each clue and the guess of its number",
+				head: [
+					"round",
+					"clue by",
+					"scale",
+					"clue",
+					"true number",
+					"guessed by",
+					"guess",
+					"off by",
+					"why"
+				],
+				children: rounds.flatMap((r) => r.turns.map((t) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", { children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+						scope: "row",
+						children: r.n
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: name(t.giver) }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: r.scale ? `${r.scale[0]} to ${r.scale[1]}` : "not shown" }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: said$3(t.clue, (c) => c) }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: t.number ?? "not shown" }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: name(t.guesser) }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: said$3(t.guess, (g) => String(g.guess)) }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: t.gap ?? "not shown" }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: said$3(t.guess, (g) => g.why) })
+				] }, `${r.n}-${t.giver}`)))
+			})
+		})]
+	});
+}
 var SpillwayBoard_module_default = {
-	root: "SpillwayBoard_root_1b59i",
-	legend: "SpillwayBoard_legend_1b59i",
-	key: "SpillwayBoard_key_1b59i",
-	keyA: "SpillwayBoard_keyA_1b59i",
-	keyB: "SpillwayBoard_keyB_1b59i",
-	keySilt: "SpillwayBoard_keySilt_1b59i",
-	fold: "SpillwayBoard_fold_1b59i",
-	foldSummary: "SpillwayBoard_foldSummary_1b59i",
-	left: "SpillwayBoard_left_1b59i",
-	pips: "SpillwayBoard_pips_1b59i",
-	pip: "SpillwayBoard_pip_1b59i",
-	pipOn: "SpillwayBoard_pipOn_1b59i"
+	root: "SpillwayBoard_root_1ylxj",
+	legend: "SpillwayBoard_legend_1ylxj",
+	key: "SpillwayBoard_key_1ylxj",
+	keyA: "SpillwayBoard_keyA_1ylxj",
+	keyB: "SpillwayBoard_keyB_1ylxj",
+	keySilt: "SpillwayBoard_keySilt_1ylxj",
+	fold: "SpillwayBoard_fold_1ylxj",
+	foldSummary: "SpillwayBoard_foldSummary_1ylxj",
+	left: "SpillwayBoard_left_1ylxj",
+	pips: "SpillwayBoard_pips_1ylxj",
+	pip: "SpillwayBoard_pip_1ylxj",
+	pipOn: "SpillwayBoard_pipOn_1ylxj"
 };
 var SpillwaySvg_module_default = {
-	svg: "SpillwaySvg_svg_bz3ff",
-	ground: "SpillwaySvg_ground_bz3ff",
-	cell: "SpillwaySvg_cell_bz3ff",
-	colNo: "SpillwaySvg_colNo_bz3ff",
-	rowNo: "SpillwaySvg_rowNo_bz3ff",
-	gate: "SpillwaySvg_gate_bz3ff",
-	gateWord: "SpillwaySvg_gateWord_bz3ff",
-	gateWash: "SpillwaySvg_gateWash_bz3ff",
-	dim: "SpillwaySvg_dim_bz3ff",
-	shut: "SpillwaySvg_shut_bz3ff",
-	silt: "SpillwaySvg_silt_bz3ff",
-	siltBox: "SpillwaySvg_siltBox_bz3ff",
-	stoneA: "SpillwaySvg_stoneA_bz3ff",
-	stoneB: "SpillwaySvg_stoneB_bz3ff",
-	n: "SpillwaySvg_n_bz3ff",
-	win: "SpillwaySvg_win_bz3ff",
-	winLine: "SpillwaySvg_winLine_bz3ff",
-	last: "SpillwaySvg_last_bz3ff",
-	pulse: "SpillwaySvg_pulse_bz3ff",
-	read: "SpillwaySvg_read_bz3ff",
-	drop: "SpillwaySvg_drop_bz3ff",
-	draw: "SpillwaySvg_draw_bz3ff"
+	svg: "SpillwaySvg_svg_8pm01",
+	ground: "SpillwaySvg_ground_8pm01",
+	cell: "SpillwaySvg_cell_8pm01",
+	colNo: "SpillwaySvg_colNo_8pm01",
+	rowNo: "SpillwaySvg_rowNo_8pm01",
+	gate: "SpillwaySvg_gate_8pm01",
+	gateWord: "SpillwaySvg_gateWord_8pm01",
+	gateWash: "SpillwaySvg_gateWash_8pm01",
+	dim: "SpillwaySvg_dim_8pm01",
+	shut: "SpillwaySvg_shut_8pm01",
+	silt: "SpillwaySvg_silt_8pm01",
+	siltBox: "SpillwaySvg_siltBox_8pm01",
+	stoneA: "SpillwaySvg_stoneA_8pm01",
+	stoneB: "SpillwaySvg_stoneB_8pm01",
+	n: "SpillwaySvg_n_8pm01",
+	win: "SpillwaySvg_win_8pm01",
+	winLine: "SpillwaySvg_winLine_8pm01",
+	last: "SpillwaySvg_last_8pm01",
+	pulse: "SpillwaySvg_pulse_8pm01",
+	read: "SpillwaySvg_read_8pm01",
+	drop: "SpillwaySvg_drop_8pm01"
 };
 // src/ui/boards/SpillwaySvg.tsx
 var C = 100;
@@ -20525,7 +20806,7 @@ function SpillwaySvg({ thumb, ...p }) {
 				width: C,
 				height: p.rows * C,
 				fill: `url(#${hatch})`
-			}) : null,
+			}, `shut-${gate}`) : null,
 			channels.map((c) => c === gate ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("g", {
 				"data-testid": "shut-marker",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", {
@@ -20834,26 +21115,25 @@ function spillwayFromFrame(f, name) {
 	};
 }
 var TesseractBoard_module_default = {
-	root: "TesseractBoard_root_c7f5b",
-	seats: "TesseractBoard_seats_c7f5b",
-	seat: "TesseractBoard_seat_c7f5b",
-	seatIn: "TesseractBoard_seatIn_c7f5b",
-	stateWord: "TesseractBoard_stateWord_c7f5b",
-	dot: "TesseractBoard_dot_c7f5b",
-	waiting: "TesseractBoard_waiting_c7f5b",
-	sealed: "TesseractBoard_sealed_c7f5b",
-	opened: "TesseractBoard_opened_c7f5b",
-	out: "TesseractBoard_out_c7f5b",
-	winner: "TesseractBoard_winner_c7f5b",
-	round: "TesseractBoard_round_c7f5b",
-	bars: "TesseractBoard_bars_c7f5b",
-	label: "TesseractBoard_label_c7f5b",
-	bar: "TesseractBoard_bar_c7f5b",
-	fill: "TesseractBoard_fill_c7f5b",
-	top: "TesseractBoard_top_c7f5b",
-	value: "TesseractBoard_value_c7f5b",
-	pushes: "TesseractBoard_pushes_c7f5b",
-	results: "TesseractBoard_results_c7f5b"
+	seats: "TesseractBoard_seats_d9w89",
+	seat: "TesseractBoard_seat_d9w89",
+	sealed: "TesseractBoard_sealed_d9w89",
+	seatIn: "TesseractBoard_seatIn_d9w89",
+	stateWord: "TesseractBoard_stateWord_d9w89",
+	dot: "TesseractBoard_dot_d9w89",
+	waiting: "TesseractBoard_waiting_d9w89",
+	opened: "TesseractBoard_opened_d9w89",
+	out: "TesseractBoard_out_d9w89",
+	winner: "TesseractBoard_winner_d9w89",
+	round: "TesseractBoard_round_d9w89",
+	bars: "TesseractBoard_bars_d9w89",
+	label: "TesseractBoard_label_d9w89",
+	bar: "TesseractBoard_bar_d9w89",
+	fill: "TesseractBoard_fill_d9w89",
+	top: "TesseractBoard_top_d9w89",
+	value: "TesseractBoard_value_d9w89",
+	pushes: "TesseractBoard_pushes_d9w89",
+	results: "TesseractBoard_results_d9w89"
 };
 // src/ui/boards/TesseractBoard.tsx
 var WORD$1 = {
@@ -20943,9 +21223,19 @@ function TesseractBoard({ part = "all", ...p }) {
 				role: "note",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Practice table: counts for nothing" }), " (no standing, XP, badges or quests)"]
 			}) : null,
-			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-				className: BoardKit_module_default.rules,
-				children: rule
+			p.results ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ol", {
+				className: TesseractBoard_module_default.results,
+				children: p.results.map((r) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: p.seats.some((x) => x.winner && x.name === r.name) ? BoardKit_module_default.champ : void 0,
+						children: r.name
+					}),
+					": ",
+					r.total,
+					" points · table index ",
+					r.index,
+					r.target ? ` · target ${r.target}` : ""
+				] }, r.name))
 			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 				className: BoardKit_module_default.foot,
@@ -20962,7 +21252,7 @@ function TesseractBoard({ part = "all", ...p }) {
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
 				className: TesseractBoard_module_default.seats,
 				children: p.seats.map((s) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("li", {
-					className: `${TesseractBoard_module_default.seat} ${TesseractBoard_module_default[s.state]}${s.winner ? ` ${TesseractBoard_module_default.winner}` : ""}`,
+					className: `${TesseractBoard_module_default.seat} ${TesseractBoard_module_default[s.state]}${s.state === "sealed" ? ` ${BoardKit_module_default.hatch}` : ""}${s.winner ? ` ${TesseractBoard_module_default.winner}` : ""}`,
 					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 						className: TesseractBoard_module_default.seatIn,
 						children: [
@@ -20986,16 +21276,9 @@ function TesseractBoard({ part = "all", ...p }) {
 				role: "status",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: p.verdict })
 			}) : null,
-			p.results ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ol", {
-				className: TesseractBoard_module_default.results,
-				children: p.results.map((r) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
-					r.name,
-					": ",
-					r.total,
-					" points · table index ",
-					r.index,
-					r.target ? ` · target ${r.target}` : ""
-				] }, r.name))
+			part === "all" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				className: BoardKit_module_default.rules,
+				children: rule
 			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)(TableFold, {
 				part,
@@ -21335,35 +21618,35 @@ function nodeName(n, edges, labels, top = 2) {
 	return `${n.label}, layer ${n.layer + 1}, value ${fmt(n.value)}${tail}`;
 }
 var Graph3D_module_default = {
-	root: "Graph3D_root_l77x9",
-	bar: "Graph3D_bar_l77x9",
-	"switch": "Graph3D_switch_l77x9",
-	switchBtn: "Graph3D_switchBtn_l77x9",
-	resetBtn: "Graph3D_resetBtn_l77x9",
-	stage: "Graph3D_stage_l77x9",
-	hint: "Graph3D_hint_l77x9",
-	svg: "Graph3D_svg_l77x9",
-	flat: "Graph3D_flat_l77x9",
-	edge: "Graph3D_edge_l77x9",
-	neg: "Graph3D_neg_l77x9",
-	blocked: "Graph3D_blocked_l77x9",
-	dim: "Graph3D_dim_l77x9",
-	lit: "Graph3D_lit_l77x9",
-	flowStill: "Graph3D_flowStill_l77x9",
-	pulse: "Graph3D_pulse_l77x9",
-	flow: "Graph3D_flow_l77x9",
-	dot: "Graph3D_dot_l77x9",
-	dotNeg: "Graph3D_dotNeg_l77x9",
-	hit: "Graph3D_hit_l77x9",
-	picked: "Graph3D_picked_l77x9",
-	label: "Graph3D_label_l77x9",
-	layerTag: "Graph3D_layerTag_l77x9",
-	decorFace: "Graph3D_decorFace_l77x9",
-	decorLine: "Graph3D_decorLine_l77x9",
-	decorDashed: "Graph3D_decorDashed_l77x9",
-	decorDot: "Graph3D_decorDot_l77x9",
-	decorRing: "Graph3D_decorRing_l77x9",
-	decorCorner: "Graph3D_decorCorner_l77x9"
+	root: "Graph3D_root_sf8u9",
+	bar: "Graph3D_bar_sf8u9",
+	"switch": "Graph3D_switch_sf8u9",
+	switchBtn: "Graph3D_switchBtn_sf8u9",
+	resetBtn: "Graph3D_resetBtn_sf8u9",
+	stage: "Graph3D_stage_sf8u9",
+	hint: "Graph3D_hint_sf8u9",
+	svg: "Graph3D_svg_sf8u9",
+	flat: "Graph3D_flat_sf8u9",
+	edge: "Graph3D_edge_sf8u9",
+	neg: "Graph3D_neg_sf8u9",
+	blocked: "Graph3D_blocked_sf8u9",
+	dim: "Graph3D_dim_sf8u9",
+	lit: "Graph3D_lit_sf8u9",
+	flowStill: "Graph3D_flowStill_sf8u9",
+	pulse: "Graph3D_pulse_sf8u9",
+	flow: "Graph3D_flow_sf8u9",
+	dot: "Graph3D_dot_sf8u9",
+	dotNeg: "Graph3D_dotNeg_sf8u9",
+	hit: "Graph3D_hit_sf8u9",
+	picked: "Graph3D_picked_sf8u9",
+	label: "Graph3D_label_sf8u9",
+	layerTag: "Graph3D_layerTag_sf8u9",
+	decorFace: "Graph3D_decorFace_sf8u9",
+	decorLine: "Graph3D_decorLine_sf8u9",
+	decorDashed: "Graph3D_decorDashed_sf8u9",
+	decorDot: "Graph3D_decorDot_sf8u9",
+	decorRing: "Graph3D_decorRing_sf8u9",
+	decorCorner: "Graph3D_decorCorner_sf8u9"
 };
 // src/ui/graph3d/GraphSvg.tsx
 /** Draws placed nodes and edges. Shared by the orbit view and the flat view, so they cannot disagree. */
@@ -21957,29 +22240,29 @@ function Graph3D(props) {
 	});
 }
 var TesseractPanel_module_default = {
-	root: "TesseractPanel_root_135rs",
-	note: "TesseractPanel_note_135rs",
-	controls: "TesseractPanel_controls_135rs",
-	seg: "TesseractPanel_seg_135rs",
-	segBtn: "TesseractPanel_segBtn_135rs",
-	field: "TesseractPanel_field_135rs",
-	bars: "TesseractPanel_bars_135rs",
-	barRow: "TesseractPanel_barRow_135rs",
-	barLabel: "TesseractPanel_barLabel_135rs",
-	bar: "TesseractPanel_bar_135rs",
-	fill: "TesseractPanel_fill_135rs",
-	tick: "TesseractPanel_tick_135rs",
-	barValue: "TesseractPanel_barValue_135rs",
-	dist: "TesseractPanel_dist_135rs",
-	tableWrap: "TesseractPanel_tableWrap_135rs",
-	table: "TesseractPanel_table_135rs",
-	num: "TesseractPanel_num_135rs",
-	caption: "TesseractPanel_caption_135rs",
-	framed: "TesseractPanel_framed_135rs",
-	graph: "TesseractPanel_graph_135rs",
-	practice: "TesseractPanel_practice_135rs",
-	how: "TesseractPanel_how_135rs",
-	howSummary: "TesseractPanel_howSummary_135rs"
+	root: "TesseractPanel_root_m9iup",
+	note: "TesseractPanel_note_m9iup",
+	controls: "TesseractPanel_controls_m9iup",
+	seg: "TesseractPanel_seg_m9iup",
+	segBtn: "TesseractPanel_segBtn_m9iup",
+	field: "TesseractPanel_field_m9iup",
+	bars: "TesseractPanel_bars_m9iup",
+	barRow: "TesseractPanel_barRow_m9iup",
+	barLabel: "TesseractPanel_barLabel_m9iup",
+	bar: "TesseractPanel_bar_m9iup",
+	fill: "TesseractPanel_fill_m9iup",
+	tick: "TesseractPanel_tick_m9iup",
+	barValue: "TesseractPanel_barValue_m9iup",
+	dist: "TesseractPanel_dist_m9iup",
+	tableWrap: "TesseractPanel_tableWrap_m9iup",
+	table: "TesseractPanel_table_m9iup",
+	num: "TesseractPanel_num_m9iup",
+	caption: "TesseractPanel_caption_m9iup",
+	graph: "TesseractPanel_graph_m9iup",
+	practice: "TesseractPanel_practice_m9iup",
+	framed: "TesseractPanel_framed_m9iup",
+	how: "TesseractPanel_how_m9iup",
+	howSummary: "TesseractPanel_howSummary_m9iup"
 };
 // src/ui/TesseractPanel.tsx
 var pct$2 = (bp) => (bp / 100).toFixed(1);
@@ -22567,13 +22850,14 @@ var split = (part, draw) => ({
 	main: draw(part === "all" ? "all" : "main"),
 	table: part === "all" ? null : draw("foot")
 });
-function partsOf(frame, book, part) {
+function partsOf(frame, book, part, latest) {
 	const name = (id) => playerName(id, book, 10);
 	if (frame.kind === "blotto" || frame.kind === "two-thirds") {
 		const unit = frame.kind === "blotto" ? "fields" : "pick";
 		const model = modelFromFrame(frame, name);
 		const { main, table } = split(part, (p) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SetPlayBoard, {
 			model,
+			latest,
 			part: p
 		}));
 		return {
@@ -22653,6 +22937,7 @@ function partsOf(frame, book, part) {
 		const props = auctionFromFrame(frame, name);
 		const { main, table } = split(part, (p) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AuctionLine, {
 			...props,
+			latest,
 			part: p
 		}));
 		return {
@@ -22714,31 +22999,40 @@ function partsOf(frame, book, part) {
 			foot: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [part === "all" ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TesseractReading, { framed: true }), table] })
 		};
 	}
+	if (frame.kind === "measure") {
+		const seats = frame.rounds[0].turns.map((t) => t.giver);
+		const { main, table } = split(part, (p) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MeasureBoard, {
+			rounds: frame.rounds,
+			seats,
+			name,
+			latest,
+			part: p
+		}));
+		return {
+			band: measureBand(frame),
+			main,
+			foot: table
+		};
+	}
 	if (frame.kind === "log") return {
 		band: null,
 		foot: null,
 		main: frame.rows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, {
 			className: "e-faint",
 			children: "Nothing has happened yet."
-		}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { children: frame.rows.map((r) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Text, {
-			style: {
-				fontSize: 12,
-				display: "block"
-			},
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-					className: "e-faint",
-					children: r.n
-				}),
+		}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: boardStage_module_default.log,
+			children: frame.rows.map((r) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: r.n }),
+				" ",
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: playerName(r.agent, book, 12) }),
 				" ",
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-					className: "e-dim",
-					children: playerName(r.agent, book, 12)
-				}),
-				" ",
-				r.text
-			]
-		}, r.n)) })
+					className: r.type === "commit" ? boardStage_module_default.sealed : void 0,
+					children: r.text
+				})
+			] }, r.n))
+		})
 	};
 	return {
 		band: null,
@@ -22750,7 +23044,7 @@ function partsOf(frame, book, part) {
 * The state of the match at one step, whatever the game: the result band (at the end), the board, and what sits under
 * the step bar.
 */
-function ArenaFrame({ frame, book, part = "all" }) {
+function ArenaFrame({ frame, book, latest, part = "all" }) {
 	if (frame.kind === "spillway") {
 		const props = spillwayFromFrame(frame, (id) => playerName(id, book, 10));
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -22761,7 +23055,7 @@ function ArenaFrame({ frame, book, part = "all" }) {
 			})]
 		});
 	}
-	const p = partsOf(frame, book, part);
+	const p = partsOf(frame, book, part, latest);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 		part !== "foot" && p.band ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResultBand, { children: p.band }) : null,
 		part !== "foot" && p.main ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -22777,8 +23071,8 @@ function ArenaFrame({ frame, book, part = "all" }) {
 	] });
 }
 var BoardThumb_module_default = {
-	thumb: "BoardThumb_thumb_a98lz",
-	half: "BoardThumb_half_a98lz"
+	thumb: "BoardThumb_thumb_1nj7u",
+	half: "BoardThumb_half_1nj7u"
 };
 // src/ui/boards/BoardThumb.tsx
 /**
@@ -27134,19 +27428,21 @@ function replayKeys(replay) {
 	};
 }
 var transport_module_default = {
-	bar: "transport_bar_1082q",
-	btn: "transport_btn_1082q",
-	play: "transport_play_1082q",
-	seg: "transport_seg_1082q",
-	tick: "transport_tick_1082q",
-	ticks: "transport_ticks_1082q",
-	done: "transport_done_1082q",
-	now: "transport_now_1082q",
-	talk: "transport_talk_1082q",
-	moment: "transport_moment_1082q",
-	count: "transport_count_1082q",
-	speed: "transport_speed_1082q",
-	on: "transport_on_1082q"
+	bar: "transport_bar_jrf6u",
+	btn: "transport_btn_jrf6u",
+	play: "transport_play_jrf6u",
+	seg: "transport_seg_jrf6u",
+	tick: "transport_tick_jrf6u",
+	ticks: "transport_ticks_jrf6u",
+	done: "transport_done_jrf6u",
+	now: "transport_now_jrf6u",
+	talk: "transport_talk_jrf6u",
+	moment: "transport_moment_jrf6u",
+	count: "transport_count_jrf6u",
+	speed: "transport_speed_jrf6u",
+	on: "transport_on_jrf6u",
+	cycle: "transport_cycle_jrf6u",
+	hasLatest: "transport_hasLatest_jrf6u"
 };
 // src/replay/useReplay.ts
 /** Playback speeds the transport offers, and the time one step takes at 1x. */
@@ -27185,7 +27481,14 @@ function useReplay({ total, step, onStep, followLive = false }) {
 			atRef.current += 1;
 			emit(atRef.current);
 		}, STEP_MS / speed);
-		return () => clearInterval(t);
+		const hidden = () => {
+			if (document.hidden) setPlaying(false);
+		};
+		if (typeof document !== "undefined") document.addEventListener("visibilitychange", hidden);
+		return () => {
+			clearInterval(t);
+			if (typeof document !== "undefined") document.removeEventListener("visibilitychange", hidden);
+		};
 	}, [
 		playing,
 		last,
@@ -27236,10 +27539,11 @@ function Btn({ icon, label, onClick, cls }) {
 	});
 }
 /** The step bar: previous, play or stop, next, a tick per step, the count, jump to latest, 1x 2x 4x. */
-function Transport({ replay, status, talkAt, moments = [] }) {
+function Transport({ replay, status, talkAt, moments = [], latest = true }) {
+	const next = SPEEDS[(SPEEDS.indexOf(replay.speed) + 1) % SPEEDS.length];
 	const ticks = Array.from({ length: replay.last + 1 }, (_, i) => i);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: transport_module_default.bar,
+		className: latest ? `${transport_module_default.bar} ${transport_module_default.hasLatest}` : transport_module_default.bar,
 		role: "toolbar",
 		"aria-label": "Replay",
 		onKeyDown: replayKeys(replay),
@@ -27281,26 +27585,83 @@ function Transport({ replay, status, talkAt, moments = [] }) {
 				className: transport_module_default.count,
 				children: status
 			}) : null,
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, {
+			latest ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, {
 				icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconRefreshLatest, {}),
 				label: "Jump to latest",
 				onClick: replay.latest
-			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			}) : null,
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: transport_module_default.speed,
 				role: "group",
 				"aria-label": "Playback speed",
-				children: SPEEDS.map((v) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+				children: [SPEEDS.map((v) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 					type: "button",
 					className: `${transport_module_default.seg}${v === replay.speed ? ` ${transport_module_default.on}` : ""}`,
 					"aria-pressed": v === replay.speed,
 					"aria-label": `Speed ${v}x`,
 					onClick: () => replay.setSpeed(v),
 					children: [v, "×"]
-				}, v))
+				}, v)), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+					type: "button",
+					className: `${transport_module_default.seg} ${transport_module_default.cycle} ${transport_module_default.on}`,
+					"aria-label": `Playback speed ${replay.speed}x, change to ${next}x`,
+					onClick: () => replay.setSpeed(next),
+					children: [replay.speed, "×"]
+				})]
 			})
 		]
 	});
+}
+/**
+* The box a replayed board is drawn in. After its first drawing it lets new things move (`data-motion`, see
+* ui/boards/motion.module.css; never for a viewer who asked for less motion, or in capture mode), and with `keep`
+* it keeps the tallest height it has had at this width, so the controls under it stay put: a replay opens on the
+* finished board, so that is the room kept from the first step on. Measured again when the width or the fonts
+* change. `replaying` is true short of the last step: a long board may then show only the rounds in play.
+*/
+function useStage(speed = 1, keep = true, replaying = false) {
+	const ref = (0, import_react.useRef)(null);
+	const width = (0, import_react.useRef)(-1);
+	const fit = (0, import_react.useCallback)((anew) => {
+		const el = ref.current;
+		if (!el) return;
+		if (anew || el.offsetWidth !== width.current) {
+			width.current = el.offsetWidth;
+			el.style.minHeight = "";
+		}
+		el.style.minHeight = `${el.offsetHeight}px`;
+	}, []);
+	(0, import_react.useEffect)(() => {
+		if (!keep) return;
+		let gone = false;
+		const resized = () => fit(false);
+		window.addEventListener("resize", resized);
+		const fonts = () => {
+			if (!gone) fit(true);
+		};
+		const faces = document.fonts;
+		faces?.addEventListener("loadingdone", fonts);
+		faces?.ready.then(fonts);
+		return () => {
+			gone = true;
+			faces?.removeEventListener("loadingdone", fonts);
+			window.removeEventListener("resize", resized);
+		};
+	}, [keep, fit]);
+	(0, import_react.useLayoutEffect)(() => {
+		const el = ref.current;
+		if (!el) return;
+		el.style.setProperty("--beat", `${Math.round(300 / speed)}ms`);
+		el.toggleAttribute("data-playing", replaying);
+		if (keep) {
+			el.style.display = "flow-root";
+			fit(false);
+		}
+		if (!motionAllowed()) return;
+		el.offsetHeight;
+		el.dataset.motion = "";
+	});
+	return ref;
 }
 // src/replay/ReplayFrame.tsx
 /**
@@ -27312,6 +27673,7 @@ function ReplayFrame({ replay, steps, moments, said, opened, book, status, board
 	const stepInfo = steps[at];
 	const talkAt = (0, import_react.useMemo)(() => new Set([...said].filter(([, m]) => m.length > 0).map(([i]) => i)), [said]);
 	const spoken = said.get(at) ?? [];
+	const stage = useStage(replay.speed, true, replay.at < replay.last);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: frame_module_default.cols,
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("section", {
@@ -27319,7 +27681,10 @@ function ReplayFrame({ replay, steps, moments, said, opened, book, status, board
 			"aria-label": "Game replay",
 			children: notice ?? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 				banner,
-				board,
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					ref: stage,
+					children: board
+				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Transport, {
 					replay,
 					status,
@@ -27334,9 +27699,12 @@ function ReplayFrame({ replay, steps, moments, said, opened, book, status, board
 			children: [
 				notice ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: `${frame_module_default.thisMove} e-arena-stepline`,
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 						className: frame_module_default.label,
-						children: "This move"
+						children: ["This move", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: frame_module_default.phoneStatus,
+							children: [" · ", status]
+						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: frame_module_default.caption,
 						children: [stepInfo.agent ? `${playerName(stepInfo.agent, book, 20)} ` : "", stepInfo.label]
@@ -27907,6 +28275,7 @@ function MatchView({ session: initial, step, onStep, book, profiles, onBack }) {
 				board: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArenaFrame, {
 					frame,
 					book,
+					latest: timeline.steps[replay.at]?.agent,
 					part: "main"
 				}),
 				boardFoot: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArenaFrame, {
@@ -36054,23 +36423,23 @@ function AppInner() {
 	});
 }
 var watch_module_default = {
-	page: "watch_page_1s5xf",
-	card: "watch_card_1s5xf",
-	top: "watch_top_1s5xf",
-	foot: "watch_foot_1s5xf",
-	keep: "watch_keep_1s5xf",
-	head: "watch_head_1s5xf",
-	sub: "watch_sub_1s5xf",
-	hero: "watch_hero_1s5xf",
-	bar: "watch_bar_1s5xf",
-	move: "watch_move_1s5xf",
-	quote: "watch_quote_1s5xf",
-	ticks: "watch_ticks_1s5xf",
-	tick: "watch_tick_1s5xf",
-	arrive: "watch_arrive_1s5xf",
-	lore: "watch_lore_1s5xf",
-	passage: "watch_passage_1s5xf",
-	plates: "watch_plates_1s5xf"
+	page: "watch_page_116ct",
+	card: "watch_card_116ct",
+	top: "watch_top_116ct",
+	foot: "watch_foot_116ct",
+	keep: "watch_keep_116ct",
+	head: "watch_head_116ct",
+	sub: "watch_sub_116ct",
+	hero: "watch_hero_116ct",
+	bar: "watch_bar_116ct",
+	move: "watch_move_116ct",
+	quote: "watch_quote_116ct",
+	ticks: "watch_ticks_116ct",
+	tick: "watch_tick_116ct",
+	arrive: "watch_arrive_116ct",
+	lore: "watch_lore_116ct",
+	passage: "watch_passage_116ct",
+	plates: "watch_plates_116ct"
 };
 // src/watch/LoreHero.tsx
 /**
@@ -36213,10 +36582,26 @@ function WatchCard({ section, headline, sub, hero, caption, ticks, footLeft, foo
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, []);
+	const stage = useStage(1, false);
+	const box = (0, import_react.useRef)(null);
+	(0, import_react.useLayoutEffect)(() => {
+		const frame = box.current;
+		const fit = () => {
+			const board = frame?.firstElementChild;
+			if (!frame || !(board instanceof HTMLElement)) return;
+			board.style.zoom = "";
+			const room = frame.clientHeight / board.scrollHeight;
+			if (room < 1) board.style.zoom = String(Math.max(.8, room));
+		};
+		fit();
+		window.addEventListener("resize", fit);
+		return () => window.removeEventListener("resize", fit);
+	});
 	const marks = new Set(ticks?.marks ?? []);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("main", {
 		className: watch_module_default.page,
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", {
+			ref: stage,
 			className: watch_module_default.card,
 			"aria-label": `${headline}, ${footRight}`,
 			"data-testid": "watch-card",
@@ -36235,6 +36620,7 @@ function WatchCard({ section, headline, sub, hero, caption, ticks, footLeft, foo
 				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					className: watch_module_default.hero,
+					ref: box,
 					children: hero
 				}),
 				caption ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -36349,6 +36735,7 @@ function GameWatch({ sessionId, step, around, foot }) {
 		hero: spill ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SpillwaySvg, { ...spill }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArenaFrame, {
 			frame,
 			book: void 0,
+			latest: timeline.steps[replay.at]?.agent,
 			part: "main"
 		}),
 		caption: {

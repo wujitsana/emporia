@@ -1,10 +1,84 @@
+/* The step bar every replay shares. Theme tokens only (the --anim-* ones come with the look, with fallbacks). */
+.transport_bar_jrf6u {
+  --t-fill: var(--anim-fill, var(--theme-focused-foreground));
+  --t-ink: var(--anim-ink, var(--theme-background));
+  --t-line: var(--anim-line, var(--theme-focused-foreground));
+  --t-rule: var(--e-rule, var(--theme-border-subdued));
+  --t-ease: var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1));
+  display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap;
+}
+.transport_btn_jrf6u {
+  min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none;
+  border: 1px solid var(--theme-border); background: var(--theme-background); color: var(--theme-text); font: inherit; cursor: pointer;
+}
+.transport_btn_jrf6u:hover { background: var(--anim-wash, var(--theme-background)); }
+.transport_btn_jrf6u svg { width: 18px; height: 18px; display: block; }
+.transport_play_jrf6u { min-width: 52px; min-height: 52px; background: var(--t-fill); color: var(--t-ink); border-color: var(--t-line); }
+.transport_play_jrf6u:hover { background: var(--t-fill); filter: brightness(1.08); }
+.transport_btn_jrf6u:focus-visible, .transport_seg_jrf6u:focus-visible, .transport_tick_jrf6u:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+
+/* One tick per step: a dot above where something was said, an outline on a moment (the win, the reveal). */
+.transport_ticks_jrf6u { flex: 1 1 8rem; display: flex; align-items: flex-end; gap: 3px; height: 44px; min-width: 0; }
+.transport_tick_jrf6u { flex: 1 1 0; min-width: 0; height: 100%; position: relative; border: 0; padding: 0; background: transparent; cursor: pointer; }
+.transport_tick_jrf6u::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 12px; background: var(--t-rule); transition: height 0.2s var(--t-ease); }
+.transport_done_jrf6u::before { background: var(--t-line); }
+.transport_now_jrf6u::before { height: 24px; background: var(--t-line); }
+.transport_talk_jrf6u::after { content: ""; position: absolute; left: 50%; bottom: 18px; width: 5px; height: 5px; margin-left: -2.5px; background: var(--t-line); }
+.transport_now_jrf6u.transport_talk_jrf6u::after { bottom: 30px; }
+.transport_moment_jrf6u::before { outline: 2px solid var(--t-line); outline-offset: 1px; }
+
+.transport_count_jrf6u { flex: none; font-size: 0.78rem; font-variant-numeric: tabular-nums; color: var(--anim-faint, var(--theme-text)); white-space: nowrap; }
+.transport_speed_jrf6u { display: inline-flex; border: 1px solid var(--theme-border); flex: none; }
+.transport_seg_jrf6u { font: inherit; font-size: 0.8rem; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--theme-text); cursor: pointer; padding: 0 6px; }
+.transport_seg_jrf6u + .transport_seg_jrf6u { border-left: 1px solid var(--theme-border); }
+.transport_on_jrf6u { background: var(--t-fill); color: var(--t-ink); font-weight: 700; }
+
+.transport_speed_jrf6u .transport_cycle_jrf6u { display: none; }
+
+@media (max-width: 760px) {
+  .transport_ticks_jrf6u { order: -1; flex-basis: 100%; }
+  .transport_speed_jrf6u { margin-left: auto; }
+}
+/* A phone: one row under the ticks. The step count is said on the line about the move, not here. */
+@media (max-width: 520px) {
+  .transport_count_jrf6u { display: none; }
+  .transport_hasLatest_jrf6u .transport_speed_jrf6u .transport_seg_jrf6u { display: none; }
+  .transport_hasLatest_jrf6u .transport_speed_jrf6u .transport_cycle_jrf6u { display: inline-block; }
+}
+@media (max-width: 340px) {
+  .transport_speed_jrf6u .transport_seg_jrf6u { display: none; }
+  .transport_speed_jrf6u .transport_cycle_jrf6u { display: inline-block; }
+}
+@media (prefers-reduced-motion: reduce) { .transport_tick_jrf6u::before { transition: none; } }
 .Text_text_1shpo {
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
+/* The one motion of every board as a game plays out: a seal lands (`.seal`), an opening takes its place (`.open`,
+   `.grow` for a bar, `.travel` for a mark on a line), then what it changed (`.then`). `--i` puts openings in order
+   within a beat; `--after` is how many beats a thing waits. Only what is new on the page moves: `@starting-style`
+   starts a transition when an element is first drawn, so what was there when the page opened stays still, and a value
+   not yet opened has no element at all. `data-motion` and `--beat` are set by the stage (replay/useStage). */
+@media (prefers-reduced-motion: no-preference) {
+  .motion_seal_c74hq, .motion_open_c74hq, .motion_grow_c74hq, .motion_travel_c74hq { --after: 0; }
+  .motion_then_c74hq { --after: 2; }
+  [data-motion] .motion_seal_c74hq, [data-motion] .motion_open_c74hq, [data-motion] .motion_grow_c74hq,
+  [data-motion] .motion_travel_c74hq, [data-motion] .motion_then_c74hq {
+    transition-property: opacity, translate, scale, clip-path;
+    transition-duration: var(--beat, 300ms);
+    transition-timing-function: var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1));
+    transition-delay: calc(var(--beat, 300ms) * (var(--after) + var(--i, 0) / 3));
+  }
+  @starting-style {
+    [data-motion] .motion_seal_c74hq { opacity: 0; scale: 1.15; }
+    [data-motion] .motion_open_c74hq, [data-motion] .motion_then_c74hq { opacity: 0; translate: 0 -6px; }
+    [data-motion] .motion_grow_c74hq { scale: 0 1; }
+    [data-motion] .motion_travel_c74hq { translate: calc(var(--x) * -1%) 0; }
+  }
+}
 /* The replay frame: the stage (result band, board, step bar) beside "this move", the quote and the moves.
    Theme tokens only; the --anim-* ones come with the look and each has a fallback. */
-.frame_cols_1xvri {
+.frame_cols_1ptjq {
   --f-fill: var(--anim-fill, var(--theme-focused-foreground));
   --f-ink: var(--anim-ink, var(--theme-background));
   --f-line: var(--anim-line, var(--theme-focused-foreground));
@@ -14,10 +88,10 @@
   --f-pixel: var(--anim-pixel, var(--font-family-mono, monospace));
   display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); align-items: start;
 }
-@media (min-width: 900px) { .frame_cols_1xvri { grid-template-columns: minmax(0, 1.72fr) minmax(300px, 1fr); } }
+@media (min-width: 900px) { .frame_cols_1ptjq { grid-template-columns: minmax(0, 1.72fr) minmax(300px, 1fr); } }
 
 /* The four corner brackets, on the stage and the quote. */
-.frame_brk_1xvri {
+.frame_brk_1ptjq {
   --b: 16px; --bw: 3px;
   background-image:
     linear-gradient(var(--f-line), var(--f-line)), linear-gradient(var(--f-line), var(--f-line)),
@@ -29,54 +103,62 @@
   background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
   background-repeat: no-repeat;
 }
-.frame_stage_1xvri { min-width: 0; background-color: var(--f-panel); padding: 16px 18px 14px; position: relative; }
-.frame_side_1xvri { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.frame_stage_1ptjq { min-width: 0; background-color: var(--f-panel); padding: 16px 18px 14px; position: relative; }
+.frame_side_1ptjq { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 
-.frame_label_1xvri { font-family: var(--f-pixel); text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.75rem; margin: 0 0 6px; }
-.frame_caption_1xvri { background: var(--f-fill); color: var(--f-ink); padding: 10px 12px; font-weight: 700; font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere; }
-.frame_caption_1xvri small { display: block; font-weight: 400; font-size: 0.75rem; margin-top: 3px; }
-.frame_quote_1xvri { --b: 10px; background-color: var(--f-panel); padding: 12px; margin: 0; }
-.frame_quote_1xvri p { margin: 0; font-size: 1rem; line-height: 1.45; font-style: italic; overflow-wrap: anywhere; }
-.frame_quote_1xvri cite { display: block; font-style: normal; font-size: 0.75rem; color: var(--f-faint); margin-bottom: 3px; }
-.frame_quote_1xvri p + p, .frame_quote_1xvri cite:not(:first-child) { margin-top: 8px; }
-.frame_empty_1xvri p { font-style: normal; font-size: 0.8rem; color: var(--f-faint); }
+.frame_label_1ptjq { font-family: var(--f-pixel); text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.75rem; margin: 0 0 6px; }
+.frame_caption_1ptjq { background: var(--f-fill); color: var(--f-ink); padding: 10px 12px; font-weight: 700; font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.frame_caption_1ptjq small { display: block; font-weight: 400; font-size: 0.75rem; margin-top: 3px; }
+.frame_quote_1ptjq { --b: 10px; background-color: var(--f-panel); padding: 12px; margin: 0; }
+.frame_quote_1ptjq p { margin: 0; font-size: 1rem; line-height: 1.45; font-style: italic; overflow-wrap: anywhere; }
+.frame_quote_1ptjq cite { display: block; font-style: normal; font-size: 0.75rem; color: var(--f-faint); margin-bottom: 3px; }
+.frame_quote_1ptjq p + p, .frame_quote_1ptjq cite:not(:first-child) { margin-top: 8px; }
+.frame_empty_1ptjq p { font-style: normal; font-size: 0.8rem; color: var(--f-faint); }
 
-.frame_moves_1xvri { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow-y: auto; font-size: 0.8rem; }
-.frame_moves_1xvri li { border-bottom: 1px solid var(--f-rule); }
-.frame_move_1xvri {
+.frame_moves_1ptjq { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow-y: auto; font-size: 0.8rem; }
+.frame_moves_1ptjq li { border-bottom: 1px solid var(--f-rule); }
+.frame_move_1ptjq {
   display: block; width: 100%; min-height: 44px; text-align: left; font: inherit; color: inherit; background: transparent;
   border: 0; box-shadow: inset 3px 0 0 transparent; padding: 6px 8px; cursor: pointer; overflow-wrap: anywhere;
 }
-.frame_move_1xvri:hover, .frame_move_1xvri:focus-visible { background: var(--anim-wash, var(--f-panel)); outline: none; }
-.frame_move_1xvri:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: -2px; }
-.frame_now_1xvri { background: var(--anim-wash, var(--f-panel)); font-weight: 700; box-shadow: inset 3px 0 0 var(--f-line); }
-.frame_said_1xvri { font-size: 0.76rem; padding: 0 8px 6px 14px; }
+.frame_move_1ptjq:hover, .frame_move_1ptjq:focus-visible { background: var(--anim-wash, var(--f-panel)); outline: none; }
+.frame_move_1ptjq:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: -2px; }
+.frame_now_1ptjq { background: var(--anim-wash, var(--f-panel)); font-weight: 700; box-shadow: inset 3px 0 0 var(--f-line); }
+.frame_said_1ptjq { font-size: 0.76rem; padding: 0 8px 6px 14px; }
 
-@media (max-width: 760px) { .frame_stage_1xvri { padding: 10px; } .frame_moves_1xvri { max-height: 16rem; } }
-.frame_thisMove_1xvri { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+@media (max-width: 760px) { .frame_stage_1ptjq { padding: 10px; } .frame_moves_1ptjq { max-height: 16rem; } }
+.frame_phoneStatus_1ptjq { display: none; }
+@media (max-width: 520px) { .frame_phoneStatus_1ptjq { display: inline; } }
+.frame_thisMove_1ptjq { display: flex; flex-direction: column; gap: 14px; margin: 0; }
 
-/* The result band: the verdict as a pixel headline on the look's fill; it rises once under motion. */
-.frame_band_1xvri { display: block; margin: 0 0 12px; padding: 9px 14px; background: var(--f-fill); color: var(--f-ink); font-family: var(--f-pixel); text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.1rem; line-height: 1.2; overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: no-preference) { .frame_band_1xvri { animation: frame_rise_1xvri 0.4s var(--anim-ease, ease-out) both; } }
-@keyframes frame_rise_1xvri { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* The result band: the verdict as a pixel headline on the look's fill; while a game plays out it comes last. */
+.frame_band_1ptjq { display: block; margin: 0 0 16px; padding: 12px 14px; background: var(--f-fill, var(--anim-fill, var(--theme-focused-foreground))); color: var(--f-ink, var(--anim-ink, var(--theme-background))); font-family: var(--f-pixel, var(--anim-pixel, var(--font-family-mono, monospace))); text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.1rem; line-height: 1.2; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) { .frame_band_1ptjq { --after: 3; } }
 
 /* The match title: a pixel headline. */
-.frame_title_1xvri { font-family: var(--anim-pixel, var(--font-family-mono, monospace)); font-weight: 400; text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.5rem; line-height: 1.1; }
+.frame_title_1ptjq { font-family: var(--anim-pixel, var(--font-family-mono, monospace)); font-weight: 400; text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.5rem; line-height: 1.1; }
 /* A board that is not a vector drawing (bars, a line, cells) sits centered in the stage and may scroll
    inside its own box on a narrow screen, never the page. Theme tokens only. */
-.boardStage_hero_ekzfm { display: flex; justify-content: center; min-width: 0; overflow-x: auto; }
-.boardStage_hero_ekzfm > * { flex: 1 1 auto; min-width: 0; }
+.boardStage_hero_yc8sa { display: flex; flex-direction: column; min-width: 0; overflow-x: auto; }
+.boardStage_hero_yc8sa > * { flex: 1 1 auto; min-width: 0; }
 
-/* Under the step bar: the key, who has sealed, and the table, stacked. */
-.boardStage_foot_ekzfm { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
+/* Under the step bar (or the board): the key, who has sealed, and the table. Second to the board: small, ruled off. */
+.boardStage_foot_yc8sa { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--e-rule, var(--theme-border-subdued)); min-width: 0; font-size: 0.75rem; }
+.boardStage_foot_yc8sa:empty { display: none; }
+.boardStage_foot_yc8sa > p, .boardStage_foot_yc8sa > ul { margin: 0; }
+.boardStage_foot_yc8sa .e-arena-slot { padding: 0; border: 0; }
 
-/* A game with two parts to its drawing (Tesseract: the network and the table) stacks them on a phone. */
-@media (max-width: 640px) {
-  .boardStage_hero_ekzfm { flex-direction: column; }
-}
+/* A game with no board of its own (Measure): its moves as a ruled list, number · who · what. */
+.boardStage_log_yc8sa p { display: grid; grid-template-columns: 1.6rem minmax(3rem, max-content) minmax(0, 1fr); gap: 0 10px; align-items: baseline; margin: 0; padding: 7px 0; border-bottom: 1px solid var(--e-rule, var(--theme-border-subdued)); font-size: 0.85rem; line-height: 1.5; overflow-wrap: anywhere; }
+.boardStage_log_yc8sa p > :first-child { text-align: right; opacity: 0.7; font-size: 0.75rem; }
+.boardStage_log_yc8sa p > :nth-child(2) { font-weight: 700; }
+/* A sealed move steps back, marked with the hatch every board uses for it. */
+.boardStage_log_yc8sa .boardStage_sealed_yc8sa { opacity: 0.75; font-size: 0.75rem; }
+.boardStage_sealed_yc8sa::before { content: ""; display: inline-block; width: 0.8rem; height: 0.8rem; margin-right: 0.5em; vertical-align: -0.1em; border: 1px dashed var(--theme-text); background: repeating-linear-gradient(135deg, var(--theme-text) 0 1px, transparent 1px 4px); }
+.boardStage_log_yc8sa p:last-child { font-weight: 700; }
 /* Shared by every board. Theme variables only; the --anim-* fallbacks keep a board legible outside the look. */
 
-.BoardKit_board_qe7h8 {
+.BoardKit_board_1fb4l {
   --board-fill: var(--anim-fill, var(--theme-focused-foreground));
   --board-ink: var(--anim-ink, var(--theme-background));
   --board-line: var(--anim-line, var(--theme-focused-foreground));
@@ -85,20 +167,26 @@
   min-width: 0;
 }
 
-.BoardKit_rules_qe7h8 {
-  margin: 0 0 8px;
+/* One grammar for every board: a 1px rule is structure, a 2px line in the player color is emphasis, 12px is the step,
+   0.75rem the label size. The result is read first (`.headline`), the rules of the game last. */
+.BoardKit_rules_1fb4l {
+  margin: 12px 0 0;
   font-size: 0.75rem;
   line-height: 1.5;
   opacity: 0.8;
 }
 
-.BoardKit_scroll_qe7h8 {
+/* What decided it, in words; its figures (`b`) are the largest thing on the board. */
+.BoardKit_headline_1fb4l { margin: 0 0 12px; font-size: 0.95rem; line-height: 1.5; overflow-wrap: anywhere; }
+.BoardKit_headline_1fb4l b { font-size: 1.75rem; line-height: 1; }
+
+.BoardKit_scroll_1fb4l {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
 
 /* The text alternative: a real table, visually hidden, read in order by a screen reader. */
-.BoardKit_sr_qe7h8 {
+.BoardKit_sr_1fb4l {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -107,38 +195,35 @@
   white-space: nowrap;
 }
 
-/* A sealed move: hatched, never a guess. The word "sealed" is always printed with it. */
-.BoardKit_hatch_qe7h8 {
-  background-image: repeating-linear-gradient(
-    135deg,
-    var(--theme-text) 0 1px,
-    transparent 1px 5px
-  );
-  background-color: transparent;
-  border: 1px solid var(--board-rule);
-  opacity: 0.55;
+/* A sealed move: hatched, never a guess. The word "sealed" is always printed with it, on a plain plate. */
+.BoardKit_hatch_1fb4l {
+  display: inline-block;
+  padding: 3px;
+  border: 1px dashed color-mix(in srgb, var(--theme-text) 45%, transparent);
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--theme-text) 40%, transparent) 0 1px, transparent 1px 5px);
 }
+.BoardKit_plate_1fb4l { display: block; padding: 0 8px; background: var(--theme-background); }
 
-.BoardKit_foot_qe7h8 {
+.BoardKit_foot_1fb4l {
   margin: 6px 0 0;
   font-size: 0.78rem;
   line-height: 1.5;
 }
 
 /* The same table drawn for everyone (inside a fold such as "the board as a table"). */
-.BoardKit_tbl_qe7h8 { border-collapse: collapse; font-size: 0.75rem; margin: 8px 0; max-width: 100%; }
-.BoardKit_tbl_qe7h8 caption { text-align: left; font-weight: 700; padding: 2px 0; }
-.BoardKit_tbl_qe7h8 th, .BoardKit_tbl_qe7h8 td { border: 1px solid var(--board-rule); padding: 3px 6px; text-align: left; font-weight: inherit; }
-.BoardKit_tbl_qe7h8 thead th { font-weight: 700; }
+.BoardKit_tbl_1fb4l { border-collapse: collapse; font-size: 0.75rem; margin: 8px 0; max-width: 100%; }
+.BoardKit_tbl_1fb4l caption { text-align: left; font-weight: 700; padding: 2px 0; }
+.BoardKit_tbl_1fb4l th, .BoardKit_tbl_1fb4l td { border: 1px solid var(--board-rule); padding: 3px 6px; text-align: left; font-weight: inherit; }
+.BoardKit_tbl_1fb4l thead th { font-weight: 700; }
 
 /* "the board as a table" in a replay frame: one line, the hit target at least 44px. */
-.BoardKit_fold_qe7h8 { margin-top: 6px; }
-.BoardKit_foldSummary_qe7h8 { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
-.BoardKit_foldSummary_qe7h8:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.BoardKit_fold_1fb4l { margin-top: 6px; }
+.BoardKit_foldSummary_1fb4l { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
+.BoardKit_foldSummary_1fb4l:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
 
 /* Player marks, drawn by CSS so the text a screen reader gets is unchanged: the first player is a solid square,
    the second a hatched one (the same fill as their bars and cells). The name always sits beside the mark. */
-.BoardKit_markA_qe7h8::before, .BoardKit_markB_qe7h8::before {
+.BoardKit_markA_1fb4l::before, .BoardKit_markB_1fb4l::before {
   content: "";
   display: inline-block;
   width: 0.7em;
@@ -148,255 +233,215 @@
   border: 1px solid var(--board-line);
   box-sizing: border-box;
 }
-.BoardKit_markA_qe7h8::before { background: var(--board-line); }
-.BoardKit_markB_qe7h8::before { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+.BoardKit_markA_1fb4l::before { background: var(--board-line); }
+.BoardKit_markB_1fb4l::before { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+
+/* Who made the step on screen, marked whether or not anything moves. */
+.BoardKit_latest_1fb4l { text-decoration: underline 2px var(--board-line); text-underline-offset: 4px; }
 
 /* The winner's name: a filled chip (the star stays in the text). */
-.BoardKit_champ_qe7h8 { background: var(--board-fill); color: var(--board-ink); padding: 1px 6px; }
-.BlottoBars_root_1l939 { max-width: 44rem; }
+.BoardKit_champ_1fb4l { background: var(--board-fill); color: var(--board-ink); padding: 1px 6px; }
+.BlottoBars_grid_1kg1t { min-width: 18rem; display: grid; gap: 0; }
+.BlottoBars_head_1kg1t, .BlottoBars_row_1kg1t { display: grid; grid-template-columns: minmax(0, 1fr) 3.4rem minmax(0, 1fr); align-items: center; gap: 6px; }
+.BlottoBars_who_1kg1t { font-weight: 700; font-size: 0.9rem; overflow-wrap: anywhere; }
+.BlottoBars_whoB_1kg1t { text-align: right; }
+.BlottoBars_state_1kg1t { font-size: 0.7rem; letter-spacing: 0.04em; opacity: 0.8; }
 
-.BlottoBars_grid_1l939 { min-width: 18rem; display: grid; gap: 0; }
-.BlottoBars_head_1l939, .BlottoBars_row_1l939 { display: grid; grid-template-columns: minmax(0, 1fr) 4.2rem minmax(0, 1fr); align-items: center; gap: 6px; }
-.BlottoBars_who_1l939 { font-weight: 700; font-size: 0.9rem; overflow-wrap: anywhere; }
-.BlottoBars_whoB_1l939 { text-align: right; }
-.BlottoBars_state_1l939 { font-size: 0.68rem; letter-spacing: 0.04em; opacity: 0.8; }
-
-.BlottoBars_cell_1l939 { display: flex; align-items: center; min-height: 2.1rem; }
-.BlottoBars_row_1l939 { border-top: 1px solid var(--board-rule); }
-.BlottoBars_head_1l939 { padding: 4px 0; }
-.BlottoBars_left_1l939 { justify-content: flex-end; padding-left: 3.4rem; }
-.BlottoBars_right_1l939 { justify-content: flex-start; padding-right: 3.4rem; }
-.BlottoBars_wrap_1l939 { position: relative; display: block; height: 1.2rem; min-width: 2px; }
-.BlottoBars_bar_1l939 { display: block; width: 100%; height: 100%; }
-.BlottoBars_full_1l939 { display: block; width: 100%; height: 1.1rem; }
-.BlottoBars_none_1l939 { opacity: 0.6; padding: 0 4px; }
+.BlottoBars_cell_1kg1t { display: flex; align-items: center; min-height: 2.5rem; }
+.BlottoBars_row_1kg1t { border-top: 1px solid var(--board-rule); }
+.BlottoBars_head_1kg1t { padding: 4px 0; }
+.BlottoBars_left_1kg1t { justify-content: flex-end; padding-left: 3.4rem; }
+.BlottoBars_right_1kg1t { justify-content: flex-start; padding-right: 3.4rem; }
+.BlottoBars_wrap_1kg1t { position: relative; display: block; height: 1.6rem; min-width: 2px; }
+.BlottoBars_bar_1kg1t { display: block; width: 100%; height: 100%; }
+.BlottoBars_full_1kg1t { width: 100%; height: 1.6rem; }
+.BlottoBars_none_1kg1t { opacity: 0.6; padding: 0 4px; }
 /* The number and the mark sit just past the bar's end. */
-.BlottoBars_end_1l939 { position: absolute; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 3px; }
-.BlottoBars_left_1l939 .BlottoBars_end_1l939 { right: 100%; flex-direction: row-reverse; padding-right: 4px; }
-.BlottoBars_right_1l939 .BlottoBars_end_1l939 { left: 100%; padding-left: 4px; }
+.BlottoBars_end_1kg1t { position: absolute; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 3px; }
+.BlottoBars_left_1kg1t .BlottoBars_end_1kg1t { right: 100%; flex-direction: row-reverse; padding-right: 4px; }
+.BlottoBars_right_1kg1t .BlottoBars_end_1kg1t { left: 100%; padding-left: 4px; }
 
-/* Two players, told apart by side and by fill vs outline, not by color alone. */
-.BlottoBars_barA_1l939 { background: var(--board-line); }
-.BlottoBars_barB_1l939 {
+/* Two players, told apart by side and by solid vs hatched, not by color alone. The side that took a field stays solid. */
+.BlottoBars_barA_1kg1t { background: var(--board-line); }
+.BlottoBars_barB_1kg1t {
   background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px);
   border: 1px solid var(--board-line);
 }
-.BlottoBars_took_1l939 { outline: 2px solid var(--theme-text); outline-offset: 1px; }
-/* The side that lost a field steps back, so the eye goes to the side that took it (a graphic, never the number). */
-.BlottoBars_lost_1l939 { opacity: 0.45; }
+/* The side that lost it steps back (a graphic, never the number). */
+.BlottoBars_lost_1kg1t { opacity: 0.3; }
 
-.BlottoBars_num_1l939 { font-size: 0.95rem; font-weight: 700; }
-.BlottoBars_mark_1l939 { font-size: 0.95rem; }
+.BlottoBars_num_1kg1t { font-size: 1.05rem; font-weight: 700; }
+.BlottoBars_mark_1kg1t { font-size: 0.95rem; }
 
-/* The centre line the bars grow from. */
-.BlottoBars_centre_1l939 {
-  text-align: center;
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
-  border: 1px solid var(--board-rule);
-  background: var(--theme-background);
-  align-self: stretch;
-  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 3px;
-  margin: 3px 0;
-  padding: 0 0;
-}
-.BlottoBars_weight_1l939 { font-weight: 700; }
-.BlottoBars_tie_1l939 { font-weight: 700; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .BlottoBars_wrap_1l939 { transition: width 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); animation: BlottoBars_boardIn_1l939 0.3s ease-out both; }
-}
-@keyframes BlottoBars_boardIn_1l939 { from { opacity: 0; } to { opacity: 1; } }
-.PickLine_root_1fvr3 { max-width: 44rem; }
-
-.PickLine_line_1fvr3 {
+/* The field's name, between the two halves. */
+.BlottoBars_centre_1kg1t { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 3px; font-size: 0.75rem; text-align: center; }
+.BlottoBars_weight_1kg1t { font-weight: 700; }
+.BlottoBars_tie_1kg1t { font-weight: 700; }
+.PickLine_line_1c11e {
   --rows: 1;
   position: relative;
-  margin: 28px 12px 4px;
+  margin: 30px 16px 4px;
   height: calc(40px + var(--rows) * 30px);
 }
-.PickLine_axis_1fvr3 { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--theme-text); opacity: 0.7; }
-.PickLine_tick_1fvr3 { position: absolute; top: -6px; width: 1px; height: 14px; background: color-mix(in srgb, var(--theme-text) 55%, transparent); }
-.PickLine_tick_1fvr3 > span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 0.68rem; }
-.PickLine_mark_1fvr3 { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 2px dashed color-mix(in srgb, var(--theme-text) 60%, transparent); }
-.PickLine_mark_1fvr3 > span { position: absolute; bottom: -2px; left: 5px; font-size: 0.7rem; white-space: nowrap; }
-.PickLine_target_1fvr3 { border-left: 3px solid var(--board-line); }
+.PickLine_axis_1c11e { position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--theme-text); opacity: 0.7; }
+.PickLine_tick_1c11e { position: absolute; top: -6px; width: 1px; height: 14px; background: color-mix(in srgb, var(--theme-text) 55%, transparent); }
+.PickLine_tick_1c11e > span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 0.7rem; }
+.PickLine_mark_1c11e { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 1px dashed color-mix(in srgb, var(--theme-text) 60%, transparent); }
+.PickLine_target_1c11e { border-left: 2px solid var(--board-line); }
 /* The target is the focal mark: a diamond sits on the axis where the line meets it. */
-.PickLine_target_1fvr3::before { content: ""; position: absolute; top: 4px; left: -7px; width: 11px; height: 11px; background: var(--board-line); transform: rotate(45deg); }
-.PickLine_target_1fvr3 > span { left: auto; right: 5px; color: var(--theme-text); font-weight: 700; }
-.PickLine_target_1fvr3.PickLine_low_1fvr3 > span { left: 5px; right: auto; bottom: 16px; }
+.PickLine_target_1c11e::before { content: ""; position: absolute; top: 4px; left: -7px; width: 11px; height: 11px; background: var(--board-line); transform: rotate(45deg); }
+.PickLine_pick_1c11e { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
+.PickLine_pin_1c11e { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; position: relative; }
+.PickLine_pin_1c11e::before { content: ""; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; background: var(--theme-text); border-radius: 50%; }
+.PickLine_label_1c11e { font-size: 0.85rem; white-space: nowrap; padding: 1px 5px; background: var(--theme-background); }
+.PickLine_winner_1c11e .PickLine_pin_1c11e { background: var(--board-line); opacity: 1; }
+.PickLine_winner_1c11e .PickLine_pin_1c11e::before { background: var(--board-line); width: 12px; height: 12px; top: -5px; left: -4.5px; }
+.PickLine_winner_1c11e .PickLine_label_1c11e { background: var(--board-fill); color: var(--board-ink); font-weight: 700; }
 
-.PickLine_pick_1fvr3 { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }
-.PickLine_pin_1fvr3 { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; position: relative; }
-.PickLine_pin_1fvr3::before { content: ""; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; background: var(--theme-text); border-radius: 50%; }
-.PickLine_label_1fvr3 { font-size: 0.78rem; white-space: nowrap; padding: 1px 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
-.PickLine_winner_1fvr3 .PickLine_pin_1fvr3 { background: var(--board-line); opacity: 1; width: 3px; }
-.PickLine_winner_1fvr3 .PickLine_pin_1fvr3::before { background: var(--board-line); width: 12px; height: 12px; top: -5px; left: -4.5px; }
-.PickLine_winner_1fvr3 .PickLine_label_1fvr3 { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
+/* The two marks by name: a diamond for the target, a dashed stroke for the average. */
+.PickLine_key_1c11e { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 8px 0 0; font-size: 0.8rem; }
+.PickLine_keyTarget_1c11e { font-size: 0.95rem; font-weight: 700; }
+.PickLine_keyTarget_1c11e::before { content: ""; display: inline-block; width: 0.6em; height: 0.6em; margin: 0 0.6em 0 0.2em; background: var(--board-line); transform: rotate(45deg); }
+.PickLine_keyAvg_1c11e::before { content: ""; display: inline-block; height: 0.9em; margin-right: 0.5em; vertical-align: -0.1em; border-left: 2px dashed var(--theme-text); }
 
-/* Picks not yet opened: hatched chips, one each, never a guess. */
-.PickLine_sealedRow_1fvr3 { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 0; }
-.PickLine_sealedChip_1fvr3 { font-size: 0.72rem; padding: 3px; border: 1px solid var(--board-rule);
-  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--theme-text) 55%, transparent) 0 1px, transparent 1px 5px); }
-.PickLine_sealedWord_1fvr3 { display: block; padding: 0 8px; background: var(--theme-background); }
+/* Picks not yet opened: one sealed chip each, never a place on the line. */
+.PickLine_sealedRow_1c11e { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; font-size: 0.75rem; }
+/* One row per value: its words, then its bar on the shared scale. */
+.AuctionLine_line_11brq { --names: 8.5rem; position: relative; display: grid; gap: 6px; }
+.AuctionLine_row_11brq { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); gap: 0 8px; align-items: center; min-height: 1.5rem; }
+.AuctionLine_name_11brq { font-size: 0.8rem; overflow-wrap: anywhere; }
+.AuctionLine_worth_11brq { font-weight: 700; }
+.AuctionLine_won_11brq .AuctionLine_name_11brq { font-weight: 700; }
+.AuctionLine_track_11brq { position: relative; display: block; height: 1.1rem; }
 
-@media (prefers-reduced-motion: no-preference) {
-  .PickLine_pick_1fvr3, .PickLine_mark_1fvr3 { transition: left 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
-}
-.AuctionLine_root_1g7pk { max-width: 44rem; }
-
-.AuctionLine_line_1g7pk { position: relative; min-width: 28rem; margin: 6px 14px 4px; padding-top: 1.7rem; display: grid; gap: 0; }
-.AuctionLine_lane_1g7pk { --rows: 1; position: relative; height: calc(var(--rows) * 1.5rem + 1.3rem); }
-.AuctionLine_axis_1g7pk { position: relative; height: 2px; background: var(--theme-text); margin: 0; z-index: 1; }
-.AuctionLine_tick_1g7pk { position: absolute; top: -5px; width: 1px; height: 12px; background: var(--theme-text); }
-.AuctionLine_tick_1g7pk > span { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 0.66rem; }
-/* Base value and V: guide lines through every lane down to the axis, their labels in a lane of their own at the
-   top, so nothing sits on the scale numbers or a signal. The lower of the two puts its label to the left. */
-.AuctionLine_flags_1g7pk { position: absolute; inset: 0; pointer-events: none; }
-.AuctionLine_mark_1g7pk { position: absolute; top: 0; bottom: 0; width: 0; }
-.AuctionLine_mark_1g7pk > span { position: absolute; top: 0; left: 5px; font-size: 0.74rem; white-space: nowrap; font-weight: 700; padding: 0 4px; background: var(--theme-background); border: 1px solid var(--board-rule); }
-.AuctionLine_mark_1g7pk.AuctionLine_left_1g7pk > span { left: auto; right: 5px; }
-.AuctionLine_base_1g7pk { border-left: 2px dashed var(--theme-text); }
-.AuctionLine_pot_1g7pk { border-left: 3px solid var(--board-line); }
-.AuctionLine_pot_1g7pk > span { border-color: var(--board-line); }
-
-/* Signals above the axis: a label over a tick that ends on the line. */
-.AuctionLine_sig_1g7pk { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
-.AuctionLine_sigText_1g7pk { font-size: 0.7rem; white-space: nowrap; padding: 0 3px; border: 1px dotted var(--theme-text); background: var(--theme-background); }
-.AuctionLine_sigTick_1g7pk { width: 0; height: 0.4rem; border-left: 1px dotted var(--theme-text); }
-
-/* Bids below the axis: a pin hanging from the line to its label. */
-.AuctionLine_pin_1g7pk { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; margin-top: 0.7rem; }
-.AuctionLine_pinTick_1g7pk { width: 2px; height: 0.4rem; background: var(--theme-text); }
-.AuctionLine_pinText_1g7pk { font-size: 0.76rem; white-space: nowrap; padding: 0 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
-.AuctionLine_won_1g7pk .AuctionLine_pinText_1g7pk { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
-.AuctionLine_won_1g7pk .AuctionLine_pinTick_1g7pk { width: 3px; background: var(--board-line); }
-
+/* A signal is an outline, a bid is solid; the losers step back. */
+.AuctionLine_sig_11brq { position: absolute; inset: 3px auto 3px 0; box-sizing: border-box; border: 1px solid var(--board-line); }
+.AuctionLine_pin_11brq { position: absolute; inset: 0 auto 0 0; background: var(--board-line); opacity: 0.45; }
+.AuctionLine_won_11brq .AuctionLine_pin_11brq { opacity: 1; }
 /* The winner's gain or loss: the stretch between its bid and V. A curse is hatched, a gain solid. */
-.AuctionLine_seg_1g7pk { position: relative; height: 2.2rem; margin-top: 4px; }
-.AuctionLine_span_1g7pk { position: absolute; top: 4px; height: 0.8rem; min-width: 3px; background: var(--board-line); }
-.AuctionLine_span_1g7pk::before, .AuctionLine_span_1g7pk::after { content: ""; position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--theme-text); }
-.AuctionLine_span_1g7pk::before { left: -1px; }
-.AuctionLine_span_1g7pk::after { right: -1px; }
-.AuctionLine_loss_1g7pk { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border: 1px solid var(--board-line); }
-.AuctionLine_segText_1g7pk { position: absolute; top: 1.3rem; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+.AuctionLine_gain_11brq, .AuctionLine_loss_11brq { position: absolute; top: -3px; bottom: -3px; min-width: 3px; }
+.AuctionLine_gain_11brq { background: var(--board-line); outline: 2px solid var(--theme-text); }
+.AuctionLine_loss_11brq { background: repeating-linear-gradient(45deg, var(--theme-text) 0 2px, transparent 2px 4px); outline: 2px solid var(--theme-text); }
+.AuctionLine_outcome_11brq { position: absolute; top: 50%; transform: translateY(-50%); padding: 0 7px; font-size: 0.9rem; font-weight: 700; white-space: nowrap; }
 
-/* A phone: the line takes the screen's width. So no label overlaps or leaves it, each signal and bid has its own row,
-   V sits under the base value, and a label slides along its tick by its place on the line. */
-@media (max-width: 560px) {
-  .AuctionLine_line_1g7pk { min-width: 0; padding-top: 3.2rem; }
-  .AuctionLine_lane_1g7pk { height: calc(var(--count) * 1.5rem + 1.3rem); }
-  .AuctionLine_sig_1g7pk, .AuctionLine_pin_1g7pk { top: calc(var(--own) * 1.5rem); transform: translateX(calc(-1 * var(--at))); }
-  .AuctionLine_sigTick_1g7pk, .AuctionLine_pinTick_1g7pk { align-self: flex-start; margin-left: var(--at); }
-  .AuctionLine_mark_1g7pk > span, .AuctionLine_mark_1g7pk.AuctionLine_left_1g7pk > span { left: 0; right: auto; z-index: 1; transform: translateX(calc(-1 * var(--at))); }
-  .AuctionLine_pot_1g7pk > span { top: 1.5rem; }
-  /* The fade-in would trap each label under the other value's guide line. */
-  .AuctionLine_flags_1g7pk > .AuctionLine_mark_1g7pk { animation: none; }
-  .AuctionLine_segText_1g7pk { transform: translateX(calc(-1 * var(--at))); background: var(--theme-background); }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .AuctionLine_pin_1g7pk, .AuctionLine_sig_1g7pk, .AuctionLine_mark_1g7pk { animation: AuctionLine_boardIn_1g7pk 0.3s ease-out both; }
-  .AuctionLine_span_1g7pk { transition: width 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
-}
-@keyframes AuctionLine_boardIn_1g7pk { from { opacity: 0; } to { opacity: 1; } }
-.BargainSplit_root_1bhq8 { max-width: 44rem; }
+/* V and the base value run down through every row. */
+.AuctionLine_guides_11brq { position: absolute; top: 0; bottom: 1.75rem; left: calc(var(--names) + 8px); right: 0; pointer-events: none; }
+.AuctionLine_base_11brq, .AuctionLine_pot_11brq { position: absolute; top: 0; bottom: 0; width: 0; }
+.AuctionLine_base_11brq { border-left: 1px dashed var(--theme-text); }
+.AuctionLine_pot_11brq { border-left: 2px solid var(--theme-text); }
 
-.BargainSplit_offers_1bhq8 { display: flex; gap: 10px; min-width: min-content; padding-bottom: 4px; }
-.BargainSplit_offer_1bhq8 { flex: 0 0 13rem; border: 1px solid var(--board-rule); padding: 6px 8px; display: grid; gap: 4px; align-content: start; }
-/* The accepted offer is the focal card: a thick frame, a shadow and a filled ribbon. */
-.BargainSplit_taken_1bhq8 { border: 2px solid var(--board-line); padding: 5px 7px; box-shadow: 3px 3px 0 var(--board-rule); }
-.BargainSplit_head_1bhq8 { margin: 0; font-size: 0.8rem; font-weight: 700; }
-.BargainSplit_no_1bhq8 { font-weight: 700; }
-.BargainSplit_ribbon_1bhq8 { margin-left: 4px; padding: 0 6px; background: var(--board-fill); color: var(--board-ink); }
-.BargainSplit_good_1bhq8 { display: grid; grid-template-columns: 3.4rem 1fr auto; gap: 6px; align-items: center; font-size: 0.74rem; }
-.BargainSplit_cells_1bhq8 { display: flex; gap: 2px; flex-wrap: wrap; }
-.BargainSplit_unit_1bhq8 { width: 0.9rem; height: 0.9rem; border: 1px solid var(--board-line); display: inline-block; }
-.BargainSplit_a_1bhq8 { background: var(--board-line); }
-.BargainSplit_b_1bhq8 { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
-.BargainSplit_free_1bhq8 { border-style: dashed; }
-.BargainSplit_count_1bhq8 { white-space: nowrap; }
-.BargainSplit_claim_1bhq8 { margin: 0; font-size: 0.7rem; opacity: 0.85; }
+.AuctionLine_axis_11brq { grid-column: 2; position: relative; display: block; height: 1.4rem; border-top: 1px solid var(--board-rule); }
+.AuctionLine_tick_11brq { position: absolute; top: 3px; transform: translateX(-50%); font-size: 0.7rem; }
+.AuctionLine_tick_11brq:first-child { transform: none; }
+.AuctionLine_tick_11brq:last-child { transform: translateX(-100%); }
 
-.BargainSplit_scores_1bhq8 { display: grid; gap: 6px; margin-top: 10px; }
-.BargainSplit_score_1bhq8 { display: grid; grid-template-columns: 6rem 1fr; gap: 4px 8px; align-items: center; }
-.BargainSplit_who_1bhq8 { font-size: 0.9rem; font-weight: 700; overflow-wrap: anywhere; }
-.BargainSplit_track_1bhq8 { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }
-.BargainSplit_fill_1bhq8 { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
-.BargainSplit_fillB_1bhq8 { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border-right: 2px solid var(--board-line); }
-.BargainSplit_walk_1bhq8 { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }
-.BargainSplit_pts_1bhq8 { grid-column: 2; font-size: 0.76rem; }
+.AuctionLine_sealedRow_11brq { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; font-size: 0.75rem; }
+.AuctionLine_pin_11brq, .AuctionLine_sig_11brq { transform-origin: left; }
+/* The offers share the width, and stack on a phone: none is off screen. */
+.BargainSplit_offers_1mqgj { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 12px; margin-top: 16px; }
+.BargainSplit_offer_1mqgj { border: 1px solid var(--board-rule); padding: 8px 10px; display: grid; gap: 6px; align-content: start; }
+/* The accepted offer: the emphasis line and a filled ribbon. */
+.BargainSplit_taken_1mqgj { border: 2px solid var(--board-line); padding: 7px 9px; }
+.BargainSplit_head_1mqgj { margin: 0; font-size: 0.8rem; font-weight: 700; }
+.BargainSplit_no_1mqgj { font-weight: 700; }
+.BargainSplit_ribbon_1mqgj { margin-left: 4px; padding: 0 6px; background: var(--board-fill); color: var(--board-ink); }
+.BargainSplit_good_1mqgj { display: grid; grid-template-columns: 3.4rem 1fr auto; gap: 8px; align-items: center; font-size: 0.75rem; }
+.BargainSplit_cells_1mqgj { display: flex; gap: 2px; flex-wrap: wrap; }
+.BargainSplit_unit_1mqgj { width: 1.1rem; height: 1.1rem; border: 1px solid var(--board-line); display: inline-block; }
+.BargainSplit_a_1mqgj { background: var(--board-line); }
+.BargainSplit_b_1mqgj { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+.BargainSplit_free_1mqgj { border-style: dashed; }
+.BargainSplit_count_1mqgj { white-space: nowrap; }
+.BargainSplit_claim_1mqgj { margin: 0; font-size: 0.7rem; opacity: 0.85; }
 
-.BargainSplit_hands_1bhq8 { list-style: none; margin: 10px 0 0; padding: 0; font-size: 0.8rem; display: grid; gap: 4px; }
-.BargainSplit_hands_1bhq8 li { border-left: 3px solid var(--board-rule); padding-left: 8px; }
+.BargainSplit_scores_1mqgj { display: grid; gap: 12px; }
+.BargainSplit_score_1mqgj { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: end; }
+.BargainSplit_who_1mqgj { grid-row: 1; font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+.BargainSplit_pts_1mqgj { grid-row: 1; grid-column: 2; font-size: 0.8rem; text-align: right; }
+.BargainSplit_pts_1mqgj b { font-size: 1.75rem; line-height: 1; }
+.BargainSplit_track_1mqgj { grid-column: 1 / -1; position: relative; display: block; height: 0.9rem; background: var(--board-rule); }
+.BargainSplit_fill_1mqgj { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
+.BargainSplit_fillB_1mqgj { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border-right: 2px solid var(--board-line); }
+.BargainSplit_walk_1mqgj { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid var(--theme-text); }
 
-@media (prefers-reduced-motion: no-preference) {
-  .BargainSplit_fill_1bhq8 { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
-  .BargainSplit_taken_1bhq8 { animation: BargainSplit_boardIn_1bhq8 0.3s ease-out both; }
-}
-@keyframes BargainSplit_boardIn_1bhq8 { from { opacity: 0; } to { opacity: 1; } }
-.DiceTable_root_acy65 { max-width: 44rem; }
+.BargainSplit_hands_1mqgj { list-style: none; margin: 10px 0 0; padding: 0; font-size: 0.8rem; display: grid; gap: 4px; }
+.BargainSplit_hands_1mqgj li { border-left: 2px solid var(--board-rule); padding-left: 8px; }
+.DiceTable_grid_aditb { display: grid; margin-top: 16px; }
+.DiceTable_row_aditb { display: grid; grid-template-columns: 2.4rem repeat(6, minmax(0, 1fr)); gap: 2px; align-items: stretch; border-bottom: 1px solid var(--board-rule); padding: 1px 0; }
+.DiceTable_qty_aditb { font-size: 0.75rem; text-align: right; padding-right: 6px; align-self: center; }
+.DiceTable_faceHead_aditb { font-size: 0.7rem; text-align: center; opacity: 0.8; }
+.DiceTable_cell_aditb { min-width: 0; min-height: 1.6rem; font-size: 0.75rem; padding: 3px 4px; }
+.DiceTable_name_aditb { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.DiceTable_no_aditb { font-weight: 700; }
+.DiceTable_bid_aditb { background: var(--board-rule); }
+/* The called bid is the focal cell: filled like a winner, and flagged. */
+.DiceTable_called_aditb { font-weight: 700; background: var(--board-fill); color: var(--board-ink); --board-line: var(--board-ink); }
+.DiceTable_called_aditb > span { color: inherit; }
 
-.DiceTable_grid_acy65 { display: grid; gap: 3px; }
-.DiceTable_row_acy65 { display: grid; grid-template-columns: 2.4rem repeat(6, minmax(0, 1fr)); gap: 3px; align-items: stretch; }
-.DiceTable_qty_acy65 { font-size: 0.78rem; text-align: right; padding-right: 4px; align-self: center; }
-.DiceTable_faceHead_acy65 { font-size: 0.66rem; letter-spacing: 0.06em; text-align: center; opacity: 0.7; }
-.DiceTable_cell_acy65 { min-height: 1.7rem; border: 1px dashed var(--board-rule); font-size: 0.72rem; padding: 3px 4px; overflow-wrap: anywhere; }
-.DiceTable_no_acy65 { font-weight: 700; }
-.DiceTable_bid_acy65 { border-style: solid; border-color: var(--theme-text); background: var(--board-rule); }
-.DiceTable_cell_acy65:not(.DiceTable_bid_acy65) { background-image: radial-gradient(circle, var(--board-rule) 1px, transparent 1.5px); background-size: 8px 8px; }
-/* The called bid is the focal cell: filled, outlined, flagged. */
-.DiceTable_called_acy65 { outline: 3px double var(--board-line); outline-offset: 1px; font-weight: 700; background: var(--board-fill); color: var(--board-ink); }
-.DiceTable_called_acy65 > span { color: inherit; }
-
-.DiceTable_cups_acy65 { display: grid; gap: 6px; margin-top: 10px; }
-.DiceTable_cup_acy65 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.DiceTable_cupName_acy65 { min-width: 6rem; font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
-.DiceTable_dice_acy65 { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-.DiceTable_die_acy65 { width: 2.3rem; height: 2.3rem; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--theme-text); font-size: 1.15rem; box-shadow: 2px 2px 0 var(--board-rule); }
+.DiceTable_cups_aditb { display: grid; gap: 8px; margin-top: 16px; }
+.DiceTable_cup_aditb { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.DiceTable_cupName_aditb { min-width: 5rem; font-weight: 700; font-size: 0.9rem; overflow-wrap: anywhere; }
+.DiceTable_dice_aditb { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+/* A phone's cells are narrow: a little more of the name fits. */
+@media (max-width: 520px) { .DiceTable_cell_aditb { padding: 3px 1px; font-size: 0.7rem; } }
+.DiceTable_die_aditb { width: 2.6rem; height: 2.6rem; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--theme-text); font-size: 1.35rem; }
 /* A die that counts for the called face is filled and underlined, not only colored. */
-.DiceTable_counts_acy65 { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; text-decoration: underline; }
+.DiceTable_counts_aditb { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; text-decoration: underline; }
 
-.DiceTable_meter_acy65 { display: grid; gap: 4px; margin-top: 10px; }
-.DiceTable_track_acy65 { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }
-.DiceTable_fill_acy65 { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
+.DiceTable_track_aditb { position: relative; display: block; height: 1.25rem; background: var(--board-rule); margin: 0 2px; }
+.DiceTable_fill_aditb { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
 /* A bid the table could not meet falls short as a hatched bar (shape, not only color); one that held is solid. */
-.DiceTable_short_acy65 { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border-right: 2px solid var(--board-line); }
-.DiceTable_failedText_acy65, .DiceTable_heldText_acy65 { font-weight: 700; }
-.DiceTable_need_acy65 { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }
-.DiceTable_meterText_acy65 { font-size: 0.85rem; }
+.DiceTable_short_aditb { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border-right: 2px solid var(--board-line); }
+.DiceTable_need_aditb { position: absolute; top: -5px; bottom: -5px; width: 0; border-left: 2px solid var(--theme-text); }
+/* One block per clue, under its round: the clue reads first, then where it landed. */
+.MeasureBoard_round_a2l3t { margin-top: 16px; }
+/* While a game is stepped through, only the rounds in play are drawn, so the newest opening stays in view. */
+/* Out of sight but still drawn, so they do not arrive a second time when they come back. */
+[data-playing] .MeasureBoard_round_a2l3t[data-past] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.MeasureBoard_head_a2l3t { margin: 0; padding-bottom: 4px; border-bottom: 1px solid var(--board-line); font-size: 0.75rem; font-weight: 700; }
+.MeasureBoard_turn_a2l3t { padding: 10px 0 12px; border-bottom: 1px solid var(--board-rule); overflow-wrap: anywhere; }
+.MeasureBoard_turn_a2l3t p { margin: 0; }
+.MeasureBoard_who_a2l3t { font-size: 0.75rem; font-weight: 700; }
+.MeasureBoard_turn_a2l3t .MeasureBoard_clue_a2l3t { margin: 4px 0 10px; font-size: 1.25rem; line-height: 1.35; }
+.MeasureBoard_turn_a2l3t .MeasureBoard_none_a2l3t { margin: 4px 0 10px; font-size: 0.85rem; opacity: 0.8; }
 
-@media (prefers-reduced-motion: no-preference) {
-  .DiceTable_fill_acy65 { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
-  .DiceTable_die_acy65 { animation: DiceTable_boardIn_acy65 0.3s ease-out both; }
-}
-/* A phone: the six faces share the width, so none is off screen; names wrap inside their cell. */
-@media (max-width: 480px) {
-  .DiceTable_grid_acy65, .DiceTable_row_acy65 { gap: 2px; }
-  .DiceTable_row_acy65 { grid-template-columns: 1.6rem repeat(6, minmax(0, 1fr)); }
-  .DiceTable_faceHead_acy65 { letter-spacing: 0; }
-  .DiceTable_cell_acy65 { font-size: 0.66rem; padding: 2px 1px; }
-}
-@keyframes DiceTable_boardIn_acy65 { from { opacity: 0; } to { opacity: 1; } }
-.SpillwayBoard_root_1b59i { min-width: 0; }
+/* The line from one end of the scale to the other; the marks keep inside it at both ends. */
+.MeasureBoard_line_a2l3t { position: relative; height: 1.25rem; margin: 0 7px; }
+.MeasureBoard_line_a2l3t::before { content: ""; position: absolute; left: -7px; right: -7px; top: 50%; border-top: 1px solid var(--theme-text); opacity: 0.6; }
+.MeasureBoard_gap_a2l3t { position: absolute; top: calc(50% - 3px); height: 6px; background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+.MeasureBoard_number_a2l3t, .MeasureBoard_guess_a2l3t { position: absolute; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; }
+.MeasureBoard_ride_a2l3t { position: absolute; inset: 0; }
+.MeasureBoard_number_a2l3t { width: 5px; height: 1.25rem; background: var(--theme-text); }
+.MeasureBoard_guess_a2l3t { width: 13px; height: 13px; border: 3px solid var(--board-line); border-radius: 50%; background: var(--theme-background); }
+.MeasureBoard_turn_a2l3t .MeasureBoard_ends_a2l3t { display: flex; justify-content: space-between; gap: 16px; font-size: 0.75rem; }
+.MeasureBoard_ends_a2l3t span:last-child { text-align: right; }
 
-.SpillwayBoard_legend_1b59i { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 0.78rem; margin: 8px 0 0; }
-.SpillwayBoard_key_1b59i { display: inline-flex; align-items: center; gap: 5px; }
-.SpillwayBoard_keyA_1b59i { width: 0.8rem; height: 0.8rem; background: var(--board-fill); display: inline-block; }
-.SpillwayBoard_keyB_1b59i { width: 0.8rem; height: 0.8rem; border: 2px solid var(--board-line); border-radius: 50%; display: inline-block; box-sizing: border-box; }
-.SpillwayBoard_keySilt_1b59i { width: 0.8rem; height: 0.8rem; display: inline-block; border: 1px solid var(--board-rule); background-image: repeating-linear-gradient(135deg, var(--theme-text) 0 1px, transparent 1px 4px); }
+.MeasureBoard_turn_a2l3t .MeasureBoard_facts_a2l3t { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin-top: 8px; font-size: 0.85rem; }
+.MeasureBoard_off_a2l3t b { font-size: 1.25rem; }
+.MeasureBoard_keyNumber_a2l3t, .MeasureBoard_keyGuess_a2l3t { display: inline-block; margin-right: 0.3em; vertical-align: -0.1em; box-sizing: border-box; }
+.MeasureBoard_keyNumber_a2l3t { width: 4px; height: 0.9em; background: var(--theme-text); }
+.MeasureBoard_keyGuess_a2l3t { width: 0.75em; height: 0.75em; border: 2px solid var(--board-line); border-radius: 50%; }
+.MeasureBoard_turn_a2l3t .MeasureBoard_why_a2l3t { margin-top: 4px; font-size: 0.75rem; line-height: 1.5; opacity: 0.85; }
+.SpillwayBoard_root_1ylxj { min-width: 0; }
+
+.SpillwayBoard_legend_1ylxj { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center; font-size: 0.78rem; margin: 8px 0 0; }
+.SpillwayBoard_key_1ylxj { display: inline-flex; align-items: center; gap: 5px; }
+.SpillwayBoard_keyA_1ylxj { width: 0.8rem; height: 0.8rem; background: var(--board-fill); display: inline-block; }
+.SpillwayBoard_keyB_1ylxj { width: 0.8rem; height: 0.8rem; border: 2px solid var(--board-line); border-radius: 50%; display: inline-block; box-sizing: border-box; }
+.SpillwayBoard_keySilt_1ylxj { width: 0.8rem; height: 0.8rem; display: inline-block; border: 1px solid var(--board-rule); background-image: repeating-linear-gradient(135deg, var(--theme-text) 0 1px, transparent 1px 4px); }
 
 /* "the board as a table": one line, the hit target at least 44px. */
-.SpillwayBoard_fold_1b59i { margin-top: 6px; }
-.SpillwayBoard_foldSummary_1b59i { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
-.SpillwayBoard_foldSummary_1b59i:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.SpillwayBoard_fold_1ylxj { margin-top: 6px; }
+.SpillwayBoard_foldSummary_1ylxj { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
+.SpillwayBoard_foldSummary_1ylxj:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
 
 /* Drops left, as pips beside each seat's mark (filled square, ring). */
-.SpillwayBoard_left_1b59i { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; font-size: 0.8rem; font-variant-numeric: tabular-nums; margin: 0; }
-.SpillwayBoard_pips_1b59i { display: flex; gap: 3px; flex-wrap: wrap; }
-.SpillwayBoard_pip_1b59i { width: 9px; height: 9px; box-sizing: border-box; border: 1px solid var(--board-line); }
-.SpillwayBoard_pipOn_1b59i { background: var(--board-line); }
+.SpillwayBoard_left_1ylxj { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; font-size: 0.8rem; font-variant-numeric: tabular-nums; margin: 0; }
+.SpillwayBoard_pips_1ylxj { display: flex; gap: 3px; flex-wrap: wrap; }
+.SpillwayBoard_pip_1ylxj { width: 9px; height: 9px; box-sizing: border-box; border: 1px solid var(--board-line); }
+.SpillwayBoard_pipOn_1ylxj { background: var(--board-line); }
 /* The Spillway drawing. Theme tokens only; the --anim-* ones come with the look and each has a fallback. */
-.SpillwaySvg_svg_bz3ff {
+.SpillwaySvg_svg_8pm01 {
   --s-fill: var(--anim-fill, var(--theme-focused-foreground));
   --s-ink: var(--anim-ink, var(--theme-background));
   --s-line: var(--anim-line, var(--theme-focused-foreground));
@@ -410,100 +455,116 @@
 /* Desktop: the whole frame (band, board, step bar) fits the visible height. About 38rem is the chrome above and
    around the board (page header, match header, stage padding, band, step bar); the board never gets under 18rem.
    The drawing keeps its aspect ratio and is centered, so it still fills the column when there is room. */
-@media (min-width: 900px) { .SpillwaySvg_svg_bz3ff { max-height: max(18rem, calc(100dvh - 38rem)); } }
-.SpillwaySvg_ground_bz3ff { fill: var(--theme-background); }
-.SpillwaySvg_cell_bz3ff { fill: none; stroke: var(--s-rule); stroke-width: 1.5; }
-.SpillwaySvg_colNo_bz3ff { font-family: var(--s-mono); font-size: 20px; fill: var(--s-faint); text-anchor: middle; }
-.SpillwaySvg_rowNo_bz3ff { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
-.SpillwaySvg_gate_bz3ff { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 1.5; }
-.SpillwaySvg_gateWord_bz3ff { font-family: var(--s-pixel); font-size: 17px; letter-spacing: 0.08em; fill: var(--s-ink); text-anchor: middle; }
+@media (min-width: 900px) { .SpillwaySvg_svg_8pm01 { max-height: max(18rem, calc(100dvh - 38rem)); } }
+.SpillwaySvg_ground_8pm01 { fill: var(--theme-background); }
+.SpillwaySvg_cell_8pm01 { fill: none; stroke: var(--s-rule); stroke-width: 1.5; }
+.SpillwaySvg_colNo_8pm01 { font-family: var(--s-mono); font-size: 20px; fill: var(--s-faint); text-anchor: middle; }
+.SpillwaySvg_rowNo_8pm01 { font-family: var(--s-mono); font-size: 18px; fill: var(--s-faint); text-anchor: end; }
+.SpillwaySvg_gate_8pm01 { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 1.5; }
+.SpillwaySvg_gateWord_8pm01 { font-family: var(--s-pixel); font-size: 17px; letter-spacing: 0.08em; fill: var(--s-ink); text-anchor: middle; }
 /* The shut channel is washed with the silt hatch the whole way down, so the next drop cannot be read into it. */
-.SpillwaySvg_gateWash_bz3ff { opacity: 0.18; pointer-events: none; }
+.SpillwaySvg_gateWash_8pm01 { opacity: 0.18; pointer-events: none; }
 /* When four in a line decide the game, the other stones step back (a graphic: no text in them). */
-.SpillwaySvg_dim_bz3ff { opacity: 0.5; }
-.SpillwaySvg_shut_bz3ff { stroke: var(--s-line); stroke-width: 1.5; stroke-dasharray: 2 7; opacity: 0.55; }
-.SpillwaySvg_silt_bz3ff { stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
-.SpillwaySvg_siltBox_bz3ff { fill: none; stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
-.SpillwaySvg_stoneA_bz3ff { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 2; }
-.SpillwaySvg_stoneB_bz3ff { fill: none; stroke: var(--s-line); stroke-width: 9; }
-.SpillwaySvg_n_bz3ff { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
-.SpillwaySvg_win_bz3ff { fill: var(--anim-wash, var(--s-rule)); stroke: var(--s-line); stroke-width: 4; }
-.SpillwaySvg_winLine_bz3ff { stroke: var(--theme-text); stroke-width: 5; stroke-linecap: square; fill: none; }
-.SpillwaySvg_last_bz3ff { fill: none; stroke: var(--s-line); stroke-width: 3; }
-.SpillwaySvg_pulse_bz3ff { fill: none; stroke: var(--s-line); stroke-width: 3; transform-box: fill-box; transform-origin: center; opacity: 0; }
+.SpillwaySvg_dim_8pm01 { opacity: 0.5; }
+.SpillwaySvg_shut_8pm01 { stroke: var(--s-line); stroke-width: 1.5; stroke-dasharray: 2 7; opacity: 0.55; }
+.SpillwaySvg_silt_8pm01 { stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
+.SpillwaySvg_siltBox_8pm01 { fill: none; stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
+.SpillwaySvg_stoneA_8pm01 { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 2; }
+.SpillwaySvg_stoneB_8pm01 { fill: none; stroke: var(--s-line); stroke-width: 9; }
+.SpillwaySvg_n_8pm01 { font-family: var(--s-mono); font-size: 18px; font-weight: 700; fill: var(--theme-text); stroke: var(--theme-background); stroke-width: 5px; paint-order: stroke; text-anchor: end; }
+.SpillwaySvg_win_8pm01 { fill: var(--anim-wash, var(--s-rule)); stroke: var(--s-line); stroke-width: 4; }
+.SpillwaySvg_winLine_8pm01 { stroke: var(--theme-text); stroke-width: 8; stroke-linecap: square; fill: none; }
+.SpillwaySvg_last_8pm01 { fill: none; stroke: var(--s-line); stroke-width: 3; }
+.SpillwaySvg_pulse_8pm01 { fill: none; stroke: var(--s-line); stroke-width: 3; transform-box: fill-box; transform-origin: center; opacity: 0; }
 
 /* A phone draws the board at under half size: larger numbers and words keep them 11px or more (not on a thumbnail).
    The stone's move number also moves in from the corner, clear of the last-drop ring. */
 @media (max-width: 520px) {
-  .SpillwaySvg_read_bz3ff .SpillwaySvg_colNo_bz3ff, .SpillwaySvg_read_bz3ff .SpillwaySvg_rowNo_bz3ff, .SpillwaySvg_read_bz3ff .SpillwaySvg_n_bz3ff { font-size: 24px; }
-  .SpillwaySvg_read_bz3ff .SpillwaySvg_gateWord_bz3ff { font-size: 24px; letter-spacing: 0; }
-  .SpillwaySvg_read_bz3ff .SpillwaySvg_n_bz3ff { transform: translate(-3px, 5px); }
+  .SpillwaySvg_read_8pm01 .SpillwaySvg_colNo_8pm01, .SpillwaySvg_read_8pm01 .SpillwaySvg_rowNo_8pm01, .SpillwaySvg_read_8pm01 .SpillwaySvg_n_8pm01 { font-size: 24px; }
+  .SpillwaySvg_read_8pm01 .SpillwaySvg_gateWord_8pm01 { font-family: var(--s-mono); font-size: 24px; letter-spacing: 0; }
+  .SpillwaySvg_read_8pm01 .SpillwaySvg_n_8pm01 { transform: translate(-3px, 5px); }
 }
 
 /* Motion only when the viewer allows it (capture mode turns every animation off in dashboard.css). */
 @media (prefers-reduced-motion: no-preference) {
-  .SpillwaySvg_pulse_bz3ff { animation: SpillwaySvg_pulse_bz3ff 1.6s var(--s-ease) infinite; }
-  .SpillwaySvg_drop_bz3ff { animation: SpillwaySvg_drop_bz3ff 0.42s var(--s-ease) both; }
-  .SpillwaySvg_winLine_bz3ff { stroke-dasharray: 600; animation: SpillwaySvg_draw_bz3ff 0.7s var(--s-ease) both; }
+  [data-motion] .SpillwaySvg_drop_8pm01, [data-motion] .SpillwaySvg_pulse_8pm01, [data-motion] .SpillwaySvg_winLine_8pm01, [data-motion] .SpillwaySvg_gateWash_8pm01 {
+    transition-property: opacity, translate, scale, clip-path, stroke-dashoffset;
+    transition-duration: var(--beat, 300ms); transition-timing-function: var(--s-ease);
+  }
+  /* the stone falls, a ring goes out from it, the shut channel closes from the top, the line draws last */
+  [data-motion] .SpillwaySvg_pulse_8pm01, [data-motion] .SpillwaySvg_gateWash_8pm01 { transition-delay: var(--beat, 300ms); }
+  [data-motion] .SpillwaySvg_winLine_8pm01 { stroke-dasharray: 600; transition-delay: calc(var(--beat, 300ms) * 2); }
+  .SpillwaySvg_gateWash_8pm01 { clip-path: inset(0); }
+  @starting-style {
+    [data-motion] .SpillwaySvg_drop_8pm01 { translate: 0 -140px; opacity: 0; }
+    [data-motion] .SpillwaySvg_pulse_8pm01 { scale: 1.34; opacity: 1; }
+    [data-motion] .SpillwaySvg_winLine_8pm01 { stroke-dashoffset: 600; }
+    [data-motion] .SpillwaySvg_gateWash_8pm01 { clip-path: inset(0 0 100% 0); }
+  }
 }
-@keyframes SpillwaySvg_pulse_bz3ff { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.34); opacity: 0; } }
-@keyframes SpillwaySvg_drop_bz3ff { from { transform: translateY(-140px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes SpillwaySvg_draw_bz3ff { from { stroke-dashoffset: 600; } to { stroke-dashoffset: 0; } }
 /* Tesseract's table: theme variables only (the board kit's), no color of its own. */
-.TesseractBoard_root_c7f5b { max-width: 44rem; }
-
-.TesseractBoard_seats_c7f5b { list-style: none; margin: 6px 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.TesseractBoard_seat_c7f5b { border: 1px solid var(--board-rule); font-size: 0.8rem; padding: 2px; margin: 0; text-indent: 0; }
-.TesseractBoard_seat_c7f5b::before { content: none; display: none; }
-.TesseractBoard_seatIn_c7f5b { display: flex; align-items: center; gap: 6px; padding: 1px 8px; background: var(--theme-background); }
-.TesseractBoard_stateWord_c7f5b { font-size: 0.74rem; }
+.TesseractBoard_seats_d9w89 { list-style: none; margin: 6px 0 16px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.TesseractBoard_seat_d9w89 { font-size: 0.8rem; margin: 0; text-indent: 0; }
+.TesseractBoard_seat_d9w89::before { content: none; display: none; }
+/* Every seat has the hatched box's room, so the line keeps its height as seats seal. */
+.TesseractBoard_seat_d9w89:not(.TesseractBoard_sealed_d9w89) { padding: 4px; }
+/* On a phone, one seat a line: the words that change never wrap the line anew. */
+@media (max-width: 520px) { .TesseractBoard_seats_d9w89 { flex-direction: column; align-items: flex-start; gap: 2px; } }
+.TesseractBoard_seatIn_d9w89 { display: flex; align-items: center; gap: 6px; padding: 1px 8px; background: var(--theme-background); }
+.TesseractBoard_stateWord_d9w89 { font-size: 0.74rem; }
 /* One dot per state, so a seat is told by its shape and its word: dashed ring waiting, hatched sealed, solid opened, a cross out. */
-.TesseractBoard_dot_c7f5b { width: 0.65rem; height: 0.65rem; box-sizing: border-box; border: 1px solid var(--board-line); flex: none; }
-.TesseractBoard_waiting_c7f5b .TesseractBoard_dot_c7f5b { border-style: dashed; border-radius: 50%; }
-.TesseractBoard_sealed_c7f5b { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--theme-text) 55%, transparent) 0 1px, transparent 1px 5px); }
-.TesseractBoard_sealed_c7f5b .TesseractBoard_dot_c7f5b { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
-.TesseractBoard_opened_c7f5b .TesseractBoard_dot_c7f5b { background: var(--board-line); }
-.TesseractBoard_out_c7f5b .TesseractBoard_dot_c7f5b { border: 0; background: linear-gradient(45deg, transparent 45%, var(--board-line) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--board-line) 45% 55%, transparent 55%); }
-.TesseractBoard_winner_c7f5b { border: 2px solid var(--board-line); font-weight: 700; }
-.TesseractBoard_winner_c7f5b .TesseractBoard_seatIn_c7f5b { background: var(--board-fill); color: var(--board-ink); }
-.TesseractBoard_winner_c7f5b .TesseractBoard_dot_c7f5b { border-color: var(--board-ink); background: var(--board-ink); }
+.TesseractBoard_dot_d9w89 { width: 0.65rem; height: 0.65rem; box-sizing: border-box; border: 1px solid var(--board-line); flex: none; }
+.TesseractBoard_waiting_d9w89 .TesseractBoard_dot_d9w89 { border-style: dashed; border-radius: 50%; }
+.TesseractBoard_sealed_d9w89 .TesseractBoard_dot_d9w89 { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+.TesseractBoard_opened_d9w89 .TesseractBoard_dot_d9w89 { background: var(--board-line); }
+.TesseractBoard_out_d9w89 .TesseractBoard_dot_d9w89 { border: 0; background: linear-gradient(45deg, transparent 45%, var(--board-line) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--board-line) 45% 55%, transparent 55%); }
+.TesseractBoard_winner_d9w89 { font-weight: 700; }
+.TesseractBoard_winner_d9w89 .TesseractBoard_seatIn_d9w89 { background: var(--board-fill); color: var(--board-ink); }
+.TesseractBoard_winner_d9w89 .TesseractBoard_dot_d9w89 { border-color: var(--board-ink); background: var(--board-ink); }
 
-.TesseractBoard_round_c7f5b { margin: 0 0 10px; }
-.TesseractBoard_bars_c7f5b { display: grid; grid-template-columns: 5.5rem repeat(4, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
-.TesseractBoard_label_c7f5b { font-size: 0.72rem; align-self: center; opacity: 0.8; }
-.TesseractBoard_bar_c7f5b { position: relative; display: block; min-height: 1.4rem; border: 1px solid var(--board-rule); overflow: hidden; }
-.TesseractBoard_fill_c7f5b { position: absolute; inset: 0 auto 0 0; background: var(--board-fill); opacity: 0.35; }
+.TesseractBoard_round_d9w89 { margin: 0 0 12px; }
+.TesseractBoard_bars_d9w89 { display: grid; grid-template-columns: 5.5rem repeat(4, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
+.TesseractBoard_label_d9w89 { font-size: 0.72rem; align-self: center; opacity: 0.8; }
+.TesseractBoard_bar_d9w89 { position: relative; display: block; min-height: 1.4rem; background: var(--board-rule); overflow: hidden; }
+.TesseractBoard_fill_d9w89 { position: absolute; inset: 0 auto 0 0; background: var(--board-fill); opacity: 0.35; }
 /* The even share (a quarter of the mix) is a tick on every bar; the leading channel gets a heavier frame. */
-.TesseractBoard_bar_c7f5b::after { content: ""; position: absolute; top: 0; bottom: 0; left: 62.5%; border-left: 1px dashed var(--theme-text); }
-.TesseractBoard_top_c7f5b { border: 2px solid var(--board-line); font-weight: 700; }
-.TesseractBoard_value_c7f5b { position: relative; font-size: 0.72rem; padding: 0 4px; line-height: 1.4rem; white-space: nowrap; }
+.TesseractBoard_bar_d9w89::after { content: ""; position: absolute; top: 0; bottom: 0; left: 62.5%; border-left: 1px dashed var(--theme-text); }
+.TesseractBoard_top_d9w89 { border: 2px solid var(--board-line); font-weight: 700; }
+.TesseractBoard_value_d9w89 { position: relative; font-size: 0.72rem; padding: 0 4px; line-height: 1.4rem; white-space: nowrap; }
 
-.TesseractBoard_pushes_c7f5b { margin: 2px 0 0 5.5rem; font-size: 0.72rem; line-height: 1.4; opacity: 0.85; overflow-wrap: anywhere; }
-.TesseractBoard_results_c7f5b { margin: 6px 0 0; padding-left: 1.4rem; font-size: 0.8rem; line-height: 1.5; }
+.TesseractBoard_pushes_d9w89 { margin: 2px 0 0 5.5rem; font-size: 0.72rem; line-height: 1.4; opacity: 0.85; overflow-wrap: anywhere; }
+.TesseractBoard_results_d9w89 { margin: 0 0 12px; padding-left: 1.8rem; font-size: 0.85rem; line-height: 1.8; }
+
+/* A phone: the round's name on its own line, the four bars across the width. */
+@media (max-width: 480px) {
+  .TesseractBoard_bars_d9w89 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .TesseractBoard_label_d9w89 { grid-column: 1 / -1; }
+  .TesseractBoard_pushes_d9w89 { margin-left: 0; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  .TesseractBoard_fill_c7f5b { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+  .TesseractBoard_fill_d9w89 { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
 }
 /* Every color is a theme token, so the viewer follows light, vivid, dark and each tint. */
-.Graph3D_root_l77x9 {
+.Graph3D_root_sf8u9 {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
   color: var(--theme-text);
 }
-.Graph3D_bar_l77x9 {
+.Graph3D_bar_sf8u9 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
-.Graph3D_switch_l77x9 {
+.Graph3D_switch_sf8u9 {
   display: inline-flex;
   border: 1px solid var(--theme-border);
 }
-.Graph3D_switchBtn_l77x9,
-.Graph3D_resetBtn_l77x9 {
+.Graph3D_switchBtn_sf8u9,
+.Graph3D_resetBtn_sf8u9 {
   font: inherit;
   font-size: 0.85em;
   padding: 4px 10px;
@@ -513,33 +574,33 @@
   border: 0;
   cursor: pointer;
 }
-.Graph3D_resetBtn_l77x9 {
+.Graph3D_resetBtn_sf8u9 {
   border: 1px solid var(--theme-border);
 }
-.Graph3D_switchBtn_l77x9 + .Graph3D_switchBtn_l77x9 {
+.Graph3D_switchBtn_sf8u9 + .Graph3D_switchBtn_sf8u9 {
   border-left: 1px solid var(--theme-border);
 }
-.Graph3D_switchBtn_l77x9[aria-pressed="true"] {
+.Graph3D_switchBtn_sf8u9[aria-pressed="true"] {
   background: var(--anim-fill);
   color: var(--anim-ink);
 }
-.Graph3D_switchBtn_l77x9:focus-visible,
-.Graph3D_resetBtn_l77x9:focus-visible,
-.Graph3D_stage_l77x9:focus-visible {
+.Graph3D_switchBtn_sf8u9:focus-visible,
+.Graph3D_resetBtn_sf8u9:focus-visible,
+.Graph3D_stage_sf8u9:focus-visible {
   outline: 2px solid var(--theme-focused-foreground);
   outline-offset: 2px;
 }
-.Graph3D_hint_l77x9 {
+.Graph3D_hint_sf8u9 {
   font-size: 0.8em;
   color: var(--anim-faint, var(--theme-text-subdued));
 }
-.Graph3D_stage_l77x9 {
+.Graph3D_stage_sf8u9 {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--theme-border-subdued);
   background: var(--theme-background);
 }
-.Graph3D_svg_l77x9 {
+.Graph3D_svg_sf8u9 {
   display: block;
   width: 100%;
   height: auto;
@@ -548,87 +609,91 @@
   user-select: none;
   cursor: grab;
 }
-.Graph3D_svg_l77x9:active {
+.Graph3D_svg_sf8u9:active {
   cursor: grabbing;
 }
-.Graph3D_flat_l77x9 {
+.Graph3D_flat_sf8u9 {
   touch-action: pan-y;
   cursor: default;
 }
 
 /* Edges */
-.Graph3D_edge_l77x9 {
+.Graph3D_edge_sf8u9 {
   fill: none;
   stroke-linecap: round;
   stroke: var(--anim-line);
 }
-.Graph3D_neg_l77x9 {
+/* While a table is replayed, a channel widens or narrows into the next round (replay/useStage sets data-motion). */
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion] .Graph3D_edge_sf8u9 { transition: stroke-width var(--beat, 300ms) var(--anim-ease, ease); }
+}
+.Graph3D_neg_sf8u9 {
   stroke: var(--theme-warning, var(--theme-text));
   stroke-dasharray: 7 4;
 }
-.Graph3D_blocked_l77x9 {
+.Graph3D_blocked_sf8u9 {
   stroke-dasharray: 1.5 4;
   opacity: 0.35;
 }
-.Graph3D_dim_l77x9 {
+.Graph3D_dim_sf8u9 {
   opacity: 0.12;
 }
-.Graph3D_lit_l77x9 {
+.Graph3D_lit_sf8u9 {
   opacity: 1;
 }
 /* Flow: a dash that travels along the edge (moving) or a soft wider underlay (still). */
-.Graph3D_flowStill_l77x9 {
+.Graph3D_flowStill_sf8u9 {
   fill: none;
   stroke: var(--anim-tint, var(--anim-line));
   stroke-linecap: round;
   opacity: 0.28;
   pointer-events: none;
 }
-.Graph3D_pulse_l77x9 {
+.Graph3D_pulse_sf8u9 {
   fill: none;
   stroke: var(--theme-focused-foreground);
   stroke-linecap: round;
   stroke-dasharray: 2 14;
   pointer-events: none;
-  animation: Graph3D_flow_l77x9 1.2s linear infinite;
+  animation: Graph3D_flow_sf8u9 1.2s linear infinite;
 }
-@keyframes Graph3D_flow_l77x9 {
+@keyframes Graph3D_flow_sf8u9 {
   to {
     stroke-dashoffset: -16;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .Graph3D_pulse_l77x9 {
+  .Graph3D_pulse_sf8u9 {
     animation: none;
   }
 }
 
 /* Nodes */
-.Graph3D_dot_l77x9 {
+.Graph3D_dot_sf8u9 {
   fill: color-mix(in srgb, var(--anim-line) var(--mix, 50%), var(--theme-background));
   stroke: var(--anim-line);
   stroke-width: 1.2;
 }
-.Graph3D_dotNeg_l77x9 {
+.Graph3D_dotNeg_sf8u9 {
   fill: color-mix(in srgb, var(--theme-warning, var(--theme-text)) var(--mix, 50%), var(--theme-background));
   stroke: var(--theme-warning, var(--theme-text));
 }
-.Graph3D_hit_l77x9 {
+.Graph3D_hit_sf8u9 {
   fill: transparent;
   stroke: transparent;
   stroke-width: 3;
   cursor: pointer;
   outline: none;
 }
-.Graph3D_hit_l77x9:focus-visible {
+.Graph3D_hit_sf8u9:focus-visible {
   stroke: var(--theme-focused-foreground);
   stroke-width: 3;
 }
-.Graph3D_picked_l77x9 {
+.Graph3D_picked_sf8u9 {
   stroke: var(--theme-text);
   stroke-width: 2;
 }
-.Graph3D_label_l77x9 {
+.Graph3D_label_sf8u9 {
   fill: var(--theme-text);
   font-size: 9px;
   paint-order: stroke;
@@ -636,38 +701,38 @@
   stroke-width: 3px;
   pointer-events: none;
 }
-.Graph3D_layerTag_l77x9 {
+.Graph3D_layerTag_sf8u9 {
   fill: var(--anim-faint, var(--theme-text-subdued));
   font-size: 9px;
   text-anchor: middle;
 }
 
 /* Decor: a shaded solid, its edges, the corners and a mix or target drawn over it. Theme tokens only. */
-.Graph3D_decorFace_l77x9 {
+.Graph3D_decorFace_sf8u9 {
   fill: var(--anim-fill, var(--theme-focused-foreground));
   fill-opacity: 0.1;
   stroke: none;
 }
-.Graph3D_decorLine_l77x9 {
+.Graph3D_decorLine_sf8u9 {
   stroke: var(--anim-line, var(--theme-text));
   stroke-opacity: 0.55;
   stroke-linecap: round;
   fill: none;
 }
-.Graph3D_decorDashed_l77x9 {
+.Graph3D_decorDashed_sf8u9 {
   stroke-dasharray: 3 4;
 }
-.Graph3D_decorDot_l77x9 {
+.Graph3D_decorDot_sf8u9 {
   fill: var(--theme-text);
   stroke: var(--theme-background);
   stroke-width: 1.5;
 }
-.Graph3D_decorRing_l77x9 {
+.Graph3D_decorRing_sf8u9 {
   fill: none;
   stroke: var(--theme-text);
   stroke-width: 2;
 }
-.Graph3D_decorCorner_l77x9 {
+.Graph3D_decorCorner_sf8u9 {
   fill: var(--theme-background);
   stroke: var(--anim-line, var(--theme-text));
   stroke-width: 1.2;
@@ -710,44 +775,47 @@
   color: var(--anim-ink);
 }
 /* Theme tokens only: light, dark and every look (Pixel, Serif, Type, ink) follow them. */
-.TesseractPanel_root_135rs { display: flex; flex-direction: column; gap: 8px; min-width: 0; color: var(--theme-text); max-width: 44rem; margin-bottom: 12px; }
-.TesseractPanel_note_135rs { margin: 0; font-size: 0.8rem; line-height: 1.5; }
-.TesseractPanel_controls_135rs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.TesseractPanel_seg_135rs { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--theme-border); }
-.TesseractPanel_segBtn_135rs { font: inherit; font-size: 0.8rem; padding: 4px 10px; min-height: 32px; background: var(--theme-background); color: var(--theme-text); border: 0; cursor: pointer; }
-.TesseractPanel_segBtn_135rs + .TesseractPanel_segBtn_135rs { border-left: 1px solid var(--theme-border); }
-.TesseractPanel_segBtn_135rs[aria-pressed="true"] { background: var(--anim-fill); color: var(--anim-ink); }
-.TesseractPanel_segBtn_135rs:focus-visible, .TesseractPanel_field_135rs select:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
-.TesseractPanel_field_135rs { font-size: 0.8rem; }
-.TesseractPanel_field_135rs select { font: inherit; color: var(--theme-text); background: var(--theme-background); border: 1px solid var(--theme-border); min-height: 32px; }
+.TesseractPanel_root_m9iup { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: var(--theme-text); margin-bottom: 16px; }
+.TesseractPanel_note_m9iup { margin: 0; font-size: 0.8rem; line-height: 1.5; }
+.TesseractPanel_controls_m9iup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.TesseractPanel_seg_m9iup { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--theme-border); }
+.TesseractPanel_segBtn_m9iup { font: inherit; font-size: 0.8rem; padding: 4px 10px; min-height: 32px; background: var(--theme-background); color: var(--theme-text); border: 0; cursor: pointer; }
+.TesseractPanel_segBtn_m9iup + .TesseractPanel_segBtn_m9iup { border-left: 1px solid var(--theme-border); }
+.TesseractPanel_segBtn_m9iup[aria-pressed="true"] { background: var(--anim-fill); color: var(--anim-ink); }
+.TesseractPanel_segBtn_m9iup:focus-visible, .TesseractPanel_field_m9iup select:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.TesseractPanel_field_m9iup { font-size: 0.8rem; }
+.TesseractPanel_field_m9iup select { font: inherit; color: var(--theme-text); background: var(--theme-background); border: 1px solid var(--theme-border); min-height: 32px; }
 
-.TesseractPanel_bars_135rs { display: flex; flex-direction: column; gap: 4px; }
-.TesseractPanel_barRow_135rs { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) 3.6rem; gap: 6px; align-items: center; font-size: 0.8rem; }
-.TesseractPanel_barLabel_135rs { font-weight: 700; }
-.TesseractPanel_bar_135rs { position: relative; display: block; height: 1.1rem; border: 1px solid var(--theme-border-subdued); overflow: visible; }
-.TesseractPanel_fill_135rs { position: absolute; inset: 0 auto 0 0; background: var(--anim-fill, var(--theme-focused-foreground)); opacity: 0.55; }
-.TesseractPanel_tick_135rs { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid var(--theme-text); }
-.TesseractPanel_barValue_135rs { text-align: right; font-variant-numeric: tabular-nums; }
-.TesseractPanel_dist_135rs { margin: 0; font-size: 0.78rem; line-height: 1.5; overflow-wrap: anywhere; }
+.TesseractPanel_bars_m9iup { display: flex; flex-direction: column; gap: 4px; }
+.TesseractPanel_barRow_m9iup { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) 3.6rem; gap: 6px; align-items: center; font-size: 0.8rem; }
+.TesseractPanel_barLabel_m9iup { font-weight: 700; }
+.TesseractPanel_bar_m9iup { position: relative; display: block; height: 1.1rem; border: 1px solid var(--theme-border-subdued); overflow: visible; }
+.TesseractPanel_fill_m9iup { position: absolute; inset: 0 auto 0 0; background: var(--anim-fill, var(--theme-focused-foreground)); opacity: 0.55; }
+.TesseractPanel_tick_m9iup { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid var(--theme-text); }
+.TesseractPanel_barValue_m9iup { text-align: right; font-variant-numeric: tabular-nums; }
+.TesseractPanel_dist_m9iup { margin: 0; font-size: 0.78rem; line-height: 1.5; overflow-wrap: anywhere; }
 
-.TesseractPanel_tableWrap_135rs { overflow-x: auto; max-height: 70vh; border: 1px solid var(--theme-border-subdued); background: var(--theme-background); }
-.TesseractPanel_table_135rs { border-collapse: collapse; width: 100%; font-size: 0.8rem; color: var(--theme-text); }
-.TesseractPanel_table_135rs caption { text-align: left; padding: 6px 8px; color: var(--anim-faint, var(--theme-text-subdued)); }
-.TesseractPanel_table_135rs th, .TesseractPanel_table_135rs td { padding: 3px 8px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--theme-border-subdued); font-weight: 400; }
-.TesseractPanel_table_135rs thead th { position: sticky; top: 0; background: var(--theme-background); font-weight: 700; }
-.TesseractPanel_table_135rs tbody th { font-weight: 700; }
-.TesseractPanel_table_135rs tr[data-dark="true"] td, .TesseractPanel_table_135rs tr[data-dark="true"] th { font-style: italic; }
-.TesseractPanel_num_135rs { text-align: right !important; font-variant-numeric: tabular-nums; }
-.TesseractPanel_caption_135rs { margin: 0; font-size: 0.72rem; line-height: 1.5; opacity: 0.85; }
+.TesseractPanel_tableWrap_m9iup { overflow-x: auto; max-height: 70vh; border: 1px solid var(--theme-border-subdued); background: var(--theme-background); }
+.TesseractPanel_table_m9iup { border-collapse: collapse; width: 100%; font-size: 0.8rem; color: var(--theme-text); }
+.TesseractPanel_table_m9iup caption { text-align: left; padding: 6px 8px; color: var(--anim-faint, var(--theme-text-subdued)); }
+.TesseractPanel_table_m9iup th, .TesseractPanel_table_m9iup td { padding: 3px 8px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--theme-border-subdued); font-weight: 400; }
+.TesseractPanel_table_m9iup thead th { position: sticky; top: 0; background: var(--theme-background); font-weight: 700; }
+.TesseractPanel_table_m9iup tbody th { font-weight: 700; }
+.TesseractPanel_table_m9iup tr[data-dark="true"] td, .TesseractPanel_table_m9iup tr[data-dark="true"] th { font-style: italic; }
+.TesseractPanel_num_m9iup { text-align: right !important; font-variant-numeric: tabular-nums; }
+.TesseractPanel_caption_m9iup { margin: 0; font-size: 0.72rem; line-height: 1.5; opacity: 0.85; }
 
-/* In the replay frame: the figure is the hero, so it goes first; the round comes from the frame step bar. */
-.TesseractPanel_framed_135rs { max-width: none; margin-bottom: 0; }
-.TesseractPanel_framed_135rs .TesseractPanel_graph_135rs { order: -1; }
-.TesseractPanel_framed_135rs .TesseractPanel_practice_135rs { order: -2; }
-.TesseractPanel_how_135rs { margin: 0; }
-.TesseractPanel_howSummary_135rs { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
-.TesseractPanel_howSummary_135rs:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
-@media (min-width: 900px) { .TesseractPanel_framed_135rs .TesseractPanel_graph_135rs svg { max-height: max(18rem, calc(100dvh - 38rem)); } }
+/* The figure is the hero, so it goes first. */
+.TesseractPanel_graph_m9iup { order: -1; }
+.TesseractPanel_practice_m9iup { order: -2; }
+.TesseractPanel_framed_m9iup { margin-bottom: 0; }
+.TesseractPanel_how_m9iup { margin: 0; }
+.TesseractPanel_howSummary_m9iup { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
+.TesseractPanel_howSummary_m9iup:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.TesseractPanel_graph_m9iup svg { overflow: visible; }
+.TesseractPanel_graph_m9iup svg text { font-size: 12.5px; }
+@media (max-width: 520px) { .TesseractPanel_graph_m9iup svg { box-sizing: border-box; padding: 0 10px; } .TesseractPanel_graph_m9iup svg text { font-size: 25px; } }
+@media (min-width: 900px) { .TesseractPanel_framed_m9iup .TesseractPanel_graph_m9iup svg { max-height: max(18rem, calc(100dvh - 38rem)); } }
 /* The few global rules the Arena's boards take from dashboard.css, and this page's own step-through. */
 /* The theme tokens the boards read, taken from the page's own colors (replay_page.brand_style sets --bg --panel --line --ink --dim --ok --open
    by the reader's system setting, dark or light green), so the boards follow the page in both modes. The fallbacks are the dark look, for a
@@ -757,31 +825,37 @@
   --theme-border: var(--line, #2a352a); --theme-border-subdued: var(--line, #2a352a); --theme-focused-foreground: var(--ok, #2ae13f);
   --theme-warning: var(--open, #f5c518);
   --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --e-rule: var(--line, #2a352a);
+  --anim-fill: var(--theme-focused-foreground); --anim-line: var(--theme-focused-foreground); --anim-ink: var(--theme-background);
+  --anim-wash: color-mix(in srgb, var(--theme-focused-foreground) 18%, var(--theme-background));
+  --anim-faint: color-mix(in srgb, var(--theme-text) 68%, var(--theme-background));
+  --anim-pixel: "EmporiaPixel", var(--font-family-mono);
   color: var(--theme-text); font-family: var(--font-family-mono);
 }
 .pb *, .pb *::before, .pb *::after { box-sizing: border-box; }
-.e-dim { opacity: 0.5; }
-.e-faint { opacity: 0.35; }
+.e-dim { opacity: 0.75; }
+.e-faint { opacity: 0.68; }
 .e-arena-slots { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .e-arena-slot { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--e-rule); min-width: 0; }
 .e-arena-slot__who { min-width: 8ch; }
 .e-arena-move { font-variant-numeric: tabular-nums; font-family: var(--font-family-mono); }
-.e-arena-sealed { opacity: 0.6; font-family: var(--font-family-mono); }
+.e-arena-sealed { opacity: 0.75; font-family: var(--font-family-mono); }
 .e-arena-slot.is-revealed .e-arena-move { color: var(--theme-focused-foreground); }
 .e-arena-past { margin-top: 8px; }
 .pb { display: grid; gap: 10px; min-width: 0; }
 .pb-stage { min-width: 0; padding: 10px; border: 1px solid var(--e-rule); overflow-x: auto; }
-.pb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.pb-bar input[type="range"] { flex: 1 1 8rem; accent-color: var(--theme-focused-foreground); }
-.pb-bar button, .pb-steps button { font: inherit; color: inherit; background: var(--theme-background); border: 1px solid var(--theme-border); padding: 6px 12px; min-height: 36px; cursor: pointer; }
-.pb-bar button:disabled { opacity: 0.4; cursor: default; }
-.pb-bar button:focus-visible, .pb-steps button:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
-.pb-count, .pb-note { font-size: 0.8rem; opacity: 0.7; margin: 0; }
-.pb-step { margin: 0; overflow-wrap: anywhere; }
+/* The step bar stays in reach under a board taller than the window. */
+.pb > [role="toolbar"] { position: sticky; bottom: 0; z-index: 2; margin: 0; padding: 6px 0; background: var(--theme-background); }
+.pb-count { opacity: 0.7; font-variant-numeric: tabular-nums; }
+.pb-latest { font: inherit; color: inherit; background: var(--theme-background); border: 1px solid var(--theme-border); min-height: 44px; padding: 0 12px; margin: 0 0 6px; cursor: pointer; }
+.pb-note { font-size: 0.8rem; opacity: 0.7; margin: 0; }
+.pb-now { min-height: 6.5em; }
+.pb-step { margin: 0 0 6px; overflow-wrap: anywhere; }
 .pb-said { margin: 0; padding: 6px 12px; border-left: 3px solid var(--theme-focused-foreground); overflow-wrap: anywhere; }
 .pb-said p, .pb-talk li { margin: 2px 0; }
 .pb-steps { list-style: none; margin: 0; padding: 0; max-height: 16rem; overflow-y: auto; display: grid; gap: 2px; }
-.pb-steps button { width: 100%; text-align: left; border-color: transparent; min-height: 28px; padding: 3px 8px; }
+.pb-steps button { font: inherit; color: inherit; background: var(--theme-background); border: 1px solid var(--theme-border); cursor: pointer; width: 100%; text-align: left; border-color: transparent; min-height: 28px; padding: 3px 8px; }
 .pb-steps button.on { border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }
 .pb-talk ul { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
+/* A public page has less around the board than the dashboard: the drawing keeps its numbers readable. */
+@media (min-width: 900px) { .pb svg[data-testid="spillway-svg"] { max-height: max(26rem, calc(100vh - 20rem)); } }
 /*$vite$:1*/
