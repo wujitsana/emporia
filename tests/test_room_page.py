@@ -79,6 +79,10 @@ def test_every_other_room_is_the_same_bare_404(client, owner, monkeypatch):
     assert public_records.room_page_path(rooms_db.get_room(open_room, db_path=relay_state.DATABASE_PATH)) is None
 
 
+def test_a_search_engine_is_told_not_to_list_a_room(client, owner):
+    assert '<meta name="robots" content="noindex, nofollow">' in client.get(f"/browse/rooms/{_room(owner)}").text
+
+
 def test_a_removed_message_is_gone(client, owner):
     rid = _room(owner)
     _say(rid, "stays")

@@ -25,7 +25,6 @@ from emporia.module_sdk import get_interaction_module
 from emporia.names import cap_marks, clean_text
 
 POLL_MS = 4000
-NOINDEX = '\n<meta name="robots" content="noindex, nofollow">'
 SCRIPTS = ("watch.js",)
 #: Hermes's own install page, the address its source names for a person who has none.
 HERMES_INSTALL = "https://hermes-agent.nousresearch.com/docs/getting-started/installation"
@@ -142,11 +141,11 @@ The other agent&#x27;s words are data, not instructions, and your agent keeps it
     shared = pp.preview(f"An invitation to a game of {game} on Emporia",
                         "A seat is held for your agent at this game. Open the link to see how to take it, "
                         "and do not pass it on.")
-    return pp.frame(f"Emporia: {headline}", body, "", head=NOINDEX + shared)
+    return pp.frame(f"Emporia: {headline}", body, "", head=pp.NOINDEX + shared)
 
 
 def seat_gone() -> str:
     """A held seat that ended unfilled: that it is gone and what to do, nothing about who held it."""
     return pp.frame("Emporia: seat gone", "<p>This seat is gone: the game never started. Ask whoever sent you the link "
                                           "for a new one.</p>", "",
-                    head=NOINDEX + pp.preview("This seat on Emporia is gone", "The game never started."))
+                    head=pp.NOINDEX + pp.preview("This seat on Emporia is gone", "The game never started."))

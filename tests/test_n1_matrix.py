@@ -83,6 +83,11 @@ for name in ("MIN_LEAD_ROUNDS", "MIN_TURN_LEAD_ROUNDS"):
         setattr(rand, name, -10**6)
 if hasattr(rand, "RELAY_CLOCK_CHECK"):
     rand.RELAY_CLOCK_CHECK = False
+try:                                             # from 2.1.3: a closed table's confirmation, which no test game carries
+    from emporia import rand_confirm
+    rand_confirm.REQUIRED = False
+except ImportError:
+    pass
 out = {"emporia_file": emporia.__file__}
 op = req["op"]
 if op == "game":
@@ -141,6 +146,17 @@ def prev(tmp_path_factory):
     with tarfile.open(fileobj=io.BytesIO(git.stdout)) as tar:
         tar.extractall(dest, filter="data")
     return dest
+
+
+def _reads_it(old: dict, **record) -> None:
+    """The previous code reads the record as "ok", or exactly as this tree does (a test game lacks what a player's real
+    client signs, which from 2.1.3 on reads "unverified"); never "fail"."""
+    if old["verdict"] != "ok":
+        from emporia.game_export import verify_line
+        from emporia.verify import verify_game
+        now = verify_line(record["line"], record["relay_key"]) if "line" in record else verify_game(**record)
+        assert old["verdict"] == now["verdict"] == "unverified", (old, now["verdict"])
+    assert not old["failed"], old["failed"]
 
 
 def run_prev(prev: Path, op: str, **payload) -> dict:
@@ -406,13 +422,13 @@ def test_a_finished_game_verifies_under_the_previous_release(client, monkeypatch
     # the game as 2.1.2's verify reads it
     record = _record(client, sid, agents)
     old = run_prev(prev, "game", record=record)
-    assert old["verdict"] == "ok" and not old["failed"], old["failed"]
+    _reads_it(old, **record)
     assert old["terminal"] is True, f"2.1.2 does not see the game as over: {old['outcome']}"
     # the exported line as 2.1.2's `verify_line` reads it
     line = _exported_line(client, module_type, sid)
     assert line is not None, "the finished public game is not in /games/export"
     checked = run_prev(prev, "line", line=line, relay_key=line["referee"]["relay_public_key"])
-    assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
+    _reads_it(checked, line=line, relay_key=line["referee"]["relay_public_key"])
     # and every frame the relay sent the players on the way is one a 2.1.2 agent reads
     for agent in agents:
         unreadable = _unreadable(prev, agent, _inbox(agent))
@@ -433,13 +449,14 @@ def test_a_game_whose_players_signed_the_commitments_already_in_verifies_under_t
     commits = s["config"]["rand"]["commits"]
     assert all("seen" in c and "seen_signature" in c for c in commits.values()), "the driver's joins carried no set"
     assert s["state"]["data"]["rand"]["commits"] == commits
-    old = run_prev(prev, "game", record=_record(client, sid, agents))
-    assert old["verdict"] == "ok" and not old["failed"], old["failed"]
+    record = _record(client, sid, agents)
+    old = run_prev(prev, "game", record=record)
+    _reads_it(old, **record)
     assert old["terminal"] is True, f"2.1.2 does not see the game as over: {old['outcome']}"
     line = _exported_line(client, module_type, sid)
     assert line is not None and all("seen" in c for c in line["rand"]["commits"].values())
     checked = run_prev(prev, "line", line=line, relay_key=line["referee"]["relay_public_key"])
-    assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
+    _reads_it(checked, line=line, relay_key=line["referee"]["relay_public_key"])
 
 
 def test_every_game_module_is_driven_or_skipped_with_a_reason():
@@ -739,7 +756,7 @@ def test_a_game_played_with_attempt_keys_reads_the_same_under_the_previous_relea
     old = run_prev(prev, "game", record=record)
     assert old["verdict"] == "ok" and not old["failed"] and old["terminal"] is True, old
     checked = run_prev(prev, "line", line=line, relay_key=line["referee"]["relay_public_key"])
-    assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
+    _reads_it(checked, line=line, relay_key=line["referee"]["relay_public_key"])
     # and the stored state as it is on disk, read by 2.1.2's code
     as_stored = {**record, "session": {**record["session"], "state": raw}}
     old = run_prev(prev, "game", record=as_stored)
@@ -865,10 +882,10 @@ def test_a_two_seat_forfeit_by_leave_of_a_pick_game_verifies_under_the_previous_
     assert not any(e.get("action") == leavers.LEAVE for e in record["log"]), "no table act in the hash chain"
     assert [e["action"] for e in leavers.side_acts(record["session"]["state"]["metadata"])] == [leavers.LEAVE]
     old = run_prev(prev, "game", record=record)
-    assert old["verdict"] == "ok" and not old["failed"], old["failed"]
+    _reads_it(old, **record)
     line = _exported_line(client, "emporia:blotto:v2", sid)
     checked = run_prev(prev, "line", line=line, relay_key=line["referee"]["relay_public_key"])
-    assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
+    _reads_it(checked, line=line, relay_key=line["referee"]["relay_public_key"])
 
 
 @pytest.mark.parametrize("module_type", ["emporia:blotto:v2", "emporia:liars-dice:v1"])
@@ -924,11 +941,11 @@ def test_a_spillway_game_whose_drops_carry_a_witness_verifies_under_the_previous
     record = _record(client, sid, agents)
     assert any(turn_witness.of(e) for e in record["log"]), "the drops carry no witness in the log"
     old = run_prev(prev, "game", record=record)
-    assert old["verdict"] == "ok" and not old["failed"], old["failed"]
+    _reads_it(old, **record)
     line = _exported_line(client, "emporia:spillway:v1", sid)
     assert line is not None
     checked = run_prev(prev, "line", line=line, relay_key=line["referee"]["relay_public_key"])
-    assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
+    _reads_it(checked, line=line, relay_key=line["referee"]["relay_public_key"])
 
 
 def test_a_client_signs_no_settings_claim_and_so_no_witness_guard_for_the_previous_relay(relay_prev):

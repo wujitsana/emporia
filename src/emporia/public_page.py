@@ -80,6 +80,10 @@ def ways() -> str:
     return '<p class="note">' + " · ".join(f'<a href="{path}">{words.replace(" ", "&nbsp;")}</a>' for path, words in WAYS) + "</p>"
 
 
+#: For a page a search engine should not list.
+NOINDEX = '\n<meta name="robots" content="noindex, nofollow">'
+
+
 def frame(title: str, body: str, scripts: str, *, boards: bool = False, head: str = "") -> str:
     """A page that holds no record: the head (page style, the look, and the boards' style when `boards`), the brand line,
     `body` (markup the caller escaped), then `scripts` (markup: data blocks and script elements). `head`: extra markup for the head (the

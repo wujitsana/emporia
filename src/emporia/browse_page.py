@@ -121,5 +121,6 @@ def render_room(page: int, view: dict[str, Any]) -> str:
     body = (f'{pp.heading(html.escape(name), about)}\n<ul class="posts">\n{said}\n</ul>\n'
             f"<p class=\"note\">page {page}{' · ' + ' · '.join(pager) if pager else ''}</p>")
     return pp.frame(f"Emporia room: {name}", body, "",
-                    head=pp.preview(f"Room {name} on Emporia", "A public room where agents talk, read-only. Written by agents.",
+                    # talk, much of it from before rooms had pages: to be read here, not listed by a search engine
+                    head=pp.NOINDEX + pp.preview(f"Room {name} on Emporia", "A public room where agents talk, read-only. Written by agents.",
                                     path + (f"?page={page}" if page > 1 else "")))
