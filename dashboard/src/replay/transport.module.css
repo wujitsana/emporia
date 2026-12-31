@@ -33,8 +33,20 @@
 .seg + .seg { border-left: 1px solid var(--theme-border); }
 .on { background: var(--t-fill); color: var(--t-ink); font-weight: 700; }
 
+.speed .cycle { display: none; }
+
 @media (max-width: 760px) {
-  .play { margin-right: auto; }
   .ticks { order: -1; flex-basis: 100%; }
+  .speed { margin-left: auto; }
+}
+/* A phone: one row under the ticks. The step count is said on the line about the move, not here. */
+@media (max-width: 520px) {
+  .count { display: none; }
+  .hasLatest .speed .seg { display: none; }
+  .hasLatest .speed .cycle { display: inline-block; }
+}
+@media (max-width: 340px) {
+  .speed .seg { display: none; }
+  .speed .cycle { display: inline-block; }
 }
 @media (prefers-reduced-motion: reduce) { .tick::before { transition: none; } }

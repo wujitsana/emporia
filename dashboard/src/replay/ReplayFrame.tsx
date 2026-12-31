@@ -65,7 +65,7 @@ export function ReplayFrame({ replay, steps, moments, said, opened, book, status
         {notice ? null : (
           <div className={`${f.thisMove} e-arena-stepline`}>
             <div>
-              <p className={f.label}>This move</p>
+              <p className={f.label}>This move<span className={f.phoneStatus}> · {status}</span></p>
               <div className={f.caption}>
                 {stepInfo.agent ? `${playerName(stepInfo.agent, book, 20)} ` : ""}{stepInfo.label}
               </div>

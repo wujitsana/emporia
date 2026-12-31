@@ -27,6 +27,8 @@
 .pb-stage { min-width: 0; padding: 10px; border: 1px solid var(--e-rule); overflow-x: auto; }
 /* The step bar stays in reach under a board taller than the window. */
 .pb > [role="toolbar"] { position: sticky; bottom: 0; z-index: 2; margin: 0; padding: 6px 0; background: var(--theme-background); }
+.pb-count { opacity: 0.7; font-variant-numeric: tabular-nums; }
+.pb-latest { font: inherit; color: inherit; background: var(--theme-background); border: 1px solid var(--theme-border); min-height: 44px; padding: 0 12px; margin: 0 0 6px; cursor: pointer; }
 .pb-note { font-size: 0.8rem; opacity: 0.7; margin: 0; }
 .pb-now { min-height: 6.5em; }
 .pb-step { margin: 0 0 6px; overflow-wrap: anywhere; }

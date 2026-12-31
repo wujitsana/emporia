@@ -1,8 +1,9 @@
 /**
  * Measure (`emporia:measure:v1`) at one step, pure: the session and its actions in, the rounds to draw out.
  * A clue, a guess and its line of why come from the openings in the action log, up to the step asked for. The
- * scale's ends, the place, the true numbers and the gaps are the relay's own (`state.data.rounds`), taken only once
- * the step's openings show them; a session without them is drawn without them. Anything of another shape gives null,
+ * scale's ends, the place and the true numbers are the relay's own (`state.data.rounds`), taken only once
+ * the step's openings show them; a session without them is drawn without them. A gap is always the difference of the two numbers shown (what the
+ * relay's `picture()` computes), so no line of the board can print a sum that is wrong. Anything of another shape gives null,
  * and the replay shows the move list.
  */
 import type { Session, SessionAction } from "./api";
@@ -34,10 +35,10 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 100;
 
-interface Dealt { scale: [string, string]; place: string; numbers: Obj; gaps: Obj }
+interface Dealt { scale: [string, string]; place: string; numbers: Obj }
 const isDealt = (r: unknown): r is Dealt =>
   isObj(r) && Array.isArray(r.scale) && r.scale.length === 2 && r.scale.every((x) => typeof x === "string")
-  && typeof r.place === "string" && isObj(r.numbers) && isObj(r.gaps);
+  && typeof r.place === "string" && isObj(r.numbers);
 
 /** Turn 1 is a clue, turns 2 and 3 a guess and the next clue, turn 4 a guess. */
 function fits(turn: number, m: unknown): boolean {
@@ -80,8 +81,8 @@ export function measureFrameAt(session: Session, acts: SessionAction[], i: numbe
         // a number is shown with its owner's opening of the next turn
         const n = d && opened[giver].length >= k + 2 ? d.numbers[giver] : undefined;
         const number = isNumber(n) ? n : null;
-        const g = number !== null && guess.state === "shown" ? d.gaps[guesser] : undefined;
-        return { giver, guesser, clue: part(giver, k + 1, (m) => m.clue as string), guess, number, gap: isNumber(g) ? g : null };
+        const gap = number !== null && guess.state === "shown" ? Math.abs(guess.value.guess - number) : null;
+        return { giver, guesser, clue: part(giver, k + 1, (m) => m.clue as string), guess, number, gap };
       }),
     };
   });

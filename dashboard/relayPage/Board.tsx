@@ -42,11 +42,14 @@ export function Board({ game }: { game: PublicGame }) {
       <div className="pb-stage">
         <div ref={stage}><ArenaFrame frame={frame} book={undefined} latest={step?.agent} part="all" /></div>
       </div>
-      <Transport replay={replay} moments={timeline.moments}
-        status={<span role="status">step {at} of {last}{live && pinned === null ? " · following live" : ""}</span>} />
+      <Transport replay={replay} moments={timeline.moments} latest={false} />
       {/* what happened at this step and what was said with it; room is kept, so the list below does not jump */}
       <div className="pb-now">
-        <p className="pb-step">{step?.agent ? `${name(step.agent)} ` : ""}{step?.label}</p>
+        <p className="pb-step">
+          <span className="pb-count" role="status">step {at} of {last}{live && pinned === null ? " · following live" : ""}</span>
+          {" · "}{step?.agent ? `${name(step.agent)} ` : ""}{step?.label}
+        </p>
+        {live && pinned !== null ? <button type="button" className="pb-latest" onClick={replay.latest}>jump to latest</button> : null}
         {spoken.length ? (
           <blockquote className="pb-said">
             {spoken.map((m) => <p key={m.message_id}><b>{name(m.agent_id)}</b>: {m.content}</p>)}

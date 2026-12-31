@@ -75,3 +75,35 @@ describe("the public page's playback", () => {
     expect(page(BLOTTO).container.querySelector("[data-motion]")).toBeNull();
   });
 });
+
+describe("the board's room", () => {
+  /** jsdom lays nothing out: the box is as tall as its words are long, or as tall as it was told to be. */
+  const tall = () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(360);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return Math.max(parseInt(this.style.minHeight || "0", 10), this.textContent?.length ?? 0);
+    });
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is the finished board's from the first step to the last, so the controls stay put", () => {
+    tall();
+    const { container } = page(AUCTION);
+    const box = container.querySelector<HTMLElement>(".pb-stage > div")!;
+    const finished = box.style.minHeight;
+    expect(parseInt(finished, 10)).toBeGreaterThan(0);
+    press("Play replay");
+    for (let i = 0; i <= AUCTION.actions.length; i++) { expect(box.style.minHeight, `step ${i}`).toBe(finished); tick(); }
+  });
+});
+
+describe("the step bar", () => {
+  it("has no circular button on the public page, and a speed button that goes round", () => {
+    page(BLOTTO);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+    press("Playback speed 1x, change to 2x");
+    press("Playback speed 2x, change to 4x");
+    press("Playback speed 4x, change to 1x");
+    expect(screen.getByRole("button", { name: "Speed 1x" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});

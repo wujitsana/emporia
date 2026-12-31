@@ -24,7 +24,9 @@ const actions: SessionAction[] = TURNS.flatMap(([a, b], t) => [
 /** What `state.data.rounds` holds where the relay serves it. */
 const ROUNDS = [[67, 29], [83, 19], [27, 45]].map(([a, b], k) => ({
   scale: ["quiet", "loud"], place: "the harbor",
-  numbers: { alpha: a, beta: b }, gaps: { beta: k === 0 ? 4 : 5, alpha: 33 },
+  // as `picture()` has it: numbers by their owner, gaps by the guesser, each against the other's number
+  numbers: { alpha: a, beta: b },
+  gaps: { beta: Math.abs((TURNS[k + 1][1].guess as number) - a), alpha: Math.abs((TURNS[k + 1][0].guess as number) - b) },
 }));
 
 const at = (step: number, data: Record<string, unknown> = { rounds: ROUNDS }, acts = actions) => {
@@ -36,10 +38,21 @@ describe("MeasureBoard", () => {
   it("shows each clue, the number, the guess, the gap and why at the end of a finished game", () => {
     const c = at(actions.length);
     expect(c.querySelector('p[role="status"]')?.textContent).toBe("both showed round three");
-    for (const words of ["a ticking clock", "number 67", "beta guessed 71", "off by 4", "bread is comforting", "quiet", "loud", "the harbor", "mean gap"]) {
+    for (const words of ["a ticking clock", "number 67", "beta guessed 71", "off by 4", "off by 33", "bread is comforting", "quiet", "loud", "the harbor", "mean gap"]) {
       expect(c.textContent).toContain(words);
     }
     expect(c.querySelectorAll("table tbody tr").length).toBe(6);
+  });
+
+  it("prints the difference of the two numbers it shows, whatever gap it is served", () => {
+    const wrong = ROUNDS.map((r) => ({ ...r, gaps: { alpha: 99, beta: 99 } }));
+    const c = at(actions.length, { rounds: wrong });
+    const facts = [...c.querySelectorAll("p")].map((p) => p.textContent ?? "").filter((t) => t.includes("off by"));
+    expect(facts.length).toBe(6);
+    for (const line of facts) {
+      const [, number, guess, off] = /number (\d+).*guessed (\d+).*off by (\d+)/.exec(line)!;
+      expect(Number(off), line).toBe(Math.abs(Number(number) - Number(guess)));
+    }
   });
 
   it("draws what was opened when the session carries no rounds: no number, gap or end word is made up", () => {

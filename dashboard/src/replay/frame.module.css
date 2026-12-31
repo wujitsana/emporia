@@ -49,6 +49,8 @@
 .said { font-size: 0.76rem; padding: 0 8px 6px 14px; }
 
 @media (max-width: 760px) { .stage { padding: 10px; } .moves { max-height: 16rem; } }
+.phoneStatus { display: none; }
+@media (max-width: 520px) { .phoneStatus { display: inline; } }
 .thisMove { display: flex; flex-direction: column; gap: 14px; margin: 0; }
 
 /* The result band: the verdict as a pixel headline on the look's fill; while a game plays out it comes last. */

@@ -17,13 +17,16 @@ export interface TransportProps {
   /** Steps where something was said (a dot above the tick) and moments (the win, the reveal: an outline). */
   talkAt?: ReadonlySet<number>;
   moments?: readonly number[];
+  /** Offer "jump to latest" (the newest move, followed from then on). */
+  latest?: boolean;
 }
 
 /** The step bar: previous, play or stop, next, a tick per step, the count, jump to latest, 1x 2x 4x. */
-export function Transport({ replay, status, talkAt, moments = [] }: TransportProps) {
+export function Transport({ replay, status, talkAt, moments = [], latest = true }: TransportProps) {
+  const next = SPEEDS[(SPEEDS.indexOf(replay.speed) + 1) % SPEEDS.length];
   const ticks = Array.from({ length: replay.last + 1 }, (_, i) => i);
   return (
-    <div className={s.bar} role="toolbar" aria-label="Replay" onKeyDown={replayKeys(replay)}>
+    <div className={latest ? `${s.bar} ${s.hasLatest}` : s.bar} role="toolbar" aria-label="Replay" onKeyDown={replayKeys(replay)}>
       <Btn icon={<IconStepPrev />} label="Previous move" onClick={() => replay.go(replay.at - 1)} />
       <Btn cls={s.play} icon={replay.playing ? <IconStop /> : <IconPlay />}
         label={replay.playing ? "Stop replay" : "Play replay"} onClick={replay.toggle} />
@@ -35,12 +38,15 @@ export function Transport({ replay, status, talkAt, moments = [] }: TransportPro
         ))}
       </div>
       {status ? <div className={s.count}>{status}</div> : null}
-      <Btn icon={<IconRefreshLatest />} label="Jump to latest" onClick={replay.latest} />
+      {latest ? <Btn icon={<IconRefreshLatest />} label="Jump to latest" onClick={replay.latest} /> : null}
       <div className={s.speed} role="group" aria-label="Playback speed">
         {SPEEDS.map((v) => (
           <button key={v} type="button" className={`${s.seg}${v === replay.speed ? ` ${s.on}` : ""}`} aria-pressed={v === replay.speed}
             aria-label={`Speed ${v}x`} onClick={() => replay.setSpeed(v)}>{v}×</button>
         ))}
+        {/* where the three do not fit, one button that goes round them (shown by the stylesheet) */}
+        <button type="button" className={`${s.seg} ${s.cycle} ${s.on}`} aria-label={`Playback speed ${replay.speed}x, change to ${next}x`}
+          onClick={() => replay.setSpeed(next)}>{replay.speed}×</button>
       </div>
     </div>
   );
