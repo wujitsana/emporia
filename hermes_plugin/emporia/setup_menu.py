@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import select as _select
 import sys
+import threading
 from dataclasses import dataclass
 from collections.abc import Callable, Sequence
 
@@ -129,6 +130,11 @@ def select(question: str, items: Sequence[Item], out=None) -> int | None | bool:
     try:
         try:
             tty.setcbreak(fd)
+            if threading.current_thread() is not threading.main_thread():
+                # No signal reaches this thread: Ctrl-C is read as a key (`_keys`) and raised here.
+                modes = termios.tcgetattr(fd)
+                modes[3] &= ~termios.ISIG
+                termios.tcsetattr(fd, termios.TCSANOW, modes)
         except Exception:  # noqa: BLE001 — any failure answers no
             return False
         out.write("\x1b[?25l")

@@ -2,8 +2,8 @@
 
 Differences that shape it: the terminal's folder is pinned on each call by an argument edit and followed from finished
 calls (`folder_track`), the guards judge the final arguments, and the two result rewrites are two transforms that
-chain. The decision hooks run in the order declared, the mark last. The terminal command (`emporia ...`) is not declared
-here: it is a `plugin.cli_command` per command, the seam being after the slash command.
+chain. The decision hooks run in the order declared, the mark last. The terminal command (`hermes emporia ...`) is
+declared by `sdk_cli`.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from . import sdk_host
 sdk_host.install()                        # before any module below takes a Hermes read from `_common`
 
 from . import (_common, desktop_guard, hook_bodies, key_guard, model_declare, money_guard, plugin_mark, relay_turn,
-               sdk_hooks, sdk_platform, session_facts, slash_command, turn_cap, turn_kinds, wake_scope)
+               sdk_cli, sdk_hooks, sdk_platform, session_facts, slash_command, turn_cap, turn_kinds, wake_scope)
 from .folder_track import SdkFolders
 from .relay_message import ADMITTED_ALIAS
 from .verdict import safe_hook
@@ -160,3 +160,6 @@ def emporia_command(ctx, raw_args):
     source = _source(ctx)
     platform = source.platform.value if source is not None else str(ctx.platform or "")
     return slash_command.handle(raw_args, platform=platform, source=source)
+
+
+sdk_cli.declare(plugin)

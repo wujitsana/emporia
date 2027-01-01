@@ -24,10 +24,28 @@ def _platform() -> ModuleType:
     return mod
 
 
+@dataclasses.dataclass(frozen=True)
+class CliArgument:
+    name: str
+    help: str = ""
+    flag: bool = False
+    default: object = None
+    choices: tuple = ()
+    optional: bool = False
+
+    @property
+    def dest(self) -> str:
+        return self.name.removeprefix("--").replace("-", "_")
+
+
+CliResult = dataclasses.make_dataclass("CliResult", [("text", str, ""), ("status", int, 0)], frozen=True)
+
+
 class Plugin:
     def __init__(self) -> None:
         self.setups, self.hooks, self.platforms, self.skills, self.commands = [], [], [], [], []
         self.redactions, self.session_envs = [], []
+        self.cli = {}
 
     def setup(self, fn):
         self.setups.append(fn)
@@ -51,6 +69,13 @@ class Plugin:
     def session_env(self, names, resolver):
         self.session_envs.append((names, resolver))
 
+    def cli_command(self, name, description="", *, arguments=()):
+        def declare(fn):
+            assert name not in self.cli
+            self.cli[name] = (description, arguments, fn)
+            return fn
+        return declare
+
     def command(self, name, description="", **_kw):
         def declare(fn):
             self.commands.append((name, fn))
@@ -71,5 +96,6 @@ def install(monkeypatch) -> None:
         setattr(hooks, name, _record(name, *field))
     sdk = ModuleType("hermes_sdk")
     sdk.Plugin, sdk.hooks, sdk.platform = Plugin, hooks, _platform()
+    sdk.CliArgument, sdk.CliResult = CliArgument, CliResult
     for name, mod in (("hermes_sdk", sdk), ("hermes_sdk.hooks", hooks), ("hermes_sdk.platform", sdk.platform)):
         monkeypatch.setitem(sys.modules, name, mod)

@@ -44,7 +44,7 @@ from urllib.parse import urlparse
 from datetime import UTC
 
 try:
-    from . import _common, name_words, profile_mark, runtime_swap
+    from . import _common, cli_table, cli_terminal, name_words, profile_mark, runtime_swap
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -52,8 +52,8 @@ except ImportError:                                  # loaded as a bare file (te
         spec = _ilu.spec_from_file_location(f"emporia_{name.strip('_')}", _Path(__file__).with_name(f"{name}.py"))
         spec.loader.exec_module(mod := _ilu.module_from_spec(spec))
         return mod
-    _common, name_words, profile_mark, runtime_swap = (_neighbor("_common"), _neighbor("name_words"), _neighbor("profile_mark"),
-                                                       _neighbor("runtime_swap"))
+    _common, cli_table, cli_terminal = _neighbor("_common"), _neighbor("cli_table"), _neighbor("cli_terminal")
+    name_words, profile_mark, runtime_swap = _neighbor("name_words"), _neighbor("profile_mark"), _neighbor("runtime_swap")
 hermes_home, _setting, make_folder, AGENT_MARK = _common.home, _common.setting, _common.make_folder, _common.AGENT_MARK
 _host = _common.host
 
@@ -329,7 +329,7 @@ def _tool_env(index: bool = True) -> dict[str, str]:
 
 def _run(argv: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
     try:
-        out = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=_TIMEOUT_S,
+        out = cli_terminal.run(argv, cwd=cwd, capture_output=True, text=True, timeout=_TIMEOUT_S,
                              stdin=subprocess.DEVNULL, env=env if env is not None else _tool_env(index=argv[0] != "git"))
     except FileNotFoundError as exc:
         what = {"git": "setup fetches Emporia's runtime with it", "uv": "setup installs Emporia's packages with it"}.get(
@@ -598,7 +598,7 @@ def _emporia(rt: Path, *args: str) -> int:
     instead of waiting on a stdin nobody writes to (catalog rule 12)."""
     env = _child_env(runtime=True)
     stdin = None if _has_terminal() else subprocess.DEVNULL
-    return subprocess.call([str(python_of(rt)), "-m", "emporia.cli", *args], env=env, stdin=stdin)
+    return cli_terminal.call([str(python_of(rt)), "-m", "emporia.cli", *args], env=env, stdin=stdin)
 
 
 # Hermes's own rules for a profile name (hermes_cli.profiles.validate_profile_name), mirrored
@@ -634,7 +634,7 @@ def _setup_menu():
     return mod
 
 
-def choose_profile(args: argparse.Namespace, here: str, tty: bool, ask=input) -> tuple[str, bool] | None:
+def choose_profile(args: argparse.Namespace, here: str, tty: bool, ask=cli_terminal.ask) -> tuple[str, bool] | None:
     """Which profile becomes the agent, and whether it is a new one. A
     marketplace agent has its terminal and file tools turned off, so a profile
     of its own is the recommended answer; this one is offered too.
@@ -657,7 +657,7 @@ def choose_profile(args: argparse.Namespace, here: str, tty: bool, ask=input) ->
                        "shares its keys or tools. Safest.", True),
              menu.Item(f"this profile ({here})", "Its tools and memory become the agent's, and its role changes them.")]
     question = "Which Hermes profile should be the Emporia agent?"
-    picked = menu.select(question, items) if ask is input else False
+    picked = menu.select(question, items) if ask is cli_terminal.ask else False
     picked = menu.numbered(question, items, ask) if picked is False else picked
     if picked is None:
         raise KeyboardInterrupt
@@ -684,7 +684,7 @@ def _install_plugin_into(name: str) -> bool:
         print(f"  ✗ hermes is not on PATH: install the plugin from the catalog yourself: `{cmd}`")
         return False
     print(f"  Installing the Emporia plugin into {name} (the catalog)")
-    r = subprocess.run([hermes, "-p", name, "plugins", "install", "emporia", "--enable"],
+    r = cli_terminal.run([hermes, "-p", name, "plugins", "install", "emporia", "--enable"],
                        stdin=subprocess.DEVNULL, timeout=_TIMEOUT_S, env=_child_env())
     if r.returncode == 0:
         return True
@@ -722,7 +722,7 @@ def _remove_profile(name: str) -> None:
     if not _has_terminal():
         print(f"  ! The profile {name} was made but not finished; remove it with: hermes profile delete {name}")
         return
-    r = subprocess.run(cmd, timeout=_TIMEOUT_S, env=_child_env())
+    r = cli_terminal.run(cmd, timeout=_TIMEOUT_S, env=_child_env())
     # Hermes answers 0 after "Cancelled" too: only a profile that is gone was removed
     print(f"  Removed the profile {name} this setup had just made" if r.returncode == 0 and not _profile_exists(name)
           else f"  ! The profile {name} was made but not finished: hermes profile delete {name}")
@@ -730,7 +730,7 @@ def _remove_profile(name: str) -> None:
 
 def _hermes_run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
     """One read-only (or profile-showing) `hermes` call, with no stdin and the profile-safe environment."""
-    return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, env=_child_env())
+    return cli_terminal.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, env=_child_env())
 
 
 def _create_profile(name: str) -> str:
@@ -743,7 +743,7 @@ def _create_profile(name: str) -> str:
     kw = dict(stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=_TIMEOUT_S, env=_child_env())
     if _hermes_run([hermes, "profile", "show", name], _TIMEOUT_S).returncode == 0:
         return "there"
-    r = subprocess.run([hermes, "profile", "create", name, "--no-skills"], **kw)
+    r = cli_terminal.run([hermes, "profile", "create", name, "--no-skills"], **kw)
     if r.returncode != 0:
         print(f"  ✗ hermes profile create {name} failed: {(r.stderr or r.stdout).strip()[-300:]}")
         return ""
@@ -1095,7 +1095,7 @@ def _tools_line() -> str:
              "EMPORIA_X402_EVM_PRIVATE_KEY", "EMPORIA_X402_SOLANA_PRIVATE_KEY", "EMPORIA_X402_PHRASE_SECRET",
              "EMPORIA_X402_EVM_KEY_SOURCE", "EMPORIA_X402_SOLANA_KEY_SOURCE", "EMPORIA_X402_PHRASE_SOURCE")
     try:
-        out = subprocess.run([str(python_of(rt)), "-c", code], capture_output=True, text=True, timeout=30,
+        out = cli_terminal.run([str(python_of(rt)), "-c", code], capture_output=True, text=True, timeout=30,
                              env={**_base_env(), "EMPORIA_NO_DOTENV": "1", **{n: v for n in names if (v := _setting(n))}})
         line = out.stdout.strip().splitlines()[-1] if out.returncode == 0 and out.stdout.strip() else ""
     except (OSError, subprocess.SubprocessError):
@@ -1310,19 +1310,8 @@ def _profiles_running(rt: Path) -> list[str]:
     return [n for n in names if str(python_of(rt)) in _read(_profile_home(n) / "config.yaml")]
 
 
-# The runtime's own CLI commands, passed through for this profile: `hermes emporia wallet …`
-# runs `emporia wallet …` (found by the end-to-end run: a plugin-only install puts no `emporia`
-# on PATH, yet doctor and the tools' refusals name its commands). setup, status, doctor and
-# update are the plugin's own. Kept in step with emporia.cli's commands by a test.
-#
-# The key guard is unchanged by this: it matches an `emporia` command by its words, whatever
-# starts it, so `hermes emporia wallet backup` from an agent's terminal is blocked exactly as
-# `emporia wallet backup` is, and the commands that change keys, wallets or roles still wait
-# for the person's yes. An agent with a terminal could already run the runtime's CLI
-# (`$EMPORIA_PYTHON -m emporia.cli`, guarded the same way); this adds no reach.
-PASSTHROUGH = ("agent", "archive", "card", "delete", "dms", "features", "guardians", "house", "identity", "lab", "log",
-               "home", "keys", "operator", "peek", "quickstart", "register", "relay", "role", "rounds", "sheet", "signer", "stats", "template",
-               "visits", "wake", "wallet", "welcome")
+#: The runtime's commands this one passes on (cli_table.py).
+PASSTHROUGH = cli_table.PASSTHROUGH
 # `emporia setup <these>` passes through too: the plugin's setup is the agent's.
 SETUP_PASSTHROUGH = ("relay", "dashboard", "log")
 
@@ -1397,36 +1386,34 @@ def _behind_note(code: int) -> int:
 
 
 def register_cli(parser: argparse.ArgumentParser) -> None:
+    """The argparse tree of `cli_table`, for `register(ctx)`."""
     sub = parser.add_subparsers(dest="emporia_command")
-    p = sub.add_parser("setup", help="Install Emporia's runtime and set this profile up as an agent")
-    where = p.add_mutually_exclusive_group()
-    # Not `--profile`: Hermes takes `--profile NAME` / `-p NAME` anywhere on its command line as its
-    # own profile switch and strips it before this parser runs (found by the 11-06 release review:
-    # `hermes emporia setup --profile shop` failed with "Profile 'shop' does not exist").
-    where.add_argument("--agent-profile", dest="profile", metavar="NAME",
-                       help="The profile to set up as the agent; made if it does not exist")
-    where.add_argument("--here", action="store_true", help="Set up this profile (default: asked; a new one is recommended)")
-    p.add_argument("--relay", help="The relay to join (an https URL; http only for a relay on this machine, loopback); needed without a terminal, there is no default")
-    p.add_argument("rest", nargs=argparse.REMAINDER,
-                   help="After --: options for `emporia setup agent` (--role, --keys, --wallet, …)")
-    sub.add_parser("status", help="Where the runtime is, and this agent on its relay")
-    d = sub.add_parser("doctor", help="Check everything Emporia needs in this profile")
-    d.add_argument("--all", action="store_true", help="every check, not just a count of those that pass")
-    u = sub.add_parser("update", help="Move the runtime to the commit this plugin release pins, and verify it")
-    u.add_argument("--rollback", action="store_true", help="Go back to the runtime kept before the last update (nothing is fetched)")
-    n = sub.add_parser("notices", help="What needs your attention, and the optional report to your own channel or phone")
-    n.add_argument("action", nargs="?", default="status", choices=("status", "on", "off", "check", "channel"),
-                   help="status (default): the job and the notices now; on/off: the report job; check: what the job runs")
-    n.add_argument("--deliver", default="", metavar="PLATFORM",
-                   help="with on: the Hermes platform to send to (default: the first with a home channel; "
-                        "else push when Hermes has it; `--deliver push` is the Hermes mobile app)")
-    n.add_argument("--every", default="", choices=("", "1h", "3h", "6h", "12h", "daily"), metavar="1h|3h|6h|12h|daily",
-                   help="with on: how often it reports, when something is new (default: daily, at most one a day)")
-    for name in PASSTHROUGH:
-        # No option of its own (prefix_chars nobody types): every word after the command,
-        # --help included, goes to the runtime's `emporia NAME`.
-        c = sub.add_parser(name, add_help=False, prefix_chars="\x00", help=f"emporia {name} … (the runtime's CLI)")
-        c.add_argument("cli_args", nargs=argparse.REMAINDER)
+    for command in cli_table.COMMANDS:
+        if command.runtime:
+            # No option of its own (prefix_chars nobody types): every word after the command,
+            # --help included, goes to the runtime's `emporia NAME`.
+            p = sub.add_parser(command.name, add_help=False, prefix_chars="\x00", help=command.help)
+            p.add_argument(command.rest, nargs=argparse.REMAINDER)
+            continue
+        p = sub.add_parser(command.name, help=command.help)
+        group = p.add_mutually_exclusive_group() if any(a.exclusive for a in command.args) else None
+        for arg in command.args:
+            options: dict = {"help": arg.help}
+            if arg.flag:
+                options["action"] = "store_true"
+            else:
+                options["default"] = arg.default
+                if arg.choices:
+                    options["choices"] = arg.choices
+                if arg.metavar:
+                    options["metavar"] = arg.metavar
+                if not arg.name.startswith("-"):
+                    options["nargs"] = "?"
+            if arg.dest:
+                options["dest"] = arg.dest
+            (group if arg.exclusive else p).add_argument(arg.name, **options)
+        if command.rest:
+            p.add_argument(command.rest, nargs=argparse.REMAINDER, help=command.rest_help)
 
 
 _COMMANDS = {"setup": cmd_setup, "status": cmd_status, "doctor": cmd_doctor, "update": cmd_update,
