@@ -177,8 +177,8 @@ def test_of_two_commits_at_once_only_one_is_sealed(monkeypatch):
         await both.wait()
     monkeypatch.setattr(a, "_log_check", reads_meet)
 
-    async def play():
+    async def commit_twice():
         return await asyncio.gather(a.commit_move("sess_b", [20] * 5, "spread evenly across the fields"),
                                     a.commit_move("sess_b", [100, 0, 0, 0, 0], "everything on the first field"), return_exceptions=True)
-    out = run(play())
+    out = run(commit_twice())
     assert sorted(isinstance(o, ValueError) for o in out) == [False, True] and sent == [kept()["1"]["commitment"]]
