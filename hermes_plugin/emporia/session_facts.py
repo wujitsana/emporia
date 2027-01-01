@@ -93,9 +93,6 @@ REVIEW_READ = ("Blocked by Emporia: this review looks at a session that read oth
 PRESENCE = ("turn_client", "viewers", "source")
 #: Every fact read, by its name on `hermes_sdk`'s `ctx.session` (`in_delegated_child` is a method there, the rest are values).
 FACTS = ("turn_origin", "fork_origin", "in_delegated_child", *PRESENCE, "surface", "cron")
-#: The facts whose method on the registration context has another name.
-LEGACY_NAMES = {"viewers": "session_viewers", "source": "session_source", "surface": "session_surface",
-                "cron": "current_cron_execution"}
 _facts: dict[str, Any] = {}
 _lock = threading.Lock()
 _started: OrderedDict[str, str] = OrderedDict()     # session or task id -> the origin Hermes named for its latest turn
@@ -125,7 +122,17 @@ class LegacyFacts:
     """The facts of the context `register` was given: the ones this Hermes has a method for."""
 
     def __init__(self, ctx: Any) -> None:
-        found = {name: getattr(ctx, LEGACY_NAMES.get(name, name), None) for name in FACTS}
+        # Each name written out: what reads the plugin's source for the context's names has to find them.
+        found = {
+            "turn_origin": getattr(ctx, "turn_origin", None),
+            "fork_origin": getattr(ctx, "fork_origin", None),
+            "in_delegated_child": getattr(ctx, "in_delegated_child", None),
+            "turn_client": getattr(ctx, "turn_client", None),
+            "viewers": getattr(ctx, "session_viewers", None),
+            "source": getattr(ctx, "session_source", None),
+            "surface": getattr(ctx, "session_surface", None),
+            "cron": getattr(ctx, "current_cron_execution", None),
+        }
         self._calls = {name: fn for name, fn in found.items() if callable(fn)}
 
     def offers(self, name: str) -> bool:
