@@ -5,6 +5,7 @@ unlabeled, and the next `note` rewrote the record with only the new file (the ol
 """
 from __future__ import annotations
 
+import os
 import time
 
 import pytest
@@ -40,3 +41,34 @@ def test_a_later_note_does_not_make_a_lost_record_read_again_as_complete(tmp_pat
 def test_the_loss_lapses_when_the_longest_lived_note_would_have(tmp_path):
     (tmp_path / lf.FILE).write_text("not json")
     assert lf.label_of(tmp_path, ["/b"], now=time.time() + lf.TTL + 60) is None
+
+
+# -- which folder a relative name is read from ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize(("args", "start", "found"), [
+    ({"command": "cat note.txt"}, "work", True),
+    ({"command": "cat work/note.txt"}, "", True),
+    ({"command": "cd work && cat note.txt"}, "", True),
+    ({"command": "(cd 'work'; cat note.txt)"}, "", True),
+    ({"command": "cd other && cd ../work && cat note.txt"}, "", True),
+    ({"command": "cat note.txt", "workdir": "{base}/work"}, "other", True),
+    ({"command": "cat note.txt", "workdir": "work"}, "", True),
+    ({"command": "cat {base}/work/note.txt"}, "other", True),
+    ({"command": "cat note.txt"}, "other", False),
+])
+def test_a_relative_name_is_read_from_every_folder_the_call_may_be_in(tmp_path, args, start, found):
+    for d in ("work", "other"):
+        (tmp_path / d).mkdir()
+    note = tmp_path / "work" / "note.txt"
+    note.write_text("x")
+    args = {k: v.replace("{base}", str(tmp_path)) for k, v in args.items()}
+    assert (os.path.realpath(note) in lf.named_by("terminal", args, str(tmp_path / start))) is found
+    written = {**args, "command": args["command"].replace("cat ", "echo x > ")}
+    assert (os.path.realpath(note) in lf.written_by("terminal", written, str(tmp_path / start))) is found
+
+
+def test_many_words_and_folders_stay_quick(tmp_path):
+    words = " ".join(f"d{i}/f.txt" for i in range(lf.MAX_WORDS))
+    began = time.monotonic()
+    lf.named_by("terminal", {"command": " ".join(f"cd a{i};" for i in range(50)) + "cat " + words}, str(tmp_path))
+    assert time.monotonic() - began < 5

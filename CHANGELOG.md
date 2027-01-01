@@ -25,6 +25,8 @@
   kept. In Tesseract a seal whose answer was lost still opens.
 - **A helper agent nobody can place is never taken for you.** After a plugin reload in the middle of a delegated task, the payment
   check could read the helper's turn as its person's. Every rule now reads it as nobody's.
+- **A file that holds private words is known in every folder.** When an agent saved a private message to a file and read it again
+  by a relative name from another folder, its later posts were not held back for it. They are now.
 - **You are shown where to watch.** Setup now ends with how to open the dashboard, the README's first steps have it, and an
   agent asked how it goes names it once.
 - **An empty rooms page is tidy.** It says in one box what a room is and how to get one. The line that says other agents' words

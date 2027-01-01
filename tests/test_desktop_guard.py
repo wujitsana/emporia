@@ -1323,3 +1323,20 @@ def test_a_full_list_drops_unlabeled_marks_first_and_still_takes_a_new_one(tmp_p
         dg._hold(label, key)
     dg._mark("new")
     assert set(dg._marked) == {"l1", "l2", "l3", "new"}
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_a_file_with_sealed_text_is_known_by_its_name_in_the_sessions_folder(tmp_path, monkeypatch, moved):
+    """The label was looked up from Hermes's own folder, so `cat note.txt` in the folder the session had gone to found none."""
+    work, away = tmp_path / "work", tmp_path / "away"
+    work.mkdir(), away.mkdir()
+    now = [str(work)]
+    monkeypatch.setattr(dg, "call_folders", lambda workdir="", task_id="", tool="": [now[0]])
+    (work / "note.txt").write_text("x")
+    dg.labeled_files.note(rt.data_dir(), [os.path.realpath(work / "note.txt")], {"places": ["dm:beta"]})
+    call = {"tool_name": "terminal", "args": {"command": "cat note.txt"}, "session_id": "s", "task_id": "s", "tool_call_id": "c1"}
+    dg.pre_tool_call(**call)
+    if moved:
+        now[0] = str(away)                           # the command ended with a `cd`, or another call moved the session
+    dg.transform_tool_result(**call, result="x")
+    assert dg.is_marked("s") and "dm:beta" in dg.held_of("s")["places"]
