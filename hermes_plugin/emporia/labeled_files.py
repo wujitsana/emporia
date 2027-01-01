@@ -31,15 +31,22 @@ UNKNOWN = {"readers": [], "places": [], "more": True, "n": 1}
 WRITE_TOOLS = frozenset({"write_file", "patch", "write", "edit", "multiedit", "notebookedit", "apply_patch", "str_replace_editor"})
 READ_TOOLS = frozenset({"read_file", "read", "view", "grep", "search_files", "notebookread", "cat"})
 PATH_KEYS = ("path", "file_path", "filepath", "notebook_path", "filename", "paths")
-COMMAND_TOOLS = frozenset({"terminal", "bash", "execute_code", "process", "shell"})
+COMMAND_TOOLS = frozenset({"terminal", "bash", "execute_code", "process", "process_manage", "shell"})
 _PATCH_HEADER = re.compile(r"^\*\*\*[ \t]*(?:Update|Add|Move to|Move File)[ \t]*(?:File)?[ \t]*:?[ \t]*(.+?)[ \t]*$", re.M | re.I)
 #: `> file`, `>> file`, `&> file`, `1> file` and `tee [-a] file` (the file words of a terminal command that writes by itself).
 _REDIRECT = re.compile(r"(?:^|[\s;&|(])(?:\d?|&)>>?[ \t]*(?!&)(?P<file>\"[^\"\n]+\"|'[^'\n]+'|[^\s;&|<>()\"']+)")
 _TEE = re.compile(r"(?:^|[|;&\s])tee(?:[ \t]+-[a-zA-Z]+)*[ \t]+(?P<file>\"[^\"\n]+\"|'[^'\n]+'|[^\s;&|<>()\"'-][^\s;&|<>()\"']*)")
 _WORD = re.compile(r"[^\s'\"=;&|<>(){}`$,]+")
 #: A `cd` or `pushd` in a command: its relative words after it are read from there.
-_CD = re.compile(r"(?:^|[;&|({\s])(?:cd|pushd)[ \t]+(?:--[ \t]+)?(?P<to>\"[^\"\n]+\"|'[^'\n]+'|[^\s;&|<>()\"']+)")
+_CD = re.compile(r"(?:^|[;&|({\s])(?:cd|pushd)[ \t]+(?:-[LPe@-]+[ \t]+)*(?P<to>\"[^\"\n]+\"|'[^'\n]+'|[^\s;&|<>()\"']+)")
 MAX_FOLDERS = 8
+#: The look at the disk after a command: how many entries it reads, and how many changed files one call may add to the record.
+MAX_SCAN = 4000
+MAX_CHANGED = 64
+SKIPPED = frozenset({"node_modules", "__pycache__"})
+#: In the Hermes home itself: what Hermes keeps writing while any call runs, which is no work of the call.
+HERMES_FOLDERS = frozenset({"logs", "sessions", "plugin-data", "cache", "cron", "state"})
+HERMES_FILES = (".log", ".db", ".db-wal", ".db-shm", ".lock", ".pid", ".sqlite3", ".sqlite3-wal", ".sqlite3-shm")
 
 
 def _key(path: str, workdir: str = "") -> str:
@@ -50,26 +57,61 @@ def _key(path: str, workdir: str = "") -> str:
     return os.path.realpath(p)
 
 
-def _folders(args: dict, workdir: str) -> list[str]:
-    """The folders the call's relative paths may be in: where it starts, its own `workdir`, and where each `cd` in its text leads.
-    One file too many is harmless here (a note nobody reads), one too few loses a label."""
-    own = str(args.get("workdir") or args.get("cwd") or "")
+def folders_of(args: dict, workdir: str) -> list[str]:
+    """The folders the call's relative paths may be in: where it starts, its own `workdir`, and where each `cd` in its text leads, at
+    most `MAX_FOLDERS`. One file too many is harmless here (a note nobody reads), one too few loses a label."""
+    own = args.get("workdir") or args.get("cwd") or ""
+    own = own if isinstance(own, str) else ""
     out = [workdir] if workdir or not own else []
     if own:
-        out.append(os.path.join(workdir, os.path.expanduser(own)))
+        out.append(os.path.normpath(os.path.join(workdir, os.path.expanduser(own))))
     start = last = out[-1]
     for text in _command_texts(args):
         for m in _CD.finditer(text[:200_000]):           # from the folder before it, or from the start (a subshell ended)
             to = os.path.expanduser(m.group("to").strip("\"'"))
-            last = os.path.join(last, to)
-            out += [last, os.path.join(start, to)]
-    return list(dict.fromkeys(out))[:MAX_FOLDERS]
+            last, beside = os.path.normpath(os.path.join(last, to)), os.path.normpath(os.path.join(start, to))
+            out += [f for f in dict.fromkeys((last, beside)) if f not in out]
+            if len(out) >= MAX_FOLDERS:
+                return out[:MAX_FOLDERS]
+    return out
+
+
+def changed_since(folders: list[str], since: float, hermes_home: str = "") -> list[str]:
+    """The files under `folders` that changed from `since` on (made, written, copied or moved there by any means: the change time is the
+    system's own, a program cannot set it back), newest first. At most `MAX_SCAN` entries are looked at, near ones first, and
+    `MAX_CHANGED` returned; folders of tools (`.git`, `node_modules`) are not entered,
+    nor is what Hermes writes by itself in `hermes_home` looked at."""
+    found: list[tuple[float, str]] = []
+    queue, seen, left = [os.path.realpath(f) for f in folders if f], set(), MAX_SCAN
+    for here in queue:                                    # grows while it runs: a folder's own folders come after it
+        if here in seen:
+            continue
+        seen.add(here)
+        own = bool(hermes_home) and here == hermes_home
+        try:
+            with os.scandir(here) as entries:
+                for entry in entries:
+                    left -= 1
+                    if left < 0:
+                        break
+                    if entry.is_dir(follow_symlinks=False):
+                        if not entry.name.startswith(".") and entry.name not in SKIPPED and not (own and entry.name in HERMES_FOLDERS):
+                            queue.append(entry.path)
+                    elif own and entry.name.endswith(HERMES_FILES):
+                        continue
+                    elif entry.is_file(follow_symlinks=False) and (at := entry.stat(follow_symlinks=False).st_ctime) >= since:
+                        found.append((at, entry.path))
+        except OSError:
+            continue
+        if left < 0:
+            break
+    return [p for _, p in sorted(found, reverse=True)[:MAX_CHANGED]]
 
 
 def _keys(paths: list[str], args: dict, workdir: str) -> list[str]:
     fixed = {p for p in paths if os.path.isabs(os.path.expanduser(p))}
     moving = set(paths) - fixed
-    return sorted({_key(p) for p in fixed} | {_key(p, folder) for folder in _folders(args, workdir) for p in moving})
+    return sorted({_key(p) for p in fixed} | {_key(p, folder) for folder in folders_of(args, workdir) for p in moving})
 
 
 def _strings(value: Any, depth: int = 0) -> list[str]:
