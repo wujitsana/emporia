@@ -340,6 +340,13 @@ def _child_label_locked(session_id: str, parent_session_id: str, platform: str) 
     return is_child, (kinds if parents and all(kinds) else [])
 
 
+def _mark_unknown_child_locked(key: str) -> None:
+    _unknown_children[key] = None
+    _unknown_children.move_to_end(key)
+    while len(_unknown_children) > _MAX:
+        _unknown_children.popitem(last=False)
+
+
 def _adopt_locked(session_id: str, task_id: str, parent: str, kinds: list[str]) -> str:
     """Write a child's ids as its parent's label (R2), or remove them when the parent is unknown (and keep them apart, as
     `_unknown_children`: the verdict holds them to Emporia's tools); the label noted."""
@@ -347,10 +354,7 @@ def _adopt_locked(session_id: str, task_id: str, parent: str, kinds: list[str]) 
         for key in (session_id, task_id):
             if key:
                 _drop_locked(key)
-                _unknown_children[key] = None
-                _unknown_children.move_to_end(key)
-        while len(_unknown_children) > _MAX:
-            _unknown_children.popitem(last=False)
+                _mark_unknown_child_locked(key)
         return ""
     for key in (session_id, task_id):
         _unknown_children.pop(key, None)
@@ -501,8 +505,10 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
             parent = next((p for p in (parent_session_id, _children.get(session_id, "")) if p in _kind), "")
             tool_kind = _adopt_locked(session_id, task_id, parent, kinds)
     if is_child:
-        sender, scheduled = tool_kind, False
-        kind, narrow = _origin_of(tool_kind)
+        sender, scheduled = tool_kind or "unknown parent", False
+        # A child whose parent is unknown has no label; the runtime's entry says "relay" for it, as `autonomous_kind` does:
+        # with no entry, a person's turn live beside it would be read as the child's own.
+        kind, narrow = _origin_of(tool_kind or "relay")
         if not session_id:
             return None            # a parent-only call has no session of its own to note, and the parent's entry stays
     else:
@@ -689,7 +695,10 @@ def forget(session_id: str = "") -> None:
         return
     with _lock:
         _drop_locked(session_id)
+        unknown = session_id in _unknown_children
         _unknown_children.pop(session_id, None)
+    if unknown:             # its entry may be one made for it at a tool call (a fork fires no `post_llm_call`): it ends here
+        _end_turn(session_id)
 
 
 def demote(sid: str, session_id: str = "", task_id: str = "", platform: str = "") -> bool:
@@ -705,8 +714,9 @@ def demote(sid: str, session_id: str = "", task_id: str = "", platform: str = ""
 
 
 def rekey(old_session_id: str, session_id: str) -> None:
-    """The session id rotated (compaction): the new id takes the old one's label, platform and child registration.
-    Never a label the new id already holds that is lower (a label does not move up)."""
+    """The session id rotated (compaction): the new id takes the old one's label, platform and child registration, and
+    the mark of a child whose parent is unknown. Never a label the new id already holds that is lower (a label does not
+    move up)."""
     if not old_session_id or not session_id or old_session_id == session_id:
         return
     with _lock:
@@ -715,6 +725,8 @@ def rekey(old_session_id: str, session_id: str) -> None:
             _put_locked(session_id, _origin.get(old_session_id, ""), kind)
         if old_session_id in _children:
             _children[session_id] = _children[old_session_id]
+        if old_session_id in _unknown_children:
+            _mark_unknown_child_locked(session_id)
 
 
 def person_turn(session_id: str = "", task_id: str = "") -> bool:
@@ -1151,6 +1163,7 @@ def _verdict(tool_name: str = "", session_id: str = "", task_id: str = "", args:
     with _lock:
         halted = any(k in _halted for k in (session_id, task_id) if k)
         own = next((_kind.get(k) for k in (session_id, task_id) if k and _kind.get(k)), "")
+    own = own or ("relay" if unknown_child(session_id, task_id) else "")     # its entry is kept live (or made: a fork has none)
     if halted:          # a rounds turn behind a changed gate: nothing runs, Emporia's own tools included
         log_action("rounds", "rounds", name, "", "refused", "the gate script was changed")
         return _vdt.block(GATE_CHANGED)
