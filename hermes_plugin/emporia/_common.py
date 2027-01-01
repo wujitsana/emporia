@@ -276,6 +276,16 @@ class LegacyFolders:
         return None
 
 
+class PlainFolders:
+    """For a host that says nothing of folders: a call runs in the guard's own, or in the `workdir` it names."""
+
+    def call_folders(self, workdir: str = "", task_id: str = "", tool: str = "") -> list[str]:
+        return _workdir_folders(workdir, lambda: "") if workdir else [""]
+
+    def reach(self, tool_name: str, args: dict, workdir: str = "") -> str | None:
+        return None
+
+
 #: Who says where a call runs: Hermes's terminal module, or under `hermes_sdk` the folder the plugin pins on the call
 #: (`folder_track.SdkFolders`).
 FOLDERS: Any = LegacyFolders()

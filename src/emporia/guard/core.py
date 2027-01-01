@@ -32,7 +32,7 @@ GUARD_FILES = (
     "guard_facts.py", "guard_files.py", "guard_judge.py", "guard_paths.py", "guard_programs.py", "guard_reach.py", "guard_rules.py",
     "guard_settings.py",
     "hermes_policy.py", "hermes_tree.json", "hermes_tree.py", "host.py", "job_call.py", "key_guard.py", "key_guard_config.py",
-    "key_guard_names.py", "labeled_files.py", "money_guard.py", "notices.py", "plugin_mark.py", "profile_paths.py", "py_read.py", "relay_turn.py",
+    "key_guard_names.py", "labeled_files.py", "money_guard.py", "notices.py", "plain_host.py", "plugin_mark.py", "profile_paths.py", "py_read.py", "relay_turn.py",
     "rounds_marker.py", "runtime_swap.py", "sealed_rule.py", "_shell.py", "shell_ast.py", "shell_words.py", "turn_cap.py",
     "turn_flight.py", "turn_kinds.py", "turn_table.py", "verdict.py", "wake_scope.py", "x_proof.py",
 )
@@ -58,10 +58,19 @@ def load() -> SimpleNamespace:
         pkg = types.ModuleType(PACKAGE)
         pkg.__path__ = [str(folder)]
         sys.modules[PACKAGE] = pkg
+    _plain_provider()
     mods = {name: importlib.import_module(f"{PACKAGE}.{mod}") for name, mod in (
         ("key_guard", "key_guard"), ("desktop_guard", "desktop_guard"), ("relay_turn", "relay_turn"), ("common", "_common"),
         ("verdict", "verdict"), ("facts", "guard_facts"))}
     return SimpleNamespace(**mods)
+
+
+def _plain_provider() -> None:
+    """The rules ask this host nothing of Hermes (`plain_host`): put in place before any rule module takes a read."""
+    common, paths, plain = (importlib.import_module(f"{PACKAGE}.{name}") for name in ("_common", "profile_paths", "plain_host"))
+    if common.host is not plain:
+        common.host = paths.host = plain
+        common.FOLDERS = common.PlainFolders()
 
 
 def shared(name: str) -> types.ModuleType:

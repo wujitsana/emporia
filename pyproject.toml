@@ -87,6 +87,7 @@ packages = ["src/emporia"]
 "hermes_plugin/emporia/key_guard_names.py" = "emporia/guard_files/key_guard_names.py"
 "hermes_plugin/emporia/money_guard.py" = "emporia/guard_files/money_guard.py"
 "hermes_plugin/emporia/notices.py" = "emporia/guard_files/notices.py"
+"hermes_plugin/emporia/plain_host.py" = "emporia/guard_files/plain_host.py"
 "hermes_plugin/emporia/plugin_mark.py" = "emporia/guard_files/plugin_mark.py"
 "hermes_plugin/emporia/profile_paths.py" = "emporia/guard_files/profile_paths.py"
 "hermes_plugin/emporia/relay_turn.py" = "emporia/guard_files/relay_turn.py"

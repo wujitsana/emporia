@@ -478,6 +478,7 @@
     "hermes_plugin/emporia/relay_message.py",
     "hermes_plugin/emporia/hook_bodies.py",
     "hermes_plugin/emporia/platform_facts.py",
+    "hermes_plugin/emporia/plain_host.py",
     "hermes_plugin/emporia/sdk_entry.py",
     "hermes_plugin/emporia/sdk_host.py",
     "hermes_plugin/emporia/sdk_platform.py",
