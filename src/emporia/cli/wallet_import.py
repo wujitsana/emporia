@@ -146,6 +146,9 @@ def _link_wallet(profile: Path, agent_id: str, what: str, ref: str) -> int:
     for fam, address in addresses.items():
         print(f"{'Solana' if fam == 'svm' else 'EVM'} wallet linked: {address}  (read when it signs; "
               f"not stored here)")
+    from emporia.key_source import unlisted_links
+    for line in unlisted_links({var: ref}):
+        print(f"  ! {line}")
     if any(_wallet_address(profile, agent_id, f == "svm") for f in families) and \
             any((profile / "home").rglob(f"*.x402.{'secp256k1' if f == 'evm' else 'ed25519'}") for f in families):
         print("  A key file exists too; the linked source is used instead of it.")

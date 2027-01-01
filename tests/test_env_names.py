@@ -68,10 +68,10 @@ def test_handed_on_is_what_the_runtime_reads_and_no_other_list_has():
 
 
 def test_each_name_is_listed_once_and_no_process_name_is_emporias():
-    lists = [*_today(), *later.READ, *later.HANDED_ON, *later.PROCESS]
+    lists = [*_today(), *later.READ, *later.HANDED_ON, *later.VAULT, *later.PROCESS]
     assert len(lists) == len(set(lists))
     assert not [n for n in later.PROCESS if n.startswith("EMPORIA_")]
-    assert [row["name"] for row in later.later_rows()] == [*later.READ, *later.HANDED_ON]
+    assert [row["name"] for row in later.later_rows()] == [*later.READ, *later.HANDED_ON, *later.VAULT]
 
 
 def test_no_new_read_hides_its_name():

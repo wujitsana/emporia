@@ -265,3 +265,18 @@ def test_reads_without_a_route_take_the_strict_answer(sdk):
     for read in (host.real_home, host.load_gateway_config, host.platform_registry, host.mkdir_under_hermes_home):
         with pytest.raises(ImportError):
             read()
+
+
+def test_a_key_linked_by_an_unlisted_name_stops_the_connection_and_says_the_fix(sdk, monkeypatch):
+    monkeypatch.setenv("EMPORIA_IDENTITY_KEY_SOURCE", "env:MY_KEY")
+    monkeypatch.setenv("MY_KEY", "ab" * 32)
+    ok, failures, _sent = _connect(_transport(sdk))
+    assert not ok and len(failures) == 1 and not failures[0][1]
+    assert "env:MY_KEY" in failures[0][0] and "env:EMPORIA_LINKED_IDENTITY_KEY" in failures[0][0]
+    assert "ab" * 32 not in failures[0][0]
+
+
+def test_a_key_linked_by_its_listed_name_reaches_the_bridge(sdk, monkeypatch):
+    monkeypatch.setenv("EMPORIA_X402_EVM_KEY_SOURCE", "env:EMPORIA_LINKED_EVM_KEY")
+    monkeypatch.setenv("EMPORIA_LINKED_EVM_KEY", "ab" * 32)
+    assert _transport(sdk).link.profile_values["EMPORIA_LINKED_EVM_KEY"] == "ab" * 32

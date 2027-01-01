@@ -17,7 +17,7 @@ from typing import Any
 
 from hermes_sdk import platform as sdk
 
-from . import _common, platform_facts, wake_scope
+from . import _common, env_names, platform_facts, wake_scope
 from .bridge_env import profile_values
 from .relay_link import RelayLink
 from .relay_message import ADMITTED_ALIAS
@@ -60,6 +60,10 @@ class Transport:
     # -- the platform adapter --
     async def connect(self, dispatch, *, report_failure, is_reconnect, authorized) -> bool:
         self._dispatch, self._authorized, self._failure = dispatch, authorized, None
+        if unread := env_names.unlisted_links(_common.host.get_secret):    # the bridge would sign in without that key
+            self._dispatch = None
+            await report_failure(" ".join(unread), retryable=False)
+            return False
         try:
             self._keep_allowlist()
         except Exception as e:  # noqa: BLE001 — a managed install may refuse the write; said, never worked around

@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import binascii
 import os
+import re
 import shlex
 import subprocess
 
@@ -111,10 +112,37 @@ SOURCE_VARS = {
     "svm": "EMPORIA_X402_SOLANA_KEY_SOURCE",
     "phrase": "EMPORIA_X402_PHRASE_SOURCE",
 }
+#: A key the person keeps in the .env and links by name is saved under one of these: Hermes hands a plugin only the names
+#: its manifest lists (the plugin's `env_names.LINKED`, which the tests hold equal).
+LINKED_KEY_NAMES = {
+    "identity": "EMPORIA_LINKED_IDENTITY_KEY",
+    "encryption": "EMPORIA_LINKED_ENCRYPTION_KEY",
+    "evm": "EMPORIA_LINKED_EVM_KEY",
+    "svm": "EMPORIA_LINKED_SOLANA_KEY",
+    "phrase": "EMPORIA_LINKED_PHRASE_SECRET",
+}
+#: What may be shown back as a name. A long run without "_" could be a key someone typed after `env:`.
+_SHOWABLE = re.compile(r"(?=.{1,31}$|[^_]*_)[A-Za-z_][A-Za-z0-9_]{0,63}")
 STORAGE_VAR = "EMPORIA_KEY_STORAGE"     # "env": new keys go to the profile .env, not files
 #: Env-kept retired encryption keys (comma-separated hex). Here, not in identity, so the setting names can be listed
 #: while identity is still importing (config loads the profile .env at import, and that lists them).
 RETIRED_ENC_KEYS_VAR = "EMPORIA_ENCRYPTION_RETIRED_KEYS"
+
+
+def unlisted_links(values) -> list[str]:
+    """For a Hermes profile's settings: one sentence for each key source that names a variable the plugin cannot be
+    handed, with the fix. Names only."""
+    listed_names = {*LINKED_KEY_NAMES.values(), *ENV_KEY_NAMES.values()}
+    out = []
+    for what, source in SOURCE_VARS.items():
+        ref = str(values.get(source) or "").strip()
+        name, listed = ref[4:].strip(), LINKED_KEY_NAMES[what]
+        if not ref.startswith("env:") or name in listed_names:
+            continue
+        shown = name if _SHOWABLE.fullmatch(name) else "(not shown: not a variable name)"
+        out.append(f"{source} links env:{shown}, a name Hermes does not hand to a plugin, so the relay connection does not "
+                   f"start. Save that key in this profile's .env as {listed} and set {source}=env:{listed}.")
+    return out
 
 
 def store_in_env() -> bool:

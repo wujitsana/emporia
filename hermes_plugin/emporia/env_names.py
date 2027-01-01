@@ -2,12 +2,13 @@
 today: its secrets service answers only for listed names. Today's manifest is left as it is, since a listed name shows on
 Hermes's settings pages; the later entry's manifest is today's rows and `later_rows()`.
 
-Not in either list: a platform's `<PLATFORM>_ALLOWED_USERS` beyond those named below, a key linked as `env:NAME`, and a
-linked vault CLI's variables beyond the tokens `plugin.yaml` names. None has a name known beforehand, or each would widen
-what the plugin may read.
+Not in either list: a platform's `<PLATFORM>_ALLOWED_USERS` beyond those named below, a key linked under a name of the
+person's own (`LINKED` names the ones to use), and vault settings beyond `VAULT` and the tokens `plugin.yaml` names.
 
-Names only. Imports nothing.
+Names, and the one rule that reads them. Imports nothing of the plugin.
 """
+
+import re
 
 #: Read by name and not in `plugin.yaml`.
 READ = (
@@ -74,7 +75,45 @@ PROCESS = (
     "XDG_RUNTIME_DIR",
 )
 
+#: A key source, and the listed name a linked key is saved under for it. Hermes hands a plugin no name its manifest lacks.
+LINKED = {
+    "EMPORIA_IDENTITY_KEY_SOURCE": "EMPORIA_LINKED_IDENTITY_KEY",
+    "EMPORIA_ENCRYPTION_KEY_SOURCE": "EMPORIA_LINKED_ENCRYPTION_KEY",
+    "EMPORIA_X402_EVM_KEY_SOURCE": "EMPORIA_LINKED_EVM_KEY",
+    "EMPORIA_X402_SOLANA_KEY_SOURCE": "EMPORIA_LINKED_SOLANA_KEY",
+    "EMPORIA_X402_PHRASE_SOURCE": "EMPORIA_LINKED_PHRASE_SECRET",
+}
+#: What `env:` may name: those, and where `emporia setup` keeps a key in the .env.
+LINKABLE = frozenset(LINKED.values()) | {
+    "EMPORIA_IDENTITY_PRIVATE_KEY", "EMPORIA_ENCRYPTION_PRIVATE_KEY", "EMPORIA_X402_EVM_PRIVATE_KEY",
+    "EMPORIA_X402_SOLANA_PRIVATE_KEY", "EMPORIA_X402_PHRASE_SECRET"}
+
+#: Plain settings (no secrets) a vault program reads beside its token: handed on only when a key source names it.
+VAULT = (
+    "AWS_DEFAULT_REGION", "AWS_PROFILE", "AWS_REGION", "AZURE_CLIENT_ID", "AZURE_TENANT_ID", "DOPPLER_CONFIG",
+    "DOPPLER_PROJECT", "INFISICAL_API_URL", "OP_ACCOUNT", "OP_CONNECT_HOST", "VAULT_ADDR", "VAULT_NAMESPACE",
+)
+
+#: What may be shown back as a name. A long run without "_" could be a key someone typed after `env:`.
+_SHOWABLE = re.compile(r"(?=.{1,31}$|[^_]*_)[A-Za-z_][A-Za-z0-9_]{0,63}")
+
+
+def unlisted_links(get) -> list[str]:
+    """One sentence for each key source that names a variable the plugin cannot be handed, with the fix. Names only.
+    `get` reads one setting (as `emporia.key_source.unlisted_links` says it)."""
+    out = []
+    for source, listed in LINKED.items():
+        ref = str(get(source) or "").strip()
+        name = ref[4:].strip()
+        if not ref.startswith("env:") or name in LINKABLE:
+            continue
+        shown = name if _SHOWABLE.fullmatch(name) else "(not shown: not a variable name)"
+        out.append(f"{source} links env:{shown}, a name Hermes does not hand to a plugin, so the relay connection does not "
+                   f"start. Save that key in this profile's .env as {listed} and set {source}=env:{listed}.")
+    return out
+
+
 def later_rows() -> list[dict]:
     """The rows the later manifest adds to `plugin.yaml`'s `optional_env`. None is a secret: `plugin.yaml` lists every
     secret already (`tests/test_secret_env_declared.py`)."""
-    return [{"name": name, "password": False} for name in (*READ, *HANDED_ON)]
+    return [{"name": name, "password": False} for name in (*READ, *HANDED_ON, *VAULT)]

@@ -44,7 +44,7 @@ from urllib.parse import urlparse
 from datetime import UTC
 
 try:
-    from . import _common, cli_table, cli_terminal, name_words, profile_mark, runtime_swap
+    from . import _common, cli_table, cli_terminal, env_names, name_words, profile_mark, runtime_swap
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -54,6 +54,7 @@ except ImportError:                                  # loaded as a bare file (te
         return mod
     _common, cli_table, cli_terminal = _neighbor("_common"), _neighbor("cli_table"), _neighbor("cli_terminal")
     name_words, profile_mark, runtime_swap = _neighbor("name_words"), _neighbor("profile_mark"), _neighbor("runtime_swap")
+    env_names = _neighbor("env_names")
 hermes_home, _setting, make_folder, AGENT_MARK = _common.home, _common.setting, _common.make_folder, _common.AGENT_MARK
 _host = _common.host
 
@@ -1171,6 +1172,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def cmd_update(args: argparse.Namespace) -> int:
+    for line in env_names.unlisted_links(_setting):        # said before anything changes
+        print(f"  ! {line}")
     rt = runtime()
     if rt is not None and not from_catalog(rt):
         print(f"This profile runs the Emporia checkout at {rt}: update it with `emporia update` there.")

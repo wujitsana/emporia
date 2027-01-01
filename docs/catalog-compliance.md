@@ -418,8 +418,9 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   - a name the person gives, read by that name alone: `--from-env NAME`, `link env:NAME`, the "Variable name" of
     an interactive `wallet import`, and a secret name found in config.yaml that setup is moving into the `.env`;
   - the variables of the vault CLI a linked `cmd:` key source names (`op`, `bw`, `vault`, `doppler`, `infisical`,
-    `aws`, `az`; a command naming none gets none, and the doctor says so), and the key an `env:NAME` key source
-    names.
+    `aws`, `az`; a command naming none gets none, and the doctor says so): their tokens and plain settings as
+    `plugin.yaml` lists them, and the key an `env:` key source links, by one of the listed `EMPORIA_LINKED_*` names
+    (`env_names.LINKED`) or the name `emporia setup` keeps it under.
 
   The environment of a child process is an allowlist: `PATH, HOME, USER, LOGNAME, LANG, LANGUAGE, LC_*, TZ, TMPDIR,
   TERM, NO_COLOR, SSL_CERT_FILE, SSL_CERT_DIR, REQUESTS_CA_BUNDLE, PIP_CERT, GIT_SSL_CAINFO, HTTP_PROXY, HTTPS_PROXY,

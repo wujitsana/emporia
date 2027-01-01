@@ -14,6 +14,8 @@ _spec.loader.exec_module(guard)
     ("terminal", {"command": "cat ~/.hermes/keys/alpha.priv | xxd"}),
     ("terminal", {"command": "ls /opt/data/profiles/alpha/home/.hermes/keys"}),
     ("terminal", {"command": "printenv EMPORIA_X402_PHRASE_SECRET"}),
+    ("terminal", {"command": "printenv EMPORIA_LINKED_EVM_KEY"}),
+    ("terminal", {"command": "echo $EMPORIA_LINKED_PHRASE_SECRET"}),
     ("terminal", {"command": "grep -r EMPORIA_IDENTITY_PRIVATE_KEY ."}),
     ("terminal", {"command": "echo $OP_SERVICE_ACCOUNT_TOKEN"}),
     ("read_file", {"path": "/opt/data/profiles/alpha/home/.hermes/keys/alpha.x402.secp256k1"}),

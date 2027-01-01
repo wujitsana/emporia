@@ -138,6 +138,11 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_IDENTITY_PRIVATE_KEY", "str", "", AGENT, "Secret: the identity key."),  # key_source.py:101
     Row("EMPORIA_ENCRYPTION_KEY_SOURCE", "str", "", AGENT, "Where the encryption key is read from."),  # key_source.py:109
     Row("EMPORIA_ENCRYPTION_PRIVATE_KEY", "str", "", AGENT, "Secret: the encryption key."),  # key_source.py:102
+    Row("EMPORIA_LINKED_IDENTITY_KEY", "str", "", AGENT, "Secret: the identity key, linked by this name."),  # key_source.py
+    Row("EMPORIA_LINKED_ENCRYPTION_KEY", "str", "", AGENT, "Secret: the encryption key, linked by this name."),  # key_source.py
+    Row("EMPORIA_LINKED_EVM_KEY", "str", "", AGENT, "Secret: the EVM wallet key, linked by this name."),  # key_source.py
+    Row("EMPORIA_LINKED_SOLANA_KEY", "str", "", AGENT, "Secret: the Solana wallet key, linked by this name."),  # key_source.py
+    Row("EMPORIA_LINKED_PHRASE_SECRET", "str", "", AGENT, "Secret: the wallet phrase, linked by this name."),  # key_source.py
     Row("EMPORIA_ENCRYPTION_RETIRED_KEYS", "list", "", INTERNAL, "Retired encryption keys kept after a rotation."),  # key_source.py:117
     # --- internal: set by code for a child process or a host ---
     Row("EMPORIA_AGENT_TOOL", "bool", "", INTERNAL, "Set in agent tools' environments: marks a process as the agent's."),  # person.py:31
@@ -210,6 +215,8 @@ _GUARD: dict[str, str] = {
                      "EMPORIA_ENCRYPTION_KEY_SOURCE", "EMPORIA_X402_EVM_KEY_SOURCE", "EMPORIA_X402_SOLANA_KEY_SOURCE",
                      "EMPORIA_X402_PHRASE_SOURCE", "EMPORIA_IDENTITY_PRIVATE_KEY", "EMPORIA_ENCRYPTION_PRIVATE_KEY",
                      "EMPORIA_X402_EVM_PRIVATE_KEY", "EMPORIA_X402_SOLANA_PRIVATE_KEY", "EMPORIA_X402_PHRASE_SECRET",
+                     "EMPORIA_LINKED_IDENTITY_KEY", "EMPORIA_LINKED_ENCRYPTION_KEY", "EMPORIA_LINKED_EVM_KEY",
+                     "EMPORIA_LINKED_SOLANA_KEY", "EMPORIA_LINKED_PHRASE_SECRET",
                      "EMPORIA_SIGNER_DIR", "EMPORIA_SIGNER_SOCKET", "EMPORIA_SIGNER_URL", "EMPORIA_SIGNER_TOKEN",
                      "EMPORIA_SIGNER_OPEN_ALERT", "EMPORIA_SIGNER_OPEN_PER_MIN"), "keys"),
 }

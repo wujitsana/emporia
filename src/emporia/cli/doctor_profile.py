@@ -10,6 +10,7 @@ from pathlib import Path
 from emporia.cli.doctor_blessings import doctor_blessings
 from emporia.cli_hints import localize
 from emporia import hermes_auth
+from emporia.key_source import unlisted_links
 from emporia.cli.common import REPO, Report, installer, relay_url
 
 
@@ -53,6 +54,8 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool, alone:
     doctor_profile_secrets(rep, profile, dotenv)
     doctor_github_token(rep, profile)
     doctor_vault_sources(rep, profile, dotenv)
+    for line in unlisted_links(dotenv):
+        rep.fail(line, "rename the variable in the profile's .env as it says, then restart its gateway")
     doctor_labs(rep)
     doctor_mcp_references(rep, profile, dotenv)
     doctor_signer(rep, profile, dotenv)

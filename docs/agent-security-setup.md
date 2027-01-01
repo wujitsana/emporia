@@ -116,7 +116,8 @@ never holds (KMS and the hosted wallets), is a signer back end that has not yet 
 **What the agent's MCP server and bridge are handed** (`src/emporia/agent_env.py`). An allow-list, not
 the whole `.env`:
 - Only the names the agent's code reads (every setting, the key names, the per-network payment settings)
-  and any `env:NAME` a key source points at.
+  and any `env:NAME` a key source points at (the gateway's bridge takes only the listed names: see
+  `EMPORIA_LINKED_*` in [environment variables](environment.md)).
 - **Vault variables go only for the vault CLI a `cmd:` key source runs.** A profile whose key sources
   name `op` gets the `OP_` family and nothing else; a profile linked to no vault gets none.
 - **Relay-only settings are never handed** (the signer-host settings, the relay's own `.env` path and

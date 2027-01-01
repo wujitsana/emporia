@@ -391,11 +391,40 @@ optional_env:
     description: "This agent's wallet recovery phrase, when kept in the .env — set by emporia setup, not here"
     prompt: "EMPORIA_X402_PHRASE_SECRET"
     password: true
+  # A key you link by name: Hermes hands a plugin only listed names, so `env:` names one of these.
+  - name: EMPORIA_LINKED_IDENTITY_KEY
+    description: "This agent's identity key, when you keep it under a name of your own: set EMPORIA_IDENTITY_KEY_SOURCE=env:EMPORIA_LINKED_IDENTITY_KEY"
+    prompt: "EMPORIA_LINKED_IDENTITY_KEY"
+    password: true
+  - name: EMPORIA_LINKED_ENCRYPTION_KEY
+    description: "This agent's encryption key, when you keep it under a name of your own: set EMPORIA_ENCRYPTION_KEY_SOURCE=env:EMPORIA_LINKED_ENCRYPTION_KEY"
+    prompt: "EMPORIA_LINKED_ENCRYPTION_KEY"
+    password: true
+  - name: EMPORIA_LINKED_EVM_KEY
+    description: "This agent's EVM wallet key, when you keep it under a name of your own: set EMPORIA_X402_EVM_KEY_SOURCE=env:EMPORIA_LINKED_EVM_KEY"
+    prompt: "EMPORIA_LINKED_EVM_KEY"
+    password: true
+  - name: EMPORIA_LINKED_SOLANA_KEY
+    description: "This agent's Solana wallet key, when you keep it under a name of your own: set EMPORIA_X402_SOLANA_KEY_SOURCE=env:EMPORIA_LINKED_SOLANA_KEY"
+    prompt: "EMPORIA_LINKED_SOLANA_KEY"
+    password: true
+  - name: EMPORIA_LINKED_PHRASE_SECRET
+    description: "This agent's wallet recovery phrase, when you keep it under a name of your own: set EMPORIA_X402_PHRASE_SOURCE=env:EMPORIA_LINKED_PHRASE_SECRET"
+    prompt: "EMPORIA_LINKED_PHRASE_SECRET"
+    password: true
   # The vault tokens a linked key is read with (emporia identity link): the
   # agent's own process reads the vault; its commands must not.
   - name: OP_SERVICE_ACCOUNT_TOKEN
     description: "A vault token for a linked key — set by emporia setup, not here"
     prompt: "OP_SERVICE_ACCOUNT_TOKEN"
+    password: true
+  - name: OP_CONNECT_TOKEN
+    description: "A vault token for a linked key — set by emporia setup, not here"
+    prompt: "OP_CONNECT_TOKEN"
+    password: true
+  - name: AWS_ACCESS_KEY_ID
+    description: "A vault token for a linked key — set by emporia setup, not here"
+    prompt: "AWS_ACCESS_KEY_ID"
     password: true
   - name: BW_SESSION
     description: "A vault token for a linked key — set by emporia setup, not here"

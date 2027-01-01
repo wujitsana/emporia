@@ -9,12 +9,13 @@ MANIFEST = Path(__file__).resolve().parent.parent / "hermes_plugin" / "emporia" 
 def test_every_key_emporia_can_keep_in_a_profile_env_is_declared_secret():
     """Hermes strips a platform plugin's `password: true` settings from every
     command and script the agent runs; nothing else of Emporia's is on its list."""
-    from emporia.key_source import ENV_KEY_NAMES
+    from emporia.key_source import ENV_KEY_NAMES, LINKED_KEY_NAMES
     manifest = yaml.safe_load(MANIFEST.read_text())
     entries = manifest.get("requires_env", []) + manifest["optional_env"]
     secret = {e["name"] for e in entries if e.get("password") is True}
     expected = set(ENV_KEY_NAMES.values()) | {"OP_SERVICE_ACCOUNT_TOKEN", "BW_SESSION", "VAULT_TOKEN",
-                                              "EMPORIA_SIGNER_TOKEN"}
+                                              "EMPORIA_SIGNER_TOKEN",
+                                              "OP_CONNECT_TOKEN", "AWS_ACCESS_KEY_ID"} | set(LINKED_KEY_NAMES.values())
     assert expected <= secret, expected - secret
 
 

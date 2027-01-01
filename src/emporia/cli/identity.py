@@ -75,6 +75,9 @@ def _link_key(profile: Path, agent_id: str, which: str, ref: str) -> int:
         return 1
     merge_env_file(profile / ".env", {_KEYS[which][0]: ref})
     print(f"{which} key linked: read from the source when needed, public key {got[:12]}… (unchanged)")
+    from emporia.key_source import unlisted_links
+    for line in unlisted_links({_KEYS[which][0]: ref}):
+        print(f"  ! {line}")
     return 0
 
 
