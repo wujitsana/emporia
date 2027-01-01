@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import json
 import os
 import re
 import sys
 import tempfile
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -286,34 +288,44 @@ def call_folders(workdir: str = "", task_id: str = "", tool: str = "") -> list[s
 MAX_PROCESSES = 32
 
 
-def process_folders(process_id: str) -> list[str]:
-    """Where text typed into a background process is read: the folder it started in, and the folders it and the processes under it
-    are in now (a shell in a shell, a `cd` typed earlier). Hermes's registry is only looked up in `sys.modules`. [] = no such process
-    here; one whose folder cannot be read is not known, so the profile home."""
-    module = sys.modules.get("terminal_backends.process_registry")
-    if module is None or not process_id:
-        return []
+#: The background processes the terminal started here: Hermes's id for one -> (the folders it may have started in, its process id).
+_processes: OrderedDict[str, tuple[list[str], int]] = OrderedDict()
+MAX_KNOWN_PROCESSES = 512
+
+
+def note_process(result: Any, folders: list[str]) -> None:
+    """Remember a background process from the terminal's own answer, which names its id and process id."""
     try:
-        session = module.process_registry.get(str(process_id))
-        if session is None:
-            return []
-        found = [existing_folder(session.cwd)] if session.cwd else []
-        pids = [session.pid] if session.pid and session.env_ref is None else []
-        for pid in pids:                             # grows while it runs: each process adds its children
-            if len(pids) < MAX_PROCESSES:
-                pids += _children(pid)
-            try:
-                found.append(os.readlink(f"/{'proc'}/{int(pid)}/cwd"))
-            except OSError:                          # it ended, or the system has no such links
-                continue
-    except Exception:  # noqa: BLE001 - not known: the profile home
-        found = []
-    return list(dict.fromkeys(found)) or [f for f in (_home_or_empty(),) if f]
+        said = json.loads(result) if isinstance(result, str) else result
+        name, pid = said.get("session_id"), said.get("pid")
+    except (ValueError, AttributeError, RecursionError):
+        return
+    if isinstance(name, str) and name:
+        _processes[name] = ([f for f in folders if f], pid if type(pid) is int and pid > 0 else 0)
+        while len(_processes) > MAX_KNOWN_PROCESSES:
+            _processes.popitem(last=False)
+
+
+def process_folders(process_id: Any) -> list[str]:
+    """Where text typed into a background process is read: the folders it may have started in, and the folders it and the processes
+    under it are in now (a shell in a shell, a `cd` typed earlier). [] = not one the terminal was seen to start."""
+    known = _processes.get(process_id) if isinstance(process_id, str) else None
+    if known is None:
+        return []
+    found, pids = list(known[0]), [known[1]] if known[1] else []
+    for pid in pids:                                 # grows while it runs: each process adds its children
+        if len(pids) < MAX_PROCESSES:
+            pids += _children(pid)
+        try:
+            found.append(os.readlink(f"/{'proc'}/{pid}/cwd"))
+        except OSError:                              # it ended, or the system has no such links
+            continue
+    return list(dict.fromkeys(found))
 
 
 def _children(pid: int) -> list[int]:
     try:
-        with open(f"/{'proc'}/{int(pid)}/task/{int(pid)}/children", encoding="ascii") as f:
+        with open(f"/{'proc'}/{pid}/task/{pid}/children", encoding="ascii") as f:
             return [int(p) for p in f.read().split()[:MAX_PROCESSES]]
     except (OSError, ValueError):
         return []

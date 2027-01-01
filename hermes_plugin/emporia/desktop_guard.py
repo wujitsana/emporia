@@ -75,7 +75,7 @@ safe_hook = _verdict.safe_hook
 
 try:
     from . import guard_calls, hermes_tree, key_guard, labeled_files, relay_turn, sealed_rule
-    from ._common import PROCESS_TOOLS, TOOL_PREFIX, call_folders, home, process_folders, yaml_loader
+    from ._common import PROCESS_TOOLS, TOOL_PREFIX, call_folders, home, note_process, process_folders, yaml_loader
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
 
@@ -89,7 +89,7 @@ except ImportError:                                  # loaded as a bare file (te
     guard_calls, hermes_tree = _sibling("guard_calls"), _sibling("hermes_tree")
     PROCESS_TOOLS, TOOL_PREFIX, yaml_loader = _common.PROCESS_TOOLS, _common.TOOL_PREFIX, _common.yaml_loader
     call_folders = _common.call_folders
-    process_folders, home = _common.process_folders, _common.home
+    process_folders, note_process, home = _common.process_folders, _common.note_process, _common.home
 
 SETTING = "EMPORIA_DESKTOP_AFTER_RELAY"
 #: Tools refused by name in a marked session, whatever the config says.
@@ -720,6 +720,10 @@ def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: st
         # a search hit from an Emporia conversation or a read under the archive path: whose text it was cannot be said
         _hold(UNKNOWN_HELD, session_id, task_id, conversation_id)
         _seed_entry(session_id, UNKNOWN_HELD)
+    if name == "terminal" and isinstance(args, dict):
+        workdir = args.get("workdir")
+        note_process(result, [_started.get(tool_call_id, ("",))[0],
+                              *call_folders(workdir if isinstance(workdir, str) else "", task_id, name)])
     _labeled_files(name, args, session_id, task_id, conversation_id, tool_call_id)
     return None
 
@@ -755,7 +759,7 @@ def _labeled_files(name: str, args: Any, session_id: str, task_id: str, conversa
         if name.startswith(TOOL_PREFIX) or not isinstance(args, dict):
             return
         began, since = _started.get(tool_call_id, ("", 0.0))
-        running = process_folders(args.get("session_id") or "") if name.lower() in PROCESS_TOOLS else []
+        running = process_folders(args.get("session_id")) if name.lower() in PROCESS_TOOLS else []
         folders = {f for f in (began, _session_folder(task_id, name), *running) if f}
         # what it read first: a command may copy a remembered file, and the copy is then to be remembered too
         if labeled_files.any_noted(folder) and (

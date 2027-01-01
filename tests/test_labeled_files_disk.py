@@ -84,3 +84,10 @@ def test_a_command_of_nothing_but_cds_costs_little(tmp_path, command):
 @pytest.mark.parametrize("command", ["cd -P work && cat note.txt", "cd .;" * 9 + "cd work; cat note.txt"])
 def test_other_ways_to_go_to_a_folder(tmp_path, command):
     assert os.path.realpath(tmp_path / "work/note.txt") in lf.named_by("terminal", {"command": command}, str(tmp_path))
+
+
+def test_a_background_process_is_known_from_the_terminals_answer(work):
+    call = {"tool_name": "terminal", "args": {"command": "bash", "background": True}, "session_id": "s", "task_id": "s", "tool_call_id": "c9"}
+    dg.pre_tool_call(**call)
+    dg.transform_tool_result(**call, result='{"output": "Background process started", "session_id": "proc_1", "pid": 0}')
+    assert dg.process_folders("proc_1") == [str(work)] and dg.process_folders("proc_2") == []

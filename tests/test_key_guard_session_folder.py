@@ -289,10 +289,8 @@ def shell(world, monkeypatch):
     def start(folder, argv=("bash",)):
         proc = subprocess.Popen(argv, cwd=folder, stdin=subprocess.PIPE, text=True)
         started.append(proc)
-        session = types.SimpleNamespace(cwd=folder, pid=proc.pid, env_ref=None)
-        mod = types.ModuleType("terminal_backends.process_registry")
-        mod.process_registry = types.SimpleNamespace(get=lambda wanted: session if wanted == "p1" else None)
-        monkeypatch.setitem(sys.modules, "terminal_backends.process_registry", mod)
+        common = world.guard._judge.common
+        common.note_process('{"output": "Background process started", "session_id": "p1", "pid": %d}' % proc.pid, [folder])
         return proc
     hermes_stub(monkeypatch, session=world.work)
     with open(os.path.join(world.home, ".env"), "w") as f:
@@ -332,13 +330,25 @@ def test_a_shell_that_went_to_the_home_since_is_read_there_and_one_inside_it_too
     assert not children or typed(world.guard, "cat .env") == "block"
 
 
-def test_a_process_whose_folder_cannot_be_read_counts_as_in_the_home(world, shell, monkeypatch):
+def test_a_process_nobody_saw_start_counts_as_in_the_home(world, shell):
     shell(world.work)
-    registry = sys.modules["terminal_backends.process_registry"].process_registry
-    monkeypatch.setattr(registry, "get", lambda wanted: 1 / 0)
-    assert typed(world.guard, "cat .env") == "block"
+    assert typed(world.guard, "cat .env", "other") == "block" and typed(world.guard, "y", "other") == "allow"
+
+
+@pytest.mark.parametrize("answer", ["", "no json", "[]", "3", None, '{"pid": 4}', '{"session_id": 5}', "[" * 100_000])
+def test_an_answer_that_names_no_process_notes_none(world, answer):
+    common = world.guard._judge.common
+    before = dict(common._processes)
+    common.note_process(answer, ["/w"])
+    assert common._processes == before
 
 
 def test_a_folder_past_the_limit_hides_nothing(world):
     many = {"path": ".env", "cwd": [f"/w/{i}" for i in range(99)] + [world.home]}
     assert (world.guard.pre_tool_call("read_file", many, task_id="t1") or {}).get("action") == "block"
+
+
+def test_the_hook_that_sees_the_answer_and_the_guard_share_one_record():
+    """In the plugin both import one `_common`: what one notes the other reads."""
+    from hermes_plugin.emporia import desktop_guard, guard_judge
+    assert desktop_guard.note_process.__globals__ is guard_judge.common.process_folders.__globals__

@@ -23,6 +23,8 @@ Submitted by the repository's owner. Install: `hermes plugins install emporia --
   - The rounds job gets a new prompt.
 - **Files written:** nothing new outside the profile. New inside it: `plugin-data/emporia/conversations.json` and `wake-room/`; in the keys folder, payment receipts and `try_line.json`. The plugin README lists each.
 - **Other processes:** where `/proc` is absent, `ps` is run to read a process's start time.
+- **Folders of background commands:** before text goes into a running terminal process, the key guard reads which folder that process and its children are in (`/proc/<pid>/cwd`).
+- **After a command in a session that read a private message:** file names and change times in the command's folders are read (at most 4,000 entries), to remember which files may hold it. No contents are read.
 
 ## What users will notice
 
