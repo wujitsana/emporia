@@ -340,6 +340,10 @@ def _child_label_locked(session_id: str, parent_session_id: str, platform: str) 
     return is_child, (kinds if parents and all(kinds) else [])
 
 
+#: Who the turn table says started the turn of a child whose parent is unknown: `_recover` knows the child by it.
+UNKNOWN_PARENT = "unknown parent"
+
+
 def _mark_unknown_child_locked(key: str) -> None:
     _unknown_children[key] = None
     _unknown_children.move_to_end(key)
@@ -420,9 +424,13 @@ def _restamp(session_id: str, kind: str) -> None:
         while len(_stamped) > _MAX:
             _stamped.pop(next(iter(_stamped)))
 
+    unknown = unknown_child(session_id)
+
     def apply(data: dict) -> None:
         # Only an unattended label is made again (the guard above), never a "person" one this code cannot prove.
         turn_table.stamp(data, session_id, now, _origin_of(kind))
+        if unknown:
+            data["turns"][session_id]["sender"] = UNKNOWN_PARENT
     try:
         _locked_update(apply)
     except (OSError, RuntimeError):     # RuntimeError: WrongProfile (no profile to write in, or a refused root); best effort
@@ -505,7 +513,7 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
             parent = next((p for p in (parent_session_id, _children.get(session_id, "")) if p in _kind), "")
             tool_kind = _adopt_locked(session_id, task_id, parent, kinds)
     if is_child:
-        sender, scheduled = tool_kind or "unknown parent", False
+        sender, scheduled = tool_kind or UNKNOWN_PARENT, False
         # A child whose parent is unknown has no label; the runtime's entry says "relay" for it, as `autonomous_kind` does:
         # with no entry, a person's turn live beside it would be read as the child's own.
         kind, narrow = _origin_of(tool_kind or "relay")
@@ -629,6 +637,12 @@ def _recover(session_id: str = "", task_id: str = "") -> None:
         return
     if not isinstance(entry, dict) or not turn_table.is_live(entry, now):
         return
+    if entry.get("sender") == UNKNOWN_PARENT:       # not a relay turn: a child nobody can place, which pays on no network
+        with _lock:
+            for key in (session_id, task_id):
+                if key and key not in _kind:
+                    _mark_unknown_child_locked(key)
+        return
     origin, narrow = entry.get("origin"), entry.get("kind") or ""
     label = narrow if origin == "rounds" and narrow in NARROWED else origin if origin in ("relay", "rounds", "guest") else ""
     if not label:
@@ -648,7 +662,7 @@ def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False
     _recover(session_id, task_id)
     with _lock:
         kinds = [_kind.get(k) for k in (session_id, task_id) if k]
-    if "relay" in kinds:
+    if "relay" in kinds or unknown_child(session_id, task_id):
         return "relay"
     if "rounds" in kinds or "own" in kinds:
         return "rounds"
@@ -656,8 +670,8 @@ def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False
         return "guest"
     # No label at all, yet Hermes says the turn is on the emporia platform: its `pre_llm_call` did not run (failed, timed out,
     # skipped). Held as a relay-started turn, never given every Hermes tool. A turn that has any label (a person's too) keeps it.
-    # A delegated child whose parent the table did not know is held the same way, for every rule that asks (payments too).
-    return "relay" if not any(kinds) and (unknown_child(session_id, task_id) or relay_surface()) else ""
+    # A delegated child whose parent the table did not know is held the same way (above), for every rule that asks.
+    return "relay" if not any(kinds) and relay_surface() else ""
 
 
 def unknown_child(session_id: str = "", task_id: str = "") -> bool:

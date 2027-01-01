@@ -191,8 +191,22 @@ _EARLIER_STARTERS = frozenset({
 })
 
 
+def _stock_hashes() -> set[str]:
+    return {_sha(soul_starter(t.key)) for t in TEMPLATES if soul_starter(t.key)} | _EARLIER_STARTERS
+
+
+def soul_is_stock(profile: Path) -> bool:
+    """Whether the profile's SOUL.md is a text every new agent may start with: one of Emporia's starters or Hermes's own
+    default, never one its person wrote (a template of their own included)."""
+    try:
+        text = (Path(profile) / "SOUL.md").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return _sha(text) in _stock_hashes() or is_hermes_default_soul(text)
+
+
 def known_starter_hashes(profile: Path | None = None) -> set[str]:
-    out = {_sha(soul_starter(t.key)) for t in TEMPLATES if soul_starter(t.key)} | _EARLIER_STARTERS
+    out = _stock_hashes()
     for name in custom_names(profile):
         try:
             if text := soul_starter(name, profile):

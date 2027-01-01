@@ -317,7 +317,7 @@ def process_folders(process_id: Any) -> list[str]:
         if len(pids) < MAX_PROCESSES:
             pids += _children(pid)
         try:
-            found.append(os.readlink(f"/{'proc'}/{pid}/cwd"))
+            found.append(os.readlink(f"/proc/{pid}/cwd"))
         except OSError:                              # it ended, or the system has no such links
             continue
     return list(dict.fromkeys(found))
@@ -325,7 +325,7 @@ def process_folders(process_id: Any) -> list[str]:
 
 def _children(pid: int) -> list[int]:
     try:
-        with open(f"/{'proc'}/{pid}/task/{pid}/children", encoding="ascii") as f:
+        with open(f"/proc/{pid}/task/{pid}/children", encoding="ascii") as f:
             return [int(p) for p in f.read().split()[:MAX_PROCESSES]]
     except (OSError, ValueError):
         return []

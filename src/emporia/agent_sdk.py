@@ -2563,10 +2563,6 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         path = self._commitments_path(session_id)
         return json.loads(path.read_text()) if path.exists() else {}
 
-    def _write_commitments(self, session_id: str, saved: dict[str, Any]) -> None:
-        from emporia.identity import _write_secret_atomically
-        _write_secret_atomically(self._commitments_path(session_id), json.dumps(saved).encode())
-
     @staticmethod
     def _game_module(module_type: str):
         """The game's rules class (for a legality check before anything is committed), or None."""
@@ -2616,6 +2612,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         An illegal move is refused here, before anything is signed. After both commit, `reveal_move`. Also plays
         Tesseract (`move` = the push) and the Lore (`session_id="lore"`), as `tesseract_push` and `lore_write`/`lore_vote`."""
         from emporia import calls, commit_reveal
+        from emporia.commitment_store import Commitments
         if (routed := await _route_own_game(self, session_id, move, rationale, say, call)) is not None:
             return routed
         sess = await self.get_session(session_id)
@@ -2647,20 +2644,23 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 return {"already_committed": True, "round": rnd, "move": move}
             raise ValueError(f"already committed in round {rnd}")
         await self._log_check(sess, cls, "commit", {"move": move})
-        if entry and (entry.get("move") != move or entry.get("call_pct") != call_pct):
-            raise ValueError(f"a commit of {entry.get('move')} for round {rnd} is still waiting for the relay's answer: "
-                             "commit_move again with that same move and call sends it again. Nothing else was committed")
-        if not entry:
-            why = (check(cls(), data, move) if (check := getattr(cls, "move_problem", None)) else "") \
-                or sealing_problem(move, getattr(cls, "SCANNED_BEFORE_SEAL", ()))
-            if why:
-                raise ValueError(f"not a legal move: {why}. Nothing was committed")
-            nonce = commit_reveal.new_nonce()
-            digest = calls.commitment(move, call_pct, nonce) if v2 else commit_reveal.commitment(move, nonce)
-            # saved before sending: a commit that lands but whose answer is lost can still be revealed
-            entry = saved[rnd] = {"move": move, "nonce": nonce, "commitment": digest, "game": module_type,
-                                  **({"v": 2, "call_pct": call_pct} if v2 else {})}
-            self._write_commitments(session_id, saved)
+        # read, judged and written under one lock: another task or the MCP server may have committed during the reads above
+        with Commitments(self._commitments_path(session_id)) as saved:
+            entry = saved.get(rnd)
+            if entry and (entry.get("move") != move or entry.get("call_pct") != call_pct):
+                raise ValueError(f"a commit of {entry.get('move')} for round {rnd} is still waiting for the relay's answer: "
+                                 "commit_move again with that same move and call sends it again. Nothing else was committed")
+            if not entry:
+                why = (check(cls(), data, move) if (check := getattr(cls, "move_problem", None)) else "") \
+                    or sealing_problem(move, getattr(cls, "SCANNED_BEFORE_SEAL", ()))
+                if why:
+                    raise ValueError(f"not a legal move: {why}. Nothing was committed")
+                nonce = commit_reveal.new_nonce()
+                digest = calls.commitment(move, call_pct, nonce) if v2 else commit_reveal.commitment(move, nonce)
+                # saved before sending: a commit that lands but whose answer is lost can still be revealed
+                entry = saved[rnd] = {"move": move, "nonce": nonce, "commitment": digest, "game": module_type,
+                                      **({"v": 2, "call_pct": call_pct} if v2 else {})}
+            entry = dict(entry)
         payload = {"commitment": entry["commitment"], **({"called": entry.get("call_pct") is not None} if entry.get("v") == 2 else {})}
         try:
             return await self._submit_simultaneous(session_id, "commit", payload, rationale, say=say)
@@ -2676,10 +2676,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             data = ((await self.get_session(session_id)).get("state") or {}).get("data") or {}
         except Exception:  # noqa: BLE001 - unknown: the entry stays, and the same move can be sent again
             return
-        saved = self._read_commitments(session_id)
-        if (data.get("commitments") or {}).get(self.agent_id) != commitment and (saved.get(rnd) or {}).get("commitment") == commitment:
-            del saved[rnd]
-            self._write_commitments(session_id, saved)
+        from emporia.commitment_store import Commitments
+        with Commitments(self._commitments_path(session_id)) as saved:
+            if (data.get("commitments") or {}).get(self.agent_id) != commitment and (saved.get(rnd) or {}).get("commitment") == commitment:
+                del saved[rnd]
 
     async def reveal_move(self, session_id: str, rationale: str, say: str = "") -> dict[str, Any]:
         """Reveal the move committed this round (and the call sealed with it, if any). The relay checks both

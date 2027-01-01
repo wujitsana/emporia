@@ -47,7 +47,7 @@ SOUL_LINE = ("your SOUL.md is still the text every new agent starts with, so you
 def _soul_is_a_starter(folder) -> bool:
     """Whether the profile that holds this data folder (`<profile>/plugin-data/emporia`) has a SOUL.md nobody edited."""
     from emporia import templates
-    return folder.parent.name == "plugin-data" and templates.soul_state(folder.parent.parent) == "untouched"
+    return folder.parent.name == "plugin-data" and templates.soul_is_stock(folder.parent.parent)
 
 
 def _today(now: float) -> str:

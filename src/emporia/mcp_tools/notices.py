@@ -217,8 +217,9 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
         out["quiet"] = True
         out["nothing_new"] = True
         since_at = out["since_last_look"].get("at") or since
-        out["hint"] = (f"nothing changed since {since_at}; end the round: [SILENT] is a fine result, no other reads "
-                       "needed" if since_at else "nothing new since your last look; [SILENT] is a fine result in a round")
+        out["hint"] = ((f"nothing changed since {since_at}" if since_at else "nothing new since your last look")
+                       + "; in a round, start one thing of your own if you started nothing today, or end it: [SILENT] is a "
+                         "fine result, no other reads needed")
     _add_try(out, d, aid)
     if line := _ask_about_8004(aid):
         out["ask_your_person"] = line
