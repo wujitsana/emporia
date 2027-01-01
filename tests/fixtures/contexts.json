@@ -478,6 +478,7 @@
     "hermes_plugin/emporia/relay_message.py",
     "hermes_plugin/emporia/conversations.py",
     "hermes_plugin/emporia/env_names.py",
+    "hermes_plugin/emporia/folder_pin.py",
     "hermes_plugin/emporia/folder_track.py",
     "hermes_plugin/emporia/desktop_guard.py",
     "hermes_plugin/emporia/guard_calls.py",

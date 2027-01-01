@@ -267,11 +267,11 @@ class LegacyFolders:
             return _workdir_folders(workdir, lambda: call_folder("", task_id, tool))
         return [call_folder("", task_id, tool)]
 
-    def reach(self, workdir: str = "") -> str | None:
+    def reach(self, tool_name: str, args: dict, workdir: str = "") -> str | None:
         return None
 
 
-#: Who says where a call runs: Hermes's terminal module, or under `hermes_sdk` what finished calls reported
+#: Who says where a call runs: Hermes's terminal module, or under `hermes_sdk` the folder the plugin pins on the call
 #: (`folder_track.SdkFolders`).
 FOLDERS: Any = LegacyFolders()
 
@@ -282,10 +282,10 @@ def call_folders(workdir: str = "", task_id: str = "", tool: str = "") -> list[s
     return FOLDERS.call_folders(workdir, task_id, tool)
 
 
-def folder_reach(workdir: str = "") -> str | None:
+def folder_reach(tool_name: str, args: dict, workdir: str = "") -> str | None:
     """None when `call_folders` is certain; else what stands before a relative word in the folder nobody knows (the call's own
     relative `workdir`, or ""), for the guard to read such words from wherever they could reach (`guard_reach`)."""
-    return FOLDERS.reach(workdir)
+    return FOLDERS.reach(tool_name, args, workdir)
 
 
 #: A `cd` whose target the guard cannot know: `cd -`, `popd`, a bare `pushd`, `cd $OLDPWD`, a bare `cd` (the shell's

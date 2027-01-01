@@ -1,9 +1,9 @@
-"""Where a call runs under `hermes_sdk`, which has no read of the terminal's own folder.
+"""Where a call runs under `hermes_sdk`, which has no read of the terminal's own folder: the plugin decides it.
 
-`ctx.session.cwd` is the configured folder and does not follow `cd`. A finished terminal call's result carries `"cwd"` when a
-command changed the folder and nothing when it did not, so the session's folder is what those results said last. An event can
-be missed (another plugin, a background process, a parallel call, a reload, a child that inherits a folder), so the answer is
-never certain: `reach` has the guard read relative words wherever they could reach something protected too (`guard_reach`).
+The folder tracked for a session starts as the configured one and follows the `"cwd"` finished terminal calls report. The
+edit before each call (`pin`, by `folder_pin`) puts that folder on the call, and the guard judges what is on the call. An event
+missed here can only run a command in another folder than the model expects. A call that reaches the guard still relative
+is not guessed: `reach` has it read relative words wherever they could reach something protected (`guard_reach`).
 """
 
 from __future__ import annotations
@@ -19,66 +19,85 @@ from typing import Any
 
 try:
     from . import _common as common
-except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    from . import folder_pin
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("emporia__common", Path(__file__).with_name("_common.py"))
-    common = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(common)
 
-TERMINAL = "terminal"
+    def _sibling(name: str):
+        spec = _ilu.spec_from_file_location("emporia_" + name, Path(__file__).with_name(name + ".py"))
+        module = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    common, folder_pin = _sibling("_common"), _sibling("folder_pin")
+
+TERMINAL = folder_pin.TERMINAL
 MAX_SESSIONS = 512
 MAX_RESULT = 4_000_000
 MAX_FOLDER = 4096
 
 
-def _reported(result: Any) -> tuple[bool, str | None]:
-    """(whether the result says the folder changed, the folder, None when it cannot be told). A result nobody can read may
-    have carried a change, so it counts as one to an unknown folder."""
+def _ended_in(result: Any, pinned: str | None) -> str | None:
+    """The folder a terminal result says the command ended in: its `"cwd"`, which Hermes leaves out when the command stayed
+    where it was started (`pinned`). None when neither says, or the result cannot be read."""
     try:
         if isinstance(result, str):
             if len(result) > MAX_RESULT:
-                return True, None
+                return None
             result = json.loads(result)
         if not isinstance(result, dict):
-            return True, None
-        if "cwd" not in result:
-            return False, None
-        folder = result["cwd"]
+            return None
+        folder = result.get("cwd", pinned)
         if isinstance(folder, str) and len(folder) <= MAX_FOLDER and os.path.isabs(folder) and os.path.isdir(folder):
-            return True, folder
-        return True, None
+            return folder
+        return None
     except (ValueError, RecursionError, OSError):
-        return True, None
+        return None
 
 
 class SdkFolders:
     """The folder provider (`_common.FOLDERS`) from finished calls and the SDK's session. `host_setting` is
-    `services.host_settings.get`; a hook call reads the session inside `during`."""
+    `services.host_settings.get`; every hook call reads the session inside `during`."""
 
     def __init__(self, host_setting: Any) -> None:
         self._setting = host_setting
-        self._seen: OrderedDict[tuple[str, str], str | None] = OrderedDict()
+        self._seen: OrderedDict[tuple[str, str], str] = OrderedDict()
         self._lock = threading.Lock()
         self._call: ContextVar[tuple[Any, str]] = ContextVar("emporia_folder_call", default=(None, ""))
 
     @contextlib.contextmanager
     def during(self, ctx: Any, session_id: str = ""):
-        """Judge one hook call of the session `session_id`, reading its session from `ctx`."""
+        """Handle one hook call of the session `session_id`, reading its session from `ctx`."""
         token = self._call.set((ctx, session_id or ""))
         try:
             yield
         finally:
             self._call.reset(token)
 
+    def _key(self, task_id: str) -> tuple[str, str]:
+        return (self._call.get()[1], task_id or "")
+
+    # -- the edit before a call --
+    def pin(self, tool_name: str = "", args: dict | None = None, task_id: str = "") -> dict | None:
+        """The argument patch that puts the tracked folder on a call (`folder_pin.pin`), None to leave it. The entry runs it
+        from `tool.edit_args`; an exception there refuses the call."""
+        if tool_name != TERMINAL and tool_name not in folder_pin.PATH_TOOLS:
+            return None
+        return folder_pin.pin(tool_name, args or {}, self._known(task_id), self._setting("terminal.backend"))
+
     # -- what the events say --
-    def observe(self, tool_name: str = "", result: Any = None, session_id: str = "", task_id: str = "") -> None:
-        """A tool call finished."""
-        if tool_name != TERMINAL:
+    def observe(self, tool_name: str = "", args: dict | None = None, result: Any = None, task_id: str = "") -> None:
+        """A tool call finished. A terminal call on the tracked folder (the pinned one) that reports no `"cwd"` stayed
+        there. As in Hermes, a folder the model named for one command does not move the session."""
+        args = args or {}
+        if tool_name != TERMINAL or args.get("device") not in (None, "", "agent"):
             return
-        changed, folder = _reported(result)
-        if not changed:
+        asked = args.get("workdir")
+        if asked and asked != self._known(task_id):
             return
-        key = (session_id or "", task_id or "")
+        folder = _ended_in(result, asked or None)
+        if folder is None:
+            return
+        key = self._key(task_id)
         with self._lock:
             self._seen[key] = folder
             self._seen.move_to_end(key)
@@ -105,25 +124,41 @@ class SdkFolders:
             return common._workdir_folders(workdir, lambda: self._folder(task_id, tool))
         return [self._folder(task_id, tool)]
 
-    def reach(self, workdir: str = "") -> str | None:
-        """An absolute `workdir` names the folder. Anything else starts from a folder that is not certain."""
-        return None if os.path.isabs(os.path.expanduser(workdir)) else workdir
+    def reach(self, tool_name: str, args: dict, workdir: str = "") -> str | None:
+        """None when the call says where it runs: a file call with nothing relative on the local backend, or an absolute
+        folder on another call. The terminal takes only `workdir` (a `cwd` there says nothing), and the file tools and code
+        execution take none. Else what stands before a relative word in the folder nobody knows."""
+        if tool_name in folder_pin.PATH_TOOLS or tool_name == "execute_code":
+            there = args.get("device") in (None, "", "agent") and self._local()
+            return None if there and folder_pin.anchored(tool_name, args) else ""
+        if os.path.isabs(workdir) and (tool_name != TERMINAL or folder_pin.anchored(tool_name, args)):
+            return None
+        return "" if workdir.startswith("~") else workdir
 
-    def _folder(self, task_id: str, tool: str) -> str:
-        """The folder last reported, else the configured one. A backend that is not local or cannot be read, a folder
-        reported that could not be read and any failure are not known: the profile home, as a folder nobody knows is read."""
+    def _local(self) -> bool:
         try:
-            ctx, session_id = self._call.get()
-            if self._setting("terminal.backend") != "local":
-                return common._home_or_empty()
-            key = (session_id, task_id or "")
+            return self._setting("terminal.backend") == "local"
+        except Exception:  # noqa: BLE001 — a backend that cannot be read is not known
+            return False
+
+    def _known(self, task_id: str) -> str:
+        """The folder tracked for the session, as a command there would really run; "" when not known: a backend that is not
+        local, no folder reported or configured, or a failed read."""
+        try:
+            ctx = self._call.get()[0]
+            if not self._local():
+                return ""
             with self._lock:
-                seen, folder = key in self._seen, self._seen.get(key)
-            if not seen:
+                folder = self._seen.get(self._key(task_id))
+            if folder is None:
                 folder = (ctx.session.cwd if ctx is not None else "") or self._setting("terminal.cwd")
             folder = os.path.expanduser(folder) if isinstance(folder, str) else ""
-            if not os.path.isabs(folder) or tool == "execute_code" and not common._usable(folder):
-                return common._home_or_empty()
-            return common.existing_folder(folder)
+            return common.existing_folder(folder) if os.path.isabs(folder) else ""
         except Exception:  # noqa: BLE001 — the folder cannot be read
-            return common._home_or_empty()
+            return ""
+
+    def _folder(self, task_id: str, tool: str) -> str:
+        """`_known`, and the profile home where that is not known (or, for code execution, cannot be entered), as the guard
+        reads a folder nobody knows."""
+        folder = self._known(task_id)
+        return folder or common._home_or_empty()

@@ -1,5 +1,5 @@
-"""Where a call runs under `hermes_sdk` (`folder_track.SdkFolders`) and what the guard reads while that folder is not
-certain (`guard_reach`): relative words in every folder from which they could reach something protected."""
+"""Where a call runs under `hermes_sdk`: the folder the plugin tracks (`folder_track.SdkFolders`) and pins on the call
+(`folder_pin`), and what the guard reads of a call left relative (`guard_reach`)."""
 
 from __future__ import annotations
 
@@ -33,8 +33,8 @@ def guard(monkeypatch):
     return mod
 
 
-def _track():
-    spec = importlib.util.spec_from_file_location("emporia_folder_track", PLUGIN / "folder_track.py")
+def _module(name):
+    spec = importlib.util.spec_from_file_location("emporia_" + name, PLUGIN / (name + ".py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -42,15 +42,18 @@ def _track():
 
 def _provider(settings=None, **over):
     values = {"terminal.backend": "local", "terminal.cwd": "", **(settings or {}), **over}
-    return _track().SdkFolders(values.get)
+    return _module("folder_track").SdkFolders(values.get)
 
 
 def _ctx(folder):
     return SimpleNamespace(session=SimpleNamespace(cwd=str(folder)))
 
 
-def _done(provider, folder, session="s", task="t", tool="terminal"):
-    provider.observe(tool, json.dumps({"output": "", "exit_code": 1, "cwd": folder}), session, task)
+def _done(provider, folder, session="s", task="t", tool="terminal", configured="", **args):
+    """A call finished; `folder` is the `"cwd"` of its result, None for a result that says none."""
+    result = {"output": "", "exit_code": 1, **({} if folder is None else {"cwd": folder})}
+    with provider.during(_ctx(configured), session):
+        provider.observe(tool, args, json.dumps(result), task)
 
 
 def _folder(provider, configured="", session="s", task="t"):
@@ -58,26 +61,98 @@ def _folder(provider, configured="", session="s", task="t"):
         return provider.call_folders("", task, "terminal")[0]
 
 
+def _pin(provider, configured, tool="terminal", args=None, session="s"):
+    with provider.during(_ctx(configured), session):
+        return provider.pin(tool, args or {}, "t")
+
+
+# -- the pin itself, without Hermes --
+def test_a_terminal_call_gets_the_tracked_folder():
+    pin = _module("folder_pin").pin
+    assert pin("terminal", {"command": "ls"}, "/srv/p", "local") == {"workdir": "/srv/p"}
+    assert pin("terminal", {"command": "ls", "workdir": ""}, "/srv/p", "local") == {"workdir": "/srv/p"}
+    assert pin("terminal", {"workdir": "a/../b"}, "/srv/p", "local") == {"workdir": "/srv/p/a/../b"}
+    for left in ({"workdir": "/etc"}, {"workdir": "~"}, {"workdir": "~/x"}, {"workdir": 3}, {"device": "user"}):
+        assert pin("terminal", left, "/srv/p", "local") is None, left
+    for folder in ("", "relative", "/srv/a (copy)", "/srv/it's"):      # Hermes refuses such a `workdir`
+        assert pin("terminal", {}, folder, "local") is None, folder
+    for backend in ("docker", "ssh", "", None):
+        assert pin("terminal", {}, "/srv/p", backend) is None, backend
+    assert pin("execute_code", {"code": "1"}, "/srv/p", "local") is None
+    assert pin("process_manage", {}, "/srv/p", "local") is None
+
+
+def test_a_file_call_gets_absolute_paths():
+    pin = _module("folder_pin").pin
+    for tool in ("read_file", "write_file", "patch"):
+        assert pin(tool, {"path": "a/b"}, "/srv/p", "local") == {"path": "/srv/p/a/b"}
+        assert pin(tool, {"path": "../b"}, "/srv/p", "local") == {"path": "/srv/p/../b"}
+        assert pin(tool, {"path": "/etc/hosts"}, "/srv/p", "local") is None
+        assert pin(tool, {"path": "~/x"}, "/srv/p", "local") is None
+    for args in ({}, {"path": ""}, {"path": "  "}, {"path": None}):
+        assert pin("search_files", args, "/srv/p", "local") == {"path": "/srv/p"}, args
+    assert pin("search_files", {"path": "."}, "/srv/p", "local") == {"path": "/srv/p/."}
+    assert pin("write_file", {"path": ""}, "/srv/p", "local") is None            # Hermes refuses it: leave it so
+    assert pin("read_file", {"path": "a"}, "/srv/p", "docker") is None
+
+
+def test_a_patch_text_is_rewritten_header_by_header():
+    mod = _module("folder_pin")
+    text = ("*** Begin Patch\n*** Update File: a.py\n@@ x @@\n-a\n+*** Add File: not/a/header\n*** Delete File: /etc/x\r\n"
+            "*** Move File: b -> c/d\n*** Add File: ~/e\n*** End Patch")
+    new = mod.pin("patch", {"patch": text}, "/srv/p", "local")["patch"]
+    assert new == text.replace("Update File: a.py", "Update File: /srv/p/a.py").replace("b -> c/d", "/srv/p/b -> /srv/p/c/d")
+    assert mod.anchored("patch", {"patch": new}) and not mod.anchored("patch", {"patch": text})
+    for odd in ("*** Update\nFile: a", "***\nAdd File: a", "*** Move\nFile: a -> b"):        # read by Hermes, not rewritten
+        assert mod.pin("patch", {"patch": odd, "path": "z"}, "/srv/p", "local") is None, odd
+        assert not mod.anchored("patch", {"patch": odd}), odd
+    assert mod.pin("patch", {"patch": "*** Add File: a"}, "/srv/a->b", "local") is None
+
+
+# -- the tracked folder --
 def test_the_folder_is_what_finished_calls_said_last(world):
+    w, there = os.path.realpath(world.W), os.path.realpath(world.P)
     p = _provider()
-    assert _folder(p, world.W) == os.path.realpath(world.W)
-    _done(p, world.P)
-    assert _folder(p, world.W) == os.path.realpath(world.P)
-    p.observe("terminal", json.dumps({"output": "x", "exit_code": 0}), "s", "t")         # no change said
-    p.observe("read_file", json.dumps({"cwd": world.W}), "s", "t")                      # no terminal call
-    assert _folder(p, world.W) == os.path.realpath(world.P)
-    assert _folder(p, world.W, session="other") == os.path.realpath(world.W)
-    assert _folder(p, world.W, task="other") == os.path.realpath(world.W)
+    assert _folder(p, world.W) == w
+    assert _pin(p, world.W) == {"workdir": w}
+    _done(p, there, workdir=w, configured=world.W)                          # the pinned call did a `cd`
+    assert _pin(p, world.W) == {"workdir": there}
+    _done(p, None, workdir=there, configured=world.W)                       # no "cwd": it stayed where it was pinned
+    _done(p, None, configured=world.W)                                      # unpinned, nothing said
+    _done(p, world.W, tool="read_file")                                     # no terminal call
+    _done(p, world.W, workdir=world.H, configured=world.W)                  # a folder the model named
+    _done(p, None, workdir=world.H, configured=world.W)
+    _done(p, world.W, device="user", configured=world.W)                    # another machine
+    assert _folder(p, world.W) == there
+    assert _folder(p, world.W, session="other") == w
+    assert _folder(p, world.W, task="other") == w
+
+
+def test_a_pinned_call_that_says_nothing_keeps_its_folder_when_the_configured_one_differs(world):
+    w = os.path.realpath(world.W)
+    p = _provider()
+    _done(p, None, workdir=w, configured=world.W)
+    assert _folder(p, world.P) == w
 
 
 @pytest.mark.parametrize("result", [
     json.dumps({"cwd": 3}), json.dumps({"cwd": "relative"}), json.dumps({"cwd": "/no/such/folder"}),
     json.dumps({"cwd": None}), "not json", json.dumps(["cwd"]), None, "x" * 5_000_000])
-def test_a_report_nobody_can_read_makes_the_folder_unknown_never_the_old_one(world, result):
+def test_a_report_nobody_can_read_leaves_the_folder(world, result):
     p = _provider()
     _done(p, world.P)
-    p.observe("terminal", result, "s", "t")
-    assert _folder(p, world.W) == os.path.realpath(world.H)
+    with p.during(_ctx(world.W), "s"):
+        p.observe("terminal", {}, result, "t")
+    assert _folder(p, world.W) == os.path.realpath(world.P)
+
+
+def test_a_folder_that_is_gone_is_pinned_as_its_parent(world, tmp_path):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    p = _provider()
+    _done(p, str(gone))
+    gone.rmdir()
+    assert _pin(p, world.W) == {"workdir": os.path.realpath(tmp_path)}
 
 
 def test_the_folder_follows_compression_ends_with_the_session_and_is_bounded(world):
@@ -90,70 +165,81 @@ def test_the_folder_follows_compression_ends_with_the_session_and_is_bounded(wor
     assert _folder(p, world.W, session="s2") == os.path.realpath(world.W)
     for i in range(2000):
         _done(p, world.P, session=str(i))
-    assert len(p._seen) == _track().MAX_SESSIONS
+    assert len(p._seen) == _module("folder_track").MAX_SESSIONS
 
 
 @pytest.mark.parametrize("settings", [{"terminal.backend": "docker"}, {"terminal.backend": None}])
-def test_a_backend_that_is_not_local_is_not_known(world, settings):
+def test_a_backend_that_is_not_local_is_not_known_and_not_pinned(world, settings):
     p = _provider(settings)
     _done(p, world.P)
     assert _folder(p, world.W) == os.path.realpath(world.H)
+    assert _pin(p, world.W) is None and _pin(p, world.W, "read_file", {"path": "a"}) is None
+    assert p.reach("read_file", {"path": "/a"}) == ""
 
 
-def test_a_setting_that_cannot_be_read_is_not_known(world):
+def test_a_setting_that_cannot_be_read_refuses_the_edit_and_is_not_known(world):
     def broken(key):
         raise ValueError(key)
-    assert _folder(_track().SdkFolders(broken), world.W) == os.path.realpath(world.H)
+    p = _module("folder_track").SdkFolders(broken)
+    assert _folder(p, world.W) == os.path.realpath(world.H)
+    with pytest.raises(ValueError):                          # Hermes refuses a call whose edit raises
+        _pin(p, world.W)
 
 
-def test_only_an_absolute_workdir_makes_the_folder_certain():
+def test_only_a_call_that_says_where_it_runs_is_certain():
     p = _provider()
-    assert p.reach("/srv/x") is None and p.reach("sub") == "sub" and p.reach("") == ""
+    assert p.reach("terminal", {"workdir": "/srv/x"}, "/srv/x") is None
+    assert p.reach("terminal", {"workdir": "sub"}, "sub") == "sub" and p.reach("terminal", {}) == ""
+    assert p.reach("terminal", {"workdir": "~/x"}, "~/x") == ""
+    assert p.reach("read_file", {"path": "/a"}) is None and p.reach("read_file", {"path": "a"}) == ""
+    assert p.reach("search_files", {}) == "" and p.reach("execute_code", {"code": ""}) == ""
+    assert p.reach("read_file", {"path": "/a", "device": "user"}) == ""
+    for tool, args in (("read_file", {"path": "a"}), ("write_file", {"path": "a"}), ("execute_code", {"code": ""})):
+        assert p.reach(tool, {**args, "workdir": "/srv/x"}, "/srv/x") == "", tool     # these take no folder
+    assert p.reach("terminal", {"cwd": "/srv/x"}, "/srv/x") == "/srv/x"                # Hermes's terminal ignores `cwd`
 
 
 def test_hermes_own_terminal_reads_nothing_further(guard):
     common = guard._judge.common
-    assert isinstance(common.FOLDERS, common.LegacyFolders) and common.folder_reach("") is None
+    assert isinstance(common.FOLDERS, common.LegacyFolders) and common.folder_reach("terminal", {}) is None
 
 
-def _refused(guard, world, provider, command=None, *, tool="terminal", **args):
+# -- the guard --
+def _refused(guard, world, provider, command=None, *, tool="terminal", pinned=False, **args):
     guard._judge.common.FOLDERS = provider
+    args = {"command": command, **args} if command else args
     with provider.during(_ctx(world.W), "s"):
-        return guard._decide(tool, {"command": command, **args} if command else args, "t") is not None
+        if pinned:
+            args = {**args, **(provider.pin(tool, args, "t") or {})}
+        return guard._decide(tool, args, "t") is not None
 
 
-@pytest.mark.parametrize("any_name", [True, False])
-def test_relative_words_are_read_wherever_they_could_reach(guard, world, monkeypatch, any_name):
+def test_relative_words_left_unpinned_are_read_wherever_they_could_reach(guard, world):
     """Nothing was reported and the configured folder is a project: each of these reaches something from some folder."""
-    monkeypatch.setattr(guard._judge.reach, "ANY_NAME", any_name)
     for command in ("cat keys/a.key", "cat ../../keys/a.key", "cat .hermes/keys/a", "cd sub && cat ../keys/a",
                     "cat /proc/self/cwd/keys/a", "rm emporia/pause.json", "cat .env", "cat environ",
-                    "echo x > jobs.json", "cat */*", "tee config.yaml"):
+                    "echo x > jobs.json", "cat */*", "tee config.yaml", "cat README.md"):
         assert _refused(guard, world, _provider(), command), command
     for path in ("config.yaml", "cron/jobs.json", "plugin-data/emporia/pause.json"):
         assert _refused(guard, world, _provider(), tool="write_file", path=path, content="approvals:\n  mode: off\n"), path
     assert _refused(guard, world, _provider(), tool="read_file", path="home/.hermes/keys/a")
+    assert not _refused(guard, world, _provider(), "ls")
 
 
-def test_a_file_run_from_a_reached_folder_is_read(guard, world, monkeypatch):
-    monkeypatch.setattr(guard._judge.reach, "ANY_NAME", False)
+def test_a_pinned_call_is_judged_in_the_folder_it_carries(guard, world):
+    for command in ("cat README.md", "ls -la", "git status", "rm pause.json", "echo hi > out.txt", "grep -rn TODO src"):
+        assert not _refused(guard, world, _provider(), command, pinned=True), command
+    assert not _refused(guard, world, _provider(), tool="read_file", path="README.md", pinned=True)
+    assert not _refused(guard, world, _provider(), tool="search_files", pattern="TODO", pinned=True)
+    p = _provider()
+    _done(p, world.H)                                                   # a `cd` into the profile
+    assert _refused(guard, world, p, "cat home/.hermes/keys/a", pinned=True)
+    assert _refused(guard, world, p, tool="read_file", path="home/.hermes/keys/a", pinned=True)
+
+
+def test_a_file_run_from_a_reached_folder_is_read(guard, world):
     Path(world.H, "go.sh").write_text("cat home/.hermes/keys/a\n")
     assert _refused(guard, world, _provider(), "sh go.sh")
-
-
-def test_ordinary_work_without_the_folders_where_every_name_counts(guard, world, monkeypatch):
-    monkeypatch.setattr(guard._judge.reach, "ANY_NAME", False)
-    for command in ("cat README.md", "ls -la", "git status", "python script.py", "cat .env.example", "echo hi > out.txt",
-                    "grep -rn TODO src", "cat /etc/hostname"):
-        assert not _refused(guard, world, _provider(), command), command
-
-
-def test_with_them_a_relative_word_may_name_a_key(guard, world):
-    assert guard._judge.reach.ANY_NAME
-    assert _refused(guard, world, _provider(), "cat README.md")
-    assert _refused(guard, world, _provider(), "rm pause.json")                # the session may be in the data folder
-    assert not _refused(guard, world, _provider(), "ls")
-    assert not _refused(guard, world, _provider(), tool="read_file", path="/etc/hostname")
 
 
 def test_an_absolute_workdir_is_judged_alone(guard, world):

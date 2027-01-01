@@ -7,7 +7,7 @@ From any other A the path leaves the way to every protected place. So those A, p
 be known about F, and most words (`README.md`, `src`) have none.
 
 Two folders have every name on the way: a folder protected as a whole (keys, the plugin's data and code) and a folder
-whose next step is any name (`profiles/`). `ANY_NAME` counts them.
+whose next step is any name (`profiles/`).
 
 Not covered, because they hang on F itself: a link that lies in F, the text of a file run from F, and a protected place of
 a Hermes home the guard does not know. A word that starts with an unknown piece (`$X/a`) may be absolute: no folder says more about
@@ -19,10 +19,6 @@ Self-contained: the caller hands in the places and the matcher.
 from __future__ import annotations
 
 import contextvars
-
-#: Also read a word from the folders where every name is on the way to a protected place. From the keys folder every
-#: relative word names a key, so with this on no call with a relative word passes while the folder is not certain.
-ANY_NAME = True
 
 #: The prefix to put before a relative word (a relative `workdir`, else "") while this call's folder is not certain; None
 #: when it is certain.
@@ -51,8 +47,6 @@ def folders(parts: list[str], targets, match, unknown: str) -> list[str]:
     for target, whole in targets:
         for start in range(len(target) + 1):
             if start == len(target) and not whole:
-                continue
-            if not ANY_NAME and (start == len(target) or target[start] == "*"):
                 continue
             for word, step in zip(parts, target[start:], strict=False):
                 if not match(word, step):
