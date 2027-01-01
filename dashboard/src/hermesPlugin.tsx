@@ -213,8 +213,9 @@ function notSetUp() {
     <FramedScreen
       key="setup"
       line={NOT_SET_UP}
-      detail={`${WHAT_IT_IS} To make an agent (in a new profile, or this one), run in a terminal:\n`
-        + `${SETUP_COMMAND}\nThen open this tab in the agent's profile: hermes -p NAME dashboard.`}
+      detail={`${WHAT_IT_IS} To make an agent (in a new profile, or this one), run in a terminal:`}
+      command={SETUP_COMMAND}
+      then="Then open this tab in the agent's profile: hermes -p NAME dashboard."
     />
   );
 }

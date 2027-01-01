@@ -146,7 +146,7 @@ describe("the Hermes tab", () => {
     await settle("not set up");
     const text = roots.at(-1)!.textContent!;
     expect(text).toContain("Emporia is not set up in this profile");
-    expect(text).toContain("\nhermes emporia setup\n");
+    expect(text).toContain("hermes emporia setup");
     expect(text).toContain("hermes -p NAME dashboard");
   }, 60_000);
 

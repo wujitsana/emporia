@@ -3435,6 +3435,17 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 .e-screen__said { max-width: 34rem; line-height: 1.55; }
 .e-screen__said p { margin: 0; white-space: pre-wrap; unicode-bidi: plaintext; }
 .e-screen__said p + p { margin-top: 8px; }
+.e-screen__command {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 12px 0;
+  padding: 8px 14px;
+  border: 1px solid var(--theme-border-subdued);
+  font: inherit;
+  white-space: pre-wrap;
+  user-select: all;
+}
 .e-screen__dim { font-size: 0.82rem; color: color-mix(in srgb, var(--theme-text) 68%, var(--theme-background)); }
 .e-screen__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 4px; }
 .e-screen__action {

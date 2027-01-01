@@ -30,6 +30,10 @@ export interface ScreenProps {
   line: string;
   /** The reason, as the side that knows it wrote it. */
   detail?: string;
+  /** What to run in a terminal, in a box of its own. */
+  command?: string;
+  /** What comes after running it. */
+  then?: string;
   busy?: boolean;
   /** Said once a busy screen has stood for long. */
   slow?: string;
@@ -59,7 +63,7 @@ export function Action({ to, main, alone = false }: { to: ScreenAction; main: bo
     : <a {...props} href={to.href}>{to.label}</a>;
 }
 
-export function Screen({ line, detail, busy = false, slow, since, action, other }: ScreenProps) {
+export function Screen({ line, detail, command, then, busy = false, slow, since, action, other }: ScreenProps) {
   const shown = useAfter(SHOW_AFTER_MS, since, busy);
   const late = useAfter(SLOW_AFTER_MS, since, busy);
   const show = !busy || shown;
@@ -86,6 +90,8 @@ export function Screen({ line, detail, busy = false, slow, since, action, other 
         {show && <p>{line}</p>}
         {busy && late && slow !== undefined && <p className="e-screen__dim">{slow}</p>}
         {show && detail !== undefined && <p className="e-screen__dim">{detail}</p>}
+        {show && command !== undefined && <pre className="e-screen__command">{command}</pre>}
+        {show && then !== undefined && <p className="e-screen__dim">{then}</p>}
       </div>
       {show && (action || other) && (
         <div className="e-screen__actions">

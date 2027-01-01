@@ -112,7 +112,7 @@ describe("the profile on the Desktop page", () => {
     setDesktopBridge(fakeBridge("setup"));
     render(<ProfileMount profile="default" render={() => <div>app</div>} />);
     expect(await screen.findByText("Emporia is not set up in this profile")).toBeTruthy();
-    expect(document.querySelector('[role="status"]')!.textContent).toContain("\nhermes emporia setup\n");
+    expect(document.querySelector('[role="status"]')!.textContent).toContain("hermes emporia setup");
     expect(screen.queryByText("app")).toBeNull();
   });
 

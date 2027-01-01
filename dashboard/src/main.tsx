@@ -24,8 +24,7 @@ async function start(): Promise<void> {
     <FramedScreen
       key="failed"
       line={NO_ANSWER}
-      detail={"The local console did not answer. If it has stopped, start it again and open the link it prints:\n"
-        + "python -m emporia.console"}
+      detail="The local console did not answer. If it has stopped, start it again and open the link it prints."
       action={{ name: "retry", label: TRY_AGAIN, onPress: retry }}
     />,
   );

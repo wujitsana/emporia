@@ -82,9 +82,8 @@ export function ProfileMount({ profile, render }: { profile: string; render: () 
       <FramedScreen
         key="error"
         line={NO_ANSWER}
-        detail={`${phase.message}\n`
-          + "Its backend is this plugin's plugin_api.py, which Hermes loads only when the plugin is enabled for the "
-          + "profile and then starts the Emporia console:\nhermes plugins enable emporia"}
+        detail={`${phase.message}\nHermes loads this page's backend only while the plugin is on for the profile. To switch it on:`}
+        command="hermes plugins enable emporia"
         action={{
           name: "retry",
           label: TRY_AGAIN,
@@ -106,8 +105,9 @@ export function NotSetUp({ profile }: { profile: string }) {
     <FramedScreen
       key="setup"
       line={NOT_SET_UP}
-      detail={`${WHAT_IT_IS} To make an agent (in a new profile, or this one, ${profile}), run in a terminal:\n`
-        + `${SETUP_COMMAND}\nThen switch Hermes to the agent's profile; this page follows it.`}
+      detail={`${WHAT_IT_IS} To make an agent (in a new profile, or this one, ${profile}), run in a terminal:`}
+      command={SETUP_COMMAND}
+      then="Then switch Hermes to the agent's profile; this page follows it."
     />
   );
 }
