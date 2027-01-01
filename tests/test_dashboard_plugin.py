@@ -268,7 +268,7 @@ def _source_digest(config: str = "vite.plugin.config.ts", extra: tuple[str, ...]
         p = DASH / rel
         found = sorted(p.rglob("*")) if p.is_dir() else [p]
         files += [f.relative_to(DASH).as_posix() for f in found
-                  if f.is_file() and not f.name.endswith((".test.ts", ".test.tsx"))]
+                  if f.is_file() and not f.name.endswith((".test.ts", ".test.tsx", ".baseline.json"))]
     h = hashlib.sha256()
     for f in sorted(files):
         h.update(f.encode() + b"\n")
