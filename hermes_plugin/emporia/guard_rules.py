@@ -450,7 +450,7 @@ def emporia_rule(calls, text: str = "") -> list:
         if call.program not in ("emporia", "hermes"):
             continue
         shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
-        argvs = _argv_words(call) if call.program == "emporia" else _plugin_argvs(call)
+        argvs = _as_parsed(_argv_words(call)) if call.program == "emporia" else _plugin_argvs(call)
         for words in argvs:
             read = tree.read(words, from_root)
             found = False
@@ -468,14 +468,20 @@ def emporia_rule(calls, text: str = "") -> list:
     return out
 
 
+def _as_parsed(argvs: list) -> list:
+    """Each argv as written and, when it holds `--`, without it as well: the parsers take a `--` before a command word
+    out, so `emporia -- wallet ...` runs `emporia wallet ...`, and what follows is read as it will be."""
+    return argvs + [bare for words in argvs if "--" in words and (bare := [w for w in words if w != "--"]) not in argvs]
+
+
 def _plugin_argvs(call) -> list:
     """The argv of Emporia's CLI inside a hermes command (hermes emporia ..., any option of hermes before it): the words after `emporia`."""
     out = []
-    for words in _argv_words(call):
+    for words in _as_parsed(_argv_words(call)):
         read = tree.read(words)
         if read.unknown == "emporia" and not read.path:
             out.append(list(read.operands[1:]))
-    return out
+    return _as_parsed(out)
 
 
 def _reaches(read, words: list, table: list, under: dict, call) -> bool:
