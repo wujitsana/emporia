@@ -145,6 +145,7 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_LINKED_PHRASE_SECRET", "str", "", AGENT, "Secret: the wallet phrase, linked by this name."),  # key_source.py
     Row("EMPORIA_ENCRYPTION_RETIRED_KEYS", "list", "", INTERNAL, "Retired encryption keys kept after a rotation."),  # key_source.py:117
     # --- internal: set by code for a child process or a host ---
+    Row("EMPORIA_ADMITTED_ALLOWED_USERS", "str", "", INTERNAL, "One fixed id, written by the plugin: the only sender Hermes's own list lets in."),  # sdk_platform.py
     Row("EMPORIA_AGENT_TOOL", "bool", "", INTERNAL, "Set in agent tools' environments: marks a process as the agent's."),  # person.py:31
     Row("EMPORIA_BUILD_COMMIT", "str", "", INTERNAL, "The commit a build was made from."),  # build_info.py:60
     Row("EMPORIA_RELAY_LOG", "path", "", INTERNAL, "The file a relay child process writes its log to (set by `emporia relay start`)."),  # log_rotation.py:33
@@ -239,6 +240,7 @@ PREFIXES: tuple[Row, ...] = (
     Row("EMPORIA_X402_ASSET_", "prefix", "", RELAY, "<prefix><NETWORK>: the USDC address on that network."),  # payments.py:177
     Row("EMPORIA_X402_EXTRA_", "prefix", "", RELAY, "<prefix><NETWORK>: the x402 `extra` JSON for that network."),  # payments.py:229
     Row("EMPORIA_X402_RPC_", "prefix", "", RELAY, "<prefix><NETWORK>: the RPC address for that network."),  # payments.py:497
+    Row("EMPORIA_RPC_", "prefix", "", INTERNAL, "<prefix><CHAINID>: the RPC address for one EVM chain."),  # agent_env.py:174
     Row("EMPORIA_X402_FACILITATOR_", "prefix", "", RELAY, "<prefix><NETWORK>: the facilitator for that network."),  # payments.py:129
     Row("EMPORIA_IDENTITY_", "prefix", "", INTERNAL, "Scanned by scripts/e2e.py to copy the identity settings."),  # scripts/e2e.py:483
     Row("EMPORIA_ENCRYPTION_", "prefix", "", INTERNAL, "Scanned by scripts/e2e.py to copy the encryption settings."),  # scripts/e2e.py:483

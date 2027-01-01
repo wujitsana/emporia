@@ -184,6 +184,13 @@ class HandedNotices:
             self._rows = out
             self._trim()
 
+    def _lapse(self, now: float) -> None:
+        """A lapsed row goes, and with it that the host works on it: it may never say it is done, and the chat would stay held."""
+        gone = {k for k, row in self._rows.items() if not _fresh(row[2], now)}
+        self._working -= gone
+        for k in gone:
+            del self._rows[k]
+
     def _trim(self) -> None:
         while len(self._rows) > _MAX_ADMITTED:              # the done ones go first: an open one is still to be judged
             del self._rows[min(self._rows, key=lambda k: (not self._rows[k][3], self._rows[k][2]))]
@@ -207,7 +214,7 @@ class HandedNotices:
             return
         now = time.time() if now is None else now
         with self._lock:
-            self._rows = {k: row for k, row in self._rows.items() if _fresh(row[2], now)}
+            self._lapse(now)
             self._rows[chat_id, message_id] = [sender, frame_type, now, False]
             self._trim()
             self._save()
@@ -237,7 +244,8 @@ class HandedNotices:
         the newest row too. No row: no."""
         now = time.time() if now is None else now
         with self._lock:
-            rows = {mid: row for (chat, mid), row in self._rows.items() if chat == chat_id and _fresh(row[2], now)}
+            self._lapse(now)
+            rows = {mid: row for (chat, mid), row in self._rows.items() if chat == chat_id}
             working = {mid for chat, mid in self._working if chat == chat_id}
         if not rows or not working <= rows.keys():
             return False

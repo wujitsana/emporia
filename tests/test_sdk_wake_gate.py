@@ -141,6 +141,16 @@ def test_a_wake_mode_narrowed_while_it_runs_is_obeyed_at_once(world):
     assert not world.held(chat), "a sender the person lists wakes it in every mode"
 
 
+def test_a_chat_is_not_held_for_good_by_a_message_hermes_never_said_it_was_done_with(world, monkeypatch):
+    link = world.link()
+    chat = world.took(link)
+    _run(link, "processing_started", chat, "m1")
+    _later(monkeypatch, 25 * 3600)
+    assert world.held(chat), "its own row lapsed"
+    link.handed.put(chat, "m2", "friend", "room_message")
+    assert not world.held(chat)
+
+
 def test_a_turn_hermes_starts_in_a_strangers_chat_after_narrowing_is_held(world):
     link = world.link()
     chat = world.took(link)

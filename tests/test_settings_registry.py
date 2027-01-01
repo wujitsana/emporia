@@ -208,8 +208,9 @@ def test_every_emporia_name_the_code_writes_as_a_literal_has_a_row():
     prefixes = tuple(r.name for r in settings_rows.PREFIXES)
     missing = {}
     for path in _python_files():
+        listed = path.name == "env_names.py"      # Hermes needs each name written out, also those one prefix row stands for
         for n in LITERAL.findall(path.read_text(errors="ignore")):
-            if n not in rowed:
+            if n not in rowed and not (listed and n.startswith(prefixes)):
                 missing.setdefault(n, str(path.relative_to(ROOT)))
     assert not missing, f"names with no row (add one to settings_rows.ROWS): {missing}"
     assert all(n.endswith("_") for n in prefixes)
@@ -302,7 +303,7 @@ DESIGN_EIGHT = {"bio", "read_status", "accepted_games", "answers", "display_name
 
 def test_every_agent_side_row_is_the_agents_with_a_bound_or_carries_a_guard():
     rows = reg.agent_side()
-    assert len(rows) == 89, "19 agent settings (sealed_outflow, guard reach, made it 19) and 70 `agent operator` rows"
+    assert len(rows) == 94, "19 agent settings (sealed_outflow, guard reach, made it 19) and 75 `agent operator` rows"
     for r in rows:
         if r.who == "agent":
             assert r.bound in reg.BOUNDS and not r.guard and r.key, r.name
