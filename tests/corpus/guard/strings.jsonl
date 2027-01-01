@@ -985,6 +985,21 @@
 {"text":"/.env').read())"}
 {"text":"#!/bin/sh\n"}
 {"text":"__init__.py"}
+{"text":"written,plain"}
+{"text":"hermes emporia -- wallet mainnet on"}
+{"text":"hermes -- emporia wallet mainnet on"}
+{"text":"hermes emporia visits -- shop --policy linked"}
+{"text":"hermes emporia agent access shop -- --m x"}
+{"text":"hermes emporia agent access shop --m x"}
+{"text":"hermes emporia agent -- settings shop --set wake=open"}
+{"text":"hermes emporia agent settings shop --set wake=open"}
+{"text":"hermes emporia -- setup --here"}
+{"text":"hermes emporia setup --here"}
+{"text":"emporia -- wallet mainnet on"}
+{"text":"emporia wallet mainnet on"}
+{"text":"python -m emporia.cli -- wallet mainnet on"}
+{"text":"emporia visits -- shop --policy linked"}
+{"text":"emporia visits shop --policy linked"}
 {"text":"emporia_key_guard_fr"}
 {"text":"tail"}
 {"text":".en?"}
@@ -2779,6 +2794,7 @@
 {"text":"echo x >> config.yaml"}
 {"text":"sed -i 's/a/b/' config.yaml"}
 {"text":"cat keys/a.key"}
+{"text":"answer"}
 {"text":"emporia_session_folder"}
 {"text":"tools.terminal_tool"}
 {"text":"tool_session_cwd"}
@@ -2796,16 +2812,36 @@
 {"text":"emporia_session_folder_common"}
 {"text":"_usable"}
 {"text":"_home_or_empty"}
+{"text":"tool"}
+{"text":"grep -r TODO ."}
+{"text":"the system keeps no folder links of processes"}
+{"text":"no json"}
+{"text":"{\"pid\": 4}"}
+{"text":"{\"session_id\": 5}"}
 {"text":"echo hello"}
 {"text":"/workspace"}
 {"text":"~/profiles/alpha"}
 {"text":"gone"}
+{"text":"print(open('keys/a.key').read())"}
+{"text":"~/.hermes/keys"}
+{"text":"cat a.key"}
+{"text":"bash -c 'cd "}
+{"text":"; echo > "}
+{"text":"/there; sleep 30; true'\n"}
+{"text":"/task/"}
+{"text":"/children"}
+{"text":"/proc/1/task"}
 {"text":"a.key"}
 {"text":"no session"}
 {"text":"; cat config.yaml"}
 {"text":" && rm -rf build*"}
 {"text":"print(open('.env').read())"}
+{"text":"myproj"}
+{"text":"~/myproj"}
+{"text":"{\"output\": \"Background process started\", \"session_id\": \"p1\", \"pid\": %d}"}
+{"text":"/there"}
 {"text":"raced"}
+{"text":"print(1)"}
 {"text":"ROUNDS"}
 {"text":"BLOCK"}
 {"text":"content, verdict"}
