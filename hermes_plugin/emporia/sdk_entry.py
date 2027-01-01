@@ -57,9 +57,10 @@ def _real_sender(body):
     is not known, an unnamed stranger. The alias is never read as the person."""
     def hook(**kwargs):
         platform = str(kwargs.get("platform") or "").lower()
-        if platform == PLATFORM or kwargs.get("sender_id") == ADMITTED_ALIAS:
-            origin = CALLS.session().origin
-            chat = origin.chat_id if origin is not None and origin.platform == PLATFORM else ""
+        origin = CALLS.session().origin
+        here = origin is not None and origin.platform == PLATFORM
+        if platform == PLATFORM or kwargs.get("sender_id") == ADMITTED_ALIAS or here and not platform:
+            chat = origin.chat_id if here else ""
             kwargs.update(platform=PLATFORM, sender_id=wake_scope.sender_of(chat) if chat else "")
         return body(**kwargs)
     return hook
