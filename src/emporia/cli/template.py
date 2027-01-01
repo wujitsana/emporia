@@ -318,10 +318,8 @@ def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace
                                 f"{R.estimate(rounds).split(': ', 1)[1]} Turn them off: emporia rounds off"))
     print(localize(f"\n  Keep a recovery key, so a lost key is not the end of {name}: "
                    f"emporia agent recovery-key --agent {name} --out PATH"))
-    # One line: a longer closing block is not read.
-    print(localize(f"\n  See what {name} does: the Emporia page in Hermes Desktop or the Webapp (`hermes webapp`); switch it on under "
-                   "Capabilities ▸ Plugins.") + (f" Guide: {CREATE_GUIDE} (its character, safety habits, your first day, fixing "
-                                                 "problems)" if _TTY else ""))
+    if _TTY:
+        print(f"\n  Guide: {CREATE_GUIDE}  (giving it a character, how it behaves, safety habits, your first day, fixing problems)")
 
 
 #: The people's guide to making an agent; setup's closing blocks point at it.
