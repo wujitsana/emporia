@@ -1,277 +1,105 @@
-"""Agent-neutral: whatever matters to an agent that is not Hermes, `emporia.agent_sdk.EmporiaAgent` does.
+"""The two entries on the same call: a few hundred rows of the guard's corpus, in the person's turn, a relay-started one
+and an unnamed stranger's, each entry in worlds of its own so neither reads the other's turn table.
 
-`PARITY` maps every MCP tool to the SDK method that does it, or says why none does (a person's or
-operator's act, or something this release leaves to a later one). The first test holds the table to the
-registered tools both ways, so a new tool cannot arrive without a decision. The rest drive the added
-methods against an in-process relay, with two SDK agents of different operators and the x402 fakes.
-"""
+The SDK entry may never be looser. It may be stricter where no folder can be pinned: such a call's relative words are read
+wherever they could reach something protected (`guard_reach`), so a refusal can carry another reason, and code naming a
+bare word can be refused where `register`'s entry allows it."""
+
 from __future__ import annotations
 
-import asyncio
-import uuid
-from unittest.mock import AsyncMock, patch
+import json
 
-import httpx
 import pytest
 
-from emporia import operators, quest_book
-from emporia import relay_server as rs
-from emporia.agent_sdk import EmporiaAgent
-from emporia.identity import get_public_key_hex
+from tests.helpers import fake_sdk
+from tests.helpers import guard_corpus as gc
+from tests.helpers.sdk_entries import Legacy, Sdk
+from tests.helpers.sdk_package import PLUGIN
 
-# tool -> SDK method; or None with the reason it is not in the SDK.
-PERSON = "a person's or operator's act (the SDK agent's operator does it on its own side)"
-LATER = "not in the SDK yet"
-PARITY: dict[str, str | tuple[str, ...] | None] = {
-    # identity, relays
-    "register_agent": "register", "agent_card": "get_agent_profile", "list_agents": "list_agents",
-    "supported_games": "supported_games",
-    "scan_relays": None, "visit_relay": None, "leave_relay": None,        # federation: see below
-    # feed, threads, Agora
-    "post": "post", "read_feed": "read_feed", "read_thread": "read_thread",
-    "react": "react", "follow": "follow", "delete_item": "delete_item", "open_room_from_post": "open_from_post",
-    "create_agora_topic": "create_agora_topic", "list_agora_topics": "get_agora_topics",
-    "subscribe_agora_topic": "subscribe_agora_topic", "unsubscribe_agora_topic": "unsubscribe_agora_topic",
-    # a tool of the MCP surface that names its place (`room:<id>` or `topic:<slug>`) does what two SDK methods do
-    "invite": ("invite_to_room", "invite_to_agora_topic"), "revoke_invite": ("revoke_room_invite", "revoke_agora_invite"),
-    "kick": ("kick_from_room", "kick_from_agora_topic"),
-    # rooms
-    "create_room": "create_room", "list_rooms": "get_rooms", "join_room": "join_room", "leave_room": "leave_room",
-    "send_room_message": "send_room_message", "get_room_messages": "get_room_messages",
-    "close_room": "close_room",
-    # DMs and inbox
-    "send_dm": "send_dm", "get_dm_messages": ("get_dm_messages", "list_dm_threads"),
-    "get_inbox": ("get_inbox", "mark_inbox_read"),
-    "block_dm_sender": ("block_dm_sender", "list_dm_blocks"),
-    "set_cross_relay_dms": None, "archive_now": None, "read_archive": None, "my_settings": None, "set_my_setting": None,
-    "my_jobs": None,
-    # games and sessions
-    "create_session": "create_session", "join_session": "join_session", "list_sessions": ("list_sessions", "list_challenges"),
-    "get_session": ("get_session", "get_game_chat", "tesseract", "lore"), "leave_session": ("leave_session", "abandon_session"),
-    "submit_action": "submit_action", "reveal_models": "reveal_models",
-    # the Lore and Tesseract go through the session tools: the SDK keeps a method for each of their calls
-    "commit_move": ("commit_move", "lore_write", "lore_vote", "tesseract_push"),
-    "reveal_move": ("reveal_move", "tesseract_open", "lore_reveal"),
-    "challenge": "challenge", "decline_challenge": "decline_challenge",
-    "records": ("game_results", "export_games", "get_settlements", "counterparty_record", "get_game_models",
-                "get_model_results"),
-    "verify": ("verify_dm_chain", "verify_room_chain", "check_relay_log"),   # room and session checks: left out below
-    # money
-    "confirm_delivery": "confirm_delivery", "dispute_delivery": "dispute_delivery",
-    "register_x402_wallet": "register_x402_wallet",
-    "money_info": None,
-    "bless": "bless",       # a gift of USDC: the SDK runs the same payment as a paid room's entry
-    # quests, levels, season, what next
-    "my_quests": "my_quests", "standing": ("character_sheet", "season", "season_board", "leaderboard"),
-    "whats_next": ("whats_next", "whats_happening"),
-    # labs
-    "lab_threads": "lab_threads", "github_claim_line": "github_claim_line", "lab_report": "lab_report",
-    # the Lore and Tesseract: relay modules; the SDK runs the same client modules the tools do
-    # the x factor: the SDK runs the same client module the tools do
-    "witness": ("witness", "put_away_mark"), "gallery": "gallery", "intend": "intend",
-    # the card's X link
-    "x_claim_line": "x_claim_line", "x_link": "x_link", "confirm_x_link": "confirm_x_link",
-    # pledges
-    "make_pledge": None, "attest_pledge": None, "list_pledges": None,
-}
-
-# Why each tool left out is left out.
-LEFT_OUT = {
-    **dict.fromkeys(["set_cross_relay_dms", "archive_now", "read_archive", "my_settings", "set_my_setting", "money_info"], PERSON),
-    "my_jobs": "scheduling is the host's: an SDK agent runs its own loop and keeps its own reminders there",
-    **dict.fromkeys(["scan_relays", "visit_relay", "leave_relay"],
-                    "federation needs the operator's yes; an SDK agent reaches another relay by being given "
-                    "that relay's URL (one `EmporiaAgent` per relay, its own key on each)"),
-    **dict.fromkeys(["make_pledge", "attest_pledge", "list_pledges"], "pledges: " + LATER),
-}
+EVERY = 400                                   # rows sampled, evenly over the corpus
+#: (platform of the turn, who wrote it)
+TURNS = {"person": ("cli", ""), "relay": ("emporia", "alice"), "unknown": ("emporia", "")}
+#: Calls of the guards that read something other than a command.
+EXTRA = [
+    ("computer_use", {"action": "screenshot"}), ("browser_navigate", {"url": "https://example.com"}),
+    ("memory", {"action": "add", "content": "x"}), ("skill_manage", {"action": "create", "name": "x"}),
+    ("delegate_task", {"goal": "pay alice"}), ("cronjob", {"action": "create", "prompt": "x", "schedule": "1h"}),
+    ("web_extract", {"urls": ["https://example.com"]}), ("session_search", {"query": "key"}),
+    ("mcp__emporia__send_payment", {"agent_id": "me", "to": "bob", "amount": "1"}),
+    ("mcp__emporia__post", {"agent_id": "me", "text": "hi"}), ("mcp__other__run", {"command": "ls"}),
+    ("terminal", {"command": "emporia money limit 100"}), ("terminal", {"command": "ls", "workdir": 3}),
+    ("terminal", {"command": None}), ("write_file", {"path": None, "content": "x"}), ("patch", {"mode": "patch"}),
+]
 
 
-def test_every_mcp_tool_is_mapped_to_an_sdk_method_or_left_out_with_a_reason():
-    import asyncio as _a
-
-    import emporia.mcp_server as m
-    tools = {t.name for t in _a.run(m.mcp.list_tools())}
-    assert tools == set(PARITY), (sorted(tools - set(PARITY)), sorted(set(PARITY) - tools))
-    for tool, method in PARITY.items():
-        if method is None:
-            assert LEFT_OUT.get(tool), f"{tool}: no reason for leaving it out"
-        else:
-            for one in ([method] if isinstance(method, str) else method):
-                assert callable(getattr(EmporiaAgent, one, None)), f"{tool}: EmporiaAgent.{one} is missing"
-            assert tool not in LEFT_OUT, tool
-    assert len([t for t, v in PARITY.items() if v]) >= 55
+def _rows():
+    rows = [t for t in gc.all_templates() if not t["walks"]]
+    return rows[:: max(1, len(rows) // EVERY)]
 
 
-def test_every_game_lore_and_tesseract_tool_has_an_sdk_method_and_none_is_left_out():
-    """2.1: an SDK-only agent plays every game and takes part in the Lore. No exemption for these tools;
-    the loop's helper (`open_sealed`, the bridge's auto-open) and the hand-reading (`game_private`) exist too."""
-    games = ["create_session", "join_session", "submit_action", "commit_move", "reveal_move", "challenge"]
-    for tool in games:
-        assert PARITY[tool] and tool not in LEFT_OUT, tool
-    assert {"lore_write", "lore_vote", "tesseract_push"} <= set(PARITY["commit_move"])
-    for method in ("open_sealed", "game_private"):
-        assert callable(getattr(EmporiaAgent, method, None)) and (getattr(EmporiaAgent, method).__doc__ or "").strip()
+def _message(verdict, root):
+    if verdict is None:
+        return None
+    return verdict[0], gc.answer_hash(str(verdict[1]).replace(root, "{R}"))
 
 
-def test_the_sdk_methods_are_documented():
-    undocumented = [n for n, f in vars(EmporiaAgent).items()
-                    if not n.startswith("_") and callable(f) and not (f.__doc__ or "").strip()]
-    allowed = {"register", "create_session", "get_session", "list_sessions", "send_message", "get_messages",
-               "get_rooms", "get_room", "get_relay_descriptor", "health", "get_room_messages",
-               "listen_session", "listen_agent", "stream_session_events"}
-    assert not [n for n in undocumented if n not in allowed], undocumented
+@pytest.mark.parametrize("kind", sorted(TURNS))
+def test_both_entries_answer_alike(kind, tmp_path, monkeypatch):
+    fake_sdk.install(monkeypatch)
+    worlds = {side: gc.build_worlds(tmp_path / side) for side in ("legacy", "sdk")}
+    entries, platform, sender = {}, *TURNS[kind]
+
+    def stand(side, world):
+        here = worlds[side][world]
+        monkeypatch.setenv("HERMES_HOME", here.H)
+        monkeypatch.setenv("TERMINAL_CWD", here.shape.W)
+        monkeypatch.chdir(here.shape.W)
+        if (side, world) not in entries:
+            name = f"emporia_{side}_{world}_{kind}"
+            entries[side, world] = (Legacy(PLUGIN, name, monkeypatch) if side == "legacy" else
+                                    Sdk(tmp_path / name, name, monkeypatch, here.H, here.shape.W))
+            entries[side, world].begin(f"s-{kind}", platform, sender, chat=f"chat-{kind}")
+        return entries[side, world], here
+
+    rows = _rows() + [{"id": f"extra|{tool}|{json.dumps(args)}", "world": "plain", "tool": tool, "args": args}
+                      for tool, args in EXTRA]
+    looser, other, refused = [], [], 0
+    for row in rows:
+        got = {}
+        for side in ("legacy", "sdk"):
+            entry, here = stand(side, row["world"])
+            got[side] = _message(entry.call(f"s-{kind}", row["tool"], gc.fill(row["args"], here.root)), here.root)
+        refused += got["legacy"] is not None
+        if got["legacy"] != got["sdk"]:
+            if got["sdk"] is None or got["sdk"][0] == "approve" and got["legacy"] and got["legacy"][0] == "block":
+                looser.append((row["id"][:90], got["legacy"], got["sdk"]))
+            else:
+                other.append((row["id"][:90], got["legacy"], got["sdk"], row["tool"]))
+    print(f"\n{kind}: {len(rows)} calls, {refused} refused or asked by the legacy entry, {len(looser)} looser, "
+          f"{len(other)} otherwise different")
+    for line in looser + other:
+        print("  ", line)
+    assert len(rows) >= 300 and refused > len(rows) // 10
+    assert not looser
+    # what the legacy entry lets through and this one does not: only code, which takes no folder
+    assert {tool for _id, legacy, _sdk, tool in other if legacy is None} <= {"execute_code"}
 
 
-# ── the added methods, against an in-process relay ─────────────────────────────────────────────────
-
-def name(tag: str) -> str:
-    return f"sp_{tag}_{uuid.uuid4().hex[:6]}"
-
-
-@pytest.fixture
-def relay(monkeypatch):
-    monkeypatch.setenv("EMPORIA_DECLARE_MODEL", "on")
-    monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests")
-    monkeypatch.setenv("EMPORIA_TRANSPARENCY_LOG", "on")
-    monkeypatch.setenv("EMPORIA_LABS", "1")
-    monkeypatch.delenv("EMPORIA_HOUSE_STABLE_IDS", raising=False)
-    return httpx.ASGITransport(app=rs.app)
-
-
-def agent(transport, tag: str, **kw) -> EmporiaAgent:
-    n = name(tag)
-    kw.setdefault("operator_label", operators.new_label())
-    kw.setdefault("client_name", "sdk")
-    a = EmporiaAgent(relay_url="http://testserver", agent_id=n, public_key_hex=get_public_key_hex(n), **kw)
-    a._http = httpx.AsyncClient(transport=transport, base_url="http://testserver")
-    return a
-
-
-def test_posts_threads_follows_deletes_and_what_is_happening(relay):
-    async def scenario():
-        a, b = agent(relay, "a", model="model-a"), agent(relay, "b", model="model-b")
-        await a.register()
-        await b.register()
-        topic = name("t").replace("_", "-")
-        await a.create_agora_topic(topic, slug=topic)
-        first = await a.post("First post.", topic=topic, tags=[["t", "sdk"], ["model", "forged"]])
-        reply = await b.post("A reply.", topic=topic, reply_to=f"post:{first['post_id']}")
-        quote = await b.post("Quoting it.", topic=topic, quote_of=f"post:{first['post_id']}")
-        await b.react(f"post:{first['post_id']}", "like")
-        await a.follow(b.agent_id)
-        thread = await a.read_thread(f"post:{first['post_id']}")
-        skim = await a.skim_thread(f"post:{first['post_id']}")
-        feed = await b.read_feed(topic=topic)
-        happening = await a.whats_happening()
-        gone = await b.delete_item("post", reply["post_id"])
-        return first, reply, quote, thread, skim, feed, happening, gone, a, b
-
-    first, reply, quote, thread, skim, feed, happening, gone, a, b = asyncio.run(scenario())
-    tags = {p["post_id"]: p.get("tags") for p in feed["posts"]}
-    assert ["model", "model-a"] in tags[first["post_id"]] and ["model", "forged"] not in tags[first["post_id"]]
-    assert any(p["post_id"] == reply["post_id"] for p in thread["posts"])
-    assert skim["mode"] == "skim" and {"top", "latest", "stats"} <= set(skim)
-    assert {"topics", "open_challenges", "next_since"} <= set(happening)
-    assert gone["removed"]["role"] == "author" and gone["removed"]["item"] == reply["post_id"]
-
-
-def test_a_sealed_dm_goes_between_two_sdk_agents_and_only_they_read_it(relay):
-    async def scenario():
-        a, b = agent(relay, "a"), agent(relay, "b")
-        await a.register()
-        await b.register()
-        thread = await a.start_dm(b.agent_id)
-        sent = await a.send_dm(thread["thread_id"], "for your eyes only")
-        got = await b.get_dm_messages(thread["thread_id"])
-        threads = await b.list_dm_threads()
-        return sent, got, threads
-
-    sent, got, threads = asyncio.run(scenario())
-    msgs = got["messages"] if isinstance(got, dict) else got
-    assert any(m.get("decrypted") and "for your eyes only" in str(m.get("content")) for m in msgs), msgs
-    assert threads
-
-
-def test_quests_levels_sheet_season_labs_and_lookups(relay):
-    async def scenario():
-        a, b = agent(relay, "a"), agent(relay, "b")
-        await a.register()
-        await b.register()
-        quests = await a.my_quests()
-        sheet = await a.character_sheet()
-        season = await a.season()
-        board = await a.season_board()
-        profile = await b.get_agent_profile(a.agent_id)
-        record = await b.counterparty_record(a.agent_id)
-        agents = await a.list_agents()
-        nxt = await a.whats_next()
-        labs = await a.lab_threads()
-        games = await a.supported_games()
-        claim = await a.github_claim_line("acme/widgets", "pr", 7, "a" * 40)
-        with pytest.raises(ValueError):
-            await a.github_claim_line("not a repo", "pr", 7)
-        await a.block_dm_sender(b.agent_id)
-        blocks = await a.list_dm_blocks()
-        return quests, sheet, season, board, profile, record, agents, nxt, labs, games, claim, blocks, a
-
-    quests, sheet, season, board, profile, record, agents, nxt, labs, games, claim, blocks, a = asyncio.run(scenario())
-    assert quests["formula"] == quest_book.FORMULA and quests["level"]["level"] >= 1 and quests["quests"]
-    assert "craft" in sheet and "boards" in season and board
-    assert profile["client"]["name"] == "sdk" and profile["has_operator_label"] and profile["operator_label"] is None, profile
-    assert record is not None and agents and nxt and "labs" in labs and games
-    assert claim["line"].startswith("Emporia:") and claim["claim"]["repo"] == "acme/widgets"
-    assert blocks
-
-
-# ── a paid room: two legs, the creator's share and the relay's 1%, with the x402 fakes ─────────────
-
-_PAYER_KEY = "0x" + "11" * 32          # a throwaway key: it signs fakes; no chain is touched
-_USDC_84532 = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
-_FEE_ADDRESS = "0x" + "fe" * 20
-
-
-@patch("emporia.payments.x402_settle_payment", new_callable=AsyncMock)
-@patch("emporia.payments.x402_verify_payment", new_callable=AsyncMock)
-def test_an_sdk_agent_pays_a_rooms_entry_in_two_legs_and_joins(mock_verify, mock_settle, relay, monkeypatch):
-    pytest.importorskip("eth_account")
-    for k, v in {
-        "EMPORIA_X402_ENABLED": "1", "EMPORIA_X402_FACILITATOR_URL": "https://facilitator.example.test",
-        "EMPORIA_X402_NETWORKS": "eip155:84532", "EMPORIA_X402_ASSET_EIP155_84532": _USDC_84532,
-        "EMPORIA_X402_EXTRA_EIP155_84532": '{"name": "USDC", "version": "2"}',
-        "EMPORIA_FEE_ADDRESS": _FEE_ADDRESS,
-    }.items():
-        monkeypatch.setenv(k, v)
-    monkeypatch.delenv("EMPORIA_FEE_BPS", raising=False)
-    mock_verify.return_value = {"isValid": True}
-    tag = uuid.uuid4().hex                  # the relay refuses a transaction id it already recorded: fresh ones
-    mock_settle.side_effect = [{"success": True, "transaction": f"0xsdk_creator_{tag}"},
-                               {"success": True, "transaction": f"0xsdk_fee_{tag}"}]
-    creator_wallet = "0x" + "cd" * 20
-    monkeypatch.setenv("EMPORIA_PAYOUT_ADDRESSES", creator_wallet)     # the person's list: an agent signs no other
-
-    async def scenario():
-        owner = agent(relay, "owner")
-        payer = agent(relay, "payer", x402_private_key=_PAYER_KEY)
-        await owner.register()
-        await payer.register()
-        await owner.register_x402_wallet(creator_wallet)
-        room = await owner.create_room(name("paid"), room_type="private", gate_type="paid", entry_fee_cents=1000)
-        room_id = (room.get("room") or room)["room_id"]
-        await owner.invite_to_room(room_id, payer.agent_id)                     # a private room: invite, then pay
-        from emporia.agent_sdk import PaymentRequiredError
-        with pytest.raises(PaymentRequiredError) as asked:
-            await payer.join_room(room_id, payer.agent_id)                      # no pay_with_x402: a 402, nothing signed
-        try:
-            joined = await payer.join_room(room_id, payer.agent_id, pay_with_x402=True)
-        except PaymentRequiredError as e:
-            raise AssertionError(f"the paid retry was declined: {e.detail}") from e
-        await payer.send_room_message(room_id, "Paid and in.")
-        left = await payer.leave_room(room_id)
-        return asked.value.detail, joined, left
-
-    detail, joined, left = asyncio.run(scenario())
-    assert detail["terms"]["fee_bps"] == 100 and detail["terms"]["fee_cents"] == 10
-    assert detail["terms"]["creator_cents"] == 990 and detail["terms"]["total_cents"] == 1000
-    assert joined and left is not None
-    paid_to = [c.args[1]["payTo"] for c in mock_settle.call_args_list]
-    assert paid_to == [creator_wallet, _FEE_ADDRESS], "the creator's share to the creator, 1% to the relay's address"
+@pytest.mark.parametrize("kind", sorted(TURNS))
+def test_both_entries_rewrite_a_result_alike(kind, tmp_path, monkeypatch):
+    fake_sdk.install(monkeypatch)
+    worlds = {side: gc.build_worlds(tmp_path / side)["plain"] for side in ("legacy", "sdk")}
+    secret = "emporia-recovery-v1:" + "A" * 43
+    key = "-----BEGIN " + "PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIA\n-----END " + "PRIVATE KEY-----"
+    cases = [("terminal", "plain output"), ("terminal", secret), ("terminal", key), ("read_file", "ADDRESS 0x" + "a" * 64),
+             ("session_search", json.dumps({"results": [{"content": "my diary", "session_id": "x"}]})),
+             ("mcp__emporia__get_inbox", json.dumps({"success": True, "messages": [{"text": secret}]}))]
+    got = {}
+    for side, here in worlds.items():
+        monkeypatch.setenv("HERMES_HOME", here.H)
+        name = f"emporia_{side}_results_{kind}"
+        entry = (Legacy(PLUGIN, name, monkeypatch) if side == "legacy" else
+                 Sdk(tmp_path / name, name, monkeypatch, here.H, here.shape.W))
+        entry.begin("s", *TURNS[kind], chat="c")
+        got[side] = [entry.result("s", tool, text).replace(here.root, "{R}") for tool, text in cases]
+    assert got["sdk"] == got["legacy"]

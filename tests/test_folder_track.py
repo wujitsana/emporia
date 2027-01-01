@@ -196,6 +196,10 @@ def test_only_a_call_that_says_where_it_runs_is_certain():
     assert p.reach("read_file", {"path": "/a", "device": "user"}) == ""
     for tool, args in (("read_file", {"path": "a"}), ("write_file", {"path": "a"}), ("execute_code", {"code": ""})):
         assert p.reach(tool, {**args, "workdir": "/srv/x"}, "/srv/x") == "", tool     # these take no folder
+    for tool in ("computer_use", "memory", "web_extract", "mcp__emporia__post"):        # nothing runs in a folder
+        assert p.reach(tool, {"content": "notes"}) is None, tool
+    for tool, args in (("write", {"path": "a"}), ("process", {"data": "ls"}), ("mcp__x__run", {"shell": "ls"})):
+        assert p.reach(tool, args) == "", tool
     assert p.reach("terminal", {"cwd": "/srv/x"}, "/srv/x") == "/srv/x"                # Hermes's terminal ignores `cwd`
 
 
