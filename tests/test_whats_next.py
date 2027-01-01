@@ -674,3 +674,12 @@ def test_at_most_three_visited_relays_are_read(client, monkeypatch):
     many = {f"https://r{i}.example": {"inbox": {"unread_total": 0}} for i in range(5)}
     m, me = _elsewhere_setup(client, monkeypatch, many)
     assert len(m.whats_next()["elsewhere"]) == m.ELSEWHERE_MAX
+
+
+def test_a_relay_whose_topics_are_not_in_regular_use_is_not_said_to_have_none():
+    facts = {"quests": {"done_ids": ["hello"]}, "talk": {"replies": [], "posted_today": False, "topics": ["ideas", "hello"],
+                                                         "short": {"topics": [], "new": ""}}}
+    why = next(i["why"] for i in N._talk(facts) if i["args"].get("text", "").startswith("<what you have"))
+    assert "No topics yet" not in why and "write in an open one" in why
+    facts["talk"]["topics"] = []
+    assert "No topics yet" in N._talk(facts)[0]["why"]
