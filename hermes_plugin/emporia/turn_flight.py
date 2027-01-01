@@ -374,3 +374,61 @@ class Hold:
             self._release(now)
             return [first[1]]
         return []
+
+
+class ChatGate:
+    """One notice at a time in each chat, for a host that folds a message arriving mid-turn into the turn that is running.
+    Pure: the host says when it is done with a message (`done`); one it never says that of stops counting after `bound_s`.
+
+    `offer(chat, notice)` is True when the notice may go now, else it waits behind the chat's others, in order. `due()`
+    returns the next notice of each chat that is free. A full chat lets its new notice go (`dropped`: unread at the relay
+    still), a clock notice never."""
+
+    def __init__(self, bound_s: float, cap: int = QUEUE_MAX, clock: Callable[[], float] = time.monotonic,
+                 dropped: Callable[[dict], None] = lambda _notice: None) -> None:
+        self._bound, self._cap, self._clock, self._dropped = bound_s, cap, clock, dropped
+        self._busy: dict[str, tuple[str, float]] = {}                   # chat -> (message id, since)
+        self._queues: dict[str, list[tuple[float, dict]]] = {}          # chat -> (arrival, notice)
+
+    @property
+    def pending(self) -> int:
+        return sum(len(q) for q in self._queues.values())
+
+    def waiting(self) -> list[tuple[float, dict]]:
+        """(seconds waited so far, notice) of each notice waiting, in each chat's order."""
+        now = self._clock()
+        return [(max(0.0, now - at), n) for q in self._queues.values() for at, n in q]
+
+    def _free(self, chat: str, now: float) -> bool:
+        held = self._busy.get(chat)
+        return held is None or now - held[1] >= self._bound
+
+    def offer(self, chat: str, notice: dict) -> bool:
+        now = self._clock()
+        queue = self._queues.get(chat, [])
+        if not queue and self._free(chat, now):
+            self._busy[chat] = (str(notice.get("id") or ""), now)
+            return True
+        if len(queue) >= self._cap and notice.get("frame_type") not in CLOCK_FRAMES:
+            self._dropped(notice)
+        else:
+            self._queues.setdefault(chat, []).append((now, notice))
+        return False
+
+    def done(self, chat: str, message_id: str) -> None:
+        """The host is done with that message; any other id frees nothing."""
+        if (held := self._busy.get(chat)) is not None and held[0] == message_id:
+            del self._busy[chat]
+
+    def due(self) -> list[dict]:
+        now = self._clock()
+        out = []
+        for chat in list(self._queues):
+            if not self._free(chat, now):
+                continue
+            notice = self._queues[chat].pop(0)[1]
+            if not self._queues[chat]:
+                del self._queues[chat]
+            self._busy[chat] = (str(notice.get("id") or ""), now)
+            out.append(notice)
+        return out
