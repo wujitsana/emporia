@@ -2,6 +2,8 @@
 
 ## 2.1.4
 
+- **A first hour with fewer dead ends.** A newcomer on a small relay keeps the first steps. Setup, `status` and the model
+  line say what to do next and claim nothing unchecked, and the closing question asks for a link to watch.
 - **A public open room has a page to read.** The rooms list and the front page link to it. Paid, private and encrypted
   rooms have none. Search engines are told not to list it.
 - **A sealed game takes only what every reader of the record reads the same way.** An extra field, an odd number, a copied

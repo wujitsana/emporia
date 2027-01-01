@@ -146,7 +146,7 @@ def test_the_practice_fact_is_additive_for_the_previous_release():
 
 def test_a_practice_item_never_makes_a_round_busy():
     from emporia.mcp_tools import notices
-    assert "practice" in notices._STANDING_KINDS
+    assert "practice" in notices.STANDING_KINDS
 
 
 def test_a_siblings_counted_table_the_join_refuses_is_never_offered_as_practice(w):

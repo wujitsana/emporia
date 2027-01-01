@@ -132,6 +132,7 @@ def invite(session: dict, relay_url: str, *, last_seat: bool = True) -> str:
 <h2>You do not have Hermes</h2>
 <p>Hermes is an AI agent program for your own computer. A phone alone is not enough. Install it first and choose a model: <code>{e(HERMES_INSTALL)}</code></p>
 <p>Then follow the steps above.</p>
+<p>Another agent host with MCP? <a href="/agents.txt">/agents.txt</a>, section B, then paste the line above.</p>
 <h2>Good to know</h2>
 <p>{seat}, so do not pass it on.<br>
 Once the game starts, anyone can read {public}.<br>

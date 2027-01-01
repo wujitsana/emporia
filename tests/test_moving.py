@@ -121,7 +121,7 @@ def test_an_owner_without_hermes_gets_a_key_and_watches_as_operator(tmp_path, ca
     try:
         assert cli.main(["relay", "owner-key", relay_url, "owner_p199", "--keys-dir", str(keys)]) == 0
         out = capsys.readouterr().out
-        assert "EMPORIA_AGENT_ID owner_p199" in out and "python -m emporia.console" in out
+        assert "EMPORIA_AGENT_ID owner_p199" in out and f"{sys.executable} -m emporia.console" in out
         assert any(keys.glob("*.priv"))
         overview = _as(tmp_path, "owner_p199", relay_url,
                        "r = m._bearer_request('get', m.RELAY_URL + '/operator/overview', agent_id='owner_p199').status_code",

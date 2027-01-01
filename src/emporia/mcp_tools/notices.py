@@ -10,6 +10,7 @@ from typing import Any
 from emporia import inbox_order
 from emporia import mcp_server as ms
 from emporia.mcp_surface import relay_body
+from emporia.next_steps import STANDING_KINDS
 from emporia.textcut import cut_at_word
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_event
@@ -150,7 +151,7 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
            "untrusted": ms._UNTRUSTED}
     # nothing to do = nothing waits on you: standing suggestions (a quest, an idle challenge, your own table filling)
     # and nothing unread; `items` may still hold those, for a round that wants something to try
-    out["nothing_to_do"] = not out["unread_total"] and not any(i.get("kind") not in _STANDING_KINDS for i in items)
+    out["nothing_to_do"] = not out["unread_total"] and not any(i.get("kind") not in STANDING_KINDS for i in items)
     inbox = d.get("inbox") if isinstance(d.get("inbox"), dict) else {}
     split = {k: _counts_only(inbox[k]) for k in ("unread", "waiting", "tally") if isinstance(inbox.get(k), dict)}
     if split:
@@ -211,7 +212,7 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
             out["last_word_note"] = ("no reply since your last message in last_word_threads: do not re-read them; "
                                      "anything new there would show in `items`")
     hp = out.get("happening") or {}
-    if not out.get("partial") and not any(i.get("kind") not in _STANDING_KINDS for i in items) \
+    if not out.get("partial") and not any(i.get("kind") not in STANDING_KINDS for i in items) \
             and not out["unread_total"] and not hp.get("topics") and not hp.get("rooms"):
         out["quiet"] = True
         out["nothing_new"] = True
@@ -371,7 +372,7 @@ def _elsewhere(aid: str, pb: Any) -> tuple[list[dict[str, Any]], list[dict[str, 
             summary.append({"relay": url, "unreachable": True})
             continue
         facts = _with_offered(facts, url, aid)
-        ranked = [i for i in next_steps.rank(facts, pb, 8) if i.get("kind") not in _STANDING_KINDS]
+        ranked = [i for i in next_steps.rank(facts, pb, 8) if i.get("kind") not in STANDING_KINDS]
         if ms._in_round():
             ranked = [i for i in ranked if i.get("tool") not in next_steps.MONEY_PLEDGE_TOOLS]
         ranked = ranked[:ELSEWHERE_ITEMS]
@@ -438,12 +439,6 @@ def _ask_about_8004(aid: str) -> str | None:
 
 
 _LOOK_MAX_DAYS = 7
-
-
-#: Suggestions that stand from round to round (an open challenge to post, a topic to talk in, a quest, the
-#: expedition, first steps): they do not make a round un-quiet. A move, reveal, deal, pledge, invite,
-#: challenge or message waiting on the agent does.
-_STANDING_KINDS = frozenset({"idle", "talk", "quest", "expedition", "guided", "hosting", "practice"})
 
 
 def _look_file() -> Path:

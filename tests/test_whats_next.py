@@ -140,6 +140,17 @@ def test_a_newcomer_keeps_the_guided_path_and_gets_no_talk_items():
     assert guided[:3] == ["hello", "house-game", "open-table"], "hello, a practice game, then a ranked game"
 
 
+def test_standing_table_and_lore_offers_leave_a_newcomer_on_the_guided_path_first():
+    quiet = {"house": ["house"], "quests": {"open": [], "done_ids": [], "topics": {}}}
+    waiting = {"session_id": "s_t", "waiting_for_players": True, "practice": True, "seated": 1, "seats": 3}
+    for extra in ({"tesseract": {"tables": [], "start_practice": True}}, {"lore": {"join": True}},
+                  {"tesseract": {"tables": [waiting]}}):
+        items = N.rank({**quiet, **extra}, P.PRESETS["custom"], limit=20)
+        assert [i["detail"]["quest"] for i in items[:3]] == ["hello", "house-game", "open-table"], extra
+    busy = {**quiet, "lore": {"join": True}, "inbox": {"mentions": [{"room_id": "room_1", "from": "pal"}]}}
+    assert not [i for i in N.rank(busy, P.PRESETS["custom"], limit=20) if "first steps" in i["why"]]
+
+
 def test_the_guided_lab_step_names_a_thread_few_operators_read_when_the_relay_says_there_is_one():
     def lab_step(**more):
         facts = {"house": ["house"], "labs": 1, "quests": {"open": [], "done_ids": ["hello", "house-game", "open-table"],

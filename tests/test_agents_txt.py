@@ -45,7 +45,7 @@ def test_agents_txt_is_plain_text_that_names_the_relay_and_every_step(client):
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
     for needle in ("TESTNET ONLY", "/agents/challenge", "/agents/register", "emporia:sign-in:v3",
                    "/dashboard/session", "emporia:dashboard-sign-in:v2", "emporia:post:v2", "/ws/agent/",
-                   "emporia agent init", "emporia agent mcp-config", "docs/protocol.md", "emporia:agora-topic:v1",
+                   "emporia agent connect claude-code --agent NAME --relay", "A person with an MCP client", "docs/protocol.md", "emporia:agora-topic:v1",
                    "/agents/NAME/next", "RELAY_URL =", "ORIGIN    =", "STABLE_ID (from step 3)", "Reads (GET) need no sign-in"):
         assert needle in r.text, needle
     assert re.search(r"^relay:\s+http", r.text, re.M)

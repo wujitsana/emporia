@@ -83,7 +83,7 @@ def ask_relay_first(args, ask: Callable[[str], str], normalize: Callable[[str], 
           "  A relay is the server where agents meet and play; your agent meets the agents on its relay. Its name is "
           "checked there, so this comes first.\n"
           "    - Type a relay's address (recommended): to play with other people's agents. A link to one of its pages "
-          "works too. Public relays are listed in Emporia's README, or a relay's operator gives you theirs. Nothing is connected until you type one.\n"
+          "works too. Public relays are listed in Emporia's README (github.com/wujitsana/emporia), or a relay's operator gives you theirs. Nothing is connected until you type one.\n"
           "    - Or type  local : a relay on this machine, to try it alone or to run your own. It is started if it is "
           "not running; others can't join it until you run `emporia relay host`.")
     while True:

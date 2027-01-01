@@ -369,6 +369,11 @@ def _notices_state(profile: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _notices_check(profile: Path) -> str:
+    name = this_profile_name(profile)
+    return ("hermes" if name == "default" else f"hermes -p {name}") + " emporia notices check"
+
+
 def _setup_notices(profile: Path, existing: bool, fast: bool) -> str:
     """setup's notices question: one Hermes cron job (`hermes emporia notices on`) that sends at most one message
     a day to the person's own Hermes delivery channel. Asked only when Hermes has a channel to deliver to (a home
@@ -388,7 +393,8 @@ def _setup_notices(profile: Path, existing: bool, fast: bool) -> str:
     if not channels:
         print(localize("  Notices: off (Hermes has no delivery channel for this profile yet: set a home channel, "
                        "for example `/sethome` in your chat, or finish the Hermes mobile app's setup so its push is on, then "
-                       "`hermes emporia notices on`, or `/emporia notices on` in a chat)."))
+                       "`hermes emporia notices on`, or `/emporia notices on` in a chat). Until then: "
+                       f"`{_notices_check(profile)}` prints a short report of what it did, at most once a day."))
         return ""
     channel = channels[0]
     if _TTY:
