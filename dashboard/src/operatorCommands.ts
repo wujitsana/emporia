@@ -13,6 +13,12 @@
  */
 
 export const PREFIX = "hermes emporia";
+
+/** `hermes emporia COMMAND words…`: Hermes takes a word starting with `-` only after `--` (`emporia/cli_hints.py`). */
+export function hermesCommand(command: string, ...words: string[]): string {
+  const dashes = words.some((w) => w.startsWith("-")) ? ["--"] : [];
+  return [PREFIX, command, ...dashes, ...words].join(" ");
+}
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
 // A profile name, or the placeholder NAME when the view cannot tell which profile holds the keys.
 const NAME = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
@@ -89,7 +95,7 @@ export interface OperatorStatus {
 export const safeId = (v: unknown): v is string => typeof v === "string" && ID.test(v);
 export const safeName = (v: unknown): v is string => typeof v === "string" && NAME.test(v);
 
-const cmd = (...words: string[]) => [PREFIX, ...words].join(" ");
+const cmd = hermesCommand;
 const one = (label: string, command: string, gate: Gate): OperatorCommand => ({ label, command, gate });
 
 /** Labs v2: read a lab's threads and board. */

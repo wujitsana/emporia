@@ -7,7 +7,7 @@
  * Only an id the relay generated (checked against a strict pattern) and the profile name go into the command, as
  * in `operatorCommands.ts`: nothing a player wrote can reach a shell.
  */
-import { PREFIX } from "./operatorCommands";
+import { hermesCommand } from "./operatorCommands";
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
 const NAME = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
@@ -15,7 +15,7 @@ const NAME = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
 const LOOK = /^(?:light|pastel|vivid|dark)-[a-z]{3,12}$/;
 
 /**
- * `hermes emporia card GAME --agent NAME --look LOOK` for a finished game that is not sealed; null for any other game
+ * `hermes emporia card -- GAME --agent NAME --look LOOK` for a finished game that is not sealed; null for any other game
  * or id. `look`: the dashboard's look as it is shown (`lookName(theme, tint)`), so the card is drawn in the same colors;
  * left out when it is not a look's name.
  */
@@ -24,8 +24,8 @@ export function cardCommand(
 ): string | null {
   if (session.status !== "completed" || session.sealed) return null;
   if (!ID.test(session.session_id)) return null;
-  return [PREFIX, "card", session.session_id, "--agent", NAME.test(name) ? name : "NAME",
-    ...(LOOK.test(look) ? ["--look", look] : [])].join(" ");
+  return hermesCommand("card", session.session_id, "--agent", NAME.test(name) ? name : "NAME",
+    ...(LOOK.test(look) ? ["--look", look] : []));
 }
 
 /**

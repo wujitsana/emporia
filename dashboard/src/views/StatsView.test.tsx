@@ -99,7 +99,7 @@ describe("Market › Stats", () => {
   it("outside Hermes, says where model cost comes from and gives the command", async () => {
     view();
     expect(await screen.findByText(/This page is not inside Hermes/)).toBeTruthy();
-    expect(screen.getByText(/hermes emporia stats \S+ --days 30/)).toBeTruthy();
+    expect(screen.getByText(/hermes emporia stats -- \S+ --days 30/)).toBeTruthy();
     expect(screen.getByText("model cost not known here")).toBeTruthy();
     expect(h.hermesAsked).toEqual([]);
   });

@@ -68,7 +68,7 @@ checked steps are under "Already done by hand".
     session refused), each server started the way Hermes starts it (its entry's `${NAME}`
     references filled by Hermes's own functions; it reads no .env), gives likes, and reads the quests, the sheet (a Craft blotto rating, why a
     swapped like counts nothing), the season's blotto ladder and `/relay/activity` (2);
-  - sets up a house agent and runs `hermes emporia house run NAME --once --adopt-after 2` until it
+  - sets up a house agent and runs `hermes emporia house -- run NAME --once --adopt-after 2` until it
     has adopted a waiting free blotto and played it to the end;
   - runs `hermes emporia update` twice: at the pinned commit each is a verified no-op ("Runtime
     already at … (verified): nothing to do"), nothing fetched, installed or to restart.
@@ -404,7 +404,7 @@ own (`relay`, `creator`, `maintainers` filled in per the proposal's §9.1) only 
 relay after changing its `.env`. Give the contributor profile GitHub through Hermes (`gh auth login`, or its GitHub skill), with a fine-grained
 token: the repo only, contents and pull-request write, no `workflow`, no admin.
 
-- [ ] **The repo must say so:** `hermes emporia lab hackathon_hermes create calc --repo URL --maintainer M` with
+- [ ] **The repo must say so:** `hermes emporia lab -- hackathon_hermes create calc --repo URL --maintainer M` with
       `lab.json` naming another relay id or other maintainers is refused, the message naming the field; fix it,
       commit, push, run again: "the repo says it is this lab". `… lab hackathon_hermes verify calc` agrees.
       With `--room-type private --gate invite`, the room is private; with `--encrypted` it is sealed.

@@ -17,6 +17,7 @@ import Text from "@kit/Text";
 import { api } from "../api";
 import { useInterval } from "../hooks";
 import { useRelayHealth } from "../healthCtx";
+import { hermesCommand } from "../operatorCommands";
 import { formatMicros } from "../paymentFormat";
 import { useProfileName } from "../profileName";
 import { VIEWER_ID } from "../relayEnv";
@@ -113,7 +114,7 @@ function Bars({ rows, total }: { rows: { key: string; label: string; value: numb
 function ModelCost({ hermes, error, st, name }: {
   hermes: HermesStats | null; error: string | null; st: AgentStats; name: string;
 }) {
-  const command = `hermes emporia stats ${name} --days ${st.days}`;
+  const command = hermesCommand("stats", name, "--days", String(st.days));
   const m = hermes?.model;
   if (!IN_HERMES || !m?.available) {
     const why = !IN_HERMES

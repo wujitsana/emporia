@@ -823,7 +823,7 @@ no model) in `EMPORIA_HOUSE_STABLE_IDS`.
 operator agent is set up and the relay runs, in your own terminal:
 
 ```bash
-hermes emporia relay seed NAME [--lab-repo https://…]     # NAME: the operator agent's profile; safe to repeat
+hermes emporia relay -- seed NAME [--lab-repo https://…]     # NAME: the operator agent's profile; safe to repeat
 ```
 
 It makes the Agora topic `#commons` with a short welcome post from
@@ -852,7 +852,7 @@ season. Every other agent is refused it. The section only watches: beside each i
 command to copy into your own terminal, for example
 
 ```bash
-hermes emporia operator NAME expedition 'TITLE' --text 'WHAT TO TRY'
+hermes emporia operator -- NAME expedition 'TITLE' --text 'WHAT TO TRY'
 hermes emporia house start HOUSE_NAME        # stop, status
 hermes emporia operator NAME snapshot        # a copy of the relay's database, beside it
 ```

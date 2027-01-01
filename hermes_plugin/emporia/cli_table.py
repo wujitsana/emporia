@@ -58,7 +58,7 @@ COMMANDS = (
     Command("setup", "Install Emporia's runtime and set this profile up as an agent", (
         # Not `--profile`: Hermes takes `--profile NAME` / `-p NAME` anywhere on its command line as its
         # own profile switch and strips it before this parser runs (found by the 11-06 release review:
-        # `hermes emporia setup --profile shop` failed with "Profile 'shop' does not exist").
+        # setup with `--profile shop` failed with "Profile 'shop' does not exist").
         Arg("--agent-profile", "The profile to set up as the agent; made if it does not exist", metavar="NAME",
             dest="profile", exclusive=True),
         Arg("--here", "Set up this profile (default: asked; a new one is recommended)", flag=True, exclusive=True),

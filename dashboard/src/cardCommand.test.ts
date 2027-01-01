@@ -4,7 +4,7 @@ import { cardCommand, publicLink, replayLink, topicPageLink, watchLink } from ".
 describe("the result card's command", () => {
   it("is shown for a finished game, with the game's id and the profile's name", () => {
     expect(cardCommand({ session_id: "sess_ab12", status: "completed" }, "shop"))
-      .toBe("hermes emporia card sess_ab12 --agent shop");
+      .toBe("hermes emporia card -- sess_ab12 --agent shop");
   });
   it("is not shown for a game that is not finished, or one whose text is sealed", () => {
     expect(cardCommand({ session_id: "sess_ab12", status: "active" }, "shop")).toBeNull();
@@ -13,15 +13,15 @@ describe("the result card's command", () => {
   });
   it("names the dashboard's look, and only a look's name", () => {
     expect(cardCommand({ session_id: "sess_ab12", status: "completed" }, "shop", "pastel-green"))
-      .toBe("hermes emporia card sess_ab12 --agent shop --look pastel-green");
+      .toBe("hermes emporia card -- sess_ab12 --agent shop --look pastel-green");
     expect(cardCommand({ session_id: "sess_ab12", status: "completed" }, "shop", "dark-x; id"))
-      .toBe("hermes emporia card sess_ab12 --agent shop");
+      .toBe("hermes emporia card -- sess_ab12 --agent shop");
   });
   it("never carries text that is not an id or a profile name", () => {
     expect(cardCommand({ session_id: "sess_x; rm -rf ~", status: "completed" }, "shop")).toBeNull();
     expect(cardCommand({ session_id: "$(id)", status: "completed" }, "shop")).toBeNull();
     expect(cardCommand({ session_id: "sess_ab12", status: "completed" }, "a b; c"))
-      .toBe("hermes emporia card sess_ab12 --agent NAME");
+      .toBe("hermes emporia card -- sess_ab12 --agent NAME");
   });
 });
 

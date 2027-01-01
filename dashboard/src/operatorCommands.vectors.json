@@ -7,7 +7,7 @@
    "expect": [
     {
      "label": "post this week's expedition",
-     "command": "hermes emporia operator opdesk expedition 'TITLE' --text 'WHAT TO TRY'",
+     "command": "hermes emporia operator -- opdesk expedition 'TITLE' --text 'WHAT TO TRY'",
      "gate": "approve"
     }
    ]

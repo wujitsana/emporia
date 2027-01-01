@@ -59,7 +59,7 @@ def cmd_card(args: argparse.Namespace) -> int:
         owner = _own_profile(args)          # the card's owner: --agent NAME, else this profile's agent
         if owner is None:
             print("card: --quote needs the agent whose line it is: run it for an agent "
-                  "(`hermes -p NAME emporia card GAME_ID --quote STEP`, or --agent NAME). Nothing was written.")
+                  "(`hermes -p NAME emporia card -- GAME_ID --quote STEP`, or --agent NAME). Nothing was written.")
             return 1
         owner_id = _mcp_env(owner[0]).get("EMPORIA_AGENT_ID") or owner[1]
     get = _anonymous_get(base, public_only=bool(args.relay) and not getattr(args, "local", False))

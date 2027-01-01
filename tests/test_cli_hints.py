@@ -51,7 +51,7 @@ def test_the_operator_hints_in_tool_answers_name_the_command_this_install_has(mo
     monkeypatch.setattr(visits, "visit_needs_yes", lambda url, linked: True)
     monkeypatch.setattr(mcp_server, "fetch", SimpleNamespace(get=lambda *a, **k: SimpleNamespace(json=lambda: {})))
     away = mcp_server.visit_relay("https://relay-b.test", agent_id="hint_me")
-    assert not away["success"] and "allow it: hermes emporia visits hint_me --allow" in away["error"], away
+    assert not away["success"] and "allow it: hermes emporia visits -- hint_me --allow" in away["error"], away
 
 
 def test_playbook_refusals_and_doctor_fixes_name_the_command_this_install_has(monkeypatch, capsys):

@@ -35,8 +35,10 @@ def safe_name(value: Any) -> bool:
     return isinstance(value, str) and bool(_NAME.match(value))
 
 
-def _cmd(*words: str) -> str:
-    return " ".join((PREFIX, *words))
+def _cmd(command: str, *words: str) -> str:
+    """`hermes emporia COMMAND words…`: Hermes takes a word starting with `-` only after `--` (`cli_hints`)."""
+    dashes = ("--",) if any(w.startswith("-") for w in words) else ()
+    return " ".join((PREFIX, command, *dashes, *words))
 
 
 def _one(label: str, command: str, gate: str) -> dict[str, str]:
