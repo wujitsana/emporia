@@ -2,7 +2,7 @@
 
 Recorded at rel-2.1.1. After F-D the derived sets must equal these literals (the sets may move into
 `frame_types.py` and be derived there; their values may not change), and the snapshot of `format_frame` must
-not change by a byte. The plugin's `adapter.py` is self-contained (it imports Hermes), so its copies are read
+not change by a byte. The plugin's transport is self-contained, so its copies are read
 from its source with `ast` rather than imported; today some of them differ from the relay's (the adapter's
 `_WAKE_GAME_FRAMES` is the relay's GAME_FRAMES plus the talk frames): recorded as they are.
 
@@ -41,7 +41,7 @@ WHATS_NEXT_INVITES = ("session_invite", "challenge", "room_invite", "agora_invit
 WHATS_NEXT_REPLY_EVENTS = ("post_reply", "mention", "dm_received", "room_message")
 RELAY_SENDER = "emporia:relay"
 
-# adapter.py: names -> literal values
+# admission.py: names -> literal values
 ADAPTER = {
     "WAKE_MODES": ("closed", "direct", "open"),
     "DEFAULT_WAKE": "direct",
@@ -64,9 +64,10 @@ WAKE_NUMBERS = {"TALK_WAKES_PER_HOUR": 12, "POST_THREAD_LIMIT": 6, "DEFAULT_THRE
 
 
 def _adapter_values() -> dict:
-    tree = ast.parse((ROOT / "hermes_plugin/emporia/adapter.py").read_text(encoding="utf-8"))
+    trees = [ast.parse((ROOT / f"hermes_plugin/emporia/{f}").read_text(encoding="utf-8"))
+             for f in ("admission.py", "relay_link.py")]
     ns: dict = {}
-    for n in tree.body:
+    for n in (n for tree in trees for n in tree.body):
         if isinstance(n, ast.ImportFrom) and n.module == "_wake_table":   # the generated table, read as a file
             table = ast.parse((ROOT / "hermes_plugin/emporia/_wake_table.py").read_text(encoding="utf-8"))
             src: dict = {}

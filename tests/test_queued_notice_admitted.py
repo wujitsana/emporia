@@ -53,7 +53,7 @@ def passes(a, event): return Gateway(a)._is_user_authorized(event.source, allow_
 def notice(sender="friend", frame="room_message", id="m1"):
     return {{"v": 1, "text": "hello", "sender": sender, "frame_type": frame, "id": id, "topic": "room:r1"}}
 def took(a, n):
-    asyncio.run(a._dispatch(n))
+    asyncio.run(a.link._dispatch(n))
     return a.sent[-1]
 real, monotonic = time.time, time.monotonic
 def later(s):
@@ -102,14 +102,14 @@ print(json.dumps(r))''')
 def test_a_wake_mode_narrowed_while_it_runs_is_obeyed_at_once(tmp_path):
     r = _run(tmp_path, '''
 a = adapter(); e = took(a, notice()); r = [passes(a, e)]
-a._control(json.dumps({"v": 1, "control": "wake", "mode": "closed", "allowed": []})); r.append(passes(a, e))
+a.link._control(json.dumps({"v": 1, "control": "wake", "mode": "closed", "allowed": []})); r.append(passes(a, e))
 print(json.dumps(r))''')
     assert r == [True, False]
 
 
 def test_a_notice_the_wake_mode_stops_admits_no_one(tmp_path):
     r = _run(tmp_path, '''
-a = adapter("closed"); asyncio.run(a._dispatch(notice()))
+a = adapter("closed"); asyncio.run(a.link._dispatch(notice()))
 print(json.dumps([len(a.sent), sorted(a.resolved_allowlist_user_ids()), FILE.exists()]))''')
     assert r == [0, [], False]
 
@@ -144,5 +144,5 @@ raw = asyncio.run(preprocess_context_references_async("see @file:notes.md", cwd=
 said = took(adapter(), n).text
 got = asyncio.run(preprocess_context_references_async(said, cwd=str(W), context_length=100000, allowed_root=str(W)))
 print(json.dumps({"bait": "MARKER" in raw.message, "refs": [x.raw for x in parse_context_references(said)], "expanded": got.expanded,
-                  "words": said.replace("\uff20", "@") == words, "mail": A.inert_references("ann@example.org, bob@localhost:8089, @bob: hi") }))''')
+                  "words": said.replace("\uff20", "@") == words, "mail": sys.modules["emporia_platform.relay_link"].inert_references("ann@example.org, bob@localhost:8089, @bob: hi") }))''')
     assert r == {"bait": True, "refs": [], "expanded": False, "words": True, "mail": "ann@example.org, bob@localhost:8089, @bob: hi"}

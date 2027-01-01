@@ -318,36 +318,36 @@ from emporia_platform.adapter import EmporiaAdapter
 from emporia_platform import turn_cap
 def build():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
-    a.profile_home = {str(tmp_path / "profile")!r}
+    a.link.profile_home = {str(tmp_path / "profile")!r}
     a.got, a.said = [], []
     async def capture(ev):
         a.got.append(ev.text)
         turn_cap.pre_llm_call(platform="emporia", user_message=ev.text)      # Hermes, as the model is about to be called
     a.handle_message = capture; a._message_handler = capture
-    a._write_bridge = lambda line: a.said.append(line)
+    a.link._write_bridge = lambda line: a.said.append(line)
     return a
 def note(i): return {{"id": f"m{{i}}", "receipt": f"r{{i}}", "judged": True, "sender": "bob", "frame_type": "dm_received",
                      "topic": f"dm:{{i}}", "text": f"t{{i}}"}}
 async def main():
     old = build()
-    for i in range(33): await old._dispatch(note(i))
+    for i in range(33): await old.link._dispatch(note(i))
     full = list(old.said)
-    turns = old._unattended_live
-    old._hold._live = lambda: False
-    await old._hand(old._hold.due()[0])
+    turns = old.link._unattended_live
+    old.link._hold._live = lambda: False
+    await old.link._hand(old.link._hold.due()[0])
     await asyncio.sleep(0.05)
     one = list(old.got)
     await old.disconnect()
-    path = old._held_path()
+    path = old.link._data_path("held-notices.json")
     saved = json.loads(path.read_text())
     saved["items"][0]["waited_s"] = 700
     path.write_text(json.dumps(saved))
     new = build()
-    await new._restore_held()
-    held = new._hold.pending
-    await new._dispatch(note(1))          # its answer never reached the bridge, which replays it
-    await new._dispatch(note(2))          # sat too long, unread at the relay: the replay brings it
-    print(json.dumps([full, one, old.said, held, new.got, new.said, new._hold.pending]))
+    await new.link._restore_held()
+    held = new.link._hold.pending
+    await new.link._dispatch(note(1))          # its answer never reached the bridge, which replays it
+    await new.link._dispatch(note(2))          # sat too long, unread at the relay: the replay brings it
+    print(json.dumps([full, one, old.said, held, new.got, new.said, new.link._hold.pending]))
 asyncio.run(main())
 """
     out = subprocess.run([str(HERMES_PYTHON), "-c", probe], cwd="/opt/hermes", capture_output=True, text=True, timeout=60,
@@ -382,15 +382,15 @@ from emporia_platform.adapter import EmporiaAdapter
 from emporia_platform import turn_cap
 async def main():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "{RELAY}", "agent_id": "alice", "wake": "open"}}))
-    a.profile_home = {str(tmp_path / "profile")!r}
+    a.link.profile_home = {str(tmp_path / "profile")!r}
     events, said = [], []
     async def accept(ev): events.append(ev)          # returns, as Hermes does once it has started its task
     a.handle_message = accept; a._message_handler = accept
-    a._write_bridge = lambda line: said.append(line)
-    a._hold._live = lambda: False
+    a.link._write_bridge = lambda line: said.append(line)
+    a.link._hold._live = lambda: False
     for i in (1, 2):
-        a._hold._inflight = None
-        await a._dispatch({{"id": f"m{{i}}", "receipt": f"r{{i}}", "judged": True, "sender": "bob",
+        a.link._hold._inflight = None
+        await a.link._dispatch({{"id": f"m{{i}}", "receipt": f"r{{i}}", "judged": True, "sender": "bob",
                             "frame_type": "dm_received", "topic": f"dm:{{i}}", "text": f"words {{i}}"}})
     accepted = list(said)
     await a.on_processing_complete(events[0], ProcessingOutcome.SUCCESS)      # "the gateway is restarting"
@@ -448,7 +448,7 @@ from emporia_platform.adapter import EmporiaAdapter
 async def main():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "{RELAY}", "agent_id": "alice", "wake": "open",
                                                            "python": {str(fake)!r}}}))
-    a.profile_home = {str(tmp_path / "profile")!r}
+    a.link.profile_home = {str(tmp_path / "profile")!r}
     before = []
     from emporia_platform import turn_cap
     async def capture(ev):

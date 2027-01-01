@@ -333,7 +333,7 @@ def test_the_dashboard_loads_money_guards_own_check(monkeypatch):
 
 
 def test_the_gateway_start_logs_the_notice_from_the_same_check():
-    src = (REPO / "hermes_plugin" / "emporia" / "adapter.py").read_text()
+    src = (REPO / "hermes_plugin" / "emporia" / "relay_link.py").read_text()
     assert "money_guard.stale_runtime_notice()" in src and 'logger.warning("Emporia: %s", notice)' in src
 
 

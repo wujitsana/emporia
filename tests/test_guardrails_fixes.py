@@ -342,17 +342,17 @@ def make(**extra):
     return EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "alpha", "python": "/x", **extra}}))
 def n(ft, topic): return {{"text": "t", "frame_type": ft, "topic": topic}}
 a = make()
-one = [a._within_limit(n("mention", "post:p%d" % i), "eve", now=i) for i in range(8)]
-others = [a._within_limit(n("mention", "post:q%d" % i), "s%d" % i, now=10 + i) for i in range(8)]
+one = [a.link._within_limit(n("mention", "post:p%d" % i), "eve", now=i) for i in range(8)]
+others = [a.link._within_limit(n("mention", "post:q%d" % i), "s%d" % i, now=10 + i) for i in range(8)]
 # a flood past the cap does not extend the quiet: an hour after the last DELIVERED notice it is open again
 b = make()
-first = [b._within_limit(n("mention", "post:p%d" % i), "s%d" % i, now=i) for i in range(12)]
-flood = [b._within_limit(n("mention", "post:z%d" % i), "x%d" % i, now=100 + i * 100) for i in range(30)]
-reopened = b._within_limit(n("mention", "post:last"), "late", now=3650)
+first = [b.link._within_limit(n("mention", "post:p%d" % i), "s%d" % i, now=i) for i in range(12)]
+flood = [b.link._within_limit(n("mention", "post:z%d" % i), "x%d" % i, now=100 + i * 100) for i in range(30)]
+reopened = b.link._within_limit(n("mention", "post:last"), "late", now=3650)
 # the thread window: undelivered replies do not extend it
 c = make()
-thread = [c._within_limit({{"text": "r", "topic": "post:P"}}, "bob", now=t * 100) for t in range(12)]
-after = c._within_limit({{"text": "r", "topic": "post:P"}}, "bob", now=4200)
+thread = [c.link._within_limit({{"text": "r", "topic": "post:P"}}, "bob", now=t * 100) for t in range(12)]
+after = c.link._within_limit({{"text": "r", "topic": "post:P"}}, "bob", now=4200)
 print(json.dumps({{"one": one, "others": others, "first": first, "flood": flood, "reopened": reopened,
                   "thread": thread, "after": after}}))
 '''

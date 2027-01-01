@@ -99,9 +99,9 @@ class Ctx:
     def __getattr__(self, name): return lambda *a, **k: None
 mod.register(Ctx())
 from gateway.config import PlatformConfig
-from emporia_platform import adapter
+from emporia_platform import adapter, bridge_feed
 root = {str(root)!r}
-adapter.RUNTIME_CHECK_S = 0.1
+bridge_feed.RUNTIME_CHECK_S = 0.1
 def point(name):
     os.symlink(name, root + "/new"); os.replace(root + "/new", root + "/runtime")
 def lines(name):
@@ -119,11 +119,12 @@ got = []
 async def main():
     a = adapter.EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice",
                                "wake": "open", "python": root + "/runtime/.venv/bin/python"}}))
-    a.profile_home, a.wake_mode, a.python = root + "/profile", "open", root + "/runtime/.venv/bin/python"
-    a._bridge_argv = lambda: [sys.executable, root + "/bridge.py", root]
+    link = a.link
+    link.profile_home, link.wake_mode, link.python = root + "/profile", "open", root + "/runtime/.venv/bin/python"
+    link._bridge_argv = lambda: [sys.executable, root + "/bridge.py", root]
     live = [False]
-    a._hold._live = lambda: live[0]
-    a._hold._grace = 0
+    link._hold._live = lambda: live[0]
+    link._hold._grace = 0
     async def capture(ev):
         if ev.text == "t1":
             point("runtime-b")                  # the link moves in the middle of this hand-over
@@ -131,12 +132,12 @@ async def main():
             live[0] = True
         got.append(ev.text)
     a.handle_message = capture; a._message_handler = capture
-    a._run_task = asyncio.create_task(a._run())
-    await until(lambda: lines("starts") == ["runtime-a", "runtime-b"] and "r1" in lines("marked") and a._hold.pending == 2)
+    link._run_task = asyncio.create_task(link._feed.run())
+    await until(lambda: lines("starts") == ["runtime-a", "runtime-b"] and "r1" in lines("marked") and link._hold.pending == 2)
     point("runtime-c")                          # and again, with a turn live and two notices held
     await until(lambda: len(lines("starts")) == 3)
     await asyncio.sleep(0.5)
-    held = a._hold.pending
+    held = link._hold.pending
     live[0] = False
     await until(lambda: {{"r2", "r3"}} <= set(lines("marked")))
     await a.disconnect()

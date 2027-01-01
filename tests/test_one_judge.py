@@ -46,7 +46,7 @@ from gateway.config import PlatformConfig
 from emporia_platform.adapter import EmporiaAdapter
 a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "alice", "python": "/x"}}))
 lines = json.loads(sys.stdin.read())
-print(json.dumps([a._within_limit(n, n["sender"], now=float(i)) for i, n in enumerate(lines)]))
+print(json.dumps([a.link._within_limit(n, n["sender"], now=float(i)) for i, n in enumerate(lines)]))
 ''')
     out = subprocess.run([str(HERMES_PYTHON), str(script)], cwd="/opt/hermes", input=json.dumps(lines),
                          env={**os.environ, "HERMES_HOME": str(tmp_path / "adapter-home"), "PYTHONPATH": "/opt/hermes"},

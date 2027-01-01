@@ -376,12 +376,12 @@ from emporia_platform.adapter import EmporiaAdapter
 from emporia_platform import turn_flight
 async def main():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
-    a.profile_home = {str(home)!r}
+    a.link.profile_home = {str(home)!r}
     got = []
     async def capture(ev): got.append(ev.text)
     a.handle_message = capture; a._message_handler = capture
     for i, ft in enumerate(["dm", "dm", "your_turn"]):
-        await a._dispatch({{"id": f"m{{i}}", "sender": "bob", "frame_type": ft, "topic": f"dm:b{{i}}", "text": f"t{{i}}"}})
+        await a.link._dispatch({{"id": f"m{{i}}", "sender": "bob", "frame_type": ft, "topic": f"dm:b{{i}}", "text": f"t{{i}}"}})
     held = list(got)
     await asyncio.sleep(1.3)
     still = list(got)
@@ -435,7 +435,7 @@ from emporia_platform import turn_flight
 def record(turns): open({str(state)!r}, "w").write(json.dumps({{"turns": turns}}))
 async def main():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
-    a.profile_home = {str(home)!r}
+    a.link.profile_home = {str(home)!r}
     ran, busy_at_handover = [], []
     async def turn(ev):
         record({{"s1": {{"origin": "relay", "at": time.time()}}}})
@@ -452,7 +452,7 @@ async def main():
     a.handle_message = handle
     for i, ft in enumerate(["session_started", "your_turn", "session_started"]):
         note = {{"id": f"m{{i}}", "sender": "emporia:relay", "frame_type": ft, "topic": "session:sess_1", "text": f"t{{i}}"}}
-        await a._dispatch({{**note, "clock_left_s": {clock_left}}} if ft == "your_turn" else note)
+        await a.link._dispatch({{**note, "clock_left_s": {clock_left}}} if ft == "your_turn" else note)
     for _ in range(100):
         if len(ran) >= 3: break
         await asyncio.sleep(0.1)
@@ -493,17 +493,17 @@ from gateway.config import PlatformConfig
 from emporia_platform import adapter as A
 async def main():
     a = A.EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
-    a.profile_home = {str(tmp_path)!r}
-    idle = a._unattended_live()
-    a._model_ended()
-    just_ended = a._unattended_live()
-    a._model_done -= A.FINISH_S + 0.1
-    later = a._unattended_live()
+    a.link.profile_home = {str(tmp_path)!r}
+    idle = a.link._unattended_live()
+    a.link._model_ended()
+    just_ended = a.link._unattended_live()
+    a.link._model_done -= sys.modules["emporia_platform.relay_link"].FINISH_S + 0.1
+    later = a.link._unattended_live()
     ev = object()
-    a._in_hermes[id(ev)] = time.monotonic()
+    a.link._in_hermes[id(ev)] = time.monotonic()
     a.on_processing_abandoned(ev)
-    a._hermes_done -= A.FINISH_S + 0.1
-    print(json.dumps([idle, just_ended, later, a._unattended_live()]))
+    a.link._hermes_done -= sys.modules["emporia_platform.relay_link"].FINISH_S + 0.1
+    print(json.dumps([idle, just_ended, later, a.link._unattended_live()]))
 asyncio.run(main())
 """
     out = subprocess.run([str(hermes_python), "-c", probe], cwd="/opt/hermes", capture_output=True, text=True, timeout=60,

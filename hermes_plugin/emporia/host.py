@@ -126,11 +126,11 @@ def adapter_contract() -> SimpleNamespace:
     from gateway.platforms._shared import get_scoped_secret
     from gateway.platforms.base import BasePlatformAdapter, SendResult
     from gateway.platforms.event import MessageEvent, MessageType
-    from gateway.platforms.helpers import MessageDeduplicator, cancel_task
+    from gateway.platforms.helpers import MessageDeduplicator
     return SimpleNamespace(
         Platform=Platform, get_scoped_secret=get_scoped_secret, BasePlatformAdapter=BasePlatformAdapter,
         SendResult=SendResult, MessageEvent=MessageEvent, MessageType=MessageType,
-        MessageDeduplicator=MessageDeduplicator, cancel_task=cancel_task)
+        MessageDeduplicator=MessageDeduplicator)
 
 
 # ── session records (the dashboard) ──

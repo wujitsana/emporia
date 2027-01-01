@@ -170,18 +170,19 @@ class Ctx:
     def register_cli_command(self, *a, **kw): pass
     def register_command(self, *a, **kw): pass
 mod.register(Ctx())
-from emporia_platform.adapter import wake_admits, EmporiaAdapter
+from emporia_platform.admission import wake_admits
+from emporia_platform.adapter import EmporiaAdapter
 from gateway.config import PlatformConfig
 types = {FRAME_TYPES!r}
 senders = ["emporia:relay", "friend", "stranger", "stranger@other.example", "emporia:relay@other.example", "emporia:unknown-sender"]
 table = {{m: {{s: [t for t in types if wake_admits(m, t, s, frozenset({{"friend"}}))] for s in senders}} for m in ("closed","direct","open")}}
 def adapter(extra):
     return EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "a", "python": "/x", **extra}}))
-modes = [adapter({{}}).wake_mode, adapter({{"wake": "open"}}).wake_mode, adapter({{"wake": "bogus"}}).wake_mode]
+modes = [adapter({{}}).link.wake_mode, adapter({{"wake": "open"}}).link.wake_mode, adapter({{"wake": "bogus"}}).link.wake_mode]
 a = adapter({{}})
-a._admit("stranger", "challenge", now=time.time() - 2 * 86400)
+a.link.admitted.admit("stranger", "challenge", now=time.time() - 2 * 86400)
 lapsed = sorted(a.resolved_allowlist_user_ids())
-a._admit("stranger", "challenge")
+a.link.admitted.admit("stranger", "challenge")
 print(json.dumps({{"table": table, "modes": modes, "lapsed": lapsed, "now": sorted(a.resolved_allowlist_user_ids())}}))
 ''')
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
@@ -265,7 +266,7 @@ def test_a_mention_and_a_reply_in_one_thread_are_one_conversation():
     b = frame_topic({"type": "mention", "post_id": "p2", "author_id": "spammer"})
     assert a != b and a.startswith("post:")
     import pathlib
-    src = (pathlib.Path(__file__).parents[1] / "hermes_plugin" / "emporia" / "adapter.py").read_text()
+    src = (pathlib.Path(__file__).parents[1] / "hermes_plugin" / "emporia" / "admission.py").read_text()
     assert '"session:", "post:"' in src, "the adapter's hourly limit counts post threads too"
 
 
@@ -331,7 +332,7 @@ def test_held_replies_are_still_unread_and_listed_for_the_next_round(monkeypatch
 def test_the_adapter_takes_never_wakes_from_the_generated_table():
     import importlib.util, pathlib
     d = pathlib.Path(__file__).parents[1] / "hermes_plugin" / "emporia"
-    assert "NEVER_WAKES as _WAKE_NEVER" in (d / "adapter.py").read_text()
+    assert "NEVER_WAKES as _WAKE_NEVER" in (d / "admission.py").read_text()
     spec = importlib.util.spec_from_file_location("wake_table_t", d / "_wake_table.py")
     table = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(table)
@@ -381,7 +382,7 @@ def test_the_bridge_applies_a_wake_change_to_the_next_frame_and_tells_the_adapte
 
 def test_the_adapter_takes_a_control_line_and_no_text_notice_forges_one():
     import pathlib
-    src = (pathlib.Path(__file__).parents[1] / "hermes_plugin" / "emporia" / "adapter.py").read_text()
+    src = (pathlib.Path(__file__).parents[1] / "hermes_plugin" / "emporia" / "relay_link.py").read_text()
     assert 'data.get("control") != "wake"' in src and "if mode in WAKE_MODES" in src
 
 

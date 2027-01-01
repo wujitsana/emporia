@@ -160,11 +160,11 @@ def make(**extra):
     return EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "alpha", "python": "/x", **extra}}))
 def invite(): return {{"text": "t", "frame_type": "session_invite", "topic": None}}
 a = make()
-stranger = [a._within_limit(invite(), "eve", now=i) for i in range(8)]
+stranger = [a.link._within_limit(invite(), "eve", now=i) for i in range(8)]
 b = make(allowed_users="friend")
-friend = [b._within_limit(invite(), "friend", now=i) for i in range(20)]
+friend = [b.link._within_limit(invite(), "friend", now=i) for i in range(20)]
 c = make()
-many = [c._within_limit(invite(), "s%d" % i, now=i) for i in range(14)]
+many = [c.link._within_limit(invite(), "s%d" % i, now=i) for i in range(14)]
 print(json.dumps({{"stranger": stranger, "friend": friend, "many": many}}))
 '''
 

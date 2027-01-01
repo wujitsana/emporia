@@ -1,5 +1,5 @@
 """S4: a wrapped `cmd:` key source keeps its vault family; one that names no vault CLI gets no vault variable
-(a person who needs them names the CLI). Every copy: emporia.agent_env, the plugin's setup_cli and: the bridge's adapter.py."""
+(a person who needs them names the CLI). Every copy: emporia.agent_env, the plugin's setup_cli and: the bridge's bridge_env.py."""
 import ast
 import os
 import re
@@ -11,8 +11,8 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def _adapter_vault_families():
-    """The bridge's copy (adapter.py imports Hermes, so lift just the function and its tables)."""
-    tree = ast.parse((REPO / "hermes_plugin" / "emporia" / "adapter.py").read_text())
+    """The bridge's copy (bridge_env.py is a part of the plugin's package, so lift just the function and its tables)."""
+    tree = ast.parse((REPO / "hermes_plugin" / "emporia" / "bridge_env.py").read_text())
     keep = [n for n in tree.body if (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "")
                                      in ("_VAULT_FAMILIES", "_SOURCE_VARS"))
             or (isinstance(n, ast.FunctionDef) and n.name == "_vault_families")]

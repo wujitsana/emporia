@@ -140,7 +140,7 @@ def test_table_talk_has_a_ceiling_whatever_the_games_creator_asked_for():
 
 def test_a_games_table_talk_counts_toward_the_hourly_conversation_limit():
     # the adapter cannot be imported here (it needs Hermes); both lists are read from source
-    assert '"session:"' in (PLUGIN / "adapter.py").read_text()
+    assert '"session:"' in (PLUGIN / "admission.py").read_text()
 
 
 @pytest.mark.parametrize("origin", ["relay", "rounds", "unknown"])

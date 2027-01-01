@@ -104,8 +104,8 @@ d = Path({str(PLUGIN)!r})
 spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py", submodule_search_locations=[str(d)])
 mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod
 spec.loader.exec_module(mod)
-from emporia_platform.adapter import EmporiaAdapter
-a = EmporiaAdapter.__new__(EmporiaAdapter)
+from emporia_platform.relay_link import RelayLink
+a = RelayLink.__new__(RelayLink)
 a.agent_id = "alice"
 a.profile_home = ""     # no record to keep: ids go by the UTC date (tests/test_conversation_cut.py has the rest)
 utc = datetime.timezone.utc

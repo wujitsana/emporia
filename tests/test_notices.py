@@ -188,7 +188,7 @@ def test_status_and_doctor_say_the_plugin_moved(monkeypatch, tmp_path, capsys):
 
 
 def test_the_gateway_logs_the_notice_once_per_start_from_the_same_check():
-    src = (PLUGIN / "adapter.py").read_text()
+    src = (PLUGIN / "adapter.py").read_text() + (PLUGIN / "relay_link.py").read_text()      # the shell and its link
     assert src.count("money_guard.stale_runtime_notice()") == 1 and src.count('logger.warning("Emporia: %s", notice)') == 1
 
 
@@ -210,7 +210,7 @@ def test_a_new_plugin_loads_and_registers_on_the_previous_runtime():
     git = ["git", "-C", str(REPO)]
     if subprocess.run([*git, "cat-file", "-e", prev], capture_output=True).returncode != 0:
         pytest.skip("the 2.0.1 release commit is not in this clone")
-    adapter = (PLUGIN / "adapter.py").read_text()
+    adapter = (PLUGIN / "relay_link.py").read_text()
     module = next(line.split('"')[1] for line in adapter.splitlines() if line.startswith("BRIDGE_MODULE ="))
     bridge = subprocess.run([*git, "show", f"{prev}:src/{module.replace('.', '/')}.py"], capture_output=True, text=True)
     assert bridge.returncode == 0, f"{module} is not in 2.0.1"

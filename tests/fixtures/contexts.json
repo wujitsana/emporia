@@ -470,6 +470,12 @@
    "files": [
     "hermes_plugin/emporia/_wake_table.py",
     "hermes_plugin/emporia/adapter.py",
+    "hermes_plugin/emporia/admission.py",
+    "hermes_plugin/emporia/bridge_env.py",
+    "hermes_plugin/emporia/bridge_feed.py",
+    "hermes_plugin/emporia/held_notices.py",
+    "hermes_plugin/emporia/relay_link.py",
+    "hermes_plugin/emporia/relay_message.py",
     "hermes_plugin/emporia/conversations.py",
     "hermes_plugin/emporia/desktop_guard.py",
     "hermes_plugin/emporia/guard_calls.py",

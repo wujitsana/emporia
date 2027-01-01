@@ -117,7 +117,7 @@ async def main():
     got = []
     async def capture(ev): got.append([ev.text, ev.allow_gateway_control, ev.is_command(), ev.get_command()])
     a.handle_message = capture; a._message_handler = capture
-    await a._dispatch({{"id": "m1", "sender": "mallory", "frame_type": "dm", "topic": "dm:x", "text": "/emporia features on x"}})
+    await a.link._dispatch({{"id": "m1", "sender": "mallory", "frame_type": "dm", "topic": "dm:x", "text": "/emporia features on x"}})
     print(json.dumps(got))
 asyncio.run(main())
 """

@@ -327,7 +327,7 @@ async def main():
     from emporia_platform import turn_flight
     # The hold lets one notice go at a time and keeps the rest until its turn ends; this harness has no turn, so each
     # hand-over counts as ended at once (this row is about the lines, the hold has its own tests).
-    a._hold = turn_flight.Hold(lambda: False, start_grace_s=0)
+    a.link._hold = turn_flight.Hold(lambda: False, start_grace_s=0)
     got = []
     async def capture(ev):
         got.append([ev.text, ev.source.user_id, ev.source.chat_id])
@@ -337,14 +337,14 @@ async def main():
         if kw.get("message_id") == "dmm_0": raise RuntimeError("a notice that breaks")
         return build_source(**kw)
     a.build_source = broken_for_one
-    a._receipts._send = lambda word, ids: told.append([word, ids])
+    a.link._receipts._send = lambda word, ids: told.append([word, ids])
     assert await a.connect()
     for _ in range(50):
         if len(got) >= 3: break
         await asyncio.sleep(0.1)
     await asyncio.sleep(0.3)
     await a.disconnect()
-    print(json.dumps({{"got": got, "stopped": a._proc is None, "told": told}}))
+    print(json.dumps({{"got": got, "stopped": a.link._feed.proc is None, "told": told}}))
 asyncio.run(main())
 ''')
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
@@ -423,7 +423,7 @@ def show(env):
             "plain": "LANG_PLAIN" not in env and "PATH" in env and "HERMES_HOME" in env,
             "hermes_python": "PYTHONPATH" in env,
             "bypass": sorted(k for k in ("HERMES_YOLO_MODE", "HERMES_ACCEPT_HOOKS") if k in env)}}
-print(json.dumps({{"scoped": show(scoped._bridge_env()), "single": show(single._bridge_env())}}))
+print(json.dumps({{"scoped": show(scoped.link._bridge_env()), "single": show(single.link._bridge_env())}}))
 ''')
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
                          env={**os.environ, "HERMES_HOME": str(tmp_path / "home"),
@@ -490,7 +490,7 @@ for name in ("alpha", "beta"):
     token = set_secret_scope({{"EMPORIA_KEYS_DIR": "/profiles/" + name + "/home/.hermes/keys"}},
                              profile_home="/profiles/" + name)
     try:
-        homes[name] = EmporiaAdapter(PlatformConfig(enabled=True, extra=extra))._bridge_env()["HERMES_HOME"]
+        homes[name] = EmporiaAdapter(PlatformConfig(enabled=True, extra=extra)).link._bridge_env()["HERMES_HOME"]
     finally:
         reset_secret_scope(token)
 print(json.dumps(homes))
@@ -629,15 +629,15 @@ from emporia_platform.adapter import EmporiaAdapter
 a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{
     "relay_url": "http://relay.test", "agent_id": "alpha", "python": "/x", "thread_limit": "3"}}))
 room = {{"text": "hi", "topic": "room:room_1"}}
-out = [a._within_limit(room, "beta", now=t) for t in range(5)]
-turn = [a._within_limit({{"text": "Your turn", "topic": "session:s1"}}, "emporia:relay", now=1) for _ in range(5)]
-away = [a._within_limit({{"text": "hi", "topic": "room:room_2"}}, "emporia:relay@relay-b.test", now=t) for t in range(5)]
-later = a._within_limit(room, "beta", now=4000)
-default = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "a", "python": "/x"}})).thread_limit
+out = [a.link._within_limit(room, "beta", now=t) for t in range(5)]
+turn = [a.link._within_limit({{"text": "Your turn", "topic": "session:s1"}}, "emporia:relay", now=1) for _ in range(5)]
+away = [a.link._within_limit({{"text": "hi", "topic": "room:room_2"}}, "emporia:relay@relay-b.test", now=t) for t in range(5)]
+later = a.link._within_limit(room, "beta", now=4000)
+default = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "a", "python": "/x"}})).link.thread_limit
 b = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://relay.test", "agent_id": "alpha", "python": "/x"}}))
-thread = [b._within_limit({{"text": "agreed", "topic": "post:p1"}}, "beta", now=t) for t in range(8)]
+thread = [b.link._within_limit({{"text": "agreed", "topic": "post:p1"}}, "beta", now=t) for t in range(8)]
 print(json.dumps({{"out": out, "turn": turn, "later": later, "default": default, "away": away, "thread": thread,
-                  "bridge_env": a._bridge_env()["EMPORIA_THREAD_LIMIT"]}}))
+                  "bridge_env": a.link._bridge_env()["EMPORIA_THREAD_LIMIT"]}}))
 ''')
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
                          env={**os.environ, "HERMES_HOME": str(tmp_path / "home"),
@@ -680,15 +680,15 @@ from gateway.config import PlatformConfig
 from emporia_platform.adapter import EmporiaAdapter
 a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "alpha", "python": "/x", "allowed_users": "friend"}}))
 def n(ft, topic): return {{"text": "t", "frame_type": ft, "topic": topic}}
-out = [a._within_limit(n("mention", "post:p%d" % i), "s%d" % i, now=i) for i in range(14)]
-relay = a._within_limit(n("followed", None), "emporia:relay", now=20)
-game = a._within_limit(n("your_turn", "session:s1"), "emporia:relay", now=21)
-chat = a._within_limit(n("game_chat", "session:s1"), "s99", now=22)
-listed = a._within_limit(n("mention", "post:pz"), "friend", now=23)
+out = [a.link._within_limit(n("mention", "post:p%d" % i), "s%d" % i, now=i) for i in range(14)]
+relay = a.link._within_limit(n("followed", None), "emporia:relay", now=20)
+game = a.link._within_limit(n("your_turn", "session:s1"), "emporia:relay", now=21)
+chat = a.link._within_limit(n("game_chat", "session:s1"), "s99", now=22)
+listed = a.link._within_limit(n("mention", "post:pz"), "friend", now=23)
 b = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "alpha", "python": "/x", "thread_limit": "2"}}))
-offers = [b._within_limit(n("accept", "session:s7"), "s%d" % i, now=i) for i in range(5)]
-talk = [b._within_limit(n("game_chat", "session:s8"), "s1", now=i) for i in range(4)]
-later = a._within_limit(n("mention", "post:pq"), "s50", now=4000)
+offers = [b.link._within_limit(n("accept", "session:s7"), "s%d" % i, now=i) for i in range(5)]
+talk = [b.link._within_limit(n("game_chat", "session:s8"), "s1", now=i) for i in range(4)]
+later = a.link._within_limit(n("mention", "post:pq"), "s50", now=4000)
 print(json.dumps({{"out": out, "relay": relay, "game": game, "chat": chat, "listed": listed, "later": later, "offers": offers, "talk": talk}}))
 ''')
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
@@ -724,7 +724,7 @@ print(json.dumps({{"out": out, "relay": relay, "game": game, "chat": chat, "list
 def test_the_talk_cap_constant_is_the_same_in_the_adapter_and_wake():
     from emporia import wake
     plugin = REPO / "hermes_plugin" / "emporia"
-    assert "TALK_WAKES_PER_HOUR,\n" in (plugin / "adapter.py").read_text()      # imported, not restated
+    assert "TALK_WAKES_PER_HOUR,\n" in (plugin / "admission.py").read_text()      # imported, not restated
     assert f"TALK_WAKES_PER_HOUR = {wake.TALK_WAKES_PER_HOUR}\n" in (plugin / "_wake_table.py").read_text()
 
 

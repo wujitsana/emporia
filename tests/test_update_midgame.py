@@ -145,7 +145,7 @@ from gateway.config import PlatformConfig
 from emporia_platform.adapter import EmporiaAdapter
 def build():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
-    a.profile_home = {str(home)!r}
+    a.link.profile_home = {str(home)!r}
     a.got = []
     async def capture(ev): a.got.append(ev.text)
     a.handle_message = capture; a._message_handler = capture
@@ -153,25 +153,25 @@ def build():
 async def main():
     old = build()
     n = {{"sender": "bob", "frame_type": "your_turn", "topic": "session:g1", "clock_left_s": 120}}
-    await old._dispatch({{**n, "id": "m1", "text": "your move"}})
-    await old._dispatch({{"id": "m2", "sender": "bob", "frame_type": "dm", "topic": "dm:b", "text": "hello"}})
-    held_before = old._hold.pending
+    await old.link._dispatch({{**n, "id": "m1", "text": "your move"}})
+    await old.link._dispatch({{"id": "m2", "sender": "bob", "frame_type": "dm", "topic": "dm:b", "text": "hello"}})
+    held_before = old.link._hold.pending
     await old.disconnect()
-    path = old._held_path()
+    path = old.link._data_path("held-notices.json")
     saved = json.loads(path.read_text()) if path.is_file() else None
     new = build()
     from gateway.platforms.helpers import carry_inbound_dedup
     carry_inbound_dedup(old, new)       # what Hermes does as it rebuilds a failed adapter: the ids the old one saw, the held ones too
-    await new._restore_held()
+    await new.link._restore_held()
     again = build()
-    await again._restore_held()
+    await again.link._restore_held()
     # a clock that ran out while no adapter ran, and a plain notice that sat too long
     path.write_text(json.dumps({{"saved_at": time.time() - 200, "items": [
         {{"notice": {{**n, "id": "x1", "text": "late", "clock_left_s": 100}}, "waited_s": 1.0}},
         {{"notice": {{**n, "id": "x2", "text": "ok", "clock_left_s": 400}}, "waited_s": 1.0}},
         {{"notice": {{"id": "x3", "sender": "bob", "frame_type": "dm", "topic": "dm:c", "text": "stale"}}, "waited_s": {{HELD}}}}]}}))
-    taken = [(x["id"], x.get("clock_left_s")) for x in new._take_held()]
-    print(json.dumps([held_before, len(saved["items"]) if saved else None, new._hold.pending, again._hold.pending, taken,
+    taken = [(x["id"], x.get("clock_left_s")) for x in new.link._take_held()]
+    print(json.dumps([held_before, len(saved["items"]) if saved else None, new.link._hold.pending, again.link._hold.pending, taken,
                       path.is_file()]))
 asyncio.run(main())
 """.replace("{HELD}", "700")

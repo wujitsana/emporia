@@ -41,12 +41,12 @@ def test_the_plugins_relay_only_names_are_the_runtimes():
 def test_a_leftover_operator_key_reaches_neither_the_bridge_nor_setups_children():
     """The removed operator key may still sit in a profile's .env (a real key): the plugin hands it to no process."""
     assert set(agent_env.OPERATOR_KEY_NAMES) <= set(_plugin_literal("setup_cli.py", "_NOT_THE_RUNTIMES"))
-    assert set(agent_env.OPERATOR_KEY_NAMES) <= set(_plugin_literal("adapter.py", "_NOT_THE_BRIDGES"))
+    assert set(agent_env.OPERATOR_KEY_NAMES) <= set(_plugin_literal("bridge_env.py", "_NOT_THE_BRIDGES"))
 
 
 def test_the_plugins_vault_families_are_the_runtimes():
     assert _plugin_literal("setup_cli.py", "_VAULT_FAMILIES") == agent_env.VAULT_FAMILIES
-    assert _plugin_literal("adapter.py", "_VAULT_FAMILIES") == agent_env.VAULT_FAMILIES
+    assert _plugin_literal("bridge_env.py", "_VAULT_FAMILIES") == agent_env.VAULT_FAMILIES
 
 
 def test_the_plugins_always_blocked_desktop_tools_are_the_runtimes():
