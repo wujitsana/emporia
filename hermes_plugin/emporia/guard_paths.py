@@ -28,6 +28,7 @@ from typing import NamedTuple
 
 try:
     from . import guard_facts as facts
+    from . import guard_reach as reach
     from . import shell_words as sw
 except ImportError:                                           # loaded as bare files (the key guard's own loader)
     import importlib.util
@@ -43,7 +44,7 @@ except ImportError:                                           # loaded as bare f
         sys.modules[name] = module
         spec.loader.exec_module(module)
         return module
-    facts, sw = _sibling("guard_facts"), _sibling("shell_words")
+    facts, reach, sw = _sibling("guard_facts"), _sibling("guard_reach"), _sibling("shell_words")
 
 WILD = "\x00"
 MAX_CANDIDATES = 512
@@ -573,8 +574,81 @@ _NAMES_CACHE_MAX = 4096
 
 def names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "") -> list[Hit]:
     """The places a word value can name (see the module text). cwd is the cd chain the resolver saw, workdir the call's own
-    folder: a relative word starts at the last absolute one of them. A word that stands many times in one text (an option repeated
-    thirty thousand times) is read once: the answer depends on the word, the homes, the folders and the rows, which a call holds fixed."""
+    folder: a relative word starts at the last absolute one of them. While the call's folder is not certain (`reach.PREFIX`) a
+    relative word is read in `reached` too."""
+    hits = _cached_names(value, homes, cwd, workdir)
+    if reach.PREFIX.get() is not None:
+        for word, folder in reached(value, homes, cwd):
+            hits += _cached_names(word, homes, (), folder)
+        hits = _unique(hits)
+    return hits
+
+
+def reached(value, homes: dict | None = None, cwd: tuple = ()) -> list[tuple]:
+    """(word, folder) for each further reading of a word value's relative words while the call's folder is not certain: its
+    downward part in the profile home, as a folder nobody knows is read, and in every folder of `guard_reach.folders`. A `cd` to
+    an absolute folder in the text names the folder, so there is none; a `cd` nobody can read drops what stood before it."""
+    prefix = reach.PREFIX.get()
+    if prefix is None:
+        return []
+    chain = [prefix]
+    for c in cwd:
+        text = c if isinstance(c, str) else (c.texts[0] if getattr(c, "texts", None) else "")
+        if text.startswith(("/", "~")):
+            text = _from_own_folder(text)
+            if text is None:
+                return []
+        chain = [*chain, text] if text else []
+    free = getattr(value, "slash_free", frozenset())
+    h = Homes(homes)
+    home = ["/" + "/".join(h.hermes[0])] if h.hermes else []
+    out: list[tuple] = []
+    for is_pattern, words in ((False, getattr(value, "texts", ()) or ()), (True, getattr(value, "patterns", ()) or ())):
+        for word in words:
+            rest = _from_own_folder(word) if word.startswith("/") else word       # (a quoted ~ is a name in the folder)
+            if not rest:
+                continue
+            parts = reach.downward(*chain, rest)
+            down = "/".join(parts) or "."
+            new = sw.Value("unspelled", (), (down,), frozenset((down,) if word in free else ())) if is_pattern \
+                else sw.Value("spelled", (down,), ())
+            # a shell glob's stars hold no slash; an unknown piece may, and one that starts the word may be an absolute path
+            folded = [_fold(p).replace(WILD, "*") if is_pattern and word in free else _fold(p) for p in parts]
+            more = [] if folded[:1] and folded[0].startswith(WILD) else reach.folders(folded, _targets(h), _match, WILD)
+            out += [(new, folder) for folder in dict.fromkeys(home + more)]
+    return out
+
+
+def _from_own_folder(text: str) -> str | None:
+    """The rest of an absolute word that goes through a process's folder link (`/proc/self/cwd/x`), which starts in the call's
+    folder; None for any other."""
+    link = process_folder(text)
+    return link[0] if link else None
+
+
+def _targets(h: Homes) -> list[tuple[list[str], bool]]:
+    """Everything a relative word can be on the way to: every place row under every home, the folder this code runs from, the
+    shell's startup files and folders, the other key folders of the user's home and a process's environment."""
+    key = (h.home, tuple(map(tuple, h.roots)), tuple(h.keys_dirs), id(ROWS))
+    got = _TARGETS.get(key)
+    if got is None:
+        user = components(h.home)
+        got = [(absolute, folder) for _, absolute, folder in h.places()]
+        got += [(OWN_FOLDER, True), (["proc", "self", "environ"], False)]
+        got += [((user if t[0].startswith(".") else []) + list(t), t in STARTUP_FOLDERS) for t in (*STARTUP_TAILS, *STARTUP_FOLDERS)]
+        got += [(user + list(t), True) for t in KEY_TAILS]
+        if len(_TARGETS) >= 16:
+            _TARGETS.clear()
+        _TARGETS[key] = got
+    return got
+
+
+_TARGETS: dict = {}
+
+
+def _cached_names(value, homes: dict | None, cwd: tuple, workdir: str) -> list[Hit]:
+    """`_names`, once for a word that stands many times in one text (an option repeated thirty thousand times): the answer depends
+    on the word, the homes, the folders and the rows, which a call holds fixed."""
     try:
         key = (tuple(sorted((homes or {}).items())), tuple(c if isinstance(c, str) else tuple(getattr(c, "texts", ()) or ()) for c in cwd), workdir,
                getattr(value, "texts", ()), getattr(value, "patterns", ()), getattr(value, "slash_free", frozenset()), id(ROWS))
@@ -812,5 +886,10 @@ def environ_word(text: str, workdir: str = "") -> bool:
     base = workdir if workdir.startswith("/") else ""
     if proc_environ(components(text, base)):
         return True
+    prefix = reach.PREFIX.get()
+    if prefix is not None and not text.startswith(("/", "~")):           # a folder not certain: it may be a process's own
+        down = "/".join(reach.downward(prefix, text))
+        if any(proc_environ(components(down, folder)) for folder in ("/proc/self", "/proc", "/")):
+            return True
     real = _physical(text, base) if WILD not in text else None
     return real is not None and proc_environ(real)

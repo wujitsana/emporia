@@ -107,6 +107,7 @@ packages = ["src/emporia"]
 "hermes_plugin/emporia/guard_judge.py" = "emporia/guard_files/guard_judge.py"
 "hermes_plugin/emporia/guard_paths.py" = "emporia/guard_files/guard_paths.py"
 "hermes_plugin/emporia/guard_programs.py" = "emporia/guard_files/guard_programs.py"
+"hermes_plugin/emporia/guard_reach.py" = "emporia/guard_files/guard_reach.py"
 "hermes_plugin/emporia/guard_rules.py" = "emporia/guard_files/guard_rules.py"
 "hermes_plugin/emporia/guard_settings.py" = "emporia/guard_files/guard_settings.py"
 "hermes_plugin/emporia/py_read.py" = "emporia/guard_files/py_read.py"

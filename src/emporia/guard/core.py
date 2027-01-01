@@ -29,7 +29,8 @@ CHECKOUT = Path(__file__).resolve().parents[3] / "hermes_plugin" / "emporia"
 #: What the key guard, the sealed-text sink test and the relay-turn allow list import, and the data they read.
 GUARD_FILES = (
     "_common.py", "desktop_guard.py", "emporia_tree.json", "guard_calls.py", "guard_connections.py", "guard_emporia_rows.py",
-    "guard_facts.py", "guard_files.py", "guard_judge.py", "guard_paths.py", "guard_programs.py", "guard_rules.py", "guard_settings.py",
+    "guard_facts.py", "guard_files.py", "guard_judge.py", "guard_paths.py", "guard_programs.py", "guard_reach.py", "guard_rules.py",
+    "guard_settings.py",
     "hermes_policy.py", "hermes_tree.json", "hermes_tree.py", "host.py", "job_call.py", "key_guard.py", "key_guard_config.py",
     "key_guard_names.py", "labeled_files.py", "money_guard.py", "notices.py", "plugin_mark.py", "profile_paths.py", "py_read.py", "relay_turn.py",
     "rounds_marker.py", "runtime_swap.py", "sealed_rule.py", "_shell.py", "shell_ast.py", "shell_words.py", "turn_cap.py",

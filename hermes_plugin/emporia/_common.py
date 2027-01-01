@@ -218,7 +218,7 @@ def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
     backend (its folders are not this host's), is not known: the profile home is returned, so a relative path or glob counts
     as possibly inside it."""
     if workdir:
-        return _workdir_folders(workdir, task_id, tool)[0]
+        return _workdir_folders(workdir, lambda: call_folder("", task_id, tool))[0]
     tt = host.loaded_terminal_tool()
     if tt is None:
         return ""
@@ -247,23 +247,45 @@ def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
     return "" if folder == os.getcwd() else folder
 
 
-def _workdir_folders(workdir: str, task_id: str, tool: str) -> list[str]:
+def _workdir_folders(workdir: str, own: Any) -> list[str]:
     """The folders an explicit `workdir` can be, the one the kernel leads to first. The path is taken as it is written: a
     `..` after a link starts where the link led (a chdir, Hermes's own test of the folder, and bash's `cd` when the folder the
     names spell is not there), so `link/../logs` is beside the link's target. Bash's `cd` takes each `..` back by name when
-    that folder exists, so that reading is second when it is another folder. With no link on the way they are one."""
+    that folder exists, so that reading is second when it is another folder. With no link on the way they are one. `own()` is
+    the folder the call would have without a `workdir`."""
     workdir = os.path.expanduser(workdir)            # Hermes expands ~ in a call's workdir as a shell does
     if not os.path.isabs(workdir):                   # run from the folder the call would have: `cd cron` in the profile
-        workdir = os.path.join(call_folder("", task_id, tool) or os.getcwd(), workdir)  # home is <home>/cron (12-20)
+        workdir = os.path.join(own() or os.getcwd(), workdir)                           # home is <home>/cron (12-20)
     return list(dict.fromkeys(existing_folder(path) for path in (workdir, os.path.normpath(workdir))))
 
 
+class LegacyFolders:
+    """The folders from Hermes's own terminal module (`call_folder`): it is the session's record, so nothing else is read."""
+
+    def call_folders(self, workdir: str = "", task_id: str = "", tool: str = "") -> list[str]:
+        if workdir:
+            return _workdir_folders(workdir, lambda: call_folder("", task_id, tool))
+        return [call_folder("", task_id, tool)]
+
+    def reach(self, workdir: str = "") -> str | None:
+        return None
+
+
+#: Who says where a call runs: Hermes's terminal module, or under `hermes_sdk` what finished calls reported
+#: (`folder_track.SdkFolders`).
+FOLDERS: Any = LegacyFolders()
+
+
 def call_folders(workdir: str = "", task_id: str = "", tool: str = "") -> list[str]:
-    """Every folder a call may run in: `call_folder`'s answer, then the second reading of a `workdir` that goes through a
-    link and then `..` (`_workdir_folders`). The guards judge the call in each and keep every finding."""
-    if workdir:
-        return _workdir_folders(workdir, task_id, tool)
-    return [call_folder("", task_id, tool)]
+    """Every folder a call may run in: the call's folder, then the second reading of a `workdir` that goes through a link and
+    then `..` (`_workdir_folders`). The guards judge the call in each and keep every finding."""
+    return FOLDERS.call_folders(workdir, task_id, tool)
+
+
+def folder_reach(workdir: str = "") -> str | None:
+    """None when `call_folders` is certain; else what stands before a relative word in the folder nobody knows (the call's own
+    relative `workdir`, or ""), for the guard to read such words from wherever they could reach (`guard_reach`)."""
+    return FOLDERS.reach(workdir)
 
 
 #: A `cd` whose target the guard cannot know: `cd -`, `popd`, a bare `pushd`, `cd $OLDPWD`, a bare `cd` (the shell's

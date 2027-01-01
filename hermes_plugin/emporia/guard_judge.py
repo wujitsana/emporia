@@ -38,6 +38,7 @@ try:
     from . import guard_files as gf
     from . import guard_paths as gp
     from . import guard_programs as progs
+    from . import guard_reach as reach
     from . import guard_rules as gr
     from . import guard_settings as gs
     from . import key_guard_config as config
@@ -61,6 +62,7 @@ except ImportError:                                           # loaded as bare f
     common, gc, gcn, facts, gf, gp = (_sibling(n) for n in ("_common", "guard_calls", "guard_connections", "guard_facts", "guard_files", "guard_paths"))
     progs, gr, gs, config, sa, sw, v = (_sibling(n) for n in ("guard_programs", "guard_rules", "guard_settings", "key_guard_config",
                                                               "shell_ast", "shell_words", "verdict"))
+    reach = _sibling("guard_reach")
 
 BLOCK, ASK = v.BLOCK, v.ASK
 config.folder_link = lambda path: (gp.process_folder(path) or (None,))[0]      # the config reader reads a process's folder link as the path rule does
@@ -257,10 +259,14 @@ def _own_folder() -> str:
         return ""
 
 
+def _workdir_of(args: dict) -> str:
+    return next((w for k in ("workdir", "cwd") for w in strings(args.get(k))), "")
+
+
 def _folders(args: dict, task_id: str, tool_name: str) -> list[str]:
     """The folders the call may run in (common.call_folders: one, or two when its `workdir` goes through a link and then `..`).
     A `workdir` through a process's folder link is the rest of it from the folder the call would have."""
-    workdir = next((w for k in ("workdir", "cwd") for w in strings(args.get(k))), "")
+    workdir = _workdir_of(args)
     full = os.path.expanduser(workdir) if workdir else ""
     link = gp.process_folder(full) if workdir else None
     if link is not None:
@@ -711,6 +717,9 @@ def _run_targets(call, ctx: Context) -> tuple[list[tuple[str, str, str]], list]:
             # a pattern nothing matches yet (`tar xf a.tgz && sh inst*.sh`): a target that is not there, for the maker rule (review 12-19)
             out.append((os.path.join(folder, " ".join(sw.glob_text(p) for p in value.patterns)), how, folder))
             continue
+        if getattr(value, "spelled", False):              # a folder not certain: the file may be the one in a folder the word reaches
+            there = (os.path.join(at, word.text) for word, at in gp.reached(value, ctx.homes, call.cwd))
+            paths += [p for p in there if os.path.isfile(p)]
         for path in paths:
             try:
                 real = os.path.realpath(path)               # as written: a `..` after a link starts where the link led
@@ -1322,7 +1331,8 @@ def _file_tool(ctx: Context) -> list:
     sw.spend(1 + FILE_PATH_STEPS * len(paths))
     # the config is named by a path of the call or by a header of its patch (the patch is read once, not once for each path:
     # a patch of a thousand files cost its length a thousand times)
-    names_config = editor and (config.names_config([], args, ctx.workdir) or any(config.names_config([p], {}, ctx.workdir) for p in paths))
+    folders = _edit_folders(ctx, [*paths, *patch_paths(args)]) if editor else [ctx.workdir]
+    names_config = editor and any(config.names_config([], args, f) or any(config.names_config([p], {}, f) for p in paths) for f in folders)
     skip = ("config",) if names_config else ()
     gone = deleted_paths(args)
     for path in paths:
@@ -1332,9 +1342,9 @@ def _file_tool(ctx: Context) -> list:
             out.append(v.found(BLOCK, "setting.person", shown=path))
     if editor:
         server, person = v.block(v.text("hermes.own_server")), v.block(v.text("setting.person"))
-        cfg = config.file_edit(tool, args, ctx.workdir, FILE_WRITE_TOOLS, server, person, paths)
-        if cfg:
-            out.append(v.found(BLOCK, _rule_of(cfg), shown="config.yaml"))
+        for folder in folders:
+            if (cfg := config.file_edit(tool, args, folder, FILE_WRITE_TOOLS, server, person, paths)):
+                out.append(v.found(BLOCK, _rule_of(cfg), shown="config.yaml"))
     body_paths = list(dict.fromkeys([*(p for p in (args.get("path"), args.get("file_path")) if isinstance(p, str) and p),
                                      *patch_paths(args)]))[:MAX_PATHS] or [""]
     for key in WRITE_ARGS:
@@ -1344,6 +1354,12 @@ def _file_tool(ctx: Context) -> list:
                 out += gf.judge_body(path or ("SKILL.md" if tool == "skill_manage" else ""), body, ctx.homes, ctx.workdir,
                                      on_disk=_first_line_on_disk(path, ctx) if tool != "write_file" or key != "content" else "")
     return out
+
+
+def _edit_folders(ctx: Context, paths: list[str]) -> list[str]:
+    """The folders an edit's config is worked out in: the call's, and while that is not certain those its paths reach."""
+    more = gp.reached(sw.Value("spelled", tuple(paths), ()), ctx.homes)
+    return list(dict.fromkeys([ctx.workdir, *(folder for _, folder in more)]))
 
 
 def _first_line_on_disk(path: str, ctx: Context) -> str:
@@ -1491,8 +1507,14 @@ def _typed_lines(ctx: Context, text: str) -> list:
 def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
     """Every finding of one call (not combined), in each folder it may run in (nearly always one)."""
     out: list = []
-    for folder in _folders(args, task_id, tool_name):
-        out += _findings_in(Context(tool_name, args, task_id, rows, folder))
+    workdir = _workdir_of(args)
+    link = gp.process_folder(os.path.expanduser(workdir)) if workdir else None
+    token = reach.PREFIX.set(common.folder_reach(link[0] if link else workdir))
+    try:
+        for folder in _folders(args, task_id, tool_name):
+            out += _findings_in(Context(tool_name, args, task_id, rows, folder))
+    finally:
+        reach.PREFIX.reset(token)
     return out
 
 
