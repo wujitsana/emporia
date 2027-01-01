@@ -30,7 +30,7 @@ from typing import Any
 
 from . import _common, conversations, held_notices, turn_flight, wake_scope
 from ._wake_table import DEFAULT_THREAD_LIMIT, DEFAULT_WAKE, WAKE_MODES
-from .admission import ADMITTED_FILE, AdmittedSenders, HourlyLimits, wake_admits
+from .admission import ADMITTED_FILE, HandedNotices, HourlyLimits, wake_admits
 from .bridge_env import child_env
 from .bridge_feed import Feed, cancel
 from .held_notices import HELD_FILE
@@ -47,6 +47,12 @@ FINISHING_MAX_S = 5.0
 IN_HERMES_MAX_S = 20 * 60
 #: How long a stopping adapter reads the lines its bridge had already written before it stopped.
 DRAIN_S = 5.0
+#: The link that serves each profile of this process (a gateway can serve several), by the real path of its home.
+_LINKS: dict[str, RelayLink] = {}
+
+
+def link_for(profile_home: Any) -> RelayLink | None:
+    return _LINKS.get(os.path.realpath(profile_home))
 
 
 class RelayLink:
@@ -75,7 +81,7 @@ class RelayLink:
         self.wake_mode = (raw_mode if raw_mode in WAKE_MODES else "closed") if raw_mode else DEFAULT_WAKE
         self.wake_listed = frozenset(s.strip() for s in allowed_users.split(",") if s.strip())
         self.alias_senders = alias_senders
-        self.admitted = AdmittedSenders(lambda: self._data_path(ADMITTED_FILE))
+        self.handed = HandedNotices(lambda: self._data_path(ADMITTED_FILE))
         self._feed = Feed(lambda: self.python, lambda: self._bridge_argv(), lambda: self._bridge_env(),
                           lambda: self._write_bridge({"receipts": True}), self._pump_line)
         self._run_task: asyncio.Task | None = None
@@ -91,6 +97,14 @@ class RelayLink:
         self._in_hermes: dict[Any, float] = {}            # the notices Hermes is working on: token -> when it began
         self._hermes_done = -FINISH_S                     # when it was last done with one
         self._model_done = -FINISHING_MAX_S               # when a turn's model was last done
+        if profile_home:
+            _LINKS[os.path.realpath(profile_home)] = self     # the newest link of a profile is the one asked
+
+    def may_run(self, chat_id: str) -> bool:
+        """Whether the turn beginning in `chat_id` may still run under the wake setting as it is now (the person can
+        narrow it while a notice waits in the host's queue)."""
+        return self.handed.may_run(
+            chat_id, lambda kind, sender: wake_admits(self.wake_mode, kind, sender, self.wake_listed))
 
     @property
     def chat_id(self) -> str:
@@ -141,6 +155,7 @@ class RelayLink:
         if not self.host.claim(f"{self.relay_url}:{self.agent_id}", f"Emporia agent {self.agent_id}@{self.relay_url}"):
             return False
         self._feed.stopping = False
+        _LINKS.setdefault(os.path.realpath(self.profile_home), self)    # connected again after a disconnect
         self._run_task = asyncio.create_task(self._feed.run(), name=f"emporia-bridge-{self.agent_id}")
         self.host.report_connected()
         with contextlib.suppress(Exception):       # what the adapter before this one held: offered again, never a stopped start
@@ -175,6 +190,8 @@ class RelayLink:
         self._save_held()
         with contextlib.suppress(Exception):
             self.host.release()
+        if self.profile_home and link_for(self.profile_home) is self:   # never a newer link's place
+            del _LINKS[os.path.realpath(self.profile_home)]
         self.host.report_disconnected()
 
     def _control(self, raw: str) -> bool:
@@ -236,6 +253,7 @@ class RelayLink:
             self._let_go(item)
             return
         wake_scope.carried(item["chat_id"], str(item["id"]), item["sender"])      # as it leaves: the record's time starts now
+        self.handed.put(item["chat_id"], str(item["id"]), item["sender"], item["frame_type"])
         loop = asyncio.get_running_loop()
         self._unstarted[str(item["id"])] = item
         turn_flight.on_start(self, lambda text: loop.call_soon_threadsafe(self._model_started, text))
@@ -243,6 +261,7 @@ class RelayLink:
             await self.host.dispatch(item["event"])
         except BaseException:
             self._unstarted.pop(str(item["id"]), None)
+            self.handed.drop(item["chat_id"], str(item["id"]))
             self._free_chat(item)
             self._let_go(item)
             raise
@@ -277,7 +296,6 @@ class RelayLink:
                         notice.get("frame_type"), sender)
             self._let_go(notice)
             return
-        self.admitted.admit(sender, str(notice.get("frame_type") or ""))
         text = self._within_limit(notice, sender)
         if text is None:
             self._let_go(notice)
@@ -342,6 +360,7 @@ class RelayLink:
         """The host begins to work on a notice. `token` names this one run where the host can (else the two ids)."""
         self._in_hermes[(chat_id, message_id) if token is None else token] = time.monotonic()
         wake_scope.working(chat_id, str(message_id or ""))
+        self.handed.started(chat_id, str(message_id or ""))
 
     async def processing_finished(self, chat_id: str, message_id: str, outcome: Any = None, token: Any = None) -> None:
         """The host is done with it, but for its last cleaning up (`FINISH_S`): what waits goes on after that."""
@@ -349,6 +368,7 @@ class RelayLink:
         if item := self._unstarted.pop(message_id, None):
             self._let_go(item)          # Hermes is done with it and no model turn began: unread still
         wake_scope.finished(chat_id, message_id)
+        self.handed.finished(chat_id, message_id)
         if self._chats is not None:
             self._chats.done(chat_id, message_id)
         self.abandoned((chat_id, message_id) if token is None else token)

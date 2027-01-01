@@ -9,6 +9,7 @@ declared by `sdk_cli`.
 from __future__ import annotations
 
 import contextlib
+import functools
 from types import SimpleNamespace
 
 import hermes_sdk
@@ -19,12 +20,14 @@ from . import sdk_host
 sdk_host.install()                        # before any module below takes a Hermes read from `_common`
 
 from . import (_common, desktop_guard, hook_bodies, key_guard, model_declare, money_guard, plugin_mark, relay_turn,
-               sdk_cli, sdk_hooks, sdk_platform, session_facts, slash_command, turn_cap, turn_kinds, wake_scope)
+               relay_link, sdk_cli, sdk_hooks, sdk_platform, session_facts, slash_command, turn_cap, turn_kinds, wake_scope)
 from .folder_track import SdkFolders
 from .relay_message import ADMITTED_ALIAS
-from .verdict import safe_hook
+from .verdict import block, safe_hook
 
 PLATFORM = "emporia"
+HELD_BY_WAKE = ("Emporia held this turn: what started it may no longer wake the agent under EMPORIA_WAKE, or that cannot be "
+                "checked. Its person can see the setting with `emporia wake`.")
 
 
 class _Calls(session_facts.SdkFacts):
@@ -62,6 +65,25 @@ def _real_sender(body):
         if platform == PLATFORM or kwargs.get("sender_id") == ADMITTED_ALIAS or here and not platform:
             chat = origin.chat_id if here else ""
             kwargs.update(platform=PLATFORM, sender_id=wake_scope.sender_of(chat) if chat else "")
+        return body(**kwargs)
+    return hook
+
+
+def _while_it_still_wakes(body):
+    """`body`, not reached by a relay turn the wake setting of this moment would not start: Hermes knows only the one
+    admitted id, so a notice waiting in its queue is not asked about there again. Composed, since Hermes runs every hook
+    of a turn: a held turn is neither counted nor taken as read."""
+    @functools.wraps(body)
+    def hook(**kwargs):
+        if str(kwargs.get("platform") or "").lower() == PLATFORM:
+            try:
+                origin = CALLS.session().origin
+                chat = origin.chat_id if origin is not None and origin.platform == PLATFORM else ""
+                link = relay_link.link_for(_common.home())
+                if link is None or not link.may_run(chat):
+                    return block(HELD_BY_WAKE)
+            except Exception:  # noqa: BLE001 — what cannot be checked does not run
+                return block(HELD_BY_WAKE)
         return body(**kwargs)
     return hook
 
@@ -108,7 +130,7 @@ _on("post_compaction", desktop_guard.post_compaction)
 _on("post_compaction", session_facts.post_compaction)
 _on("subagent_start", hook_bodies.subagent_start)
 _on("subagent_stop", hook_bodies.subagent_stop)
-_on("pre_llm_call", turn_cap.pre_llm_call)
+_on("pre_llm_call", _while_it_still_wakes(turn_cap.pre_llm_call))
 _on("pre_llm_call", model_declare.pre_llm_call)
 
 

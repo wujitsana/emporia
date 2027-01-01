@@ -236,8 +236,9 @@ FILES = (
               "of the agent's recent writes, and per new DM the time and the peer's id, kept 10 minutes to a day; "
               "no message text"},
     {"name": "admitted-senders.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
-     "holds": "the senders whose notice the wake mode let through in the last day (id, until when, the kinds of notice), so "
-              "Hermes still takes their message after a long turn or a restart; no message text"},
+     "holds": "the notices handed over in the last day (conversation and message id, sender, kind of notice, when, whether "
+              "done with), so the wake setting still holds for one that waited behind a long turn or a restart; no message "
+              "text"},
     {"name": "held-notices.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the notices still held for a live turn (the notice, with the words of a message that was not sealed, and how "
               "long it has waited; offered for ten minutes at most), and the ids of the ones handed over lately, kept so the "

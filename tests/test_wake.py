@@ -180,9 +180,9 @@ def adapter(extra):
     return EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "a", "python": "/x", **extra}}))
 modes = [adapter({{}}).link.wake_mode, adapter({{"wake": "open"}}).link.wake_mode, adapter({{"wake": "bogus"}}).link.wake_mode]
 a = adapter({{}})
-a.link.admitted.admit("stranger", "challenge", now=time.time() - 2 * 86400)
+a.link.handed.put("c", "m1", "stranger", "challenge", now=time.time() - 2 * 86400)
 lapsed = sorted(a.resolved_allowlist_user_ids())
-a.link.admitted.admit("stranger", "challenge")
+a.link.handed.put("c", "m2", "stranger", "challenge")
 print(json.dumps({{"table": table, "modes": modes, "lapsed": lapsed, "now": sorted(a.resolved_allowlist_user_ids())}}))
 ''')
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",

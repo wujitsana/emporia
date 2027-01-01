@@ -213,8 +213,8 @@ class EmporiaAdapter(BasePlatformAdapter):
         self.link.abandoned(id(event))
 
     def resolved_allowlist_user_ids(self) -> set[str]:
-        """Senders the gateway admits besides EMPORIA_ALLOWED_USERS (`admission.AdmittedSenders`)."""
-        return self.link.admitted.senders(self.link.wake_mode, self.link.wake_listed)
+        """Senders the gateway admits besides EMPORIA_ALLOWED_USERS (`admission.HandedNotices`)."""
+        return self.link.handed.senders(self.link.wake_mode, self.link.wake_listed)
 
     async def send(self, chat_id: str, content: str, reply_to: str | None = None,
                    metadata: dict[str, Any] | None = None) -> SendResult:

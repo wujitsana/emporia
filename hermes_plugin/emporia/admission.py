@@ -1,4 +1,4 @@
-"""Who gets in, and how often: the wake table, the hourly limits, and the senders whose notice passed.
+"""Who gets in, and how often: the wake table, the hourly limits, and the record of the notices handed over.
 
 The host dispatches nothing these refuse. Imports nothing from Emporia and nothing of the host's.
 """
@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -42,17 +43,14 @@ _THREAD_WINDOW_S = 3600.0
 # own act.
 #: One sender not on the person's list may use at most this many of the talk wakes.
 _TALK_PER_SENDER = TALK_WAKES_PER_HOUR // 2
-# How long a sender whose notice passed stays admitted at the gateway. Hermes checks the sender again when it takes a
-# message off its queue: behind a long turn, or after a restart. A sender forgotten by then has the message refused and the
-# conversation paused (seen live, 12-21), so this outlasts any queue and is kept in `ADMITTED_FILE`. It lets no new message in:
-# `_dispatch` hands Hermes a message only after the wake table admitted that one. (Hermes asks it too before a turn it starts
-# itself in a conversation this sender began.)
+# How long the row of a handed notice lives (`HandedNotices`). Hermes looks at a message again when it takes it off its
+# queue, behind a long turn or after a restart; a row gone by then has the turn held (seen live, 12-21, as a paused
+# conversation), so this outlasts any queue.
 _ADMIT_TTL_S = 24 * 3600.0
-#: A sender seen again is written again only once its kept time is this much behind.
-_ADMIT_REWRITE_S = 900.0
-#: sender -> until when, and the kinds of notice that passed (read against the wake mode of the moment Hermes asks).
+#: chat id, message id, sender, kind of notice, when, done with; never any text.
 ADMITTED_FILE = "admitted-senders.json"
 _MAX_ADMITTED = 512
+_SHAPE = 2
 
 
 def wake_admits(mode: str, frame_type: str, sender: str, listed=frozenset()) -> bool:
@@ -157,30 +155,38 @@ class HourlyLimits:
         return None
 
 
-class AdmittedSenders:
-    """The senders whose notice the wake table let through lately, kept across restarts in `ADMITTED_FILE`."""
+class HandedNotices:
+    """The notices handed to the host lately, by chat and message id, kept across restarts in `ADMITTED_FILE`: who wrote
+    each and what kind it was, so the wake setting of the moment a turn begins can be asked about what started it."""
 
     def __init__(self, path: Callable[[], Path | None]) -> None:
         self._path = path
-        self._rows: dict[str, dict[str, Any]] = {}
+        self._lock = threading.RLock()
+        self._rows: dict[tuple[str, str], list[Any]] = {}     # (chat, message id) -> [sender, kind, when, done]
+        self._working: set[tuple[str, str]] = set()           # what the host says it is working on
         self.load()
 
     def load(self, now: float | None = None) -> None:
-        """The senders the adapter before this one admitted. Anything unreadable, lapsed or dated too far ahead is left out."""
+        """The rows of the link before this one. An unreadable file, another shape, a lapsed or future row: nothing."""
         path = self._path()
         now = time.time() if now is None else now
         try:
-            rows = json.loads(path.read_text(encoding="utf-8")) if path is not None else {}
-        except (OSError, ValueError):
+            data = json.loads(path.read_text(encoding="utf-8")) if path is not None else {}
+        except (OSError, ValueError, RecursionError):
             return
-        out: dict[str, dict[str, Any]] = {}
-        for sender, row in (rows.items() if isinstance(rows, dict) else ()):
-            until, frames = (row.get("until"), row.get("frames")) if isinstance(row, dict) else (None, None)
-            if not isinstance(until, (int, float)) or not isinstance(frames, list) or not now < until <= now + _ADMIT_TTL_S:
-                continue
-            if len(out) < _MAX_ADMITTED:
-                out[sender] = {"until": until, "frames": sorted({f for f in frames if isinstance(f, str)})}
-        self._rows = out
+        rows = data.get("rows") if isinstance(data, dict) and data.get("v") == _SHAPE else None
+        out: dict[tuple[str, str], list[Any]] = {}
+        for row in rows if isinstance(rows, list) else ():
+            if (isinstance(row, list) and len(row) == 6 and all(isinstance(v, str) for v in row[:4])
+                    and type(row[4]) in (int, float) and type(row[5]) is bool and _fresh(row[4], now)):
+                out[row[0], row[1]] = row[2:]
+        with self._lock:
+            self._rows = out
+            self._trim()
+
+    def _trim(self) -> None:
+        while len(self._rows) > _MAX_ADMITTED:              # the done ones go first: an open one is still to be judged
+            del self._rows[min(self._rows, key=lambda k: (not self._rows[k][3], self._rows[k][2]))]
 
     def _save(self) -> None:
         path = self._path()
@@ -189,29 +195,66 @@ class AdmittedSenders:
         try:
             _common.make_folder(path.parent)
             tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-            tmp.write_text(json.dumps(self._rows), encoding="utf-8")
+            rows = [[*key, *row] for key, row in self._rows.items()]
+            tmp.write_text(json.dumps({"v": _SHAPE, "rows": rows}), encoding="utf-8")
             os.replace(tmp, path)
-        except Exception:       # never a notice lost over the record: without it a restart forgets the sender, no more
-            logger.warning("Emporia: the admitted senders could not be kept", exc_info=True)
+        except Exception:       # never a notice lost over the record: the rows in memory still count while this process lives
+            logger.warning("Emporia: the record of handed notices could not be kept", exc_info=True)
 
-    def admit(self, sender: str, frame_type: str, now: float | None = None) -> None:
-        """Remember that the wake mode let this sender's notice through (see `senders`)."""
-        now = time.time() if now is None else now
-        self._rows = {s: row for s, row in self._rows.items() if row["until"] > now}
-        known = self._rows.get(sender)
-        until = now + _ADMIT_TTL_S
-        if known and frame_type in known["frames"] and 0 <= until - known["until"] < _ADMIT_REWRITE_S:
+    def put(self, chat_id: str, message_id: str, sender: str, frame_type: str, now: float | None = None) -> None:
+        """A notice is leaving for the host. One with no id gets no row (two could not be told apart)."""
+        if not message_id:
             return
-        if not known and len(self._rows) >= _MAX_ADMITTED:
-            self._rows.pop(min(self._rows, key=lambda s: self._rows[s]["until"]))
-        self._rows[sender] = {"until": until, "frames": sorted({*(known["frames"] if known else ()), frame_type})}
-        self._save()
+        now = time.time() if now is None else now
+        with self._lock:
+            self._rows = {k: row for k, row in self._rows.items() if _fresh(row[2], now)}
+            self._rows[chat_id, message_id] = [sender, frame_type, now, False]
+            self._trim()
+            self._save()
+
+    def drop(self, chat_id: str, message_id: str) -> None:
+        """The host did not take it."""
+        with self._lock:
+            if self._rows.pop((chat_id, message_id), None) is not None:
+                self._save()
+
+    def started(self, chat_id: str, message_id: str) -> None:
+        with self._lock:
+            self._working.add((chat_id, message_id))
+
+    def finished(self, chat_id: str, message_id: str) -> None:
+        with self._lock:
+            self._working.discard((chat_id, message_id))
+            row = self._rows.get((chat_id, message_id))
+            if row and not row[3]:
+                row[3] = True
+                self._save()
+
+    def may_run(self, chat_id: str, wakes: Callable[[str, str], bool], now: float | None = None) -> bool:
+        """Whether every notice the turn beginning in this chat may stand for still `wakes(kind, sender)`: each message the
+        host is working on (which must have a row), and each not yet done with (the host names one id for a merged turn,
+        and none for one it replays after a restart). With none being worked on (also a turn the host starts by itself),
+        the newest row too. No row: no."""
+        now = time.time() if now is None else now
+        with self._lock:
+            rows = {mid: row for (chat, mid), row in self._rows.items() if chat == chat_id and _fresh(row[2], now)}
+            working = {mid for chat, mid in self._working if chat == chat_id}
+        if not rows or not working <= rows.keys():
+            return False
+        judged = working | {mid for mid, row in rows.items() if not row[3]}
+        if not working:
+            judged.add(max(rows, key=lambda mid: rows[mid][2]))
+        return all(wakes(rows[mid][1], rows[mid][0]) for mid in judged)
 
     def senders(self, mode: str, listed: frozenset[str]) -> set[str]:
-        """Senders the gateway admits besides EMPORIA_ALLOWED_USERS: those whose notice the wake mode
-        let through within a day, for a kind it still lets through now (narrowing it takes effect at once: a sender with
-        no kind left is out, also for what waits). The gateway authorizes per sender and cannot say "challenges from anyone, DMs from nobody"; the adapter
-        decides per kind of event before it hands anything over, with no allow-all switch."""
+        """Senders the gateway admits besides EMPORIA_ALLOWED_USERS (`adapter.py`): those with a row whose kind the wake
+        mode of the moment still lets through. The gateway authorizes per sender and cannot say "challenges from anyone,
+        DMs from nobody"; the link decides per kind of notice before it hands anything over, with no allow-all switch."""
         now = time.time()
-        return {s for s, row in self._rows.items() if row["until"] > now
-                and any(wake_admits(mode, f, s, listed) for f in row["frames"])}
+        with self._lock:
+            rows = list(self._rows.values())
+        return {s for s, kind, at, _done in rows if _fresh(at, now) and wake_admits(mode, kind, s, listed)}
+
+
+def _fresh(at: float, now: float) -> bool:
+    return now - _ADMIT_TTL_S < at <= now
