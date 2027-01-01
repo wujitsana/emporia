@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import subprocess
 import sys
 import time
@@ -12,7 +13,7 @@ import pytest
 
 from tests.helpers import fake_sdk
 from tests.helpers.sdk_entries import Sdk
-from tests.helpers.plugin import load_plugin_module
+from tests.helpers.plugin import PLUGIN, load_plugin_module
 
 PY = sys.executable
 
@@ -175,7 +176,10 @@ def test_the_setup_menu_reads_ctrl_c_as_a_key_off_the_main_thread(monkeypatch):
     import termios
     import threading
     import tty
-    menu = load_plugin_module("setup_menu")
+    spec = importlib.util.spec_from_file_location("emporia_setup_menu_test", PLUGIN / "setup_menu.py")
+    menu = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, menu)                # a dataclass looks its module up
+    spec.loader.exec_module(menu)
     modes = [0, 0, 0, termios.ISIG | termios.ICANON, 0, 0, []]
     put: list = []
     monkeypatch.setattr(menu, "available", lambda: True)
