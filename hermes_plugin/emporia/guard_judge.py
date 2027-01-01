@@ -257,11 +257,20 @@ def _own_folder() -> str:
         return ""
 
 
+#: How many folders named by one call are looked at. Hermes's own tools take one.
+MAX_NAMED_FOLDERS = 16
+
+
 def _folders(args: dict, task_id: str, tool_name: str) -> list[str]:
     """Every folder the call may run in. Only the terminal's `workdir` is known to be used. A folder named any other way (`cwd`, or
     either name on a tool that has no such argument) may be passed over without a word, so the session's own folder counts as well."""
+    tool = (tool_name or "").lower()
+    if tool in PROCESS_TOOLS and (running := common.process_folders(args.get("session_id") or "")):
+        return running
     named = [(k, w) for k in ("workdir", "cwd") for w in strings(args.get(k)) if w]
-    certain = (tool_name or "").lower() == "terminal" and [k for k, _ in named][:1] == ["workdir"]
+    if len(named) > MAX_NAMED_FOLDERS:                   # not all are looked at: one of the rest may be the home
+        named = named[:MAX_NAMED_FOLDERS] + [("cwd", str(common.home()))]
+    certain = tool == "terminal" and [k for k, _ in named][:1] == ["workdir"]
     out = [f for _, w in (named[:1] if certain else named) for f in _named_folders(w, task_id, tool_name)]
     return list(dict.fromkeys(out if certain else out + _named_folders("", task_id, tool_name)))
 

@@ -266,7 +266,9 @@ def _workdir_folders(workdir: str, task_id: str, tool: str) -> list[str]:
     that folder exists, so that reading is second when it is another folder. With no link on the way they are one."""
     given = [os.path.expanduser(workdir)]            # Hermes expands ~ in a call's workdir as a shell does
     if (workdir == "~" or workdir.startswith("~/")) and (own := _home_or_empty()):
-        given.append(os.path.join(own, "home", workdir[2:]))      # a profile's shell has its own HOME: <profile>/home
+        there = os.path.join(own, "home", workdir[2:].lstrip("/"))  # a profile's shell has its own HOME: <profile>/home
+        if _usable(there):                           # one that is not there is not where the call runs, nor is its parent
+            given.append(there)
     if not os.path.isabs(given[0]):                  # run from the folder the call would have: `cd cron` in the profile
         given[0] = os.path.join(call_folder("", task_id, tool) or os.getcwd(), given[0])  # home is <home>/cron (12-20)
     return list(dict.fromkeys(existing_folder(path) for g in given for path in (g, os.path.normpath(g))))
@@ -278,6 +280,43 @@ def call_folders(workdir: str = "", task_id: str = "", tool: str = "") -> list[s
     if workdir:
         return _workdir_folders(workdir, task_id, tool)
     return [call_folder("", task_id, tool)]
+
+
+#: How many processes under a background one are asked for their folder.
+MAX_PROCESSES = 32
+
+
+def process_folders(process_id: str) -> list[str]:
+    """Where text typed into a background process is read: the folder it started in, and the folders it and the processes under it
+    are in now (a shell in a shell, a `cd` typed earlier). Hermes's registry is only looked up in `sys.modules`. [] = no such process
+    here; one whose folder cannot be read is not known, so the profile home."""
+    module = sys.modules.get("terminal_backends.process_registry")
+    if module is None or not process_id:
+        return []
+    try:
+        session = module.process_registry.get(str(process_id))
+        if session is None:
+            return []
+        found = [existing_folder(session.cwd)] if session.cwd else []
+        pids = [session.pid] if session.pid and session.env_ref is None else []
+        for pid in pids:                             # grows while it runs: each process adds its children
+            if len(pids) < MAX_PROCESSES:
+                pids += _children(pid)
+            try:
+                found.append(os.readlink(f"/{'proc'}/{int(pid)}/cwd"))
+            except OSError:                          # it ended, or the system has no such links
+                continue
+    except Exception:  # noqa: BLE001 - not known: the profile home
+        found = []
+    return list(dict.fromkeys(found)) or [f for f in (_home_or_empty(),) if f]
+
+
+def _children(pid: int) -> list[int]:
+    try:
+        with open(f"/{'proc'}/{int(pid)}/task/{int(pid)}/children", encoding="ascii") as f:
+            return [int(p) for p in f.read().split()[:MAX_PROCESSES]]
+    except (OSError, ValueError):
+        return []
 
 
 #: A `cd` whose target the guard cannot know: `cd -`, `popd`, a bare `pushd`, `cd $OLDPWD`, a bare `cd` (the shell's
