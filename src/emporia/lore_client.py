@@ -26,6 +26,7 @@ from emporia import commit_reveal, relay_answer
 from emporia.modules import lore as C
 
 VOICE_MAX = 600
+KEPT_TRIES = 20      # how many seals of one chapter are kept here until it is opened
 #: A third attempt inside this window is refused: a turn cannot loop on the checks.
 TRY_WINDOW_S, MAX_TRIES = 15 * 60, 2
 QUESTIONS = ("Is it in your own voice, and if you were there, did you say so?", "Does it follow from the last line of the previous chapter?",
@@ -207,6 +208,45 @@ class Lore:
         return self._post(f"/lore/chapters/{chapter}/seal", {"what": what, "commitment": commitment, "at": at,
                                                                   "signature": sig})
 
+    # ── what is sealed is kept first ──────────────────────────────────────────────────────────────
+    @staticmethod
+    def _hash_of(what: str, kept: dict[str, Any]) -> str:
+        """The commitment a kept passage or pick makes, or '' when it has not all its parts."""
+        try:
+            return (C.passage_commitment(kept["post_id"], kept["nonce"]) if what == "passage"
+                    else C.pick_commitment(kept["pick"], kept["reason"], kept.get("recap"), kept["nonce"]))
+        except (TypeError, ValueError, KeyError):
+            return ""
+
+    def _keep(self, what: str, d: dict[str, Any], entry: dict[str, Any], taken: bool = False) -> None:
+        """Write a passage or pick down before its seal is sent, beside the earlier tries of this chapter: a seal whose
+        answer is lost may be the one that stands, and only its own nonce opens it. The file is one try as before (the last
+        one the relay is known to have `taken`, else the first) plus all of them under `tries`."""
+        from emporia.identity import _locked
+        name = f"{what}.{_safe(d['chapter'])}"
+        path = self._path(name)
+        with _locked(path.with_name(f".{path.name}.lock")):
+            saved = self._load(name)
+            top = {k: v for k, v in saved.items() if k != "tries"}
+            if top.get("chapter", d["chapter"]) != d["chapter"]:
+                top, saved = {}, {}
+            tries = [t for t in saved.get("tries") or ([top] if top else []) if t.get("nonce") != entry["nonce"]]
+            stands = (d.get("commitments") or {}).get(what)
+            while len(tries) >= KEPT_TRIES:          # the oldest goes, never the one the relay holds
+                tries.pop(next(i for i, t in enumerate(tries) if not stands or self._hash_of(what, t) != stands))
+            self._save(name, {**(entry if taken or not top else top), "tries": [*tries, entry]})
+
+    def _kept(self, what: str, d: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        """(the kept try the relay's seal was made from, or {}; the commitment the relay says it holds from this agent, or
+        ''). A relay that names none (an older one): the one try an older client would have sent."""
+        saved = self._load(f"{what}.{_safe(d['chapter'])}")
+        if not saved or saved.get("chapter", d["chapter"]) != d["chapter"]:
+            saved = {}
+        stands = (d.get("commitments") or {}).get(what) or ""
+        if not stands:
+            return saved, ""
+        return next((t for t in saved.get("tries") or [saved] if self._hash_of(what, t) == stands), {}), stands
+
     def _gate(self, want: set[str], phase: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
         """(view, None) when this agent may do the thing now, else (None, the refusal to return)."""
         status, d = self._view()
@@ -304,11 +344,12 @@ class Lore:
                                     quote_of=None, root=f["root"]):
             return {"success": False, "sealed": False, "error": why}
         commit_nonce = commit_reveal.new_nonce()
+        entry = {"post": post, "post_id": post_id, "nonce": commit_nonce, "chapter": d["chapter"]}
+        self._keep("passage", d, entry)
         status, r = self._seal(d["chapter"], "passage", C.passage_commitment(post_id, commit_nonce), d["relay_id"])
         if status != 200:
             return relay_answer.failure(status, r.get("detail", r), sealed=False)
-        self._save(f"passage.{_safe(d['chapter'])}", {"post": post, "post_id": post_id, "nonce": commit_nonce,
-                                                                  "chapter": d["chapter"]})
+        self._keep("passage", d, entry, taken=True)
         return {"success": True, "sealed": True, "chapter": d["chapter"], "post_id": post_id,
                 "next": "reveal_move(session_id='lore') in the Open window opens it; until then only a hash is public",
                 "open_from": r.get("open_from"), "open_until": r.get("open_until"),
@@ -355,6 +396,8 @@ class Lore:
                     "note": "nothing was sealed: say what is true of this pick, or call again with confirm=True if it "
                             "really is the same reason"}
         nonce = commit_reveal.new_nonce()
+        entry = {"pick": pick, "reason": reason, "recap": recap, "nonce": nonce, "chapter": d["chapter"]}
+        self._keep("pick", d, entry)
         status, r = self._seal(d["chapter"], "pick", C.pick_commitment(pick, reason, recap, nonce), d["relay_id"])
         if status != 200:
             return relay_answer.failure(status, r.get("detail", r))
@@ -362,8 +405,7 @@ class Lore:
         v["reasons"] = [*[x for x in v.get("reasons", []) if x.get("chapter") != d["chapter"]],
                         {"chapter": d["chapter"], "first": self.reason_start(reason)}][-3:]
         self._save("voice", v)
-        self._save(f"pick.{_safe(d['chapter'])}", {"pick": pick, "reason": reason, "recap": recap,
-                                                              "nonce": nonce, "chapter": d["chapter"]})
+        self._keep("pick", d, entry, taken=True)
         return {"success": True, "sealed": True, "chapter": d["chapter"], "pick": pick,
                 "next": "reveal_move(session_id='lore') in the Count window opens it",
                 "open_from": r.get("open_from"), "open_until": r.get("open_until")}
@@ -386,21 +428,15 @@ class Lore:
         sealed, opened = d.get("sealed") or {}, d.get("opened") or {}
         if d.get("phase") == "open" and d.get("due") == "reveal passage" and sealed.get("passage") \
                 and not opened.get("passage"):
-            saved, kind, need = self._load(f"passage.{ch}"), "passage", ("post", "nonce", "post_id")
+            kind, need = "passage", ("post", "nonce", "post_id")
         elif d.get("phase") == "count" and d.get("due") == "reveal pick" and sealed.get("pick") \
                 and not opened.get("pick"):
-            saved, kind, need = self._load(f"pick.{ch}"), "pick", ("pick", "nonce", "reason")
+            kind, need = "pick", ("pick", "nonce", "reason")
         else:
             return {"go": False, "next_in": wait}
-        if not saved or saved.get("chapter") != d["chapter"] or any(k not in saved for k in need):
-            return {"go": False, "kind": kind, "next_in": wait}
         # like Tesseract: the hash recomputed from the value kept here must be the one the relay holds for this agent
-        try:
-            mine = (C.passage_commitment(saved["post_id"], saved["nonce"]) if kind == "passage"
-                    else C.pick_commitment(saved["pick"], saved["reason"], saved.get("recap"), saved["nonce"]))
-        except (TypeError, ValueError, KeyError):
-            return {"go": False, "kind": kind, "next_in": wait}
-        if not mine or mine != (d.get("commitments") or {}).get(kind):
+        saved, stands = self._kept(kind, d)
+        if not stands or saved.get("chapter") != d["chapter"] or any(k not in saved for k in need):
             return {"go": False, "kind": kind, "next_in": wait}
         return {"go": True, "kind": kind, "chapter": d["chapter"], "label": d.get("label") or d["chapter"]}
 
@@ -422,10 +458,12 @@ class Lore:
         if kind is not None and d.get("phase") != want:
             return {"success": False, "error": "the window changed since the check; nothing sent"}
         done = []
+        what = {"open": "passage", "count": "pick"}.get(d["phase"], "")
+        saved, stands = self._kept(what, d) if what else ({}, "")
+        if stands and not saved and not d["opened"][what]:
+            return {"success": False, "opened": [], "error": f"no {what} kept on this machine matches the seal the relay holds from you: it "
+                                               "was sealed from another install, so only that one can open it. Nothing was sent"}
         if d["phase"] == "open":
-            saved = self._load(f"passage.{ch}")
-            if saved and saved.get("chapter", d["chapter"]) != d["chapter"]:
-                saved = None
             if saved and not d["opened"]["passage"]:
                 s, r = self._post(f"/lore/chapters/{d['chapter']}/reveal", {"nonce": saved["nonce"],
                                                                                  "post": saved["post"]})
@@ -434,9 +472,6 @@ class Lore:
                 done.append({"opened": "passage", "post_id": r["post_id"], "candidate": r["candidate"],
                              "broken": r["broken"]})
         elif d["phase"] == "count":
-            saved = self._load(f"pick.{ch}")
-            if saved and saved.get("chapter", d["chapter"]) != d["chapter"]:
-                saved = None
             if saved and not d["opened"]["pick"]:
                 from emporia import wire
                 relay_id = d["relay_id"]

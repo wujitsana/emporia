@@ -111,3 +111,55 @@ def test_opening_the_lore_takes_no_say_as_the_tool_refuses(monkeypatch):
     with pytest.raises(ValueError, match="the Lore takes no say"):
         run(a.reveal_move("lore", "", say="hello"))
     assert spy.calls == []
+
+
+# ── a sealed move whose answer was lost, or that the relay refused ───────────────────────────────────────────
+
+def _sealing(monkeypatch, answers):
+    """An agent on a set play: `answers` are the relay's statuses (200: taken; None: taken, its answer lost)."""
+    import httpx
+    a, _ = agent(monkeypatch, BLOTTO)
+    kept, sent = {}, []
+    monkeypatch.setattr(a, "_game_module", lambda module_type: None)
+    monkeypatch.setattr(a, "_read_commitments", lambda sid: {k: dict(v) for k, v in kept.items()})
+    monkeypatch.setattr(a, "_write_commitments", lambda sid, d: (kept.clear(), kept.update(d)))
+
+    async def get_session(session_id):
+        return {"module_type": BLOTTO, "state": {"data": {"round": 1, "commitments": {}}}}
+    monkeypatch.setattr(a, "get_session", get_session)
+
+    async def send(session_id, action, payload, rationale, say=""):
+        sent.append(payload["commitment"])
+        status = answers.pop(0)
+        if status is None:
+            raise httpx.ReadTimeout("lost")
+        if status != 200:
+            request = httpx.Request("POST", "http://testserver")
+            raise httpx.HTTPStatusError("no", request=request, response=httpx.Response(status, json={"detail": "no"}, request=request))
+        return {"ok": True}
+    monkeypatch.setattr(a, "_submit_simultaneous", send)
+    return a, kept, sent
+
+
+@pytest.mark.parametrize("lost", [None, 502, 504, 408])
+def test_another_move_is_refused_while_the_first_may_still_be_taken(monkeypatch, lost):
+    import httpx
+    a, kept, sent = _sealing(monkeypatch, [lost, 200])
+    with pytest.raises(httpx.HTTPError):
+        run(a.commit_move("sess_b", [20] * 5, "spread evenly across the fields"))
+    with pytest.raises(ValueError, match="still waiting"):
+        run(a.commit_move("sess_b", [100, 0, 0, 0, 0], "everything on the first field"))
+    with pytest.raises(ValueError, match="still waiting"):
+        run(a.commit_move("sess_b", [20] * 5, "the same spread, with a call", call=0.6))
+    assert run(a.commit_move("sess_b", [20] * 5, "spread evenly across the fields")) == {"ok": True}
+    assert len(sent) == 2 and sent[0] == sent[1] == kept["1"]["commitment"]
+
+
+def test_a_move_the_relay_refused_frees_the_round(monkeypatch):
+    import httpx
+    a, kept, sent = _sealing(monkeypatch, [400, 200])
+    with pytest.raises(httpx.HTTPStatusError):
+        run(a.commit_move("sess_b", [20] * 5, "spread evenly across the fields"))
+    assert kept == {}
+    run(a.commit_move("sess_b", [100, 0, 0, 0, 0], "everything on the first field"))
+    assert kept["1"]["move"] == [100, 0, 0, 0, 0] and sent[0] != sent[1]

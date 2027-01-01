@@ -22,7 +22,7 @@ from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Any
 
-from emporia import beacon_clock, commit_reveal, game_settings, rand_client, rand_moves, signed_end
+from emporia import beacon_clock, commit_reveal, game_settings, rand_client, rand_moves, relay_answer, signed_end
 from emporia.game_kit import leavers
 from emporia.rand_game import session_data
 from emporia.modules import tesseract as T
@@ -464,9 +464,9 @@ class Table:
         res = self._act(session_id, "seal", payload,
                         rationale or f"sealing my push for round {epoch} of Tesseract toward my target", say)
         if not res.get("success"):
-            # forgotten only when the relay answered no and still waits for this seat's seal; with no answer it may
-            # hold the seal, and a seal without its nonce puts the player out
-            now, _ = self._session(session_id) if res.get("detail") is not None else (None, "")
+            # forgotten only when the relay itself answered no and still waits for this seat's seal; with no answer, or a
+            # proxy's, it may hold the seal, and a seal without its nonce puts the player out
+            now, _ = self._session(session_id) if relay_answer.refused(res) else (None, "")
             open_now = ((now or {}).get("state") or {}).get("data", {}).get("board") or {}
             if open_now.get("epoch") == epoch and self.aid in (open_now.get("pending") or []):
                 with self._sealed(session_id) as saved:

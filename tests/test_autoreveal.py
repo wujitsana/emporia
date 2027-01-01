@@ -743,3 +743,24 @@ def test_a_table_sealed_under_the_host_only_name_is_still_looked_at(tmp_path):
     (tmp_path / f"alice.{A.relay_tag(url, legacy=True)}.sess_a.tess.json").write_text("{}")
     (tmp_path / f"alice.{A.relay_tag(url)}.sess_b.tess.json").write_text("{}")
     assert sorted(A.local_tesseract_sessions("alice", tmp_path, url)) == ["sess_a", "sess_b"]
+
+
+def test_every_try_of_a_lore_seal_is_kept_and_the_one_the_relay_holds_is_opened(tmp_path):
+    from emporia import lore_client
+    d = {"chapter": "c1", "commitments": {}}
+    book = _book(tmp_path, {})
+    entries = [{"pick": "none", "reason": f"r{i}", "recap": None, "nonce": f"{i:032d}", "chapter": "c1"} for i in range(40)]
+    book._save("pick.c1", entries[0])                                  # a file an older version wrote: one try
+    d["commitments"]["pick"] = book._hash_of("pick", entries[0])
+    for e in entries[1:]:
+        book._keep("pick", d, e)
+    saved = book._load("pick.c1")
+    assert len(saved["tries"]) == lore_client.KEPT_TRIES
+    assert book._kept("pick", d)[0] == entries[0], "the one that stands is never dropped"
+    assert {k: saved[k] for k in entries[0]} == entries[0], "an older version still reads its one try"
+    book._keep("pick", d, entries[-1], taken=True)
+    assert book._load("pick.c1")["nonce"] == entries[-1]["nonce"]
+    d["commitments"]["pick"] = "0" * 64
+    assert book._kept("pick", d)[0] == {}
+    book._keep("pick", {"chapter": "c-1"}, {**entries[0], "chapter": "c-1"})
+    assert "tries" in book._load("pick.c_1") and book._load("pick.c1")["tries"], "another chapter's tries are not touched"

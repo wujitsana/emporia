@@ -111,6 +111,14 @@ def failure(status: int, detail: Any = None, **own: Any) -> dict[str, Any]:
     return {"success": False, "error": f"Relay {status}", "detail": detail, **own}
 
 
+def refused(result: dict[str, Any]) -> bool:
+    """Whether a failed result is the relay's own no (`failure` with a 4xx), so nothing it was sent can still be taken. A
+    5xx may be a proxy's while the relay is still taking the request, a 408 says only that someone stopped waiting, and no
+    status is no answer: what was sealed is then kept."""
+    m = re.fullmatch(r"Relay (4\d\d)", str(result.get("error") or "").strip())
+    return not result.get("success") and m is not None and m[1] != "408"
+
+
 def as_tool(answer: Answer, *, detail: Detail = "detail", **own: Any) -> dict[str, Any]:
     """`{"success": True, **body(data), **own}` for a 200, else `failure(...)`. `detail` is what a failure carries:
     "text" (the raw text), "body" (the whole JSON) or "detail" (the JSON's `detail`, else the JSON, else the text)."""

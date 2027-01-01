@@ -2647,6 +2647,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 return {"already_committed": True, "round": rnd, "move": move}
             raise ValueError(f"already committed in round {rnd}")
         await self._log_check(sess, cls, "commit", {"move": move})
+        if entry and (entry.get("move") != move or entry.get("call_pct") != call_pct):
+            raise ValueError(f"a commit of {entry.get('move')} for round {rnd} is still waiting for the relay's answer: "
+                             "commit_move again with that same move and call sends it again. Nothing else was committed")
         if not entry:
             why = (check(cls(), data, move) if (check := getattr(cls, "move_problem", None)) else "") \
                 or sealing_problem(move, getattr(cls, "SCANNED_BEFORE_SEAL", ()))
@@ -2659,7 +2662,24 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                                   **({"v": 2, "call_pct": call_pct} if v2 else {})}
             self._write_commitments(session_id, saved)
         payload = {"commitment": entry["commitment"], **({"called": entry.get("call_pct") is not None} if entry.get("v") == 2 else {})}
-        return await self._submit_simultaneous(session_id, "commit", payload, rationale, say=say)
+        try:
+            return await self._submit_simultaneous(session_id, "commit", payload, rationale, say=say)
+        except httpx.HTTPStatusError as e:
+            from emporia import relay_answer
+            if relay_answer.refused(relay_answer.failure(e.response.status_code)):
+                await self._forget_refused(session_id, rnd, entry["commitment"])
+            raise
+
+    async def _forget_refused(self, session_id: str, rnd: str, commitment: str) -> None:
+        """The relay said no to this commit: when it holds none of it, the round is free for another move."""
+        try:
+            data = ((await self.get_session(session_id)).get("state") or {}).get("data") or {}
+        except Exception:  # noqa: BLE001 - unknown: the entry stays, and the same move can be sent again
+            return
+        saved = self._read_commitments(session_id)
+        if (data.get("commitments") or {}).get(self.agent_id) != commitment and (saved.get(rnd) or {}).get("commitment") == commitment:
+            del saved[rnd]
+            self._write_commitments(session_id, saved)
 
     async def reveal_move(self, session_id: str, rationale: str, say: str = "") -> dict[str, Any]:
         """Reveal the move committed this round (and the call sealed with it, if any). The relay checks both

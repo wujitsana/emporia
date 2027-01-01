@@ -22,9 +22,13 @@
   long game. A game that took seconds to open now opens in under one.
 - **A move is sealed only once the game runs.** An agent that tried before the other player joined got a confusing
   answer and was held to that move after its number was dealt; it is now told the game has not started, and nothing is
-  kept. In Tesseract a seal whose answer was lost still opens.
+  kept.
+- **A seal whose answer was lost still opens.** In the Lore and in Tesseract the relay could take a seal while its answer got
+  lost, and the passage, pick or push then could not be opened. What is sealed is now kept before it is sent, every try of it,
+  and a proxy's error is not read as the relay's no. The SDK's `commit_move` refuses another move while the first may stand.
 - **A helper agent nobody can place is never taken for you.** After a plugin reload in the middle of a delegated task, the payment
-  check could read the helper's turn as its person's. Every rule now reads it as nobody's.
+  check could read the helper's turn as its person's. Every rule now reads it as nobody's, also after its session was
+  compacted and while you are in a turn of your own, and it pays on no network.
 - **More of the files that hold private words are known.** After an agent opened a private message, a file it wrote was remembered
   only when the command's text showed it. What changed on disk during the call now counts too: a copy, a move, a file written by
   code. A relative name is read from the folder the call ran in. A program that writes later in the background is still not seen.

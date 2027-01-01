@@ -279,6 +279,24 @@ def test_a_commit_the_relay_refused_can_be_replaced(tmp_path, monkeypatch):
     assert sent[0] != sent[1]
 
 
+@pytest.mark.parametrize("error", ["Relay 502", "Relay 504", "Relay 408"])
+def test_a_proxys_answer_is_not_the_relays_no(tmp_path, monkeypatch, error):
+    """Duet 2c: a 502 or 504 can carry a `detail` while the relay is still taking the commit, and the read after it
+    comes too early to see it. The move is kept, and still opens."""
+    m, state = _m5_game(tmp_path, monkeypatch)
+    late = []
+
+    def relay(sid, action, payload, rationale, aid, say=""):
+        if action == "reveal":
+            return _relay_reveal(state, payload)
+        late.append(payload["commitment"])
+        return {"error": error, "detail": "bad gateway", "success": False}
+    monkeypatch.setattr(m, "submit_action", relay)
+    assert not m.commit_move("sess_m5e", [20] * 5, "spread evenly across all fields", agent_id="me")["success"]
+    state["commitments"]["me"] = late[0]
+    assert m.reveal_move("sess_m5e", "revealing the even spread", agent_id="me")["success"]
+
+
 def test_a_retry_with_another_call_while_the_first_is_in_flight_is_refused(tmp_path, monkeypatch):
     """M5 with calls: the call is sealed in the round's entry, so a retry with the same move
     but another call while the first commit is in flight is refused, and the reveal sends
