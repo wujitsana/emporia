@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import types
 from types import SimpleNamespace as NS
@@ -30,7 +31,7 @@ def sessions(monkeypatch, rows: list) -> dict:
         def __exit__(self, *exc):
             seen["closed"] += 1
 
-    module("hermes_constants", get_hermes_home=lambda: "/home")
+    module("hermes_constants", get_hermes_home=lambda: os.environ.get("HERMES_HOME", "/home"))
     module("persistence")
     module("persistence.conversation")
     module("persistence.conversation.sessions", SessionOrder=NS(STARTED_AT="started"),

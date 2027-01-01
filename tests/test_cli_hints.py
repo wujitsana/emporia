@@ -44,7 +44,7 @@ def test_the_operator_hints_in_tool_answers_name_the_command_this_install_has(mo
     monkeypatch.setattr(cli_hints, "via_plugin", lambda runtime=None: True)
     monkeypatch.setattr(mcp_server, "_ask_operator", lambda *a, **k: None)
     dms = mcp_server.set_cross_relay_dms(True, agent_id="hint_me")
-    assert not dms["success"] and "they can run: hermes emporia dms hint_me" in dms["error"], dms
+    assert not dms["success"] and "they can run: hermes emporia dms -- hint_me" in dms["error"], dms
     from types import SimpleNamespace
 
     from emporia import visits
