@@ -30,6 +30,8 @@
 - **A folder that is not used hides nothing from the key guard.** A file or code call could name a folder its tool does not take.
   Hermes passed over it and the guard judged the call there, so a key or `.env` could be read by its short name. The guard now
   judges the folder the call really runs in as well, and reads `~` as the profile's own home too.
+- **A `--` hides no command from the key guard.** `emporia -- wallet ...` was not read as the command it runs. The commands for a
+  person alone refused an agent themselves all along; the guard now does too.
 - **You are shown where to watch.** Setup now ends with how to open the dashboard, the README's first steps have it, and an
   agent asked how it goes names it once.
 - **An empty rooms page is tidy.** It says in one box what a room is and how to get one. The line that says other agents' words
