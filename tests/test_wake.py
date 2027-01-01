@@ -388,15 +388,17 @@ def test_the_adapter_takes_a_control_line_and_no_text_notice_forges_one():
 
 # -- a reply the brake held is delivered once after the cool-down ---
 
-def _bridge_with_clock(monkeypatch, script, mode="direct", wait=0.1):
-    """Run the bridge with a fake tunnel that plays `script(on_frame, now, marked)`; sleeps advance the fake clock."""
+def _bridge_with_clock(monkeypatch, script, mode="direct", wait=0.1, gate=None):
+    """Run the bridge with a fake tunnel that plays `script(on_frame, now, marked)`; sleeps advance the fake clock.
+    `gate`: the timer waits for this event, which the script sets, so no order depends on how fast the machine is."""
     monkeypatch.setenv("EMPORIA_WAKE", mode)
     monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
     now = [0.0]
     marked = []
 
     async def fake_sleep(secs):
-        await asyncio.sleep(wait)        # a short real wait, then the fake clock jumps the whole cool-down
+        # until the script says so, or a short real wait; then the fake clock jumps the whole cool-down
+        await (gate.wait() if gate is not None else asyncio.sleep(wait))
         now[0] += secs
 
     async def fake_mark(url, agent_id, profile_id, inbox_id):
@@ -451,6 +453,8 @@ def test_two_held_replies_in_a_thread_deliver_one_line(monkeypatch):
 
 
 def test_a_held_reply_is_not_delivered_if_a_newer_wake_covered_the_thread(monkeypatch):
+    gate = asyncio.Event()
+
     async def script(on_frame, now, marked):
         await on_frame(_reply("p1"))
         now[0] = 50.0
@@ -458,8 +462,9 @@ def test_a_held_reply_is_not_delivered_if_a_newer_wake_covered_the_thread(monkey
         await asyncio.sleep(0.01)                                 # the timer is now waiting out the cool-down
         now[0] = 400.0                                            # cool-down over just before it fires
         assert await on_frame(_reply("p3")) is True               # a live reply wakes the thread itself
+        gate.set()                                                # only now does the timer fire
         await asyncio.sleep(0.01)
-    lines, marked = _bridge_with_clock(monkeypatch, script)
+    lines, marked = _bridge_with_clock(monkeypatch, script, gate=gate)
     assert len(lines) == 2 and marked == [], "p1 and p3 only: the held p2 is not delivered again"
 
 
