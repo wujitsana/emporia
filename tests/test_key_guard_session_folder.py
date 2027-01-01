@@ -233,3 +233,36 @@ def test_a_read_that_raises_while_looking_is_the_home(world, monkeypatch):
     monkeypatch.setattr(common, "_usable", lambda path: (_ for _ in ()).throw(OSError("raced")))
     monkeypatch.setattr(common, "_home_or_empty", lambda: world.home)
     assert common.existing_folder(world.work) == world.home
+
+
+FILE_AND_CODE = [("read_file", {"path": "keys/a.key"}), ("write_file", {"path": "keys/a.key", "content": "x"}),
+                 ("search_files", {"path": "keys", "pattern": "k"}), ("execute_code", {"code": "print(open('keys/a.key').read())"}),
+                 ("read_file", {"path": ".env"})]
+
+
+@pytest.mark.parametrize("name", ["workdir", "cwd"])
+@pytest.mark.parametrize(("tool", "args"), FILE_AND_CODE)
+def test_a_folder_argument_the_tool_does_not_have_hides_nothing(world, monkeypatch, tool, args, name):
+    """Hermes passes over an argument a tool does not know; the guard judged the call in the folder it named."""
+    with open(os.path.join(world.home, ".env"), "w") as f:
+        f.write("x")
+    hermes_stub(monkeypatch, session=world.home)
+    assert (world.guard.pre_tool_call(tool, {**args, name: world.work}, task_id="t1") or {}).get("action") == "block"
+
+
+def test_the_terminal_has_a_workdir_and_no_cwd(world, monkeypatch):
+    hermes_stub(monkeypatch, session=world.home)
+    assert action(world.guard, "cp keys/a.key /w/", cwd=world.work) == "block"
+    assert action(world.guard, "cat notes.txt", workdir=world.work) == "allow"
+
+
+@pytest.mark.parametrize(("workdir", "command"), [("~/.hermes", "cat keys/a.key"), ("~/.hermes/keys", "cat a.key")])
+def test_a_tilde_workdir_is_read_in_the_profiles_own_home_too(world, monkeypatch, tmp_path, workdir, command):
+    """A profile's shell has its own HOME, `<profile>/home`; the gateway's may be another."""
+    keys = os.path.join(world.home, "home", ".hermes", "keys")
+    os.makedirs(keys)
+    with open(os.path.join(keys, "a.key"), "w") as f:
+        f.write("k")
+    monkeypatch.setenv("HOME", str(tmp_path / "other"))
+    hermes_stub(monkeypatch, session=world.work)
+    assert action(world.guard, command, workdir=workdir) == "block"

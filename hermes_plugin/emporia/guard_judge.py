@@ -258,9 +258,17 @@ def _own_folder() -> str:
 
 
 def _folders(args: dict, task_id: str, tool_name: str) -> list[str]:
-    """The folders the call may run in (common.call_folders: one, or two when its `workdir` goes through a link and then `..`).
-    A `workdir` through a process's folder link is the rest of it from the folder the call would have."""
-    workdir = next((w for k in ("workdir", "cwd") for w in strings(args.get(k))), "")
+    """Every folder the call may run in. Only the terminal's `workdir` is known to be used. A folder named any other way (`cwd`, or
+    either name on a tool that has no such argument) may be passed over without a word, so the session's own folder counts as well."""
+    named = [(k, w) for k in ("workdir", "cwd") for w in strings(args.get(k)) if w]
+    certain = (tool_name or "").lower() == "terminal" and [k for k, _ in named][:1] == ["workdir"]
+    out = [f for _, w in (named[:1] if certain else named) for f in _named_folders(w, task_id, tool_name)]
+    return list(dict.fromkeys(out if certain else out + _named_folders("", task_id, tool_name)))
+
+
+def _named_folders(workdir: str, task_id: str, tool_name: str) -> list[str]:
+    """The folders one `workdir` can be (common.call_folders: one, or more when it goes through a link and then `..`, or starts
+    with `~`). One through a process's folder link is the rest of it from the folder the call would have."""
     full = os.path.expanduser(workdir) if workdir else ""
     link = gp.process_folder(full) if workdir else None
     if link is not None:

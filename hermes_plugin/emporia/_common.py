@@ -264,10 +264,12 @@ def _workdir_folders(workdir: str, task_id: str, tool: str) -> list[str]:
     `..` after a link starts where the link led (a chdir, Hermes's own test of the folder, and bash's `cd` when the folder the
     names spell is not there), so `link/../logs` is beside the link's target. Bash's `cd` takes each `..` back by name when
     that folder exists, so that reading is second when it is another folder. With no link on the way they are one."""
-    workdir = os.path.expanduser(workdir)            # Hermes expands ~ in a call's workdir as a shell does
-    if not os.path.isabs(workdir):                   # run from the folder the call would have: `cd cron` in the profile
-        workdir = os.path.join(call_folder("", task_id, tool) or os.getcwd(), workdir)  # home is <home>/cron (12-20)
-    return list(dict.fromkeys(existing_folder(path) for path in (workdir, os.path.normpath(workdir))))
+    given = [os.path.expanduser(workdir)]            # Hermes expands ~ in a call's workdir as a shell does
+    if (workdir == "~" or workdir.startswith("~/")) and (own := _home_or_empty()):
+        given.append(os.path.join(own, "home", workdir[2:]))      # a profile's shell has its own HOME: <profile>/home
+    if not os.path.isabs(given[0]):                  # run from the folder the call would have: `cd cron` in the profile
+        given[0] = os.path.join(call_folder("", task_id, tool) or os.getcwd(), given[0])  # home is <home>/cron (12-20)
+    return list(dict.fromkeys(existing_folder(path) for g in given for path in (g, os.path.normpath(g))))
 
 
 def call_folders(workdir: str = "", task_id: str = "", tool: str = "") -> list[str]:
