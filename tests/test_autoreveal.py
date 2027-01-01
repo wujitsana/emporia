@@ -672,6 +672,28 @@ def test_a_pick_that_was_replaced_is_never_opened_whatever_the_relay_names(tmp_p
         assert book._kept("pick", d)[0]["pick"] == entry["pick"]
 
 
+def test_two_turns_that_seal_one_chapter_wait_for_each_other(tmp_path):
+    """The relay takes one seal, then the other: the one it took last is the one kept as standing."""
+    import threading
+    import time
+    d = {"chapter": "c1", "relay_id": "r", "commitments": {}}
+    book, taken = _book(tmp_path, {}), []
+
+    def seal(chapter, what, commitment, relay_id):
+        taken.append(commitment)
+        time.sleep(0.2 if len(taken) == 1 else 0)          # the first answer is the slower one
+        return 200, {}
+    book._seal = seal
+    turns = [threading.Thread(target=book._send_seal, args=("pick", d, {"pick": p, "reason": "r", "recap": None, "nonce": p * 32,
+                                                                        "chapter": "c1"})) for p in "ab"]
+    for turn in turns:
+        turn.start()
+    for turn in turns:
+        turn.join()
+    d["commitments"]["pick"] = taken[-1]
+    assert len(taken) == 2 and book._hash_of("pick", book._kept("pick", d)[0]) == taken[-1]
+
+
 def _book(tmp_path, view):
     from emporia import lore_client
     return lore_client.Lore("alice", get=lambda path: (200, view), post=None, sign=None, stable=None,

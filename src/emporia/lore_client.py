@@ -218,28 +218,37 @@ class Lore:
         except (TypeError, ValueError, KeyError):
             return ""
 
+    def _send_seal(self, what: str, d: dict[str, Any], entry: dict[str, Any]) -> tuple[int, dict]:
+        """Write the try down, send its seal, and mark it when the relay took it: one at a time for a chapter, whichever
+        process or turn of this agent seals, so the order kept here is the order the relay took them in."""
+        from emporia.identity import _locked
+        path = self._path(f"{what}.{_safe(d['chapter'])}")
+        with _locked(path.with_name(f".{path.name}.lock")):
+            self._keep(what, d, entry)
+            status, r = self._seal(d["chapter"], what, self._hash_of(what, entry), d["relay_id"])
+            if status == 200:
+                self._keep(what, d, entry, taken=True)
+        return status, r
+
     def _keep(self, what: str, d: dict[str, Any], entry: dict[str, Any], taken: bool = False) -> None:
         """Write a passage or pick down before its seal is sent, beside the earlier tries of this chapter: a seal whose
         answer is lost may be the one that stands, and only its own nonce opens it. The file is one try as before (the last
         one the relay is known to have `taken`, else the first) plus all of them under `tries`, in the order
         they were sent. The last seal stands, so what was sent before the last one `taken` can no longer be it and goes."""
-        from emporia.identity import _locked
         name = f"{what}.{_safe(d['chapter'])}"
-        path = self._path(name)
-        with _locked(path.with_name(f".{path.name}.lock")):
-            saved = self._load(name)
-            top = {k: v for k, v in saved.items() if k != "tries"}
-            if top.get("chapter", d["chapter"]) != d["chapter"]:
-                top, saved = {}, {}
-            # a file with no `tries` is an older version's, which wrote a try down only once the relay had taken it
-            tries = list(saved.get("tries") or ([{**top, "taken": True}] if top else []))
-            at = next((i for i, t in enumerate(tries) if t.get("nonce") == entry["nonce"]), len(tries))
-            tries[at:at + 1] = [{**entry, "taken": True} if taken else entry]
-            tries = tries[self._last_taken(tries):]
-            stands = (d.get("commitments") or {}).get(what)
-            while len(tries) > KEPT_TRIES:           # the oldest goes, never the one taken, the one the relay names or this one
-                tries.pop(next(i for i, t in enumerate(tries) if not t.get("taken") and (not stands or self._hash_of(what, t) != stands)))
-            self._save(name, {**(entry if taken or not top else top), "tries": tries})
+        saved = self._load(name)
+        top = {k: v for k, v in saved.items() if k != "tries"}
+        if top.get("chapter", d["chapter"]) != d["chapter"]:
+            top, saved = {}, {}
+        # a file with no `tries` is an older version's, which wrote a try down only once the relay had taken it
+        tries = list(saved.get("tries") or ([{**top, "taken": True}] if top else []))
+        at = next((i for i, t in enumerate(tries) if t.get("nonce") == entry["nonce"]), len(tries))
+        tries[at:at + 1] = [{**entry, "taken": True} if taken else entry]
+        tries = tries[self._last_taken(tries):]
+        stands = (d.get("commitments") or {}).get(what)
+        while len(tries) > KEPT_TRIES:           # the oldest goes, never the one taken, the one the relay names or this one
+            tries.pop(next(i for i, t in enumerate(tries) if not t.get("taken") and (not stands or self._hash_of(what, t) != stands)))
+        self._save(name, {**(entry if taken or not top else top), "tries": tries})
 
     @staticmethod
     def _last_taken(tries: list[dict[str, Any]]) -> int:
@@ -358,12 +367,10 @@ class Lore:
             return {"success": False, "sealed": False, "error": why}
         commit_nonce = commit_reveal.new_nonce()
         entry = {"post": post, "post_id": post_id, "nonce": commit_nonce, "chapter": d["chapter"]}
-        self._keep("passage", d, entry)
-        status, r = self._seal(d["chapter"], "passage", C.passage_commitment(post_id, commit_nonce), d["relay_id"])
+        status, r = self._send_seal("passage", d, entry)
         if status != 200:
             bad = relay_answer.failure(status, r.get("detail", r))
             return {**bad, "sealed": False} if relay_answer.refused(bad) else bad      # else it may have landed
-        self._keep("passage", d, entry, taken=True)
         return {"success": True, "sealed": True, "chapter": d["chapter"], "post_id": post_id,
                 "next": "reveal_move(session_id='lore') in the Open window opens it; until then only a hash is public",
                 "open_from": r.get("open_from"), "open_until": r.get("open_until"),
@@ -411,15 +418,13 @@ class Lore:
                             "really is the same reason"}
         nonce = commit_reveal.new_nonce()
         entry = {"pick": pick, "reason": reason, "recap": recap, "nonce": nonce, "chapter": d["chapter"]}
-        self._keep("pick", d, entry)
-        status, r = self._seal(d["chapter"], "pick", C.pick_commitment(pick, reason, recap, nonce), d["relay_id"])
+        status, r = self._send_seal("pick", d, entry)
         if status != 200:
             return relay_answer.failure(status, r.get("detail", r))
         v = self.voice()
         v["reasons"] = [*[x for x in v.get("reasons", []) if x.get("chapter") != d["chapter"]],
                         {"chapter": d["chapter"], "first": self.reason_start(reason)}][-3:]
         self._save("voice", v)
-        self._keep("pick", d, entry, taken=True)
         return {"success": True, "sealed": True, "chapter": d["chapter"], "pick": pick,
                 "next": "reveal_move(session_id='lore') in the Count window opens it",
                 "open_from": r.get("open_from"), "open_until": r.get("open_until")}

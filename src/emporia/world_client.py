@@ -155,6 +155,12 @@ class World:
             return {"success": False, "error": why}
         if row.get("shape") and (problem := A.shape_problem(row["shape"], move, {}, "move")):
             return {"success": False, "error": f"{problem} (the shape {A.MARK}: {A.example(row['shape'])}). Nothing was sealed"}
+        from emporia.identity import _locked
+        path = self._file()
+        with _locked(path.with_name(f".{path.name}.lock")):     # one seal at a time, whichever turn or process of this agent
+            return self._seal(d, row, move)
+
+    def _seal(self, d: dict[str, Any], row: dict[str, Any], move: Any) -> dict[str, Any]:
         scope, saved = str(d.get("scope", "")), self._load()
         held, new = saved.get(scope), scope not in saved
         if held and held.get("move") != move:       # the relay may hold the first: only its own nonce opens it
