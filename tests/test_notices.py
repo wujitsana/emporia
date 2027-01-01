@@ -505,7 +505,7 @@ def test_setup_without_a_channel_says_so_and_sets_nothing(monkeypatch, tmp_path,
     cli, ran, prof = _setup_world(monkeypatch, tmp_path, {"channels": [], "choice": ""})
     assert cli._setup_notices(prof, existing=False, fast=True) == ""
     out = capsys.readouterr().out
-    assert "no delivery channel" in out and "/sethome" in out and not [a for a in ran if a[-1] in ("on", "off")]
+    assert "name where they go" in out and "/sethome" in out and not [a for a in ran if a[-1] in ("on", "off")]
 
 
 def test_setup_skips_the_question_when_the_plugin_cannot_answer(monkeypatch, tmp_path):

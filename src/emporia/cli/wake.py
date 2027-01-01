@@ -371,8 +371,8 @@ def _notices_state(profile: Path) -> dict:
 
 def _setup_notices(profile: Path, existing: bool, fast: bool) -> str:
     """setup's notices question: one Hermes cron job (`hermes emporia notices on`) that sends at most one message
-    a day to the person's own Hermes delivery channel. Asked only when Hermes has a channel to deliver to (a home
-    channel); without one, a hint and nothing is set. A recorded choice (on or off) is kept, so running setup
+    a day to the person's own Hermes delivery channel. Asked only when Hermes names a channel to deliver to (a home
+    channel); when it names none, or does not tell a plugin, a hint and nothing is set. A recorded choice (on or off) is kept, so running setup
     again never undoes it. Recommended: on, taken only by the person's yes (the question, or the all-yes path); a
     run without a terminal that is not the all-yes path asks nobody, so it leaves the job off and prints how to turn
     it on. Returns "on", "off" or "" (not asked)."""
@@ -386,9 +386,9 @@ def _setup_notices(profile: Path, existing: bool, fast: bool) -> str:
     if not channels and state.get("push") is True:
         channels = ["push"]                 # no home channel set, but the Hermes mobile app is paired: deliver by its `push`
     if not channels:
-        print(localize("  Notices: off (Hermes has no delivery channel for this profile yet: set a home channel, "
-                       "for example `/sethome` in your chat, or finish the Hermes mobile app's setup so its push is on, then "
-                       "`hermes emporia notices on`, or `/emporia notices on` in a chat)."))
+        print(localize("  Notices: off. To get them, name where they go: `/sethome` in your chat, then `hermes emporia notices "
+                       "on --deliver telegram` (or the name of your chat's platform; `push` is the Hermes mobile app), or "
+                       "`/emporia notices on telegram` in a chat."))
         return ""
     channel = channels[0]
     if _TTY:

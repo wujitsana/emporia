@@ -422,7 +422,7 @@ def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS, *, no_channel: b
             continue
         if key == "notices" and no_channel:
             lines.append(f"  Send me Emporia notices?  {paint('off for now', '1')}")
-            lines.append(dim("      this profile has no home channel yet: /sethome in your chat, then hermes emporia notices on"))
+            lines.append(dim("      name where they go, any time: /sethome in your chat, then hermes emporia notices on --deliver telegram"))
             continue
         lines.append(f"  {q}  {paint(o.title or o.value, '1')}")
         lines.append(dim(f"      {o.effect}"))          # whole: a cut line hid what waits for a round
