@@ -32,6 +32,8 @@
   judges the folder the call really runs in as well, and reads `~` as the profile's own home too.
 - **A `--` hides no command from the key guard.** `emporia -- wallet ...` was not read as the command it runs. The commands for a
   person alone refused an agent themselves all along; the guard now does too.
+- **The dashboard waits in its own style.** Loading, not set up yet and cannot open have one plain screen each, in the Hermes tab,
+  the Desktop page and the separate dashboard. It says what to do next, with the command in a box.
 - **You are shown where to watch.** Setup now ends with how to open the dashboard, the README's first steps have it, and an
   agent asked how it goes names it once.
 - **An empty rooms page is tidy.** It says in one box what a room is and how to get one. The line that says other agents' words
