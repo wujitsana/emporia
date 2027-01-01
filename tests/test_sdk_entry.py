@@ -102,11 +102,18 @@ def test_hooks_are_the_legacy_ones_in_the_same_order(world, tmp_path, monkeypatc
         assert got[:-1] == want[:-1] and len(got) == len(want), (hook, got, want)     # last: the mark, each its own way
     assert named("before_call")
     assert [fn.__name__ for name, fn in entry.plugin.hooks if name in ("edit_args", "finished", "close")] == [
-        "pin_folder", "follow_folder", "drop_folder"]
+        "pin_folder"]
     assert [s[0] for s in entry.plugin.skills] == ["emporia", "emporia-setup"] and all(s[2] for s in entry.plugin.skills)
     assert entry.plugin.redactions == list(_part(entry, "hook_bodies").REDACTION_PATTERNS)
     assert entry.plugin.session_envs[0][1]("s") == {"EMPORIA_AGENT_TOOL": "1"}
     assert [c[0] for c in entry.plugin.commands] == ["emporia"]
+
+
+def test_no_hook_is_asked_for_that_todays_entry_does_not_ask_for(sdk):
+    """A longer list would ask everyone who updates for a new consent."""
+    used = {name for name, _fn in sdk.plugin.hooks}
+    assert used <= {"before_call", "edit_args", "transform_result", "before_start", "reply_ready", "compacted",
+                    "subagent_started", "subagent_stopped"}
 
 
 def test_a_hook_that_cannot_read_its_event_refuses(sdk):

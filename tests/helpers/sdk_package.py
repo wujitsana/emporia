@@ -12,8 +12,6 @@ import yaml
 PLUGIN = Path(__file__).resolve().parents[2] / "hermes_plugin" / "emporia"
 #: What only the `register(ctx)` entry runs from: removing these and changing `__init__.py` removes it.
 LEGACY = ("adapter.py", "host.py", "platform_entry.py")
-HOOKS = ("on_session_finalize", "post_compaction", "post_llm_call", "post_tool_call", "pre_llm_call", "pre_tool_call",
-         "subagent_start", "subagent_stop", "transform_tool_result")
 
 
 def build(dest: Path) -> Path:
@@ -24,7 +22,6 @@ def build(dest: Path) -> Path:
     spec.loader.exec_module(names)
     manifest = yaml.safe_load((dest / "plugin.yaml").read_text(encoding="utf-8"))
     manifest["optional_env"] += names.later_rows()
-    manifest["provides_hooks"] = list(HOOKS)
     manifest["requires_hermes"] = ">=1.1.2"
     (dest / "plugin.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return dest

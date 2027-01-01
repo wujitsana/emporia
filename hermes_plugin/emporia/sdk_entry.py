@@ -82,6 +82,13 @@ def _on(hook: str, body) -> None:
     plugin.on(_EVENTS[hook])(sdk_hooks.wrap(hook, body, hooks, CALLS))
 
 
+def follow_folder(ctx, event):
+    """Where the call ended, read from its result; the result stays as it is."""
+    with CALLS.during(ctx):
+        CALLS.folders.observe(event.tool_name, dict(event.args or {}), event.result, event.task_id or "")
+
+
+plugin.on(hooks.tool.transform_result)(follow_folder)                # first: the answer as the tool gave it
 # `register`'s order. The desktop guard reads a tool's answer as the tool gave it, so its transform comes first; the
 # relay's view and the key guard's redaction then chain.
 _on("pre_tool_call", key_guard.pre_tool_call)
@@ -113,23 +120,12 @@ def pin_folder(ctx, event):
     return hooks.ModifyArgs(patch) if patch else None
 
 
-def follow_folder(ctx, event):
-    with CALLS.during(ctx):
-        CALLS.folders.observe(event.tool_name, dict(event.args or {}), event.result, event.task_id or "")
-
-
 def move_folder(ctx, event):
     CALLS.folders.move(event.old_session_id or "", event.session_id or "")
 
 
-def drop_folder(ctx, event):
-    CALLS.folders.drop(event.session_id or "")
-
-
 plugin.on(hooks.tool.edit_args)(pin_folder)
-plugin.on(hooks.tool.finished)(follow_folder)
 plugin.on(hooks.session.compacted)(move_folder)
-plugin.on(hooks.session.close)(drop_folder)
 _on("pre_tool_call", safe_hook()(_mark_stands))          # last: a load given up on never gets this far
 
 plugin.platform(sdk_platform.declaration())

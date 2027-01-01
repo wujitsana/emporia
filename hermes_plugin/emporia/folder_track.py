@@ -115,12 +115,6 @@ class SdkFolders:
             for key in [k for k in self._seen if k[0] == old_session_id]:
                 self._seen[(session_id, key[1])] = self._seen.pop(key)
 
-    def drop(self, session_id: str = "") -> None:
-        """The session ended."""
-        with self._lock:
-            for key in [k for k in self._seen if k[0] == session_id]:
-                del self._seen[key]
-
     # -- what the guard asks --
     def call_folders(self, workdir: str = "", task_id: str = "", tool: str = "") -> list[str]:
         if workdir:

@@ -155,14 +155,12 @@ def test_a_folder_that_is_gone_is_pinned_as_its_parent(world, tmp_path):
     assert _pin(p, world.W) == {"workdir": os.path.realpath(tmp_path)}
 
 
-def test_the_folder_follows_compression_ends_with_the_session_and_is_bounded(world):
+def test_the_folder_follows_compression_and_is_bounded(world):
     p = _provider()
     _done(p, world.P)
     p.move("s", "s2")
     assert _folder(p, world.W, session="s2") == os.path.realpath(world.P)
     assert _folder(p, world.W) == os.path.realpath(world.W)
-    p.drop("s2")
-    assert _folder(p, world.W, session="s2") == os.path.realpath(world.W)
     for i in range(2000):
         _done(p, world.P, session=str(i))
     assert len(p._seen) == _module("folder_track").MAX_SESSIONS
