@@ -42,7 +42,7 @@ export function ScopedRoot({ children }: { children: ReactNode }) {
 type Phase =
   | { kind: "loading" }
   | { kind: "setup" }
-  | { kind: "error"; message: string }
+  | { kind: "error"; message: string; off: boolean }
   | { kind: "ready"; isAgent: boolean };
 
 /**
@@ -66,7 +66,7 @@ export function ProfileMount({ profile, render }: { profile: string; render: () 
     void probeConsole().then((res) => {
       if (lifetime.signal.aborted) return;
       if ("setup" in res) return setPhase({ kind: "setup" });
-      if ("error" in res) return setPhase({ kind: "error", message: res.error });
+      if ("error" in res) return setPhase({ kind: "error", message: res.error, off: res.off === true });
       const isAgent = res.agents.includes(profile);
       setViewer(isAgent ? profile : null);
       setDesktopProfile({ name: profile, isAgent });
@@ -82,8 +82,10 @@ export function ProfileMount({ profile, render }: { profile: string; render: () 
       <FramedScreen
         key="error"
         line={NO_ANSWER}
-        detail={`${phase.message}\nHermes loads this page's backend only while the plugin is on for the profile. To switch it on:`}
-        command="hermes plugins enable emporia"
+        detail={phase.off
+          ? `${phase.message}\nIt is there only while the plugin is on for the profile. To switch it on:`
+          : `${phase.message}\nTo see what is wrong, run in a terminal:`}
+        command={`hermes -p ${profile} ${phase.off ? "plugins enable emporia" : "emporia doctor"}`}
         action={{
           name: "retry",
           label: TRY_AGAIN,

@@ -161,7 +161,7 @@ function mount(host: HTMLElement, sdk: HermesPluginSdk): () => void {
     // A runtime older than this plugin (after `hermes plugins update`): one line with the commands. Text only.
     void sdk.authedFetch("/api/plugins/emporia/_runtime_notice")
       .then((r) => r.json())
-      .then((d) => { if (d?.stale && typeof d.message === "string") shadow.prepend(runtimeBanner(d.message)); })
+      .then((d) => { if (d?.stale && typeof d.message === "string" && !shadow.querySelector("[data-stale]")) shadow.prepend(runtimeBanner(d.message)); })
       .catch(() => undefined);
     const { setThemeRoot } = await import("./themeConfig");
     const { default: App } = await import("./App.tsx");
@@ -192,6 +192,7 @@ function mount(host: HTMLElement, sdk: HermesPluginSdk): () => void {
 function runtimeBanner(message: string): HTMLElement {
   const bar = document.createElement("div");
   bar.setAttribute("role", "status");
+  bar.dataset.stale = "";                     // one bar, however often the page is tried again
   bar.style.cssText = "position:relative;display:flex;gap:8px;align-items:center;"
     + "padding:6px 12px;font:13px/1.4 ui-monospace,monospace;background:#2ae13f;color:#001b00;border-bottom:1px solid #001b00";  // the TESTNET chip's green (no amber anywhere)
   const text = document.createElement("span");
