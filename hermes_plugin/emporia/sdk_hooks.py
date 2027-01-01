@@ -13,7 +13,7 @@ Self-contained: imports nothing from Emporia but `verdict` (loaded as a package 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 try:
@@ -44,13 +44,29 @@ WITHHELD = "Emporia could not check this tool's answer, so it is withheld."
 _UNKNOWN = object()
 
 
+def _plain(value: Any) -> Any:
+    """`value` as the plain JSON data Hermes's own hooks carry. The bodies look only inside a real `dict` or `list`, so a
+    read-only or lazy container would pass them unread; what is no JSON value raises."""
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    if isinstance(value, Mapping):
+        if not all(isinstance(k, str) for k in value):
+            raise TypeError("not JSON data")
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray, memoryview)):
+        return [_plain(v) for v in value]
+    raise TypeError("not JSON data")
+
+
 def kwargs_of(hook: str, event: Any) -> dict:
     """The keyword arguments of `hook` for one event. A field that is absent or None is left to the body's default; a
-    tool call without its name or arguments raises."""
+    tool call without its name or arguments raises, and so do arguments that are not JSON data."""
     out = {name: value for name in FIELDS[hook] if (value := getattr(event, name, None)) is not None}
     if hook == "pre_tool_call" and not (isinstance(out.get("tool_name"), str) and out["tool_name"]
                                         and isinstance(out.get("args"), Mapping)):
         raise TypeError("not a tool call that can be judged")
+    if "args" in out:
+        out["args"] = _plain(out["args"])
     return out
 
 

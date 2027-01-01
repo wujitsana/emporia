@@ -126,3 +126,26 @@ def test_the_module_does_not_import_the_sdk():
     names = [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
     names += [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
     assert not [n for n in names if n.startswith(("hermes", "gateway", "agent", "tools"))]
+
+
+def test_arguments_reach_the_key_guard_as_plain_data_whatever_container_carries_them():
+    """The guard looks only inside a real dict or list: a read-only view of the same call is refused like the call itself."""
+    from types import MappingProxyType
+
+    from hermes_plugin.emporia import guard_judge, session_facts
+    command = "cat ~/.hermes/keys/alpha.json"
+    assert guard_judge.judge("terminal", {"command": command}), "the plain call is refused"
+    assert guard_judge.judge("terminal", MappingProxyType({"command": command})) is None, "why the copy is needed"
+
+    def body(tool_name="", args=None, **_):
+        return guard_judge.judge(tool_name, args)
+    handler = hooks.wrap("pre_tool_call", body, T, session_facts.SdkFacts())
+    ctx = SimpleNamespace(session=SimpleNamespace())
+    for args in (MappingProxyType({"command": command}), {"command": (command,)}, {"deep": MappingProxyType({"command": command})}):
+        assert isinstance(handler(SimpleNamespace(tool_name="terminal", args=args), ctx), T.ToolBlock), args
+
+
+@pytest.mark.parametrize("value", [b"ls", {"ls"}, object()])
+def test_arguments_that_are_no_json_data_are_refused(value):
+    with pytest.raises(TypeError):
+        hooks.kwargs_of("pre_tool_call", SimpleNamespace(tool_name="terminal", args={"command": value}))
