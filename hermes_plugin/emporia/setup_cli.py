@@ -293,7 +293,12 @@ def _real_home() -> Path:
     try:
         return Path(_host.real_home())
     except Exception:  # noqa: BLE001 — any failure falls back to the default home
-        return Path(os.environ.get("HERMES_REAL_HOME") or Path.home())
+        given = os.environ.get("HERMES_REAL_HOME")
+        home = Path(given or Path.home())
+        if not given and home == Path(hermes_home()) / "home":    # a profile's own HOME
+            import pwd
+            home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        return home
 
 
 def _shared_caches() -> dict[str, str]:

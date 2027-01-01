@@ -56,5 +56,5 @@ def test_every_call_of_a_host_read_has_a_fallback():
 
 def test_every_host_has_the_same_reads():
     plain = _functions(PLUGIN / "plain_host.py") - {"_absent"}
-    assert plain == _functions(PLUGIN / "sdk_host.py") - {"install", "use", "_bound"}
+    assert plain == _functions(PLUGIN / "sdk_host.py") - {"install", "use", "_bound", "_make_below_a_live_profile"}
     assert set() < _functions(REPO / "src" / "emporia" / "host.py") <= plain

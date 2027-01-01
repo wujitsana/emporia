@@ -73,6 +73,11 @@ def _while_it_still_wakes(body):
     """`body`, not reached by a relay turn the wake setting of this moment would not start: Hermes knows only the one
     admitted id, so a notice waiting in its queue is not asked about there again. Composed, since Hermes runs every hook
     of a turn: a held turn is neither counted nor taken as read."""
+    def held(kwargs):
+        """The block, and the turn's entry off the live list: no later hook says that it ended."""
+        relay_turn.post_llm_call(session_id=kwargs.get("session_id") or "", task_id=kwargs.get("task_id") or "")
+        return block(HELD_BY_WAKE)
+
     @functools.wraps(body)
     def hook(**kwargs):
         if str(kwargs.get("platform") or "").lower() == PLATFORM:
@@ -81,9 +86,9 @@ def _while_it_still_wakes(body):
                 chat = origin.chat_id if origin is not None and origin.platform == PLATFORM else ""
                 link = relay_link.link_for(_common.home())
                 if link is None or not link.may_run(chat):
-                    return block(HELD_BY_WAKE)
+                    return held(kwargs)
             except Exception:  # noqa: BLE001 — what cannot be checked does not run
-                return block(HELD_BY_WAKE)
+                return held(kwargs)
         return body(**kwargs)
     return hook
 

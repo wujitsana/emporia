@@ -1,7 +1,10 @@
 """The reads of Hermes the plugin's modules make (`_common.host`), answered from `hermes_sdk`'s services.
 
 `install()` makes the plugin's modules ask here; `use` binds the services at setup. A read the SDK has no route for
-raises ImportError ("Hermes cannot say"), which each caller takes as its strict answer. Every read before `use` does too.
+raises ImportError ("Hermes cannot say"), which each caller takes as its strict answer. The profile's own home and settings
+have a route: when Hermes does not answer them (the profile was removed or moved, the plugin unloaded, or nothing is bound
+yet) the home raises `WrongProfile` and a setting is as one not listed. The process's own values are never read instead: in a
+gateway that serves several profiles they are another's.
 """
 
 from __future__ import annotations
@@ -43,10 +46,13 @@ def _bound() -> Any:
 # ── settings, secrets and homes ──
 
 def get_secret(name: str, default: str = ""):
-    services = _bound()
+    unreadable = UNREADABLE_LIST if name.endswith("_ALLOWED_USERS") else default
     if name not in _listed:
-        return UNREADABLE_LIST if name.endswith("_ALLOWED_USERS") else default
-    value = services.secrets.get(name)
+        return unreadable
+    try:
+        value = _bound().secrets.get(name)
+    except Exception:  # noqa: BLE001 — whatever Hermes raises, it did not say
+        return unreadable
     return default if value is None else value
 
 
@@ -57,11 +63,14 @@ def current_secret_scope():
 
 
 def current_secret_scope_home():
-    return str(_bound().profile_home)
+    return str(hermes_home())
 
 
 def hermes_home():
-    return _bound().profile_home
+    try:
+        return _bound().profile_home
+    except Exception as exc:
+        raise profile_paths.WrongProfile(f"Hermes does not say which profile this is for ({exc}).") from exc
 
 
 def real_home():
@@ -73,15 +82,16 @@ def mkdir_under_hermes_home():
 
 
 def _make_below_a_live_profile(path: Path | str) -> None:
-    """Make a folder, but never the home of a named profile: one deleted or renamed while this process still serves it must
-    not come back. Made one by one below the home, so it cannot return between the look and the making either."""
+    """Make a folder, but never the home of a profile under this Hermes: one deleted or renamed while this process still
+    serves it must not come back. Made one by one below the home, so it cannot return between the look and the making either."""
     target = Path(os.path.abspath(path))
+    profiles = profile_paths.of(hermes_home()).root / "profiles"
     line = (target, *target.parents)
-    home = next((i for i, folder in enumerate(line) if folder.parent.name == "profiles"), None)
+    home = next((i for i, folder in enumerate(line) if folder.parent == profiles and not folder.name.startswith(".")), None)
     if home is None:
         target.mkdir(parents=True, exist_ok=True)
         return
-    if not line[home].is_dir():
+    if not line[home].is_dir() or (profiles / ".deleted" / line[home].name).exists():      # Hermes's own record of a deletion
         raise FileNotFoundError(errno.ENOENT, "this profile is gone", str(line[home]))
     for folder in reversed(line[:home]):
         folder.mkdir(exist_ok=True)

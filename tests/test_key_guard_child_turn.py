@@ -12,7 +12,7 @@ def plugin(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     pkg = importlib.import_module("hermes_plugin.emporia.key_guard")
     turns = importlib.import_module("hermes_plugin.emporia.relay_turn")
-    top = importlib.import_module("hermes_plugin.emporia")
+    top = importlib.import_module("hermes_plugin.emporia.hook_bodies")
     monkeypatch.setattr(pkg, "_no_person", getattr(pkg, "_no_person_shipped", pkg._no_person))
     monkeypatch.setattr(turns, "data_dir", lambda home=None: tmp_path / "plugin-data" / "emporia")
     monkeypatch.setattr(turns, "_setting", lambda name: "")
@@ -35,7 +35,7 @@ def verdict(pkg, **ids):
 
 
 def start(top, parent="p", child="c"):
-    top._subagent_start(parent_session_id=parent, child_session_id=child, parent_turn_id="", child_role="leaf",
+    top.subagent_start(parent_session_id=parent, child_session_id=child, parent_turn_id="", child_role="leaf",
                         child_goal="g")
 
 
@@ -95,7 +95,7 @@ def test_subagent_stop_clears_the_child(plugin):
     pkg, turns, top = plugin
     person_parent(turns)
     start(top)
-    top._subagent_stop(parent_session_id="p", child_session_id="c", child_status="completed")
+    top.subagent_stop(parent_session_id="p", child_session_id="c", child_status="completed")
     assert "c" not in turns._kind
     assert verdict(pkg, session_id="c") == "not asked"
 
@@ -211,7 +211,7 @@ def test_s4_row1_forget_removes_the_childs_task_ids(plugin):
     person_parent(turns)
     start(top)
     child_turn(turns)
-    top._subagent_stop(parent_session_id="p", child_session_id="c", child_status="completed")
+    top.subagent_stop(parent_session_id="p", child_session_id="c", child_status="completed")
     assert "c" not in turns._kind and "ct" not in turns._kind
     assert not turns.person_turn("c", "ct")
     assert verdict(pkg, session_id="c", task_id="ct") == "not asked"
@@ -281,7 +281,7 @@ def test_a_grandchild_takes_the_chain(plugin):
     relay_parent(turns)
     start(top)
     child_turn(turns)
-    top._subagent_start(parent_session_id="c", child_session_id="g", parent_turn_id="", child_role="leaf", child_goal="g")
+    top.subagent_start(parent_session_id="c", child_session_id="g", parent_turn_id="", child_role="leaf", child_goal="g")
     turns.pre_llm_call(platform="subagent", session_id="g", task_id="gt", parent_session_id="c", user_message="go",
                        sender_id="")
     assert turns._kind["g"] == "relay" and turns._kind["gt"] == "relay"
@@ -293,7 +293,7 @@ def test_a_persons_grandchild_is_the_persons(plugin):
     person_parent(turns)
     start(top)
     child_turn(turns)
-    top._subagent_start(parent_session_id="c", child_session_id="g", parent_turn_id="", child_role="leaf", child_goal="g")
+    top.subagent_start(parent_session_id="c", child_session_id="g", parent_turn_id="", child_role="leaf", child_goal="g")
     turns.pre_llm_call(platform="subagent", session_id="g", task_id="gt", parent_session_id="c", user_message="go",
                        sender_id="")
     assert verdict(pkg, session_id="g", task_id="gt") == "approve"

@@ -261,7 +261,7 @@ def test_a_message_goes_to_hermes_only_when_it_would_be_taken(sdk, authorized):
     assert inbound.user_id == ALIAS and inbound.allow_gateway_control is False
     if authorized:
         asyncio.run(transport.dispatch(inbound))
-        assert [(s.user_id, s.user_name) for s in sent] == [(ALIAS, "alice")]
+        assert [(s.user_id, s.user_name, s.user_id_alt) for s in sent] == [(ALIAS, "alice", "alice")]
     else:
         with pytest.raises(RuntimeError):                              # the link frees the chat and lets the notice go
             asyncio.run(transport.dispatch(inbound))
@@ -294,17 +294,59 @@ def test_a_key_linked_by_its_listed_name_reaches_the_bridge(sdk, monkeypatch):
     assert _transport(sdk).link.profile_values["EMPORIA_LINKED_EVM_KEY"] == "ab" * 32
 
 
-def test_a_profile_deleted_while_it_is_served_is_not_made_again(tmp_path):
+@pytest.fixture
+def served(tmp_path, monkeypatch):
+    """`sdk_host` bound to the profile `a` of a root that is an agent too, whose process says the root."""
     from hermes_plugin.emporia import sdk_host
-    make = sdk_host.mkdir_under_hermes_home()
-    home = tmp_path / "profiles" / "a"
-    with pytest.raises(FileNotFoundError):
-        make(home / "plugin-data" / "emporia")
-    with pytest.raises(FileNotFoundError):
-        make(home)
-    assert not home.exists()
+    root = tmp_path / "hermes"
+    home = root / "profiles" / "a"
     home.mkdir(parents=True)
-    make(home / "plugin-data" / "emporia")
-    make(home / "plugin-data" / "emporia")
-    make(tmp_path / "other" / "folder")
-    assert (home / "plugin-data" / "emporia").is_dir() and (tmp_path / "other" / "folder").is_dir()
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    monkeypatch.setenv("EMPORIA_AGENT_ID", "the-roots")
+    monkeypatch.setenv("EMPORIA_ALLOWED_USERS", "the-roots-person")
+    monkeypatch.setattr(sdk_host, "_services", SimpleNamespace(profile_home=home, secrets=SimpleNamespace(get={}.get)))
+    monkeypatch.setattr(sdk_host, "_listed", frozenset({"EMPORIA_AGENT_ID", "EMPORIA_ALLOWED_USERS"}))
+    monkeypatch.setattr(sdk_host._common, "host", sdk_host)
+    monkeypatch.setattr(sdk_host.profile_paths, "host", sdk_host)
+    monkeypatch.setattr(sdk_host.profile_paths, "_MISSING", set())
+    return SimpleNamespace(host=sdk_host, root=root, home=home)
+
+
+class _Gone:
+    """The services once the profile was moved or the plugin unloaded: every read raises."""
+
+    def __getattr__(self, name):
+        raise RuntimeError("the profile has moved")
+
+
+@pytest.mark.parametrize("bound", [True, False])
+def test_when_hermes_does_not_say_the_profile_the_process_does_not_answer_for_it(served, monkeypatch, bound):
+    common, paths = served.host._common, served.host.profile_paths
+    assert common.home() == served.home and common.setting("EMPORIA_AGENT_ID") == ""
+    monkeypatch.setattr(served.host, "_services", _Gone() if bound else None)
+    for _ in range(2):                                       # nor the second time, by a remembered miss
+        with pytest.raises(paths.WrongProfile):
+            common.home()
+    assert paths.active_path() is None
+    assert common.setting("EMPORIA_AGENT_ID") == ""
+    assert common.setting("EMPORIA_ALLOWED_USERS") == served.host.UNREADABLE_LIST
+
+
+def test_a_profile_deleted_while_it_is_served_is_not_made_again(served, tmp_path):
+    make = served.host.mkdir_under_hermes_home()
+    gone = served.root / "profiles" / "gone"
+    for folder in (gone / "plugin-data" / "emporia", gone):
+        with pytest.raises(FileNotFoundError):
+            make(folder)
+    assert not gone.exists()
+    data = served.home / "plugin-data" / "emporia"
+    make(data)
+    make(data)
+    assert data.is_dir()
+    trial = tmp_path / "emporia-trial" / "profiles" / "trial" / "runtime"
+    make(trial)                                              # not a profile of this Hermes: `quickstart` makes one
+    assert trial.is_dir()
+    (served.root / "profiles" / ".deleted").mkdir()
+    (served.root / "profiles" / ".deleted" / "a").touch()    # Hermes deleted it; something wrote there since
+    with pytest.raises(FileNotFoundError):
+        make(data / "more")

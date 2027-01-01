@@ -51,6 +51,7 @@ def job(monkeypatch, tmp_path):
     monkeypatch.setattr(notices, "hermes_bin", lambda: "/usr/bin/hermes")
     monkeypatch.setattr(notices, "channels", lambda: [])
     monkeypatch.setattr(notices, "push_available", lambda: False)
+    monkeypatch.setattr(notices, "hermes_says", lambda: True)
     return fake
 
 

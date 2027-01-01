@@ -376,6 +376,7 @@ def test_notices_on_again_edits_the_one_job_and_never_makes_a_second(monkeypatch
 
 
 def test_notices_on_without_a_channel_says_what_to_set_in_hermes(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(notices, "hermes_says", lambda: True)            # asked, and none is set
     fake = _Hermes()
     monkeypatch.setattr(notices, "run_hermes", fake)
     monkeypatch.setattr(notices, "channels", lambda: [])
@@ -737,3 +738,16 @@ def test_setup_delivers_by_push_when_no_home_channel_is_set_but_the_app_is_paire
     prof.mkdir(parents=True)
     assert cli._setup_notices(prof, existing=False, fast=True) == "on"
     assert any(a[-1] == "on" for a in ran)
+
+
+def test_where_hermes_does_not_tell_its_channels_it_is_not_said_that_there_are_none(monkeypatch, tmp_path):
+    def silent():
+        raise ImportError("hermes_sdk does not say")
+    monkeypatch.setattr(notices, "host", types.SimpleNamespace(load_gateway_config=silent, platform_registry=silent))
+    made = []
+    monkeypatch.setattr(notices, "run_hermes", lambda args, home: made.append(args) or "Created job: abc123")
+    monkeypatch.setattr(notices, "job_id", lambda home: "")
+    with pytest.raises(ValueError, match="does not tell a plugin which channel is set"):
+        notices.turn_on(tmp_path)
+    notices.turn_on(tmp_path, deliver="push")
+    assert made[0][made[0].index("--deliver") + 1] == "push"

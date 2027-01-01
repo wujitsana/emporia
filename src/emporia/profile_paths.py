@@ -186,6 +186,8 @@ def _from_hermes() -> str:
                 return str(held)
         except ImportError:
             _MISSING.add("agent.secret_scope")
+        except WrongProfile:                         # Hermes is here and cannot say: HERMES_HOME may be another profile's
+            raise
         except Exception:  # noqa: BLE001 — an older Hermes: the next source answers
             pass
     if _worth_trying("hermes_constants"):
@@ -193,6 +195,8 @@ def _from_hermes() -> str:
             return str(host.hermes_home())
         except ImportError:
             _MISSING.add("hermes_constants")
+        except WrongProfile:
+            raise
         except Exception:  # noqa: BLE001 — no Hermes in this interpreter (the runtime): HERMES_HOME as Hermes handed it
             pass
     return ""

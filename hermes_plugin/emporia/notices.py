@@ -729,7 +729,7 @@ def set_choice(value: str, home: Path | None = None) -> None:
 def channels() -> list[str]:
     """Platforms Hermes can deliver to without a chat id: those with a home channel set in this profile's gateway
     config (Hermes's own `gateway.config`; no credential is read here). Sorted; [] when there is none or Hermes
-    cannot say."""
+    cannot say (`hermes_says` tells the two apart)."""
     try:
         cfg = host.load_gateway_config()
         names = [str(getattr(p, "value", p)) for p, c in cfg.platforms.items()
@@ -737,6 +737,17 @@ def channels() -> list[str]:
     except Exception:  # noqa: BLE001
         return []
     return sorted(n for n in names if _PLATFORM.fullmatch(n) and n not in ("local", "emporia"))
+
+
+def hermes_says() -> bool:
+    """Whether Hermes tells this process its channels at all: it tells the dashboard, not a plugin's command or chat."""
+    try:
+        host.load_gateway_config()
+    except ImportError:
+        return False
+    except Exception:  # noqa: BLE001 — it was asked and failed
+        pass
+    return True
 
 
 def script_path(home: Path | None = None) -> Path:
@@ -894,6 +905,12 @@ def where(deliver: str) -> str:
     return f"this chat on {name}" if chat else PLATFORM_NAMES.get(deliver, deliver)
 
 
+#: Said where Hermes does not tell a plugin which channels are set.
+NAME_ONE = ("say where they go, since Hermes does not tell a plugin which channel is set: `/emporia notices on telegram`, or "
+            "`/emporia notices on push` for the Hermes mobile app (in a terminal: `hermes emporia notices on --deliver telegram`). "
+            "The Emporia tab in the Hermes dashboard lists the channels that are set")
+
+
 def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str:
     """Create (or bring to this target and cadence) the profile's notices job; records the choice. With no platform
     named: the first with a home channel, else `push` when Hermes has it. With no cadence named: the one chosen
@@ -908,10 +925,10 @@ def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str
     platform_part, _, chat_part = deliver.partition(":")
     deliver = platform_part.lower() + (":" + chat_part if chat_part else "")
     if not deliver:
-        raise ValueError("no delivery channel: set a home channel in Hermes first (`/sethome` in the chat you want them in), "
+        raise ValueError(NAME_ONE if not hermes_says() else "no delivery channel: set a home channel in Hermes first (`/sethome` in the chat you want them in), "
                          "or name one: `/emporia notices on telegram`, or `/emporia notices on push` for the Hermes mobile "
                          "app (in a terminal: `hermes emporia notices on --deliver push`)")
-    if deliver == PUSH and not push_available():
+    if deliver == PUSH and hermes_says() and not push_available():
         raise ValueError("the Hermes mobile app's push is not set up in this profile yet: finish the app's mobile setup "
                          "so push is on, then try again" if push_state() == PUSH_OFF else
                          "Hermes has no `push` here: install the Hermes mobile app connector and pair the app, then try again")

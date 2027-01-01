@@ -188,6 +188,15 @@ def test_a_held_turn_is_neither_counted_nor_taken_as_read(world, monkeypatch):
     assert not world.held(chat) and used() == 1 and read == ["words"]
 
 
+def test_a_held_turn_keeps_no_other_notice_waiting(world):
+    link = world.link()
+    chat = world.took(link)
+    link.wake_mode = "closed"
+    assert world.held(chat)
+    data = world.part("_common").data_of(world.home)
+    assert world.part("turn_flight").live_turns(data) == []
+
+
 def test_no_row_and_no_link_hold_the_turn(world):
     assert world.held("emporia:alice:never"), "no link"
     link = world.link()

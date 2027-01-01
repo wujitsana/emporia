@@ -15,7 +15,7 @@ def _record(name: str, *fields: str):
 def _platform() -> ModuleType:
     mod = ModuleType("hermes_sdk.platform")
     mod.Inbound = _record("Inbound", "chat_id", "user_id", "text", "message_id", "chat_name", "user_name",
-                          "allow_gateway_control")
+                          "allow_gateway_control", "user_id_alt")
     mod.Receipt = _record("Receipt", "success", "message_id")
     mod.ChatInfo = _record("ChatInfo", "name", "kind")
     mod.PlatformTraits = _record("PlatformTraits", "platform_hint", "emoji", "pii_safe")
