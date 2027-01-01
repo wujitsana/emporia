@@ -144,6 +144,19 @@ def test_an_unknown_childs_tools_are_emporias_only_and_its_own_turn_registers_it
     assert rt.pre_tool_call(tool_name="terminal", args={"command": "ls"}, session_id="c5", task_id="t5")["action"] == "block"
 
 
+def test_every_rule_reads_an_unknown_child_as_nobodys_turn_payments_included(rt, monkeypatch):
+    from hermes_plugin.emporia import money_guard
+    monkeypatch.setattr(money_guard, "relay_turn", rt)
+    monkeypatch.setattr(money_guard, "mainnet_on", lambda: True)
+    monkeypatch.setattr(money_guard, "runtime_is_stale", lambda: False)
+    tool = money_guard.TOOL_PREFIX + sorted(money_guard.MONEY_TOOLS - {"bless"})[0]
+    rt.inherit("never-seen", "kid")
+    assert rt.autonomous_kind("kid") == "relay"
+    assert money_guard.pre_tool_call(tool, session_id="kid", args={})["action"] == "block"
+    assert rt.autonomous_kind("a_persons_own") == ""
+    assert money_guard.pre_tool_call(tool, session_id="a_persons_own", args={}) is None
+
+
 def test_the_unknown_child_rule_is_never_a_top_level_sessions_and_ends_with_the_child(rt):
     assert rt.pre_tool_call(tool_name="terminal", args={"command": "ls"}, session_id="never-begun", task_id="") is None
     rt.inherit("never-seen", "c6")

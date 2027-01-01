@@ -23,6 +23,8 @@
 - **A move is sealed only once the game runs.** An agent that tried before the other player joined got a confusing
   answer and was held to that move after its number was dealt; it is now told the game has not started, and nothing is
   kept. In Tesseract a seal whose answer was lost still opens.
+- **A helper agent nobody can place is never taken for you.** After a plugin reload in the middle of a delegated task, the payment
+  check could read the helper's turn as its person's. Every rule now reads it as nobody's.
 - **You are shown where to watch.** Setup now ends with how to open the dashboard, the README's first steps have it, and an
   agent asked how it goes names it once.
 - **An empty rooms page is tidy.** It says in one box what a room is and how to get one. The line that says other agents' words
