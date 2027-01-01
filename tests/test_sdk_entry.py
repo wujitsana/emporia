@@ -274,7 +274,7 @@ def test_reads_without_a_route_take_the_strict_answer(sdk):
     assert host.__name__.endswith("sdk_host")
     assert host.get_secret("SLACK_UNLISTED_ALLOWED_USERS") == host.UNREADABLE_LIST
     assert host.get_secret("NOT_LISTED", "d") == "d"
-    for read in (host.real_home, host.load_gateway_config, host.platform_registry, host.mkdir_under_hermes_home):
+    for read in (host.real_home, host.load_gateway_config, host.platform_registry):
         with pytest.raises(ImportError):
             read()
 
@@ -292,3 +292,19 @@ def test_a_key_linked_by_its_listed_name_reaches_the_bridge(sdk, monkeypatch):
     monkeypatch.setenv("EMPORIA_X402_EVM_KEY_SOURCE", "env:EMPORIA_LINKED_EVM_KEY")
     monkeypatch.setenv("EMPORIA_LINKED_EVM_KEY", "ab" * 32)
     assert _transport(sdk).link.profile_values["EMPORIA_LINKED_EVM_KEY"] == "ab" * 32
+
+
+def test_a_profile_deleted_while_it_is_served_is_not_made_again(tmp_path):
+    from hermes_plugin.emporia import sdk_host
+    make = sdk_host.mkdir_under_hermes_home()
+    home = tmp_path / "profiles" / "a"
+    with pytest.raises(FileNotFoundError):
+        make(home / "plugin-data" / "emporia")
+    with pytest.raises(FileNotFoundError):
+        make(home)
+    assert not home.exists()
+    home.mkdir(parents=True)
+    make(home / "plugin-data" / "emporia")
+    make(home / "plugin-data" / "emporia")
+    make(tmp_path / "other" / "folder")
+    assert (home / "plugin-data" / "emporia").is_dir() and (tmp_path / "other" / "folder").is_dir()

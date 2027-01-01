@@ -6,6 +6,8 @@ raises ImportError ("Hermes cannot say"), which each caller takes as its strict 
 
 from __future__ import annotations
 
+import errno
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -67,7 +69,22 @@ def real_home():
 
 
 def mkdir_under_hermes_home():
-    raise ImportError("hermes_sdk has no folder maker")
+    return _make_below_a_live_profile
+
+
+def _make_below_a_live_profile(path: Path | str) -> None:
+    """Make a folder, but never the home of a named profile: one deleted or renamed while this process still serves it must
+    not come back. Made one by one below the home, so it cannot return between the look and the making either."""
+    target = Path(os.path.abspath(path))
+    line = (target, *target.parents)
+    home = next((i for i, folder in enumerate(line) if folder.parent.name == "profiles"), None)
+    if home is None:
+        target.mkdir(parents=True, exist_ok=True)
+        return
+    if not line[home].is_dir():
+        raise FileNotFoundError(errno.ENOENT, "this profile is gone", str(line[home]))
+    for folder in reversed(line[:home]):
+        folder.mkdir(exist_ok=True)
 
 
 # ── plugins, the gateway and its platforms ──

@@ -3,10 +3,10 @@ bare (they start with `plain_host`, which has nothing to ask)."""
 
 from __future__ import annotations
 
+import gc
 import importlib
-import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 from tests.helpers.plugin import PLUGIN
 
@@ -20,7 +20,7 @@ def sdk_reads(monkeypatch, home, values=None, tools=()):
                                inventory=lambda: SimpleNamespace(tools=list(tools)))
     monkeypatch.setattr(sdk_host, "_services", services)
     monkeypatch.setattr(sdk_host, "_listed", frozenset(values))
-    for mod in list(sys.modules.values()):
+    for mod in [m for m in gc.get_objects() if isinstance(m, ModuleType)]:      # a file loaded bare is not in sys.modules
         file = Path(str(getattr(mod, "__file__", "") or ""))
         if file.parent == PLUGIN and file.name in ("_common.py", "profile_paths.py") and hasattr(mod, "host"):
             monkeypatch.setattr(mod, "host", sdk_host)

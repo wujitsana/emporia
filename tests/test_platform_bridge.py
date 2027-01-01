@@ -322,6 +322,8 @@ async def main():
     got = []
     async def capture(ev):
         got.append([ev.text, ev.source.user_name, ev.source.chat_id])
+        # the next message of a chat goes once Hermes says it is done with this one
+        await a.link.processing_finished(ev.source.chat_id, str(ev.message_id))
     a.handle_message = capture; a._message_handler = capture
     told, build_source = [], a.build_source
     def broken_for_one(**kw):
