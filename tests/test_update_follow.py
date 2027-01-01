@@ -130,6 +130,7 @@ async def main():
             await asyncio.sleep(0.6)
             live[0] = True
         got.append(ev.text)
+        a._model_started(ev.text)               # a notice is handed over when a model turn begins with it, as Hermes says
     a.handle_message = capture; a._message_handler = capture
     a._run_task = asyncio.create_task(a._run())
     await until(lambda: lines("starts") == ["runtime-a", "runtime-b"] and "r1" in lines("marked") and a._hold.pending == 2)
