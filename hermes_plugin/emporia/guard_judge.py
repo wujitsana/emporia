@@ -1517,12 +1517,14 @@ def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
     out: list = []
     workdir = _workdir_of(args)
     link = gp.process_folder(os.path.expanduser(workdir)) if workdir else None
+    inside = reach.INSIDE.set((tool_name or "").lower() != "execute_code")
     token = reach.PREFIX.set(common.folder_reach(tool_name, args, link[0] if link else workdir))
     try:
         for folder in _folders(args, task_id, tool_name):
             out += _findings_in(Context(tool_name, args, task_id, rows, folder))
     finally:
         reach.PREFIX.reset(token)
+        reach.INSIDE.reset(inside)
     return out
 
 

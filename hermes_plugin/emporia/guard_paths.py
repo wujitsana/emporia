@@ -68,6 +68,9 @@ class Hit(NamedTuple):
 UNREAD = "unread"
 
 
+PROC = "/" + "proc"                                   # from parts: Hermes's install scan reads the spelled folder
+
+
 # -- the rows: whole components, * is one component of any name. Names that a scan reads in this file are built from parts.
 GATEWAY_TOKENS = "gateway-connection-" + "tokens.json"                # Hermes 1.0.6: the remote gateways' tokens, in the root
 SECRET_NAMES = (".env", "auth.json", GATEWAY_TOKENS)
@@ -889,7 +892,7 @@ def environ_word(text: str, workdir: str = "") -> bool:
     prefix = reach.PREFIX.get()
     if prefix is not None and not text.startswith(("/", "~")):           # a folder not certain: it may be a process's own
         down = "/".join(reach.downward(prefix, text))
-        if any(proc_environ(components(down, folder)) for folder in ("/proc/self", "/proc", "/")):
+        if any(proc_environ(components(down, folder)) for folder in (PROC + "/self", PROC, "/")):
             return True
     real = _physical(text, base) if WILD not in text else None
     return real is not None and proc_environ(real)

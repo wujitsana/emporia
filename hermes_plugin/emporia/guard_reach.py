@@ -24,6 +24,11 @@ import contextvars
 #: when it is certain.
 PREFIX: contextvars.ContextVar[str | None] = contextvars.ContextVar("emporia_reach_prefix", default=None)
 
+#: Whether the call may stand inside a folder protected as a whole. Code execution cannot: it runs in the session's own folder,
+#: which no call moves there (a `cd` into the keys is refused, and a pinned command moves no session), and it takes no
+#: folder of its own. So a bare name in it (`open('notes.txt')`) is not read as a file of the keys.
+INSIDE: contextvars.ContextVar[bool] = contextvars.ContextVar("emporia_reach_inside", default=True)
+
 
 def downward(*pieces: str) -> list[str]:
     """The parts of the pieces joined, `.` and `name/..` taken back and every step above the start dropped."""
@@ -46,7 +51,7 @@ def folders(parts: list[str], targets, match, unknown: str) -> list[str]:
     found: dict[str, None] = {}
     for target, whole in targets:
         for start in range(len(target) + 1):
-            if start == len(target) and not whole:
+            if start == len(target) and not (whole and INSIDE.get()):
                 continue
             for word, step in zip(parts, target[start:], strict=False):
                 if not match(word, step):

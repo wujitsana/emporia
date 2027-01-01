@@ -248,3 +248,19 @@ def test_a_file_run_from_a_reached_folder_is_read(guard, world):
 
 def test_an_absolute_workdir_is_judged_alone(guard, world):
     assert not _refused(guard, world, _provider(), tool="terminal", command="cat README.md", workdir=world.W)
+
+
+def test_a_bare_name_in_code_is_no_file_of_the_keys_but_a_way_into_them_still_is():
+    parts = [["home", "me", "keys"], ["home", "me", ".env"]]
+    targets = [(parts[0], True), (parts[1], False)]
+    same = lambda word, step: word == step
+    from tests.helpers.plugin import load_plugin_module
+    reach = load_plugin_module("guard_reach")
+    token = reach.INSIDE.set(False)
+    try:
+        assert reach.folders(["notes.txt"], targets, same, "\0") == []
+        assert reach.folders(["keys", "a.key"], targets, same, "\0") == ["/home/me"]
+        assert reach.folders([".env"], targets, same, "\0") == ["/home/me"]
+    finally:
+        reach.INSIDE.reset(token)
+    assert reach.folders(["notes.txt"], targets, same, "\0") == ["/home/me/keys"]
