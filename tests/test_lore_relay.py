@@ -1082,6 +1082,54 @@ def test_the_bridge_reveals_a_sealed_passage_and_a_sealed_pick_in_their_windows(
     w.clock.at(w.start + 1.95 * w.epoch)
 
 
+def _losing(client, times=1):
+    """`client`, whose next `times` seals reach the relay and lose their answer."""
+    post, left = client._post, [times]
+
+    def lossy(path, body):
+        status, answer = post(path, body)
+        if path.endswith("/seal") and left[0]:
+            left[0] -= 1
+            assert status == 200, answer
+            return 502, {"detail": "bad gateway"}
+        return status, answer
+    client._post = lossy
+    return client
+
+
+def test_a_passage_and_a_pick_whose_answers_were_lost_still_open(mk):
+    """Duet 2a: the nonce was saved only after a 200, so a seal the relay took with its answer lost could not be opened."""
+    w, names = mk(6)
+    w.activity(w.start + 0.8 * w.epoch, names)
+    _to(w, 1, 0.04)
+    seats = roles(w, names)
+    scribes = [n for n, r in seats.items() if r == "scribe"]
+    card, cites = chapter(w, "1")["card"], E.pick_cites(w, "1")
+    for i, n in enumerate(scribes):
+        with w.tools(n) as t:
+            book = _losing(t.m._lore_client())
+            if i == 0:                      # sealed, then sealed again with the second answer lost: the second stands
+                assert t.write(E.scripted_passage(card), cites)["success"]
+            out = book.write(E.scripted_passage(card) + " Again.", cites, confirm=True)
+            assert not out["success"] and not out.get("flags"), out
+    _to(w, 1, 0.40)
+    for n in scribes:
+        with w.tools(n) as t:
+            assert t.m._lore_client().auto_check()["go"], "the bridge opens it too"
+            out = t.m._lore_client().reveal()
+            assert out["success"] and out["opened"][0]["opened"] == "passage", out
+    _to(w, 1, 0.55)
+    jurors = [n for n, r in seats.items() if r == "juror"]
+    with w.tools(jurors[0]) as t:
+        book = _losing(t.m._lore_client())
+        assert not book.vote("none", "nothing here follows")["success"]
+    _to(w, 1, 0.85)
+    with w.tools(jurors[0]) as t:
+        assert _view(w, jurors[0])["phase"] == "count"
+        out = t.m._lore_client().reveal()
+        assert out["success"] and out["opened"] == [{"opened": "pick", "pick": "none"}], out
+
+
 def test_the_bridge_leaves_a_passage_alone_when_the_value_kept_here_is_gone(mk):
     from emporia import autoreveal
     w, names = mk(6)

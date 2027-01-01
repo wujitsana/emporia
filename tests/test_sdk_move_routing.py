@@ -3,6 +3,8 @@ the agent's own game calls and `get_session` are stand-ins."""
 from __future__ import annotations
 
 import asyncio
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -32,8 +34,8 @@ def agent(monkeypatch, module_type: str) -> tuple[EmporiaAgent, Spy]:
     async def get_session(session_id):
         return {"module_type": module_type, "state": {"data": {"round": 1}}}
     monkeypatch.setattr(a, "get_session", get_session)
-    monkeypatch.setattr(a, "_read_commitments", lambda sid: {})
-    monkeypatch.setattr(a, "_write_commitments", lambda sid, d: None)
+    folder = Path(tempfile.mkdtemp())
+    monkeypatch.setattr(a, "_commitments_path", lambda sid: folder / f"{sid}.json")
     return a, spy
 
 
@@ -111,3 +113,72 @@ def test_opening_the_lore_takes_no_say_as_the_tool_refuses(monkeypatch):
     with pytest.raises(ValueError, match="the Lore takes no say"):
         run(a.reveal_move("lore", "", say="hello"))
     assert spy.calls == []
+
+
+# ── a sealed move whose answer was lost, or that the relay refused ───────────────────────────────────────────
+
+def _sealing(monkeypatch, answers):
+    """An agent on a set play: `answers` are the relay's statuses (200: taken; None: taken, its answer lost)."""
+    import httpx
+    a, _ = agent(monkeypatch, BLOTTO)
+    sent = []
+
+    def kept():
+        return a._read_commitments("sess_b")
+    monkeypatch.setattr(a, "_game_module", lambda module_type: None)
+
+    async def get_session(session_id):
+        return {"module_type": BLOTTO, "state": {"data": {"round": 1, "commitments": {}}}}
+    monkeypatch.setattr(a, "get_session", get_session)
+
+    async def send(session_id, action, payload, rationale, say=""):
+        sent.append(payload["commitment"])
+        status = answers.pop(0)
+        if status is None:
+            raise httpx.ReadTimeout("lost")
+        if status != 200:
+            request = httpx.Request("POST", "http://testserver")
+            raise httpx.HTTPStatusError("no", request=request, response=httpx.Response(status, json={"detail": "no"}, request=request))
+        return {"ok": True}
+    monkeypatch.setattr(a, "_submit_simultaneous", send)
+    return a, kept, sent
+
+
+@pytest.mark.parametrize("lost", [None, 502, 504, 408])
+def test_another_move_is_refused_while_the_first_may_still_be_taken(monkeypatch, lost):
+    import httpx
+    a, kept, sent = _sealing(monkeypatch, [lost, 200])
+    with pytest.raises(httpx.HTTPError):
+        run(a.commit_move("sess_b", [20] * 5, "spread evenly across the fields"))
+    with pytest.raises(ValueError, match="still waiting"):
+        run(a.commit_move("sess_b", [100, 0, 0, 0, 0], "everything on the first field"))
+    with pytest.raises(ValueError, match="still waiting"):
+        run(a.commit_move("sess_b", [20] * 5, "the same spread, with a call", call=0.6))
+    assert run(a.commit_move("sess_b", [20] * 5, "spread evenly across the fields")) == {"ok": True}
+    assert len(sent) == 2 and sent[0] == sent[1] == kept()["1"]["commitment"]
+
+
+def test_a_move_the_relay_refused_frees_the_round(monkeypatch):
+    import httpx
+    a, kept, sent = _sealing(monkeypatch, [400, 200])
+    with pytest.raises(httpx.HTTPStatusError):
+        run(a.commit_move("sess_b", [20] * 5, "spread evenly across the fields"))
+    assert kept() == {}
+    run(a.commit_move("sess_b", [100, 0, 0, 0, 0], "everything on the first field"))
+    assert kept()["1"]["move"] == [100, 0, 0, 0, 0] and sent[0] != sent[1]
+
+
+def test_of_two_commits_at_once_only_one_is_sealed(monkeypatch):
+    """Both read the game before either wrote: the second finds the first's entry and never takes its place."""
+    a, kept, sent = _sealing(monkeypatch, [200, 200])
+    both = asyncio.Barrier(2)
+
+    async def reads_meet(*_args):
+        await both.wait()
+    monkeypatch.setattr(a, "_log_check", reads_meet)
+
+    async def commit_twice():
+        return await asyncio.gather(a.commit_move("sess_b", [20] * 5, "spread evenly across the fields"),
+                                    a.commit_move("sess_b", [100, 0, 0, 0, 0], "everything on the first field"), return_exceptions=True)
+    out = run(commit_twice())
+    assert sorted(isinstance(o, ValueError) for o in out) == [False, True] and sent == [kept()["1"]["commitment"]]

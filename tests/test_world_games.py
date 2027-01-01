@@ -329,6 +329,8 @@ def test_the_session_tools_play_a_relay_wide_game_the_plugin_knows_nothing_about
         assert bad["success"] is False and "between 1 and 9" in bad["error"] and "Nothing was sealed" in bad["error"]
         assert commit_move("tide", 4)["sealed"] == "commit"
         assert commit_move("tide", 4)["success"]                                        # the same move: the same seal
+        other = commit_move("tide", 5)                                                  # the first may stand: it stays openable
+        assert other["success"] is False and "already sealed" in other["error"]
         assert submit_action("tide", "shout", {"word": "hello"})["said"] == "hello"
         assert submit_action("tide", "shout", {"word": "x" * 30})["success"] is False
         assert reveal_move("tide")["success"] is False                                  # the Show window is not open

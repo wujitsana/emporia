@@ -51,6 +51,25 @@ def test_a_file_made_by_any_means_after_sealed_text_was_opened_is_remembered(wor
     assert _noted(work / made) and not _noted(work / "old.txt")
 
 
+@pytest.mark.parametrize(("command", "made"), [("cp note.txt {far}/out.txt", "out.txt"), ("cp note.txt {far}/", "note.txt"),
+                                               ("cp -r . {far}/deep", "deep/note.txt")])
+def test_a_copy_to_a_folder_the_call_is_not_in_is_remembered(work, tmp_path, command, made):
+    far = tmp_path / ".far"
+    far.mkdir()
+    (far / "there.txt").write_text("mine")
+    time.sleep(0.05)
+    dg._hold(HELD, "s")
+    _call(work, command.format(far=far))
+    assert _noted(far / made) and not _noted(far / "there.txt")
+
+
+def test_a_copy_into_a_dot_folder_is_remembered(work):
+    (work / ".cache").mkdir()
+    dg._hold(HELD, "s")
+    _call(work, "cp note.txt .cache/out.txt")
+    assert _noted(work / ".cache" / "out.txt")
+
+
 def test_a_fresh_sessions_copy_of_a_remembered_file_is_remembered(work):
     lf.note(rt.data_dir(), [os.path.realpath(work / "note.txt")], HELD)
     _call(work, "cat note.txt > copy.txt", "fresh")

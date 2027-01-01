@@ -269,7 +269,7 @@ from emporia.mcp_tools.notices import (  # noqa: F401 - re-exports
     _note_last_look,
     _RECENT_LINE,
     _relay_line,
-    _STANDING_KINDS,
+    STANDING_KINDS,
     whats_next,
     _your_recent,
 )

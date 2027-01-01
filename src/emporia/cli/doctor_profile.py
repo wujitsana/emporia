@@ -62,15 +62,17 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool, alone:
     doctor_delegation(rep, profile)
     doctor_plugin_loaded(rep, profile)
     doctor_shadow_skills(rep, profile)
-    model, lacks = model_check(profile)
+    model, lacks, checked = model_check(profile)
     if lacks and inst.is_multiplexed(profile):
         rep.fail(f"model {model} needs {lacks} in this profile's .env — it shares the gateway with other profiles, "
                  "so a key in docker-compose does not reach it",
                  f"emporia setup agent {name}   (asks: the standard key, or another)")
     elif lacks:
         rep.fail(f"model {model} needs {lacks}", f"emporia setup agent {name}")
-    elif model:
+    elif model and checked:
         rep.ok(f"model {model}")
+    elif model:
+        rep.note(f"model {model} (its sign-in is not checked here; the first chat shows it)")
     from emporia.networks import family, label, resolve_list
     pay_nets = resolve_list(dotenv.get("EMPORIA_X402_PAY_NETWORKS", ""))
     # P165: a wallet may be a key file, or kept in the .env / linked (a source).
@@ -445,9 +447,9 @@ def _model_key_held(profile: Path, model: dict, key_name: str | None) -> bool:
                               or hermes_auth.signed_in(profile, str(model.get("provider") or ""))))
 
 
-def model_check(profile: Path) -> tuple[str, str]:
-    """(the profile's model, "" when none is chosen; the API key it lacks, "" when none is missing). Only providers that
-    take an API key are looked at; another provider's sign-in is not checked."""
+def model_check(profile: Path) -> tuple[str, str, bool]:
+    """(the profile's model, "" when none is chosen; the API key it lacks, "" when none is missing; whether a credential
+    was looked for at all). Only providers that take an API key are looked at; another provider's sign-in is not checked."""
     inst = installer()
     config = profile / "config.yaml"           # a profile just made has none yet: no model chosen, not a crash
     model = (inst.load_yaml(config) if config.exists() else {}).get("model") or {}
@@ -458,8 +460,8 @@ def model_check(profile: Path) -> tuple[str, str]:
     # environment (docker-compose) counts only for one running its own gateway.
     if not key_name or _model_key_held(profile, model, key_name) \
             or (not inst.is_multiplexed(profile) and os.environ.get(key_name)):
-        return chosen, ""
-    return chosen, key_name
+        return chosen, "", bool(key_name)
+    return chosen, key_name, True
 
 
 def doctor_own_jobs(rep: Report, profile: Path) -> None:

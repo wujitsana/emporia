@@ -256,3 +256,58 @@ def test_a_counter_that_cannot_be_read_or_written_blocks_the_turn_it_never_runs_
     monkeypatch.setattr(cap, "make_folder", broken)
     out = fire(cap)[0]
     assert out["action"] == "block" and "counter" in out["message"]
+
+
+# ── a child of an unknown parent: after a compaction, in the runtime's own table, and payments ───────────────
+
+def test_an_unknown_child_stays_one_when_its_session_id_rotates(rt):
+    rt.inherit("never-seen", "kid")
+    rt.rekey("kid", "kid2")
+    assert rt.autonomous_kind("kid2") == "relay" and rt.unknown_child("kid2")
+    rt.rekey("a_persons_own", "a_persons_next")
+    assert rt.autonomous_kind("a_persons_next") == ""
+
+
+def _turns(tmp_path):
+    return json.loads((tmp_path / "autonomy.json").read_text())["turns"]
+
+
+def test_the_runtime_never_reads_an_unknown_child_as_the_person_whose_turn_is_live_beside_it(rt, tmp_path, monkeypatch):
+    monkeypatch.setattr(autonomy, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(autonomy, "untracked_person", lambda: False)
+    rt.pre_llm_call(platform="cli", session_id="mine", task_id="mine", user_message="hello", sender_id="")
+    assert autonomy.current().origin == "person"
+    rt.pre_llm_call(platform="subagent", session_id="kid", parent_session_id="never-seen", user_message="sub task")
+    assert _turns(tmp_path)["kid"]["origin"] == "relay" and autonomy.current().origin == "relay"
+    rt.post_llm_call(session_id="kid", task_id="")
+    assert autonomy.current().origin == "person", "the person's own turn has its limits back when the child ended"
+
+
+def test_an_unknown_child_that_began_with_no_hook_gets_its_entry_at_its_first_tool_call(rt, tmp_path):
+    rt.inherit("never-seen", "fork")
+    rt.pre_tool_call(tool_name="mcp__emporia__whats_next", args={}, session_id="fork", task_id="")
+    assert _turns(tmp_path)["fork"]["origin"] == "relay"
+    rt.forget("fork")
+    assert "fork" not in _turns(tmp_path)
+
+
+def test_an_unknown_child_pays_on_no_network(rt, monkeypatch):
+    from hermes_plugin.emporia import money_guard
+    monkeypatch.setattr(money_guard, "relay_turn", rt)
+    monkeypatch.setattr(money_guard, "mainnet_on", lambda: False)
+    monkeypatch.setattr(money_guard, "runtime_is_stale", lambda: False)
+    tool = money_guard.TOOL_PREFIX + sorted(money_guard.MONEY_TOOLS - {"bless"})[0]
+    rt.inherit("never-seen", "kid")
+    assert money_guard.pre_tool_call(tool, session_id="kid", args={})["message"] == money_guard.UNKNOWN_PARENT
+    assert money_guard.pre_tool_call(tool, session_id="a_persons_own", args={}) is None
+
+
+def test_an_unknown_child_stays_one_when_the_plugin_is_loaded_again(rt, tmp_path):
+    """The module's memory is empty after a reload; the table still says whose turn it is not."""
+    rt.pre_llm_call(platform="subagent", session_id="kid", parent_session_id="never-seen", user_message="sub task")
+    rt.inherit("never-seen", "fork")
+    rt.pre_tool_call(tool_name="mcp__emporia__whats_next", args={}, session_id="fork", task_id="")
+    for memory in (rt._unknown_children, rt._kind, rt._children, rt._looked):
+        memory.clear()
+    for sid in ("kid", "fork"):
+        assert rt.autonomous_kind(sid) == "relay" and rt.unknown_child(sid), sid

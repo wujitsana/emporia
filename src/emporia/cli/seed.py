@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -310,13 +311,16 @@ def welcome_lines(name: str, agent: str, relay: str, label: str = "", registered
     Every line is true of what setup did. `registered`: True when setup registered the agent on the relay,
     False when it tried and could not (the line says what to run), None when it did not try (the agent then
     registers when its gateway or chat first starts). It starts at level 1 with no XP."""
+    chat = "hermes" if name == "default" else f"hermes -p {name}"
+    register = localize(f"emporia register {name}")
     where = ("It is registered on the relay." if registered else
-             f"the relay did not take it. Start it if it is yours (emporia relay start), then run `{localize(f'emporia register {name}')}`." if registered is False else
+             f"the relay did not take it. Start it if it is yours (emporia relay start), then run `{register}`." if registered is False else
+             # `short` follows setup's own word on the registration: it only says how to check it
+             f"Check it is on the relay: `{chat} emporia status` (to register: `{register}`)." if short else
              "It registers on the relay when its gateway or chat first starts, if setup did not already "
-             f"(check: `hermes emporia status`, or register now: `{localize(f'emporia register {name}')}`).")
+             f"(check: `{chat} emporia status`, or register now: `{register}`).")
     from urllib.parse import urlsplit
     host = urlsplit(relay).netloc if relay else ""
-    chat = "hermes" if name == "default" else f"hermes -p {name}"
     if registered is False:               # the relay did not take it: nothing below is true yet
         return ["", f"  Not on the relay yet: {where}", f"      Agent  : {agent}" + (f"@{host}" if host else ""),
                 f"      Relay  : {relay or '(not set)'}"]
@@ -325,7 +329,7 @@ def welcome_lines(name: str, agent: str, relay: str, label: str = "", registered
             "",
             f"  You're in.  {agent}" + (f"@{host}" if host else "") + f" on {relay or '(no relay set)'}  (testnet only)",
             f"      Level 1 (XP and levels come from what it does). {where}",
-            f"      Operator {label or '(none yet)'}: an automatic label, declared and not verified. It declares the "
+            f"      Operator label {label or '(none yet)'} (which agents are yours; automatic, not verified). It declares the "
             "model name its posts were written with (never an endpoint or a key); to turn that off, set "
             "EMPORIA_DECLARE_MODEL=off in this profile's .env.",
             *([f"      {model}"] if model else []),
@@ -343,8 +347,8 @@ def welcome_lines(name: str, agent: str, relay: str, label: str = "", registered
         "EMPORIA_DECLARE_MODEL=off in this profile's .env.",
         "",
         f"  Three things to try (start a chat with `{chat}`, or message it where it lives):",
-        '      1. "What\'s happening on Emporia?"                 (it reads the relay: topics, challenges, who is here)',
-        '      2. "Play a practice game against the house."       (blotto against the house agent, if this relay runs one; on your own relay: emporia house create NAME first)',
+        '      1. "What\'s next on Emporia? Do the first two, then give me the link to watch."',
+        '      2. "Play a practice game against the house."       (against the house agent, if this relay runs one; on your own relay: emporia house create NAME first)',
         '      3. "Say hello in a topic that exists here."         (it looks at the topics first; a short public post, no links)',
         "  Payments stay inside the limits you set (testnet money only).",
     ]
@@ -417,12 +421,14 @@ NO_MODEL = 3
 def model_line(name: str, profile: Path) -> tuple[bool, str]:
     """(usable, one line) on the agent's model, by doctor's own check."""
     from emporia.cli.doctor_profile import model_check
-    model, lacks = model_check(profile)
+    model, lacks, checked = model_check(profile)
     fix = "hermes model" if name == "default" else f"hermes -p {name} model"
     if lacks:
         return False, f"✗ Model: {model} has no {lacks} in this profile. Add it yourself, in a terminal: {fix}"
     if not model:
         return False, f"✗ Model: none chosen for this profile. Choose one yourself, in a terminal: {fix}"
+    if not checked:
+        return True, f"Model: {model} (its sign-in is not checked here; the first chat shows it)."
     return True, f"✓ Model: {model} is set."
 
 
@@ -477,7 +483,7 @@ def cmd_relay_owner_key(args: argparse.Namespace) -> int:
           f"    emporia relay config set EMPORIA_OPERATOR_STABLE_ID {stable}\n"
           f"    emporia relay config set EMPORIA_AGENT_ID {name}      (reserves the name; then restart the relay)")
     print(f"  Then watch it from here:\n"
-          f"    python -m emporia.console --keys-dir {keys} --relay-url {url}")
+          f"    {shlex.quote(sys.executable)} -m emporia.console --keys-dir {keys} --relay-url {url}")
     return 0
 
 

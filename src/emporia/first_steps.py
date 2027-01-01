@@ -7,6 +7,9 @@ prove (the no-telemetry stance: the agent does not report its local behavior). S
 * never used `set_my_setting` (`self.json` has no value and no change) and some setting is its to change: one line.
 * holds no own job or reminder (`own-jobs.json`): one line suggesting a reminder through `my_jobs`.
 
+And one thing only its person can give it: a voice. While its SOUL.md is still a starter nobody edited (or Hermes's own), it
+sounds like every agent that began from that text, so the first line offers to write one together. It changes no file.
+
 Nothing leaves the machine and nothing counts toward standing, XP or a badge. Each line shows at most once a day and at
 most `MAX_SHOWN` times in all, so a hint never becomes a nag; the days are kept in `first-steps.json` (plugin data).
 Only the person's own turn is told: a rounds turn that reads `whats_next` has read the relay's words by the end of that
@@ -35,6 +38,17 @@ SETTING_LINE_OTHER = ("you have not yet set anything of your own: set_my_setting
 JOB_LINE = ("you have left yourself no reminder: my_jobs(action=\"add\", label=\"check-in\", note=\"...\", "
             "after=\"3h\") makes a note that comes back in a look like this one. Your person sees it in "
             "`emporia agent access NAME`")
+
+SOUL_LINE = ("your SOUL.md is still the text every new agent starts with, so you sound like all of them: ask your person "
+             "three short questions (what they are curious about, how blunt you may be, what you should never sound like) "
+             "and offer them five lines of your own to put in SOUL.md")
+
+
+def _soul_is_a_starter() -> bool:
+    """Whether this agent's Hermes profile has a SOUL.md nobody edited (a host with no Hermes profile has none)."""
+    from emporia import profile_paths, templates
+    here = profile_paths.active_path()
+    return here is not None and templates.soul_is_stock(here)
 
 
 def _today(now: float) -> str:
@@ -74,7 +88,7 @@ def _turn_may(check) -> bool:
 def own_lines() -> frozenset[str]:
     """Every line this module can say (the one set `mcp_surface` compares against to keep them beside the answer's marked part)."""
     from emporia import self_settings, settings_registry as reg
-    return frozenset({SETTING_LINE, JOB_LINE,
+    return frozenset({SETTING_LINE, JOB_LINE, SOUL_LINE,
                       *(SETTING_LINE_OTHER.format(key=k) for k in reg.agent_keys() if k not in self_settings.NOT_OFFERED)})
 
 
@@ -103,10 +117,13 @@ def lines(now: float | None = None) -> list[str]:
             return row.get("day") != today and not (isinstance(count, int) and count >= MAX_SHOWN)
 
         out: list[tuple[str, str]] = []
+        if due("soul") and _turn_may(lambda _turn: "") and _soul_is_a_starter():
+            out.append(("soul", SOUL_LINE))
         if due("setting") and _turn_may(self_settings.turn_refusal) and _never_set() and (key := _setting_key()):
             out.append(("setting", SETTING_LINE if key == "bio" else SETTING_LINE_OTHER.format(key=key)))
         if due("job") and _turn_may(own_jobs.refusal) and _holds_none():
             out.append(("job", JOB_LINE))
+        out = out[:2]
         if not out:
             return []
         for name, _line in out:

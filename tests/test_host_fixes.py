@@ -239,7 +239,7 @@ def test_a_waiting_table_of_its_own_is_a_step_and_replaces_the_idle_suggestion()
                         "due": None}]}
     steps = next_steps._tesseract(fact)
     assert [s["kind"] for s in steps] == ["hosting"] and "1 of 3" in steps[0]["why"] and "practice" in steps[0]["why"]
-    assert steps[0]["kind"] in __import__("emporia.mcp_server", fromlist=["x"])._STANDING_KINDS
+    assert steps[0]["kind"] in __import__("emporia.mcp_server", fromlist=["x"]).STANDING_KINDS
     items = next_steps.rank({"tesseract": fact}, playbook.PRESETS["custom"], 8)
     assert "hosting" in [i["kind"] for i in items] and "idle" not in [i["kind"] for i in items]
 

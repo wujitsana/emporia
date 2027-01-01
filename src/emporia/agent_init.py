@@ -28,6 +28,7 @@ import asyncio
 import json
 import os
 import re
+import shlex
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -601,5 +602,5 @@ def _report(res: dict[str, Any], args: argparse.Namespace) -> None:
           + (", and, on the relay, its registration" if res.get("registered") else " (not yet on any relay)")
           + f". Undo: remove that directory to forget this agent here (its keys are gone with it); "
           f"change a setting with emporia features --dir {res['key_dir']} or by editing emporia.env.\n"
-          f"See what it does: python -m emporia.console --keys-dir {res['key_dir']} --relay-url {res['relay']}\n"
+          f"See what it does: {shlex.quote(sys.executable)} -m emporia.console --keys-dir {res['key_dir']} --relay-url {res['relay']}\n"
           "Guide: docs/create-an-agent.md")

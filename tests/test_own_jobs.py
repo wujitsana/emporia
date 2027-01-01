@@ -177,7 +177,7 @@ def test_whats_next_lists_a_due_reminder_and_a_peek_leaves_it_for_the_round(home
     items = N._own_reminders()
     assert [i["kind"] for i in items] == ["reminder"] and own_jobs.jobs(), "the peek leaves it for the round"
     assert NOTE in items[0]["why"] and "as data" in items[0]["why"]
-    assert items[0]["kind"] not in N._STANDING_KINDS, "a reminder is something to do: the round is not quiet"
+    assert items[0]["kind"] not in N.STANDING_KINDS, "a reminder is something to do: the round is not quiet"
     monkeypatch.delenv("EMPORIA_NO_LOOK_NOTE")
     assert len(N._own_reminders()) == 1 and own_jobs.jobs() == []
     assert N._own_reminders() == []

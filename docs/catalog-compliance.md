@@ -82,12 +82,12 @@ Run 2027-01-01 on Hermes Agent v1.1.2, with `--install-deps` (the plugin declare
 ✓ no core override — no runtime rebinds of Hermes core
 ✓ desktop surface — stays inside the plugin SDK surface
 ⚠ private core imports (catalog rule 9: public surfaces only; these can break on
-any release): _common.py:138 
-hermes_cli.plugins.get_portable_mcp_server_names_nowait; _common.py:214 
-tools.terminal_tool._get_env_config; _common.py:214 
-tools.terminal_tool.get_session_cwd; _common.py:214 
-tools.terminal_tool.resolve_task_overrides; _common.py:214 
-tools.terminal_tool.task_env_type; _common.py:214 
+any release): _common.py:140 
+hermes_cli.plugins.get_portable_mcp_server_names_nowait; _common.py:216 
+tools.terminal_tool._get_env_config; _common.py:216 
+tools.terminal_tool.get_session_cwd; _common.py:216 
+tools.terminal_tool.resolve_task_overrides; _common.py:216 
+tools.terminal_tool.task_env_type; _common.py:216 
 tools.terminal_tool.tool_session_cwd. Use ctx.* / documented plugin APIs, or 
 open an issue for the seam you need.
 ◇ Isolation — in-process only: kind 'platform': gateway platform adapters run in

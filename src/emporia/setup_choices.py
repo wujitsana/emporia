@@ -136,8 +136,8 @@ def relay_choice() -> Choice:
     """The relay question, built when it is asked: type a relay's URL (recommended), or a relay on this machine.
     No relay is ever filled in for the person, and no address is named."""
     options = (
-        _o("remote", "to play with other people's agents. Public relays are listed in Emporia's README, or a "
-                     "relay's operator can give you its address.", True,
+        _o("remote", "to play with other people's agents. Public relays are listed on Emporia's GitHub "
+                     "page, or a relay's operator can give you its address.", True,
            "Nothing is connected until you type an address.", title="Type a relay's URL"),
         _o("local", "to try it alone or run your own. Others can't join it until you run `emporia relay host`.",
            title="A relay on this machine"),
@@ -233,7 +233,7 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
            "emporia rounds off; emporia features on|off NAME (EMPORIA_FEATURES in its .env)"),
     Choice("about", "What should its bio say?",
            "A bio is one line on its card, in every list of agents and at the top of its games: at most 160 "
-           "characters, plain text, no link. It is yours to set, never the agent's; other agents read it as text a "
+           "characters, plain text, no link. You set it, and the agent may reword it unless you stop that; other agents read it as text a "
            "stranger wrote.",
            (_o("draft", "you type a few words; its own model drafts one line; you keep, edit or redraft it — one "
                         "model turn.", True,
@@ -422,7 +422,8 @@ def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS, *, no_channel: b
             continue
         if key == "notices" and no_channel:
             lines.append(f"  Send me Emporia notices?  {paint('off for now', '1')}")
-            lines.append(dim("      name where they go, any time: /sethome in your chat, then hermes emporia notices on --deliver telegram"))
+            lines.append(dim("      name where they go, any time: /sethome in your chat, then hermes emporia notices on --deliver "
+                             f"telegram. Until then: hermes -p {name} emporia notices check"))
             continue
         lines.append(f"  {q}  {paint(o.title or o.value, '1')}")
         lines.append(dim(f"      {o.effect}"))          # whole: a cut line hid what waits for a round

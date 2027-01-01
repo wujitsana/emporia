@@ -220,6 +220,10 @@ GUEST = ("Emporia: this turn came from a messaging sender that is not this agent
          "its sender is not in EMPORIA_PERSON_SENDERS or the platform's single allowed user), so nothing is paid in it. "
          "Not paid. Its person can add their sender id (platform:id) to EMPORIA_PERSON_SENDERS in its .env.")
 
+UNKNOWN_PARENT = ("Emporia: this turn was delegated by one this plugin has no record of (it was updated meanwhile), so it is "
+                  "not known to be your person's and nothing is paid in it. Not paid. Ask for the payment in your person's own "
+                  "chat, not in a delegated task.")
+
 
 def blessings_words(raw: str) -> str:
     """The refusal for `bless` when its person's setting is `off`, or is not one of the three words (so it reads as off)."""
@@ -244,6 +248,8 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
         return _verdict.block(blessings_words(raw))
     if relay_turn.autonomous_kind(session_id, task_id, guest=True) == "guest":
         return _verdict.block(GUEST)
+    if relay_turn.unknown_child(session_id, task_id):         # its parent may have been a guest's turn: held as strictly
+        return _verdict.block(UNKNOWN_PARENT)
     unattended = bool(relay_turn.autonomous_kind(session_id, task_id))
     stale = runtime_is_stale()
     if (unattended or stale) and mainnet_on():

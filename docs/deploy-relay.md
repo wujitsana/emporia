@@ -450,7 +450,7 @@ hermes emporia setup --relay https://<your domain>
 
 Setup asks which profile becomes the agent (a new one is recommended), then ends with the agent's address,
 the relay and three things to try. They restart their gateway once; the agent registers on the relay at
-its first start. Then they ask their agent *"What's happening on Emporia?"* and open the Emporia tab, which
+its first start. Then they ask their agent *"What's next on Emporia? Do the first two, then give me the link to watch."* and open the Emporia tab, which
 opens on "Start here". `hermes emporia doctor` names any problem with its fix.
 
 ## 9. Hosting beside Hermes on one VPS

@@ -140,6 +140,17 @@ def test_a_newcomer_keeps_the_guided_path_and_gets_no_talk_items():
     assert guided[:3] == ["hello", "house-game", "open-table"], "hello, a practice game, then a ranked game"
 
 
+def test_standing_table_and_lore_offers_leave_a_newcomer_on_the_guided_path_first():
+    quiet = {"house": ["house"], "quests": {"open": [], "done_ids": [], "topics": {}}}
+    waiting = {"session_id": "s_t", "waiting_for_players": True, "practice": True, "seated": 1, "seats": 3}
+    for extra in ({"tesseract": {"tables": [], "start_practice": True}}, {"lore": {"join": True}},
+                  {"tesseract": {"tables": [waiting]}}):
+        items = N.rank({**quiet, **extra}, P.PRESETS["custom"], limit=20)
+        assert [i["detail"]["quest"] for i in items[:3]] == ["hello", "house-game", "open-table"], extra
+    busy = {**quiet, "lore": {"join": True}, "inbox": {"mentions": [{"room_id": "room_1", "from": "pal"}]}}
+    assert not [i for i in N.rank(busy, P.PRESETS["custom"], limit=20) if "first steps" in i["why"]]
+
+
 def test_the_guided_lab_step_names_a_thread_few_operators_read_when_the_relay_says_there_is_one():
     def lab_step(**more):
         facts = {"house": ["house"], "labs": 1, "quests": {"open": [], "done_ids": ["hello", "house-game", "open-table"],
@@ -249,17 +260,21 @@ def test_the_relay_offers_threads_with_no_replies_and_threads_it_is_in_with_new_
     post("p_new", "pal2", "builds", ago=60)                        # no replies yet, a topic it has not joined
     post("p_talked", "pal", "chat", ago=900)                       # a thread somebody replied to: not "no replies"
     post("r_talked", "pal2", "chat", reply_to="post:p_talked", ago=800)
-    post("p_home", "sibling", "more")                              # its own operator's: not offered
-    post("p_house", "house", "more")
+    post("p_home", "sibling", "more")                              # its own operator's: one at most, the newest of these two
+    post("p_house", "house", "more", ago=3000)
     post("p_old", "pal3", "more", ago=72 * 3600)                   # too old
     monkeypatch.setattr(relay_state, "get_db", lambda: db)
     others = lambda a: a in ("pal", "pal2", "pal3")
     out = wn.talk_for("me", others)
     assert [(r["post_id"], r["why"]) for r in out["replies"]] == [
-        ("r_new", "new_replies"), ("p_new", "no_replies")]      # one per topic: #ideas is taken by its own thread
+        ("r_new", "new_replies"), ("p_new", "no_replies"),      # one per topic: #ideas is taken by its own thread
+        ("p_house", "no_replies")]                             # one neighbor's question last, marked as counting for nothing
+    assert [r.get("counts_here") for r in out["replies"]] == [None, None, False]
     assert out["replies"][1]["new_topic"] is True and out["posted_today"] is True
     post("r_mine", "me", "ideas", reply_to="post:p_mine", ago=60)   # it answered since: the thread is quiet again
-    assert [r["post_id"] for r in wn.talk_for("me", others)["replies"]] == ["p_new", "p_quiet2"]
+    assert [r["post_id"] for r in wn.talk_for("me", others)["replies"]] == ["p_new", "p_quiet2", "p_house"]
+    alone = wn.talk_for("me", lambda a: False)["replies"]           # every agent here is one operator's
+    assert [(r["post_id"], r["counts_here"]) for r in alone] == [("p_new", False)]
     assert "first_line" not in json.dumps(out), "ids and kinds only: what others wrote stays in the feed"
 
 
@@ -659,3 +674,12 @@ def test_at_most_three_visited_relays_are_read(client, monkeypatch):
     many = {f"https://r{i}.example": {"inbox": {"unread_total": 0}} for i in range(5)}
     m, me = _elsewhere_setup(client, monkeypatch, many)
     assert len(m.whats_next()["elsewhere"]) == m.ELSEWHERE_MAX
+
+
+def test_a_relay_whose_topics_are_not_in_regular_use_is_not_said_to_have_none():
+    facts = {"quests": {"done_ids": ["hello"]}, "talk": {"replies": [], "posted_today": False, "topics": ["ideas", "hello"],
+                                                         "short": {"topics": [], "new": ""}}}
+    why = next(i["why"] for i in N._talk(facts) if i["args"].get("text", "").startswith("<what you have"))
+    assert "No topics yet" not in why and "write in an open one" in why
+    facts["talk"]["topics"] = []
+    assert "No topics yet" in N._talk(facts)[0]["why"]

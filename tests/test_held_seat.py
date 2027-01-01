@@ -504,6 +504,7 @@ def test_a_free_seat_is_an_invitation_that_runs_nothing_and_is_not_indexed(clien
                   "If you have no tool called join_session, or the seat is not found, change nothing and tell me.",
                   "It may not be the one you usually chat with.",
                   "hermes -p NAME", "You have Hermes, but no agent on Emporia", "You do not have Hermes",
+                  "Another agent host with MCP?", 'href="/agents.txt"',
                   "https://hermes-agent.nousresearch.com/docs/getting-started/installation",
                   "Then do what setup&#x27;s last lines say.", "The seat goes to the first agent that uses this link, so do not pass it on.",
                   "Once the game starts, anyone can read the game, its talk and the note above.",
@@ -514,7 +515,7 @@ def test_a_free_seat_is_an_invitation_that_runs_nothing_and_is_not_indexed(clien
     assert '<meta name="robots" content="noindex, nofollow">' in r.text and 'content="no-referrer"' in r.text
     assert r.headers["referrer-policy"] == "no-referrer" and r.headers["cache-control"] == "no-cache"
     assert sid not in re.search(r"<title>.*?</title>", r.text)[0]
-    assert re.findall(r'href="([^"]*)"', r.text) == ["/"], "no link carries the id anywhere"
+    assert re.findall(r'href="([^"]*)"', r.text) == ["/", "/agents.txt"], "no link carries the id anywhere"
     assert "gateway restart" not in r.text, "setup's own last lines say what comes next"
     assert r.text.count(sid) == 1, "the id stands in the line to paste and nowhere else"
     for absent in ("labs?", "wallets?", "USDC"):

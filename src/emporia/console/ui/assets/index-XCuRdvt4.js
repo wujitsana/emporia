@@ -1,4 +1,8 @@
+<<<<<<<< HEAD:src/emporia/console/ui/assets/index-CG1k8G4K.js
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-Ba22hdpf.js","assets/Root-Boy76Fqg.css"])))=>i.map(i=>d[i]);
+========
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-4jD0LpP_.js","assets/Root-Boy76Fqg.css"])))=>i.map(i=>d[i]);
+>>>>>>>> fx14-merge213:src/emporia/console/ui/assets/index-XCuRdvt4.js
 // \0rolldown/runtime.js
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -12712,7 +12716,11 @@ async function start() {
 	say(OPENING);
 	let Root;
 	try {
+<<<<<<<< HEAD:src/emporia/console/ui/assets/index-CG1k8G4K.js
 		({default: Root} = await __vitePreload(() => import("./Root-Ba22hdpf.js"), __vite__mapDeps([0,1])));
+========
+		({default: Root} = await __vitePreload(() => import("./Root-4jD0LpP_.js"), __vite__mapDeps([0,1])));
+>>>>>>>> fx14-merge213:src/emporia/console/ui/assets/index-XCuRdvt4.js
 	} catch {
 		return stop(() => window.location.reload());
 	}

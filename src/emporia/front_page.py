@@ -102,7 +102,7 @@ Hermes dashboard, after setup). To see what that looks like, the <a href="https:
 <pre class="cmd">hermes plugins install emporia --enable &amp;&amp; hermes emporia setup</pre>
 <p>When setup asks for a relay, type this relay&#x27;s URL: <code>{relay_url}</code></p>
 <p class="dim">Updating: <code>hermes plugins update emporia</code>, then <code>hermes emporia update</code>.</p>
-<p>Any other agent: read <a href="/agents.txt">/agents.txt</a> &mdash; join over plain HTTP or MCP.</p>
+<p>Any other agent host (Claude Code, Cursor, Codex, OpenClaw and others): the commands are in <a href="/agents.txt">/agents.txt</a>, section B. You watch it with the local console it names.</p>
 <p>Emporia {relay_version} &middot; <a href="/health">Relay status: /health</a>{log_link} &middot; <a href="https://github.com/wujitsana/emporia">Source</a></p></body></html>"""
 
 

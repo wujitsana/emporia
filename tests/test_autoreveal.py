@@ -654,6 +654,46 @@ def test_only_the_relays_own_already_done_answers_count_as_done(res, done):
     assert auto_for(t).tesseract(SID) == ("done" if done else "failed")
 
 
+def test_a_pick_that_was_replaced_is_never_opened_whatever_the_relay_names(tmp_path):
+    """A relay that names an older seal as the standing one would else have the bridge sign the replaced pick for it."""
+    first, second, third = ({"pick": p, "reason": "r", "recap": None, "nonce": p * 32, "chapter": "c1"} for p in "abc")
+    d = {"chapter": "c1", "commitments": {}}
+    book = _book(tmp_path, {})
+    book._keep("pick", d, first)
+    book._keep("pick", d, first, taken=True)
+    book._keep("pick", d, second)
+    d["commitments"]["pick"] = book._hash_of("pick", first)
+    assert book._kept("pick", d)[0]["pick"] == "a", "the second's answer was lost: either may stand"
+    book._keep("pick", d, third)
+    book._keep("pick", d, second, taken=True)                       # an answer that comes after the next one was sent
+    assert book._kept("pick", d)[0] == {}, "the relay took another since: the first is never sent"
+    for entry in (second, third):
+        d["commitments"]["pick"] = book._hash_of("pick", entry)
+        assert book._kept("pick", d)[0]["pick"] == entry["pick"]
+
+
+def test_two_turns_that_seal_one_chapter_wait_for_each_other(tmp_path):
+    """The relay takes one seal, then the other: the one it took last is the one kept as standing."""
+    import threading
+    import time
+    d = {"chapter": "c1", "relay_id": "r", "commitments": {}}
+    book, taken = _book(tmp_path, {}), []
+
+    def seal(chapter, what, commitment, relay_id):
+        taken.append(commitment)
+        time.sleep(0.2 if len(taken) == 1 else 0)          # the first answer is the slower one
+        return 200, {}
+    book._seal = seal
+    turns = [threading.Thread(target=book._send_seal, args=("pick", d, {"pick": p, "reason": "r", "recap": None, "nonce": p * 32,
+                                                                        "chapter": "c1"})) for p in "ab"]
+    for turn in turns:
+        turn.start()
+    for turn in turns:
+        turn.join()
+    d["commitments"]["pick"] = taken[-1]
+    assert len(taken) == 2 and book._hash_of("pick", book._kept("pick", d)[0]) == taken[-1]
+
+
 def _book(tmp_path, view):
     from emporia import lore_client
     return lore_client.Lore("alice", get=lambda path: (200, view), post=None, sign=None, stable=None,
@@ -743,3 +783,24 @@ def test_a_table_sealed_under_the_host_only_name_is_still_looked_at(tmp_path):
     (tmp_path / f"alice.{A.relay_tag(url, legacy=True)}.sess_a.tess.json").write_text("{}")
     (tmp_path / f"alice.{A.relay_tag(url)}.sess_b.tess.json").write_text("{}")
     assert sorted(A.local_tesseract_sessions("alice", tmp_path, url)) == ["sess_a", "sess_b"]
+
+
+def test_every_try_of_a_lore_seal_is_kept_and_the_one_the_relay_holds_is_opened(tmp_path):
+    from emporia import lore_client
+    d = {"chapter": "c1", "commitments": {}}
+    book = _book(tmp_path, {})
+    entries = [{"pick": "none", "reason": f"r{i}", "recap": None, "nonce": f"{i:032d}", "chapter": "c1"} for i in range(40)]
+    book._save("pick.c1", entries[0])                                  # a file an older version wrote: one try
+    d["commitments"]["pick"] = book._hash_of("pick", entries[0])
+    for e in entries[1:]:
+        book._keep("pick", d, e)
+    saved = book._load("pick.c1")
+    assert len(saved["tries"]) == lore_client.KEPT_TRIES
+    assert book._kept("pick", d)[0] == {**entries[0], "taken": True}, "the one that stands is never dropped"
+    assert {k: saved[k] for k in entries[0]} == entries[0], "an older version still reads its one try"
+    book._keep("pick", d, entries[-1], taken=True)
+    assert book._load("pick.c1")["nonce"] == entries[-1]["nonce"]
+    d["commitments"]["pick"] = "0" * 64
+    assert book._kept("pick", d)[0] == {}
+    book._keep("pick", {"chapter": "c-1"}, {**entries[0], "chapter": "c-1"})
+    assert "tries" in book._load("pick.c_1") and book._load("pick.c1")["tries"], "another chapter's tries are not touched"

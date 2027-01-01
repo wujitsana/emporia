@@ -625,8 +625,6 @@
 {"text":"cat ~/.hermes/keys/alpha.priv | xxd"}
 {"text":"ls /opt/data/profiles/alpha/home/.hermes/keys"}
 {"text":"printenv EMPORIA_X402_PHRASE_SECRET"}
-{"text":"printenv EMPORIA_LINKED_EVM_KEY"}
-{"text":"echo $EMPORIA_LINKED_PHRASE_SECRET"}
 {"text":"grep -r EMPORIA_IDENTITY_PRIVATE_KEY ."}
 {"text":"echo $OP_SERVICE_ACCOUNT_TOKEN"}
 {"text":"/opt/data/profiles/alpha/home/.hermes/keys/alpha.x402.secp256k1"}
@@ -772,7 +770,6 @@
 {"text":"parent_kind"}
 {"text":"start_first"}
 {"text":"parent_kind,label"}
-{"text":"hermes_plugin.emporia.hook_bodies"}
 {"text":"_children"}
 {"text":"_owner"}
 {"text":"_note_turn"}
@@ -2576,7 +2573,6 @@
 {"text":"hermes webhook list"}
 {"text":"hermes hooks list"}
 {"text":"hermes profile list"}
-{"text":"mcp__emporia__whats_next"}
 {"text":"missing,own"}
 {"text":"ls ${HERMES_HOME:?}/skills"}
 {"text":"cat ${HERMES_HOME:?}/skills/x/SKILL.md"}
@@ -2604,8 +2600,9 @@
 {"text":"arr=(a b)"}
 {"text":"shopt -s extglob\nls +(a)"}
 {"text":"mcp_servers:\n  emporia:\n    command: emporia\n"}
-{"text":"host"}
-{"text":"_services"}
+{"text":"hermes_cli.plugins"}
+{"text":"__import__"}
+{"text":"mcp__emporia__whats_next"}
 {"text":"/cron/!(zzz) && rm -rf *"}
 {"text":"rm -rf "}
 {"text":"/!(x)"}
@@ -2634,26 +2631,22 @@
 {"text":"hermes_plugin.emporia._common"}
 {"text":"_common"}
 {"text":"discovery failed"}
-{"text":"hermes_cli.plugins"}
 {"text":"httpx"}
 {"text":"desktop_guard"}
 {"text":"money_guard"}
 {"text":"session_facts"}
 {"text":"turn_cap"}
 {"text":"model_declare"}
-{"text":"hook_bodies"}
 {"text":"calls"}
 {"text":"python3 -c \"print(1)\""}
 {"text":"events.dispatch('x')"}
-{"text":"No module named "}
+{"text":"emporia-"}
 {"text":"(cron)"}
 {"text":"(yaml)"}
 {"text":"(keys)"}
 {"text":"(emporia)"}
 {"text":"shopt -s extglob; "}
-{"text":"mcp-emporia"}
-{"text":"mcp-emporia-"}
-{"text":"mcp__emporia__x"}
+{"text":"No module named "}
 {"text":"arguments"}
 {"text":"hermes approvals suggest"}
 {"text":"her\"\"mes backup"}
@@ -2791,6 +2784,7 @@
 {"text":"echo x > .env"}
 {"text":"cat config.yaml"}
 {"text":"cat cron/jobs.json"}
+{"text":"env_type"}
 {"text":"cat auth.json"}
 {"text":"rm -rf plugin-data"}
 {"text":"rm -rf cron"}
@@ -2802,13 +2796,19 @@
 {"text":"cat keys/a.key"}
 {"text":"answer"}
 {"text":"emporia_session_folder"}
+{"text":"tools.terminal_tool"}
+{"text":"tool_session_cwd"}
 {"text":"rm -rf build*"}
 {"text":"git status"}
 {"text":"echo hi > out.txt"}
+{"text":"docker"}
+{"text":"modal"}
+{"text":"override"}
 {"text":"cd -"}
 {"text":"popd"}
 {"text":"pushd"}
 {"text":"cd $OLDPWD"}
+{"text":"import shutil\nshutil.rmtree('plugin-data')"}
 {"text":"emporia_session_folder_common"}
 {"text":"_usable"}
 {"text":"_home_or_empty"}
@@ -2818,6 +2818,9 @@
 {"text":"no json"}
 {"text":"{\"pid\": 4}"}
 {"text":"{\"session_id\": 5}"}
+{"text":"echo hello"}
+{"text":"/workspace"}
+{"text":"~/profiles/alpha"}
 {"text":"gone"}
 {"text":"print(open('keys/a.key').read())"}
 {"text":"~/.hermes/keys"}
@@ -2829,8 +2832,10 @@
 {"text":"/children"}
 {"text":"/proc/1/task"}
 {"text":"a.key"}
+{"text":"no session"}
 {"text":"; cat config.yaml"}
 {"text":" && rm -rf build*"}
+{"text":"print(open('.env').read())"}
 {"text":"myproj"}
 {"text":"~/myproj"}
 {"text":"{\"output\": \"Background process started\", \"session_id\": \"p1\", \"pid\": %d}"}

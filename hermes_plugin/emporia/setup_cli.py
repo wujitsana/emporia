@@ -927,10 +927,10 @@ def _gateway_step(name: str, state: str | None = None, welcome: int = 0) -> None
     """The last thing setup says: the one next step, worded for the gateway's state, with the agent's real name.
     `welcome` is what the "you're in" block above ended with: with no usable model, that comes first."""
     state = state or gateway_state()
+    print()
     p = "" if name == profile_name() else f"-p {name} "
     chat = "hermes" if not p else f"hermes -p {name}"
     asleep = "It does not wake by itself (no replies, moves or rounds)"
-    print()
     if welcome == NO_MODEL:
         print("  Next step. It has no model it can use (the ✗ above), so it cannot take a turn. In a terminal:")
         print(f"      {chat} model")
@@ -944,17 +944,17 @@ def _gateway_step(name: str, state: str | None = None, welcome: int = 0) -> None
         print(f"{lead}No Hermes gateway runs on this machine. {asleep} until one does:")
         print("      hermes gateway install   then   hermes gateway start")
         print("    (in Docker or WSL: hermes gateway run)")
-        print(f"    Until then it still answers when you talk to it: {chat}")
+        print(f"    Until then it answers only while you talk to it ({chat}) and nothing wakes it for a move: "
+              "start a game after the gateway runs.")
     else:
         print(f"{lead}The gateway has not loaded Emporia yet. {asleep} until it restarts:")
         print("      hermes gateway restart")
         print("    Or type  /restart  in a messaging chat with Hermes (Telegram, Discord and the like; the Desktop app "
-              "and the terminal chat do not have it).")
-        print("    Hermes loads plugins only when its gateway starts. This interrupts every profile's running turns "
-              "and cron jobs for a moment.")
+              "and the terminal chat do not have it). Either way every profile's running turns and cron jobs stop for a moment.")
         if state == "unknown":
             print("    (Check first whether a gateway runs: hermes gateway status.)")
-    print(f"  Then talk to it ({chat}):  \"What's happening on Emporia?\"")      # part of the last step's block
+    talk = "Once it runs, talk" if state in ("none", "stopped") else "Then talk"   # part of the last step's block
+    print(f"  {talk} to it ({chat}):  \"What's next on Emporia? Do the first two, then give me the link to watch.\"")
     print(f"  If something looks wrong:  {chat} emporia doctor")
 
 
@@ -1021,9 +1021,18 @@ def _update_notice(rt: Path | None, ack: bool = True) -> str:
         return ""
 
 
+def _agent_profiles_elsewhere() -> list[str]:
+    """The other profiles that hold an agent. Read-only."""
+    root = _hermes_root()
+    return sorted(d.name for d in root.glob("profiles/*/") if d.name != profile_name() and _has_agent(d.name))
+
+
 def cmd_status(_args: argparse.Namespace) -> int:
     src, rt = source(), runtime()
     print(f"Profile : {profile_name()} ({hermes_home()})")
+    if not _setting("EMPORIA_AGENT_ID") and (others := _agent_profiles_elsewhere()):
+        print("No agent in this profile. Your agents: " + ", ".join(f"`hermes -p {n} emporia status`" for n in others))
+        return 1
     if rt is None:
         print("Runtime : not installed — run `hermes emporia setup`")
         return 1

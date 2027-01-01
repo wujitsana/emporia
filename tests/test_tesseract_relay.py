@@ -214,6 +214,9 @@ def test_a_seal_that_never_reached_the_relay_is_sent_again_and_a_refused_one_is_
     me._act = lambda *a, **k: {"success": False, "error": "timed out"}
     assert not me.push(sid, {"XY>X": 2})["success"]
     assert "same push again" in me.push(sid, {"XY>X": 1})["error"]
+    me._act = lambda *a, **k: {"success": False, "error": "Relay 502", "detail": "bad gateway"}
+    assert not me.push(sid, {"XY>X": 2})["success"]
+    assert "same push again" in me.push(sid, {"XY>X": 1})["error"], "a proxy's answer is not the relay's no"
     me._act = lambda *a, **k: {"success": False, "error": "Relay 400", "detail": {"detail": "no"}}
     assert not me.push(sid, {"XY>X": 2})["success"]
     me._act = act

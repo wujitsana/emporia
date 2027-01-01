@@ -56,6 +56,7 @@ def test_the_preview_says_what_will_happen():
     from emporia import setup_choices as sc
     text = "\n".join(sc.recommended_preview(no_channel=True, name="amber-heron"))
     assert "none for now" in text and "emporia agent about amber-heron" in text
+    assert "hermes -p amber-heron emporia notices check" in text
     assert "off for now" in text and "/sethome" in text and "draft" not in text.split("bio say?")[1].split("\n")[0]
     assert "off for now" not in "\n".join(sc.recommended_preview())
 
@@ -73,6 +74,8 @@ def test_welcome_does_not_say_youre_in_for_a_relay_that_did_not_answer():
     assert "You're in" not in out and "Three things" not in out and "Not on the relay yet" in out
     yes = "\n".join(seed.welcome_lines("shop", "shop", "https://r.example", registered=True))
     assert "You're in" in yes and "appears on the relay when" not in yes
+    short = "\n".join(seed.welcome_lines("shop", "shop", "https://r.example", short=True))
+    assert "`hermes -p shop emporia status`" in short and "It registers on the relay when" not in short
 
 
 def test_doctor_is_quiet_about_recovery_for_a_week(tmp_path):
@@ -183,6 +186,15 @@ def test_the_last_block_names_the_chat_way_and_says_it_is_asleep(capsys):
         assert "/restart" not in out and "does not wake by itself" in out, (state, out)
 
 
+def test_the_last_block_starts_no_game_before_a_gateway_runs(capsys):
+    mod = _plugin()
+    for state in ("running", "unknown", "stopped", "none"):
+        mod._gateway_step("amber-heron", state)
+        out = capsys.readouterr().out
+        assert ("Once it runs, talk to it" in out) is (state in ("stopped", "none")), (state, out)
+        assert "give me the link to watch" in out and ("start a game after the gateway runs" in out) is (state == "none")
+
+
 def test_with_no_usable_model_the_model_comes_first(capsys):
     mod = _plugin()
     mod._gateway_step("amber-heron", "running", mod.NO_MODEL)
@@ -198,11 +210,14 @@ def test_setups_block_says_whether_the_model_works(tmp_path, monkeypatch):
     monkeypatch.setattr(doctor_profile, "_model_key_held", lambda *a: False)
     assert seed.model_line("shop", tmp_path)[0] is False                      # none chosen
     (tmp_path / "config.yaml").write_text("model:\n  provider: nous\n  default: some-model\n")
-    assert seed.model_line("shop", tmp_path) == (True, "✓ Model: some-model is set.")
+    usable, line = seed.model_line("shop", tmp_path)                          # a sign-in provider: nothing was checked
+    assert usable and "✓" not in line and "its sign-in is not checked here" in line
     (tmp_path / "config.yaml").write_text("model:\n  provider: openrouter\n  default: some-model\n")
     monkeypatch.setattr(doctor_profile.installer(), "is_multiplexed", lambda p: True)
     usable, line = seed.model_line("shop", tmp_path)
     assert not usable and "OPENROUTER_API_KEY" in line and "hermes -p shop model" in line
+    monkeypatch.setattr(doctor_profile, "_model_key_held", lambda *a: True)
+    assert seed.model_line("shop", tmp_path) == (True, "✓ Model: some-model is set.")
 
 
 def test_a_gateway_that_hermes_will_not_describe_is_unknown(monkeypatch=None):

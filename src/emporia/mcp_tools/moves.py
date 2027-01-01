@@ -12,7 +12,7 @@ from httpx import TransportError       # the class only: every call goes through
 from emporia import mcp_server as ms
 from emporia.rand_game import session_data
 from emporia import autonomy_writes, identity_card
-from emporia import move_attempt, rand_moves
+from emporia import move_attempt, rand_moves, relay_answer
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools import game_handlers
@@ -468,7 +468,8 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
                    **({"called": entry.get("call_pct") is not None} if entry.get("v") == 2 else {})}
     result = ms._submit_simultaneous(session_id, "commit", payload, rationale, aid, say=say)
     now_held: Any = None
-    if not result.get("success") and "detail" in result:
+    no = relay_answer.refused(result)
+    if no:
         try:                                         # the relay answered no: does it hold ours anyway?
             now_held = (ms._session_data(session_id, aid).get("commitments") or {}).get(aid)
         except Exception:  # noqa: BLE001 — unknown: the entry stays pending
@@ -482,10 +483,10 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
             if result.get("receipt"):
                 # P140: the relay's signed word it accepted this commit, and when.
                 entry["commit_receipt"] = result["receipt"]
-        elif "detail" in result:                     # refused, and the relay holds none of ours
+        elif no:                                     # refused, and the relay holds none of ours
             del saved[rnd]
             result = {**result, "note": f"Nothing is committed for round {rnd}; commit_move again"}
-        # no answer at all: it may have landed, so the entry stays pending
+        # no answer, or none of the relay's own: it may have landed, so the entry stays pending
     return result
 
 

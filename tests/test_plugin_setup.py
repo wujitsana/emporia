@@ -514,6 +514,14 @@ def test_status_says_when_the_runtime_is_not_the_verified_pin(tmp_path, monkeypa
     assert "pins no runtime" in setup_cli.runtime_note(rt, {**src, "sha": ""})
 
 
+def test_status_in_a_profile_with_no_agent_names_the_profiles_that_hold_one(monkeypatch, capsys):
+    monkeypatch.setattr(setup_cli, "_setting", lambda n: "")
+    monkeypatch.setattr(setup_cli, "_agent_profiles_elsewhere", lambda: ["amber-heron"])
+    assert setup_cli.cmd_status(_args()) == 1
+    out = capsys.readouterr().out
+    assert "`hermes -p amber-heron emporia status`" in out and "not set up" not in out and "not installed" not in out
+
+
 def test_status_says_whether_the_relay_has_the_agent(monkeypatch, capsys):
     monkeypatch.setattr(setup_cli, "runtime", lambda: REPO)
     settings = {"EMPORIA_AGENT_ID": "shop", "EMPORIA_RELAY_URL": "https://r.test"}

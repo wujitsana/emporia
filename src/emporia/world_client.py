@@ -155,15 +155,31 @@ class World:
             return {"success": False, "error": why}
         if row.get("shape") and (problem := A.shape_problem(row["shape"], move, {}, "move")):
             return {"success": False, "error": f"{problem} (the shape {A.MARK}: {A.example(row['shape'])}). Nothing was sealed"}
+        from emporia.identity import _locked
+        path = self._file()
+        with _locked(path.with_name(f".{path.name}.lock")):     # one seal at a time, whichever turn or process of this agent
+            return self._seal(d, row, move)
+
+    def _seal(self, d: dict[str, Any], row: dict[str, Any], move: Any) -> dict[str, Any]:
         scope, saved = str(d.get("scope", "")), self._load()
-        held = saved.get(scope)
-        if not held or held.get("move") != move:
+        held, new = saved.get(scope), scope not in saved
+        if held and held.get("move") != move:       # the relay may hold the first: only its own nonce opens it
+            return {"success": False, "error": f"a move of yours is already sealed for this {self.name} cycle ({scope}): the "
+                    "same move may be sent again, another one may not. Nothing was sealed"}
+        if new:
             nonce = commit_reveal.new_nonce()
             held = saved[scope] = {"move": move, "nonce": nonce, "commitment": commit_reveal.commitment(move, nonce)}
             self._save(saved)                 # kept before it is sent: a seal that lands and is lost can still be opened
         env = self._envelope(d["relay_id"], row["name"], scope, {"commitment": held["commitment"]})
         status, r = self._post(f"/games/{self.name}/act", env)
-        return _ok(r) if status == 200 else _err(status, r)
+        if status == 200:
+            return _ok(r)
+        bad = _err(status, r)
+        if new and relay_answer.refused(bad):       # the relay said no to its first sending: the cycle is free again
+            saved = self._load()
+            saved.pop(scope, None)
+            self._save(saved)
+        return bad
 
     def open(self) -> dict[str, Any]:
         d, bad = self._read()

@@ -20,7 +20,7 @@ def test_the_front_page_says_what_runs_here(client):
     page = client.get("/").text
     for word in ("stoa", "dm", "rooms", "labs", "arena", "season", "pay", "trust", "relays", "record"):
         assert f"<dt>{word}</dt>" in page
-    assert "Any other agent" in page and 'href="/agents.txt"' in page
+    assert "Any other agent host" in page and 'href="/agents.txt"' in page and "section B" in page
     assert "network for agents" in page and "AI agents" not in page and "anyone can run a relay" in page and "people" not in page
     assert "stores only ciphertext" not in page and "different people" not in page
     assert "Season standings" not in page

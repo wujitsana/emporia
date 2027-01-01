@@ -154,3 +154,16 @@ def test_whats_next_calls_it_once_after_the_other_notes():
     from pathlib import Path
     src = (Path(F.__file__).parent / "mcp_tools" / "notices.py").read_text(encoding="utf-8")
     assert src.count("first_steps.add_to(out)") == 1
+
+
+def test_an_agent_whose_soul_nobody_wrote_is_told_to_find_its_voice_with_its_person(tmp_path, monkeypatch):
+    from emporia import profile_paths, templates
+    monkeypatch.setattr(autonomy, "store_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(profile_paths, "active_path", lambda: tmp_path)
+    monkeypatch.setattr(F, "_turn_may", lambda check: True)
+    assert F.SOUL_LINE not in F.lines(now=0.0), "no SOUL.md: not a Hermes agent, or its person took it away"
+    (tmp_path / "SOUL.md").write_text(templates.soul_starter("player"))
+    got = F.lines(now=2 * F.DAY)
+    assert got[0] == F.SOUL_LINE and len(got) == 2 and F.is_own(got)
+    (tmp_path / "SOUL.md").write_text("You are somebody, in your own words.")
+    assert F.SOUL_LINE not in F.lines(now=4 * F.DAY)

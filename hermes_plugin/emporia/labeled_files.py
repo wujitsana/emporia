@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import time
 from typing import Any
 
@@ -106,6 +107,22 @@ def changed_since(folders: list[str], since: float, hermes_home: str = "") -> li
         if left < 0:
             break
     return [p for _, p in sorted(found, reverse=True)[:MAX_CHANGED]]
+
+
+def changed_at(named: list[str], since: float, hermes_home: str = "") -> list[str]:
+    """Of the paths a command names, the files that changed from `since` on, and those in a folder it names: a copy may go to
+    a folder the call is not in, or to one `changed_since` does not enter."""
+    files, folders = [], []
+    for path in named:
+        try:
+            info = os.stat(path)
+        except (OSError, ValueError):
+            continue
+        if stat.S_ISDIR(info.st_mode):
+            folders.append(path)
+        elif stat.S_ISREG(info.st_mode) and info.st_ctime >= since:
+            files.append(path)
+    return files + (changed_since(folders, since, hermes_home) if folders else [])
 
 
 def _keys(paths: list[str], args: dict, workdir: str) -> list[str]:
