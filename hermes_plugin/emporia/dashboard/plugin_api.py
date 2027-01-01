@@ -49,9 +49,11 @@ import re
 import secrets
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -68,10 +70,89 @@ def _plugin_sibling(name: str):
     return mod
 
 
+def _answer_for_hermes() -> None:
+    """The `hermes_sdk` package has no `host.py`, and Hermes loads this file apart from the package: ask Hermes here
+    for what the neighbor files read, above all the profile of this request, before any of them is loaded. As in
+    `host.py`, an import that fails raises to the reader, which has the fallback."""
+    if (Path(__file__).resolve().parent.parent / "host.py").is_file():
+        return
+
+    def get_secret(name: str, default: str = ""):
+        try:
+            from agent.secret_scope import get_secret as held
+        except ImportError:
+            raise
+        return held(name, default)
+
+    def current_secret_scope():
+        try:
+            from agent.secret_scope import current_secret_scope as held
+        except ImportError:
+            raise
+        return held()
+
+    def current_secret_scope_home():
+        try:
+            from agent.secret_scope import current_secret_scope_home as held
+        except ImportError:
+            raise
+        return held()
+
+    def hermes_home():
+        try:
+            from hermes_constants import get_hermes_home
+        except ImportError:
+            raise
+        return get_hermes_home()
+
+    def mkdir_under_hermes_home():
+        try:
+            from hermes_constants import mkdir_under_hermes_home as guarded
+        except ImportError:
+            raise
+        return guarded
+
+    def load_gateway_config():
+        try:
+            from gateway.config import load_gateway_config as load
+        except ImportError:
+            raise
+        return load()
+
+    def platform_registry():
+        try:
+            from gateway.platform_registry import platform_registry as registry
+        except ImportError:
+            raise
+        return registry
+
+    sys.modules["emporia_host"] = SimpleNamespace(
+        get_secret=get_secret, current_secret_scope=current_secret_scope,
+        current_secret_scope_home=current_secret_scope_home, hermes_home=hermes_home,
+        mkdir_under_hermes_home=mkdir_under_hermes_home, load_gateway_config=load_gateway_config,
+        platform_registry=platform_registry)
+
+
+def _session_readers():
+    """Whichever reader of session records this Hermes has: `(None, (get_hermes_home, SessionOrder, SessionQuery,
+    SessionWindow, open_persistence_reader))` for the storage interface, else `(SessionDB, None)`. Raises ImportError when
+    neither exists."""
+    try:
+        from hermes_constants import get_hermes_home
+        from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
+        from persistence_assembly import open_persistence_reader
+    except ImportError:
+        from hermes_state import SessionDB
+        return SessionDB, None
+    return None, (get_hermes_home, SessionOrder, SessionQuery, SessionWindow, open_persistence_reader)
+
+
+_answer_for_hermes()
+
+
 #: The Hermes profile this request is for: Hermes scopes each plugin request to the `?profile=` its dashboard
 #: asks for (the profile switcher), else its own.
 _home, _make_folder, _plugin_data = (_c := _plugin_sibling("_common")).home, _c.make_folder, _c.plugin_data
-_host = _c.host
 _record_console, _stop_recorded_console = (_cr := _plugin_sibling("console_record")).record, _cr.stop_recorded
 router = APIRouter()
 log = logging.getLogger("emporia.dashboard_plugin")
@@ -399,7 +480,7 @@ class _SessionRows:
     `hermes_state.SessionDB` it replaced (a shim until 0.27). Raises ImportError when neither exists."""
 
     def __init__(self) -> None:
-        session_db, storage = _host.session_readers()
+        session_db, storage = _session_readers()
         if session_db is not None:
             db = session_db(read_only=True)
             self._list = lambda source, limit, offset: db.list_sessions_rich(

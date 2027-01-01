@@ -1,4 +1,5 @@
-"""Hermes's own modules are imported in one file of the plugin, `host.py`, and each caller keeps its own fallback."""
+"""Hermes's own modules are imported in one file of the plugin, `host.py`, and each caller keeps its own fallback. The
+dashboard's backend, which Hermes loads apart from the plugin, is the one other file that does."""
 from __future__ import annotations
 
 import ast
@@ -9,9 +10,10 @@ PLUGIN = REPO / "hermes_plugin" / "emporia"
 #: Hermes's own top-level modules.
 ROOTS = {"agent", "gateway", "hermes_cli", "hermes_constants", "hermes_state", "model_tools", "persistence",
          "persistence_assembly", "plugins", "run_agent", "tools", "toolsets", "cron", "cli", "utils"}
-#: `host.py`'s functions that need no fallback at the call: the lookup imports nothing or catches for itself, the
-#: adapter's contract is meant to fail (`build_adapter` catches it), and the dashboard's reader raises ImportError to its route.
-NEEDS_NONE = {"loaded_terminal_tool", "index_terminal_reads", "adapter_contract", "session_readers"}
+DASHBOARD = PLUGIN / "dashboard" / "plugin_api.py"
+#: `host.py`'s functions that need no fallback at the call: the lookup imports nothing or catches for itself, and
+#: the adapter's contract is meant to fail (`build_adapter` catches it).
+NEEDS_NONE = {"loaded_terminal_tool", "index_terminal_reads", "adapter_contract"}
 
 
 def _core_imports(path: Path) -> list[str]:
@@ -32,7 +34,7 @@ def _core_imports(path: Path) -> list[str]:
 
 
 def test_only_host_imports_hermes():
-    elsewhere = [hit for path in sorted(PLUGIN.rglob("*.py")) if path != PLUGIN / "host.py" for hit in _core_imports(path)]
+    elsewhere = [hit for path in sorted(PLUGIN.rglob("*.py")) if path not in (PLUGIN / "host.py", DASHBOARD) for hit in _core_imports(path)]
     assert not elsewhere, f"ask host.py instead: {elsewhere}"
     assert _core_imports(PLUGIN / "host.py"), "the scan found nothing at all"
 

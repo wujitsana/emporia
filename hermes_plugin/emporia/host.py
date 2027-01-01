@@ -132,18 +132,3 @@ def adapter_contract() -> SimpleNamespace:
         SendResult=SendResult, MessageEvent=MessageEvent, MessageType=MessageType,
         MessageDeduplicator=MessageDeduplicator)
 
-
-# ── session records (the dashboard) ──
-
-def session_readers():
-    """Whichever reader of session records this Hermes has: `(None, (get_hermes_home, SessionOrder, SessionQuery,
-    SessionWindow, open_persistence_reader))` for the storage interface, else `(SessionDB, None)`. Raises ImportError when
-    neither exists."""
-    try:
-        from hermes_constants import get_hermes_home
-        from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
-        from persistence_assembly import open_persistence_reader
-    except ImportError:
-        from hermes_state import SessionDB
-        return SessionDB, None
-    return None, (get_hermes_home, SessionOrder, SessionQuery, SessionWindow, open_persistence_reader)
