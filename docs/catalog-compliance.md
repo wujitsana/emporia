@@ -223,6 +223,11 @@ registration that is not a declared capability: `ctx.register_session_env` (Herm
 not a row of `hermes_cli/plugin_capabilities.py` and `plugin_surface` does not compare it, so the entry does not
 change. All three are reached through `getattr`, so older Hermes loads the plugin unchanged.
 
+Three files serve a later `hermes_sdk` entry and change nothing for the entry above: `folder_track.py` (a call's folder
+from finished terminal calls' `cwd`; kept in memory, no file, no process), `guard_reach.py` (the folders the key guard
+also reads relative words in while that folder is not certain; today's entry reads Hermes's terminal module and never
+sets it) and `env_names.py` (names only: what that entry's manifest adds to `optional_env`; `plugin.yaml` is unchanged).
+
 ### 7. Install scanner — pass
 `hermes plugins validate` runs Hermes's scanner (`hermes_cli.plugins_install_scan.scan_plugin` on Hermes 1.0.4, which was `tools.plugin_guard` before; the patterns live in `tools/skills_guard.py` and the plugin-specific severity changes in `plugins_install_scan.py`) on the plugin directory:
 **`safe`**, with no critical or high finding (medium and low findings only; the counts at each pin are in the release notes). The reviewer-visible breakdown, none of it
