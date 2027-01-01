@@ -651,7 +651,8 @@ def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False
         return "guest"
     # No label at all, yet Hermes says the turn is on the emporia platform: its `pre_llm_call` did not run (failed, timed out,
     # skipped). Held as a relay-started turn, never given every Hermes tool. A turn that has any label (a person's too) keeps it.
-    return "relay" if not any(kinds) and relay_surface() else ""
+    # A delegated child whose parent the table did not know is held the same way, for every rule that asks (payments too).
+    return "relay" if not any(kinds) and (unknown_child(session_id, task_id) or relay_surface()) else ""
 
 
 def unknown_child(session_id: str = "", task_id: str = "") -> bool:
@@ -1163,8 +1164,6 @@ def _verdict(tool_name: str = "", session_id: str = "", task_id: str = "", args:
         return _vdt.block(GATE_CHANGED)
     _restamp(session_id, own)
     kind = autonomous_kind(session_id, task_id)
-    if not kind and not own and unknown_child(session_id, task_id):
-        kind = "relay"          # a child whose parent was not known: Emporia's tools only, as a relay-started turn
     if name == "session_search" and kind and restricted() and _other_profile(args):
         log_action(kind, "rounds" if kind == "rounds" else "relay", name, "", "refused", "another profile's sessions")
         return _vdt.block("Blocked by Emporia: session_search reads this profile's own history in a turn like this; another "
