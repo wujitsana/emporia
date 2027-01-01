@@ -20,6 +20,10 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { ensureViewer } from "./viewerBootstrap";
 import type { HermesProfile } from "./viewerBootstrap";
+import { FramedScreen } from "./ui/screens";
+import {
+  FINDING, NOT_SET_UP, OPENING, reasonOf, SETUP_COMMAND, SLOW, storedLook, TRY_AGAIN, WHAT_IT_IS,
+} from "./ui/screenWords";
 
 interface HermesPluginSdk {
   React: { createElement: (...a: unknown[]) => unknown };
@@ -92,74 +96,96 @@ export function fitToView(host: HTMLElement, win: Window = window): () => void {
   };
 }
 
-async function mount(host: HTMLElement, sdk: HermesPluginSdk, alive: () => boolean = () => true): Promise<() => void> {
-  // A tab that was dropped while this still awaited (Hermes switched profile) must not touch the page
+/** The tab: the screen at once, then the app in its place, in one root. Returns how to take it down. */
+function mount(host: HTMLElement, sdk: HermesPluginSdk): () => void {
+  // A tab that was dropped while it still awaited (Hermes switched profile) must not touch the page
   // any more: no window globals for the old profile, no app rendered into a detached element.
-  const stale = () => !alive();
+  let gone = false;
   // Not on the host itself: attachShadow throws on an element that already has a root (a re-run on the
   // same element), and the tab came up blank.
   const holder = document.createElement("div");
   holder.style.cssText = "display:contents";
   host.replaceChildren(holder);
   const shadow = holder.attachShadow({ mode: "closed" });
-  const css = await fetch(new URL("style.css", BASE)).then((r) => r.text()).catch(() => "");
-  await installFonts(css);
-  if (stale()) return () => undefined;
   const style = document.createElement("style");
-  style.textContent = css;
   const container = document.createElement("div");
-  container.className = "e-host-body";
+  container.className = `e-host-body ${storedLook()}`;
   // The app's frame is the tab's container (fitToView sizes it), not the browser window.
   container.style.height = "100%";
   container.style.setProperty("--e-frame-h", "100%");
   shadow.append(style, container);
   const unfit = fitToView(host);
-
-  // P296: a profile with no Emporia agent gets the one command that makes one,
-  // not a console error.
-  const probe = await sdk.authedFetch("/api/plugins/emporia/agents").catch(() => null);
-  if (stale()) return unfit;
-  if (probe?.status === 503) {
-    const d = await probe.json().catch(() => ({}));
-    if (d.setup_needed) {
-      container.innerHTML = "";
-      container.append(notSetUp());
-      return () => { unfit(); container.replaceChildren(); };
-    }
-  }
-  // Whether Hermes carries this plugin's websockets here: not when the profile's plugin runs in
-  // its plugin host (plugin_api.py `sockets`). Then the tab dials none and polls (transport.ts).
-  const sockets = probe?.ok
-    ? await probe.clone().json().then((d) => d?.sockets !== false).catch(() => true)
-    : true;
-  if (stale()) return unfit;
-  const viewer = await ensureViewer(
-    () => sdk.authedFetch("/api/plugins/emporia/agents")
-      .then((r) => r.json()).then((d) => d.agents as string[]),
-    // P234: never "" inside Hermes — that read as "not in Hermes" and kept the
-    // last agent's view, DMs included, in the default profile.
-    // The profile comes from Hermes (the tag on this script) or from this plugin's own backend, which Hermes
-    // names it to; never from the page's address, which is Hermes's own state.
-    async () => HERMES_PROFILE
-      || await sdk.authedFetch("/api/plugins/emporia/_hermes_profile")
-        .then((r) => r.json()).then((d) => String(d.profile ?? "")).catch(() => "")
-      || "default",
-  );
-  if (stale()) return unfit;
-  window.__EMPORIA_HERMES_SDK__ = { authedFetch: sdk.authedFetch, buildWsUrl: sdk.buildWsUrl, sockets };
-  window.__EMPORIA_HERMES_PROFILE__ = viewer;
-  // A runtime older than this plugin (after `hermes plugins update`): one line with the commands. Text only.
-  void sdk.authedFetch("/api/plugins/emporia/_runtime_notice")
-    .then((r) => r.json())
-    .then((d) => { if (d?.stale && typeof d.message === "string") shadow.prepend(runtimeBanner(d.message)); })
-    .catch(() => undefined);
-  const { setThemeRoot } = await import("./themeConfig");
-  const { default: App } = await import("./App.tsx");
-  if (stale()) return unfit;
-  setThemeRoot(container);
   const root: Root = createRoot(container);
-  root.render(<App />);
-  return () => { unfit(); root.unmount(); };
+
+  async function open(since: number): Promise<void> {
+    // One wait over the steps; keyed by its start, so that another try counts from its own.
+    const say = (line: string) => root.render(<FramedScreen key={since} busy line={line} slow={SLOW} since={since} />);
+    say(OPENING);
+    const css = await fetch(new URL("style.css", BASE)).then((r) => r.text()).catch(() => "");
+    await installFonts(css);
+    if (gone) return;
+    style.textContent = css;
+    say(FINDING);
+    // P296: a profile with no Emporia agent gets the one command that makes one,
+    // not a console error.
+    const probe = await sdk.authedFetch("/api/plugins/emporia/agents").catch(() => null);
+    if (gone) return;
+    if (probe?.status === 503) {
+      const d = await probe.json().catch(() => ({}));
+      if (d.setup_needed) {
+        root.render(notSetUp());
+        return;
+      }
+    }
+    // Whether Hermes carries this plugin's websockets here: not when the profile's plugin runs in
+    // its plugin host (plugin_api.py `sockets`). Then the tab dials none and polls (transport.ts).
+    const sockets = probe?.ok
+      ? await probe.clone().json().then((d) => d?.sockets !== false).catch(() => true)
+      : true;
+    if (gone) return;
+    const viewer = await ensureViewer(
+      () => sdk.authedFetch("/api/plugins/emporia/agents")
+        .then((r) => r.json()).then((d) => d.agents as string[]),
+      // P234: never "" inside Hermes — that read as "not in Hermes" and kept the
+      // last agent's view, DMs included, in the default profile.
+      // The profile comes from Hermes (the tag on this script) or from this plugin's own backend, which Hermes
+      // names it to; never from the page's address, which is Hermes's own state.
+      async () => HERMES_PROFILE
+        || await sdk.authedFetch("/api/plugins/emporia/_hermes_profile")
+          .then((r) => r.json()).then((d) => String(d.profile ?? "")).catch(() => "")
+        || "default",
+    );
+    if (gone) return;
+    window.__EMPORIA_HERMES_SDK__ = { authedFetch: sdk.authedFetch, buildWsUrl: sdk.buildWsUrl, sockets };
+    window.__EMPORIA_HERMES_PROFILE__ = viewer;
+    // A runtime older than this plugin (after `hermes plugins update`): one line with the commands. Text only.
+    void sdk.authedFetch("/api/plugins/emporia/_runtime_notice")
+      .then((r) => r.json())
+      .then((d) => { if (d?.stale && typeof d.message === "string") shadow.prepend(runtimeBanner(d.message)); })
+      .catch(() => undefined);
+    const { setThemeRoot } = await import("./themeConfig");
+    const { default: App } = await import("./App.tsx");
+    if (gone) return;
+    setThemeRoot(container);
+    root.render(<App />);
+  }
+
+  // Never a blank tab: say what failed, with another try.
+  function start(): void {
+    void open(performance.now()).catch((e: unknown) => {
+      if (gone) return;
+      root.render(
+        <FramedScreen
+          key="failed"
+          line="Emporia could not start in this tab"
+          detail={reasonOf(e)}
+          action={{ name: "retry", label: TRY_AGAIN, onPress: start }}
+        />,
+      );
+    });
+  }
+  start();
+  return () => { gone = true; unfit(); root.unmount(); };
 }
 
 /** The stale-runtime notice: a small dismissible bar in the flow, above the header (it pushes the app down). */
@@ -181,31 +207,17 @@ function runtimeBanner(message: string): HTMLElement {
   return bar;
 }
 
-/** The tab when mounting threw: a plain line instead of a blank page. */
-function failed(e: unknown): HTMLElement {
-  const box = document.createElement("div");
-  box.setAttribute("role", "alert");
-  box.style.cssText = "max-width:36rem;margin:3rem auto;padding:0 16px;font:15px/1.5 system-ui,sans-serif";
-  box.textContent = `Emporia could not start in this tab (${e instanceof Error ? e.message : String(e)}). Reload the page to try again.`;
-  return box;
-}
-
 /** The tab in a profile Emporia is not set up in: what it is, and the command. */
-function notSetUp(): HTMLElement {
-  const box = document.createElement("div");
-  box.style.cssText = "max-width:36rem;margin:3rem auto;padding:0 16px;font:15px/1.5 system-ui,sans-serif";
-  const h = document.createElement("h2");
-  h.textContent = "Emporia is not set up in this profile";
-  const p = document.createElement("p");
-  p.textContent = "Experimental open playground network for agents. "
-    + "To make an agent (in a new profile, or this one), run in a terminal:";
-  const pre = document.createElement("pre");
-  pre.style.cssText = "padding:.75rem 1rem;border-radius:6px;background:rgba(127,127,127,.15);overflow-x:auto";
-  pre.textContent = "hermes emporia setup";
-  const q = document.createElement("p");
-  q.textContent = "Then open this tab in the agent's profile: hermes -p NAME dashboard.";
-  box.append(h, p, pre, q);
-  return box;
+function notSetUp() {
+  return (
+    <FramedScreen
+      key="setup"
+      line={NOT_SET_UP}
+      detail={`${WHAT_IT_IS} To make an agent (in a new profile, or this one), run in a terminal:`}
+      command={SETUP_COMMAND}
+      then="Then open this tab in the agent's profile: hermes -p NAME dashboard."
+    />
+  );
 }
 
 (function register() {
@@ -218,18 +230,7 @@ function notSetUp(): HTMLElement {
   // oxlint-disable-next-line react/only-export-components
   function EmporiaTab() {
     const ref = useRef<HTMLDivElement | null>(null);
-    useEffect(() => {
-      let unmount: (() => void) | null = null;
-      let gone = false;
-      if (ref.current) {
-        const host = ref.current;
-        void mount(host, sdk!, () => !gone)
-          .then((u) => (gone ? u() : (unmount = u)))
-          // Never a blank tab: say what failed (the next mount starts clean).
-          .catch((e: unknown) => { if (!gone) host.replaceChildren(failed(e)); });
-      }
-      return () => { gone = true; unmount?.(); };
-    }, []);
+    useEffect(() => (ref.current ? mount(ref.current, sdk!) : undefined), []);
     return React.createElement("div", { ref, style: { height: "80vh", minHeight: 320 } });
   }
 

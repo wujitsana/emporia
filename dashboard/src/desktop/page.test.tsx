@@ -112,8 +112,27 @@ describe("the profile on the Desktop page", () => {
     setDesktopBridge(fakeBridge("setup"));
     render(<ProfileMount profile="default" render={() => <div>app</div>} />);
     expect(await screen.findByText("Emporia is not set up in this profile")).toBeTruthy();
-    expect(screen.getByText("hermes emporia setup")).toBeTruthy();
+    expect(document.querySelector('[role="status"]')!.textContent).toContain("hermes emporia setup");
     expect(screen.queryByText("app")).toBeNull();
+  });
+
+  it("says why Emporia did not answer, with the command, and asks again on Try again", async () => {
+    const { setDesktopBridge } = await import("./bridge");
+    const { ProfileMount } = await import("./mount");
+    const bridge = fakeBridge(["alpha"]);
+    let down = true;
+    setDesktopBridge({ ...bridge, rest: async <T,>(path: string) => {
+      if (down) throw new Error("backend is off");
+      return bridge.rest<T>(path);
+    } });
+    render(<ProfileMount profile="alpha" render={() => <div>app</div>} />);
+    expect(await screen.findByText("Emporia did not answer")).toBeTruthy();
+    const said = document.querySelector('[role="status"]')!.textContent;
+    expect(said).toContain("backend is off");
+    expect(said).toContain("hermes plugins enable emporia");
+    down = false;
+    await act(async () => { screen.getByRole("button", { name: "Try again" }).click(); });
+    expect(await screen.findByText("app")).toBeTruthy();
   });
 });
 

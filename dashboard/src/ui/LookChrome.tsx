@@ -14,6 +14,7 @@ import { VIEWER_ID } from "../relayEnv";
 import { DESTINATIONS } from "../navConfig";
 import { motionAllowed, scrambleFrame } from "../look";
 import { PixelStar } from "./PixelStar";
+import { BRAND } from "./brand";
 
 const SCRAMBLE_MS = 420;
 const TYPE_MS_PER_CHAR = 9;
@@ -69,7 +70,7 @@ export function ScrambleText({ text }: { text: string }) {
 }
 
 /** The brand as the demo's title card first shows it, before it resolves. */
-export const BRAND = "EMPORIA";
+export { BRAND };
 export const BRAND_SCRAMBLED = "E#P0R!A";
 /** The first decode, when the dashboard opens; a section switch replays a shorter one. */
 export const BRAND_OPEN_MS = 900;

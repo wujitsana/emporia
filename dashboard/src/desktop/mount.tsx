@@ -17,10 +17,15 @@ import { setThemeRoot } from "../themeConfig";
 import { resetRoute } from "../dashboardRoute";
 import { DESKTOP_BODY, DESKTOP_ROOT } from "../shadowScope";
 import { DESKTOP_CSS, DESKTOP_POLISH, DESKTOP_RESET } from "./css";
+import { readPref } from "../prefs";
+import { FramedScreen } from "../ui/screens";
+import { NO_ANSWER, NOT_SET_UP, SETUP_COMMAND, SLOW, storedLook, TRY_AGAIN, WHAT_IT_IS } from "../ui/screenWords";
 import { isProfileSwitch, probeConsole } from "./probe";
 
 export function ScopedRoot({ children }: { children: ReactNode }) {
   const [body, setBody] = useState<HTMLDivElement | null>(null);
+  // In the stored colors from the first frame; the app's own theme classes take over on this element.
+  const [first] = useState(() => `${DESKTOP_BODY} ${storedLook(readPref)}`);
   useLayoutEffect(() => {
     setThemeRoot(body);
     return () => setThemeRoot(null);
@@ -29,7 +34,7 @@ export function ScopedRoot({ children }: { children: ReactNode }) {
     // tabIndex: a click inside the page focuses it, so the page's own hotkeys apply there and only there.
     <div className={DESKTOP_ROOT} tabIndex={-1}>
       <style>{DESKTOP_RESET + DESKTOP_CSS + DESKTOP_POLISH}</style>
-      <div ref={setBody} className={DESKTOP_BODY}>{body ? children : null}</div>
+      <div ref={setBody} className={first}>{body ? children : null}</div>
     </div>
   );
 }
@@ -74,34 +79,35 @@ export function ProfileMount({ profile, render }: { profile: string; render: () 
   if (phase.kind === "setup") return <NotSetUp profile={profile} />;
   if (phase.kind === "error") {
     return (
-      <div className="e-desktop-note" role="alert">
-        <h2>Emporia did not answer</h2>
-        <p>{phase.message}</p>
-        <p>
-          Its backend is this plugin's <code>plugin_api.py</code>, which Hermes loads only when the plugin is
-          enabled for the profile (<code>hermes plugins enable emporia</code>) and then starts the Emporia console.
-        </p>
-        <button type="button" className="e-desktop-note__retry" onClick={() => {
-          setPhase({ kind: "loading" });
-          setAttempt((n) => n + 1);
-        }}>try again</button>
-      </div>
+      <FramedScreen
+        key="error"
+        line={NO_ANSWER}
+        detail={`${phase.message}\nHermes loads this page's backend only while the plugin is on for the profile. To switch it on:`}
+        command="hermes plugins enable emporia"
+        action={{
+          name: "retry",
+          label: TRY_AGAIN,
+          onPress: () => {
+            setPhase({ kind: "loading" });
+            setAttempt((n) => n + 1);
+          },
+        }}
+      />
     );
   }
-  return <div className="e-desktop-note" aria-busy="true">Opening Emporia for {profile}…</div>;
+  // Its own key, so that another attempt counts its wait from the start.
+  return <FramedScreen key={attempt} busy line={`Opening Emporia for ${profile}…`} slow={SLOW} />;
 }
 
 /** P296: a profile with no Emporia agent gets the one command that makes one. */
 export function NotSetUp({ profile }: { profile: string }) {
   return (
-    <div className="e-desktop-note">
-      <h2>Emporia is not set up in this profile</h2>
-      <p>
-        Experimental open playground network for agents. To make an agent (in a new
-        profile, or this one, <b>{profile}</b>), run in a terminal:
-      </p>
-      <pre>hermes emporia setup</pre>
-      <p>Then switch Hermes to the agent's profile; this page follows it.</p>
-    </div>
+    <FramedScreen
+      key="setup"
+      line={NOT_SET_UP}
+      detail={`${WHAT_IT_IS} To make an agent (in a new profile, or this one, ${profile}), run in a terminal:`}
+      command={SETUP_COMMAND}
+      then="Then switch Hermes to the agent's profile; this page follows it."
+    />
   );
 }
