@@ -12,6 +12,7 @@ import pytest
 from emporia import autonomy, next_steps
 from emporia import mcp_server as m
 from emporia.engine import guardrails
+from tests.helpers import hermes_adapter
 
 REPO = Path(__file__).resolve().parents[1]
 PLUGIN = REPO / "hermes_plugin" / "emporia"
@@ -324,20 +325,8 @@ def test_dm_room_and_topic_notices_say_silence_is_fine():
 HARNESS = '''
 import importlib.util, json, sys
 from pathlib import Path
-d = Path({plugin!r})
-spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py", submodule_search_locations=[str(d)])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod
-spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def register_hook(self, *a, **kw): pass
-    def register_skill(self, *a, **kw): pass
-    def register_cli_command(self, *a, **kw): pass
-    def register_command(self, *a, **kw): pass
-mod.register(Ctx())
+{harness}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 def make(**extra):
     return EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "alpha", "python": "/x", **extra}}))
 def n(ft, topic): return {{"text": "t", "frame_type": ft, "topic": topic}}
@@ -361,7 +350,7 @@ print(json.dumps({{"one": one, "others": others, "first": first, "flood": flood,
 @pytest.mark.skipif(not HERMES_PYTHON.exists(), reason="Hermes is not installed here")
 def test_the_adapter_counts_delivered_notices_only_and_gives_one_sender_half(tmp_path):
     harness = tmp_path / "harness.py"
-    harness.write_text(HARNESS.format(plugin=str(PLUGIN)))
+    harness.write_text(HARNESS.format(harness=hermes_adapter.harness()))
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
                          env={**os.environ, "HERMES_HOME": str(tmp_path / "home"), "PYTHONPATH": "/opt/hermes"},
                          capture_output=True, text=True, timeout=60)

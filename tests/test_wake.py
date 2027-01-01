@@ -158,20 +158,8 @@ def test_the_adapters_copy_of_the_table_equals_the_bridges(tmp_path):
     harness.write_text(f'''
 import importlib.util, json, sys, time
 from pathlib import Path
-d = Path({str(REPO / "hermes_plugin" / "emporia")!r})
-spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py", submodule_search_locations=[str(d)])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod
-spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def register_hook(self, *a, **kw): pass
-    def register_skill(self, *a, **kw): pass
-    def register_cli_command(self, *a, **kw): pass
-    def register_command(self, *a, **kw): pass
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from emporia_platform.admission import wake_admits
-from emporia_platform.adapter import EmporiaAdapter
 from gateway.config import PlatformConfig
 types = {FRAME_TYPES!r}
 senders = ["emporia:relay", "friend", "stranger", "stranger@other.example", "emporia:relay@other.example", "emporia:unknown-sender"]
@@ -181,9 +169,9 @@ def adapter(extra):
 modes = [adapter({{}}).link.wake_mode, adapter({{"wake": "open"}}).link.wake_mode, adapter({{"wake": "bogus"}}).link.wake_mode]
 a = adapter({{}})
 a.link.handed.put("c", "m1", "stranger", "challenge", now=time.time() - 2 * 86400)
-lapsed = sorted(a.resolved_allowlist_user_ids())
+lapsed = a.link.may_run("c")
 a.link.handed.put("c", "m2", "stranger", "challenge")
-print(json.dumps({{"table": table, "modes": modes, "lapsed": lapsed, "now": sorted(a.resolved_allowlist_user_ids())}}))
+print(json.dumps({{"table": table, "modes": modes, "lapsed": lapsed, "now": a.link.may_run("c")}}))
 ''')
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
                          env={**os.environ, "HERMES_HOME": str(tmp_path / "home"), "PYTHONPATH": "/opt/hermes"},
@@ -194,7 +182,7 @@ print(json.dumps({{"table": table, "modes": modes, "lapsed": lapsed, "now": sort
         for sender, types in per.items():
             assert set(types) == {t for t in FRAME_TYPES if wake.admits(mode, t, sender, LISTED)}, (mode, sender)
     assert r["modes"] == ["direct", "open", "closed"]
-    assert r["lapsed"] == [] and r["now"] == ["stranger"], "a sender passes the gateway for a day after its notice did"
+    assert r["lapsed"] is False and r["now"] is True, "a notice that waits may start its turn for a day"
 
 
 # -- person-only: the key guard holds wake and rounds from an agent's tools ---------
@@ -497,6 +485,7 @@ def test_a_held_dm_is_delivered_once_after_the_cooldown(monkeypatch):
 # -- the also-waiting line: what else is owed, folded into the wake that is happening anyway ---
 
 from emporia.also_waiting import AlsoWaiting
+from tests.helpers import hermes_adapter
 
 
 def _counts(**kw):

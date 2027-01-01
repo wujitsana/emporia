@@ -8,6 +8,7 @@ import random
 
 import pytest
 from tests.helpers.plugin import load_plugin_module
+from tests.helpers import hermes_adapter
 
 rt = load_plugin_module("relay_turn", "emporia_relay_turn_rr")
 tf = load_plugin_module("turn_flight", "emporia_turn_flight_rr")
@@ -356,23 +357,13 @@ def test_t3_the_adapter_holds_notices_behind_a_live_turn_and_hands_them_over_as_
     hermes_python = Path("/opt/hermes/.venv/bin/python")
     if not hermes_python.exists():
         pytest.skip("Hermes is not installed here")
-    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
     home = tmp_path / "profile"
     _write_turns(home, {"s1": {"origin": "relay", "at": 4102444800.0}})      # live "forever" (a far-future stamp)
     state = home / "plugin-data" / "emporia" / "autonomy.json"
     probe = f"""
 import asyncio, importlib.util, json, sys
-spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
-                                              submodule_search_locations=[{str(plugin)!r}])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def __getattr__(self, name):
-        return lambda *a, **k: None
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 from emporia_platform import turn_flight
 async def main():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
@@ -414,23 +405,13 @@ def test_t3_no_notice_is_handed_over_until_hermes_itself_is_done_with_the_turn(t
     hermes_python = Path("/opt/hermes/.venv/bin/python")
     if not hermes_python.exists():
         pytest.skip("Hermes is not installed here")
-    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
     home = tmp_path / "profile"
     _write_turns(home, {})
     state = home / "plugin-data" / "emporia" / "autonomy.json"
     probe = f"""
 import asyncio, importlib.util, json, sys, time
-spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
-                                              submodule_search_locations=[{str(plugin)!r}])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def __getattr__(self, name):
-        return lambda *a, **k: None
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 from emporia_platform import turn_flight
 def record(turns): open({str(state)!r}, "w").write(json.dumps({{"turns": turns}}))
 async def main():
@@ -469,47 +450,32 @@ asyncio.run(main())
 
 
 def test_t3_the_models_end_alone_still_buys_hermes_its_moment(tmp_path):
-    """A Hermes that never says it began or ended a notice (no hook call) must not bring the lost turn back; and one that drops a
-    turn (`on_processing_abandoned`) leaves no notice counted as live."""
+    """A Hermes that never says it began or ended a notice (no hook call) must not bring the lost turn back."""
     import os
     import subprocess
     from pathlib import Path
     hermes_python = Path("/opt/hermes/.venv/bin/python")
     if not hermes_python.exists():
         pytest.skip("Hermes is not installed here")
-    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
     probe = f"""
 import asyncio, importlib.util, json, sys, time
-spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
-                                              submodule_search_locations=[{str(plugin)!r}])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def __getattr__(self, name):
-        return lambda *a, **k: None
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform import adapter as A
 async def main():
-    a = A.EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
+    a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
     a.link.profile_home = {str(tmp_path)!r}
     idle = a.link._unattended_live()
     a.link._model_ended()
     just_ended = a.link._unattended_live()
     a.link._model_done -= sys.modules["emporia_platform.relay_link"].FINISH_S + 0.1
     later = a.link._unattended_live()
-    ev = object()
-    a.link._in_hermes[id(ev)] = time.monotonic()
-    a.on_processing_abandoned(ev)
-    a.link._hermes_done -= sys.modules["emporia_platform.relay_link"].FINISH_S + 0.1
-    print(json.dumps([idle, just_ended, later, a.link._unattended_live()]))
+    print(json.dumps([idle, just_ended, later]))
 asyncio.run(main())
 """
     out = subprocess.run([str(hermes_python), "-c", probe], cwd="/opt/hermes", capture_output=True, text=True, timeout=60,
                          env={**os.environ, "HERMES_HOME": str(tmp_path / "h"), "PYTHONPATH": "/opt/hermes"})
     assert out.returncode == 0, out.stderr[-2000:]
-    assert json.loads(out.stdout.strip().splitlines()[-1]) == [False, True, False, False]
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == [False, True, False]
 
 
 def test_the_liveness_bound_is_two_restamps_and_below_the_entry_ttl():

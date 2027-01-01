@@ -13,6 +13,7 @@ import pytest
 from emporia import wake
 from emporia.plugins.platforms.emporia import bridge
 from tests.test_wake import _bridge_with_clock
+from tests.helpers import hermes_adapter
 
 REPO = Path(__file__).resolve().parents[1]
 HERMES_PYTHON = Path("/opt/hermes/.venv/bin/python")
@@ -30,20 +31,8 @@ def _adapter_shows(tmp_path, lines):
     script.write_text(f'''
 import importlib.util, json, sys
 from pathlib import Path
-d = Path({str(REPO / "hermes_plugin" / "emporia")!r})
-spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py", submodule_search_locations=[str(d)])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod
-spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def register_hook(self, *a, **kw): pass
-    def register_skill(self, *a, **kw): pass
-    def register_cli_command(self, *a, **kw): pass
-    def register_command(self, *a, **kw): pass
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "alice", "python": "/x"}}))
 lines = json.loads(sys.stdin.read())
 print(json.dumps([a.link._within_limit(n, n["sender"], now=float(i)) for i, n in enumerate(lines)]))

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from tests.helpers.plugin import load_plugin_module
+from tests.helpers import hermes_adapter
 
 swap = load_plugin_module("runtime_swap", "emporia_runtime_swap_follow")
 setup_cli = load_plugin_module("setup_cli", "emporia_setup_cli_follow")
@@ -86,20 +87,12 @@ def test_the_adapter_restarts_its_bridge_on_the_new_runtime_and_shows_each_notic
     """The link moves while a hand-over is under way, then again while a turn is live (Hermes's own classes)."""
     if not HERMES_PYTHON.exists():
         pytest.skip("Hermes is not installed here")
-    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
     (root / "bridge.py").write_text(_BRIDGE)
     probe = f"""
 import asyncio, importlib.util, json, os, sys
-spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
-                                              submodule_search_locations=[{str(plugin)!r}])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def __getattr__(self, name): return lambda *a, **k: None
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform import adapter, bridge_feed, turn_flight
+from emporia_platform import bridge_feed, turn_flight
 root = {str(root)!r}
 bridge_feed.RUNTIME_CHECK_S = 0.1
 def point(name):
@@ -117,7 +110,7 @@ async def until(ready):
     raise AssertionError((lines("starts"), lines("marked"), got))
 got = []
 async def main():
-    a = adapter.EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice",
+    a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice",
                                "wake": "open", "python": root + "/runtime/.venv/bin/python"}}))
     link = a.link
     link.profile_home, link.wake_mode, link.python = root + "/profile", "open", root + "/runtime/.venv/bin/python"

@@ -32,6 +32,7 @@ from tests.ids import stable_of
 from tests.test_table_invites import _one_operator
 from tests.helpers.http import agent_header as _hdr
 from tests.helpers.http import join_session as _join
+from tests.helpers import hermes_adapter
 
 BLOTTO, DICE, THIRDS = "emporia:blotto:v2", "emporia:liars-dice:v1", "emporia:two-thirds:v2"
 REPO = Path(__file__).resolve().parent.parent
@@ -142,20 +143,8 @@ def test_an_invite_is_capped_like_an_offer():
 HARNESS = '''
 import importlib.util, json, sys
 from pathlib import Path
-d = Path({plugin!r})
-spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py", submodule_search_locations=[str(d)])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod
-spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def register_hook(self, *a, **kw): pass
-    def register_skill(self, *a, **kw): pass
-    def register_cli_command(self, *a, **kw): pass
-    def register_command(self, *a, **kw): pass
-mod.register(Ctx())
+{harness}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 def make(**extra):
     return EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "alpha", "python": "/x", **extra}}))
 def invite(): return {{"text": "t", "frame_type": "session_invite", "topic": None}}
@@ -172,7 +161,7 @@ print(json.dumps({{"stranger": stranger, "friend": friend, "many": many}}))
 @pytest.mark.skipif(not HERMES_PYTHON.exists(), reason="Hermes is not installed here")
 def test_the_adapter_caps_invites_per_sender_and_spares_a_listed_sender(tmp_path):
     harness = tmp_path / "harness.py"
-    harness.write_text(HARNESS.format(plugin=str(PLUGIN)))
+    harness.write_text(HARNESS.format(harness=hermes_adapter.harness()))
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
                          env={**os.environ, "HERMES_HOME": str(tmp_path / "home"), "PYTHONPATH": "/opt/hermes"},
                          capture_output=True, text=True, timeout=60)

@@ -16,6 +16,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,6 +26,8 @@ from emporia.plugins.platforms.emporia.frames import RELAY_SENDER, format_frame
 from emporia.relay_server import app
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body
+from tests.helpers import fake_sdk, hermes_adapter
+from tests.helpers.sdk_entries import _load
 
 REPO = Path(__file__).resolve().parent.parent
 ME = "alice"
@@ -306,21 +309,8 @@ def test_the_hermes_adapter_dispatches_bridge_lines(tmp_path):
     harness.write_text(f'''
 import asyncio, importlib.util, json, sys
 from pathlib import Path
-d = Path({str(REPO / "hermes_plugin" / "emporia")!r})
-spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py",
-                                              submodule_search_locations=[str(d)])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod
-spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def register_hook(self, *a, **kw): pass
-    def register_skill(self, *a, **kw): pass
-    def register_cli_command(self, *a, **kw): pass
-    def register_command(self, *a, **kw): pass
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 async def main():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{
         "relay_url": "http://relay.test", "agent_id": "alice", "python": {str(fake_bridge)!r}, "wake": "open"}}))
@@ -330,7 +320,7 @@ async def main():
     a.link._hold = turn_flight.Hold(lambda: False, start_grace_s=0)
     got = []
     async def capture(ev):
-        got.append([ev.text, ev.source.user_id, ev.source.chat_id])
+        got.append([ev.text, ev.source.user_name, ev.source.chat_id])
     a.handle_message = capture; a._message_handler = capture
     told, build_source = [], a.build_source
     def broken_for_one(**kw):
@@ -375,34 +365,24 @@ def test_the_bridge_gets_this_profiles_env_not_the_gateways(tmp_path):
     harness.write_text(f'''
 import importlib.util, json, os, sys
 from pathlib import Path
-d = Path({str(REPO / "hermes_plugin" / "emporia")!r})
-spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py",
-                                              submodule_search_locations=[str(d)])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod
-spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def register_hook(self, *a, **kw): pass
-    def register_skill(self, *a, **kw): pass
-    def register_cli_command(self, *a, **kw): pass
-    def register_command(self, *a, **kw): pass
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 from agent.secret_scope import reset_secret_scope, set_secret_scope
 os.environ["EMPORIA_KEYS_DIR"] = "/launching/profile/keys"
 os.environ.update(TELEGRAM_BOT_TOKEN="t", OPENROUTER_API_KEY="k", GROKBOT_FEEDBACK_HEADER_SECRET="s",
                   SOME_PRIVATE_THING="p", LANG_PLAIN="ok", HERMES_YOLO_MODE="1", HERMES_ACCEPT_HOOKS="1",
-                  VAULT_ADDR="https://vault.launching", ALPHA_ENC="launching-copy", BETA_WALLET="launching-wallet")
+                  VAULT_ADDR="https://vault.launching", EMPORIA_LINKED_ENCRYPTION_KEY="launching-copy",
+                  EMPORIA_LINKED_EVM_KEY="launching-wallet", MY_OWN_NAME="launching-own")
 extra = {{"relay_url": "http://relay.test", "agent_id": "alpha", "python": "/x/python",
           "dotenv": "/profiles/alpha/.env"}}
 # A multiplexed gateway builds the adapter inside alpha's secret scope (its .env, as Hermes reads it).
 token = set_secret_scope({{"EMPORIA_KEYS_DIR": "/profiles/alpha/home/.hermes/keys",
                           "EMPORIA_IDENTITY_KEY_SOURCE": "env:EMPORIA_IDENTITY_PRIVATE_KEY",
                           "EMPORIA_IDENTITY_PRIVATE_KEY": "alpha-key", "VAULT_ADDR": "https://vault.alpha",
-                          "EMPORIA_ENCRYPTION_KEY_SOURCE": "env:ALPHA_ENC", "ALPHA_ENC": "alpha-enc",
-                          "EMPORIA_X402_EVM_KEY_SOURCE": "env:BETA_WALLET",
+                          "EMPORIA_ENCRYPTION_KEY_SOURCE": "env:EMPORIA_LINKED_ENCRYPTION_KEY",
+                          "EMPORIA_LINKED_ENCRYPTION_KEY": "alpha-enc",
+                          "EMPORIA_X402_EVM_KEY_SOURCE": "env:EMPORIA_LINKED_EVM_KEY",
+                          "EMPORIA_X402_SOLANA_KEY_SOURCE": "env:MY_OWN_NAME", "MY_OWN_NAME": "alpha-own",
                           "EMPORIA_X402_PHRASE_SOURCE": "cmd:vault kv get -field=k secret/a",
                           "OPENROUTER_API_KEY": "alphas-model-key"}}, profile_home="/profiles/alpha")
 try:
@@ -417,7 +397,7 @@ def show(env):
             "emporia": {{k: v for k, v in env.items() if k.startswith("EMPORIA_")
                          and k not in ("EMPORIA_DOTENV", "EMPORIA_NO_DOTENV", "EMPORIA_HANDED_NAMES")}},
             "vault": env.get("VAULT_ADDR"),
-            "linked": {{k: env.get(k) for k in ("ALPHA_ENC", "BETA_WALLET")}},
+            "linked": {{"MY_OWN_NAME": env.get("MY_OWN_NAME")}},
             "secrets": sorted(k for k in ("TELEGRAM_BOT_TOKEN", "OPENROUTER_API_KEY",
                                           "GROKBOT_FEEDBACK_HEADER_SECRET", "SOME_PRIVATE_THING") if k in env),
             "plain": "LANG_PLAIN" not in env and "PATH" in env and "HERMES_HOME" in env,
@@ -440,17 +420,20 @@ print(json.dumps({{"scoped": show(scoped.link._bridge_env()), "single": show(sin
     # brand-new key is written.
     scoped, single = result["scoped"], result["single"]
     assert scoped == {"dotenv": "/profiles/alpha/.env", "no_dotenv": "1",
-                      "handed": "ALPHA_ENC,EMPORIA_ENCRYPTION_KEY_SOURCE,EMPORIA_IDENTITY_KEY_SOURCE,"
-                                "EMPORIA_IDENTITY_PRIVATE_KEY,EMPORIA_KEYS_DIR,EMPORIA_X402_EVM_KEY_SOURCE,EMPORIA_X402_PHRASE_SOURCE,VAULT_ADDR",
+                      "handed": "EMPORIA_ENCRYPTION_KEY_SOURCE,EMPORIA_IDENTITY_KEY_SOURCE,EMPORIA_IDENTITY_PRIVATE_KEY,"
+                                "EMPORIA_KEYS_DIR,EMPORIA_LINKED_ENCRYPTION_KEY,EMPORIA_X402_EVM_KEY_SOURCE,"
+                                "EMPORIA_X402_PHRASE_SOURCE,EMPORIA_X402_SOLANA_KEY_SOURCE,VAULT_ADDR",
                       "emporia": {"EMPORIA_KEYS_DIR": "/profiles/alpha/home/.hermes/keys",
                                   "EMPORIA_IDENTITY_KEY_SOURCE": "env:EMPORIA_IDENTITY_PRIVATE_KEY",
                                   "EMPORIA_IDENTITY_PRIVATE_KEY": "alpha-key",
-                                  "EMPORIA_ENCRYPTION_KEY_SOURCE": "env:ALPHA_ENC",
-                                  "EMPORIA_X402_EVM_KEY_SOURCE": "env:BETA_WALLET",
+                                  "EMPORIA_ENCRYPTION_KEY_SOURCE": "env:EMPORIA_LINKED_ENCRYPTION_KEY",
+                                  "EMPORIA_LINKED_ENCRYPTION_KEY": "alpha-enc",
+                                  "EMPORIA_X402_EVM_KEY_SOURCE": "env:EMPORIA_LINKED_EVM_KEY",
+                                  "EMPORIA_X402_SOLANA_KEY_SOURCE": "env:MY_OWN_NAME",
                                   "EMPORIA_X402_PHRASE_SOURCE": "cmd:vault kv get -field=k secret/a"},
                       "vault": "https://vault.alpha", "secrets": [], "plain": True,
-                      # A key linked by any name is alpha's own; one alpha lacks is never the launcher's.
-                      "linked": {"ALPHA_ENC": "alpha-enc", "BETA_WALLET": None},
+                      # Hermes hands a plugin only listed names: one of alpha's own is not handed (`unlisted_links` says it).
+                      "linked": {"MY_OWN_NAME": None},
                       "hermes_python": False, "bypass": []}
     # One profile, no scope: its os.environ is its own (Hermes loaded its .env there).
     assert single["emporia"]["EMPORIA_KEYS_DIR"] == "/launching/profile/keys"
@@ -468,21 +451,8 @@ def test_each_profiles_bridge_is_handed_its_own_home_never_the_gateways(tmp_path
     harness.write_text(f'''
 import importlib.util, json, os, sys
 from pathlib import Path
-d = Path({str(REPO / "hermes_plugin" / "emporia")!r})
-spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py",
-                                              submodule_search_locations=[str(d)])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod
-spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def register_hook(self, *a, **kw): pass
-    def register_skill(self, *a, **kw): pass
-    def register_cli_command(self, *a, **kw): pass
-    def register_command(self, *a, **kw): pass
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 from agent.secret_scope import reset_secret_scope, set_secret_scope
 extra = {{"relay_url": "http://relay.test", "agent_id": "a", "python": "/x/python"}}
 homes = {{}}
@@ -509,42 +479,15 @@ print(json.dumps(homes))
     assert bridge.log_dir(tmp_path / "keys", homes["alpha"]) == Path("/profiles/alpha/plugin-data/emporia/logs")
 
 
-@pytest.mark.skipif(not HERMES_PYTHON.exists(), reason="Hermes is not installed here")
-def test_without_a_stamped_scope_the_bridge_uses_the_profiles_own_directory_not_the_gateways_root(tmp_path):
-    """An adapter built where no scope home is stamped and no context override is active must not fall back to
-    the process HERMES_HOME (the root's in a multiplexed gateway): the profile's directory comes from where its
-    own settings place its keys (`<profile>/home/.hermes/keys`) or its `.env`."""
-    harness = tmp_path / "harness.py"
-    harness.write_text(f'''
-import importlib.util, json, sys
-from pathlib import Path
-d = Path({str(REPO / "hermes_plugin" / "emporia")!r})
-spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py",
-                                              submodule_search_locations=[str(d)])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod
-spec.loader.exec_module(mod)
-from emporia_platform.adapter import _profile_home
-from agent.secret_scope import reset_secret_scope, set_secret_scope
-out = {{}}
-for label, scope in (("keys", {{"EMPORIA_KEYS_DIR": "/profiles/gamma/home/.hermes/keys"}}),
-                     ("dotenv", {{"EMPORIA_DOTENV": "/profiles/delta/.env"}}), ("none", {{}})):
-    token = set_secret_scope(scope)          # unstamped: no profile_home
-    try:
-        out[label] = _profile_home()
-    finally:
-        reset_secret_scope(token)
-print(json.dumps(out))
-''')
-    root = str(tmp_path / "root")
-    out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
-                         env={**os.environ, "HERMES_HOME": root, "PYTHONPATH": "/opt/hermes", "EMPORIA_ALLOW_ROOT": ""},
-                         capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr[-2000:]
-    got = json.loads(out.stdout.strip().splitlines()[-1])
-    assert got["keys"] == "/profiles/gamma" and got["dotenv"] == "/profiles/delta"
-    # R8 (12-14 audit): with nothing to go by, the gateway's own home (the root's, in a multiplexed gateway) is NOT
-    # the bridge's profile: no home, so no bridge is built for the root (connect() says why).
-    assert got["none"] == ""
+def test_a_root_emporia_is_not_set_up_in_gets_no_bridge(tmp_path, monkeypatch):
+    """The home is the one Hermes serves the adapter for; a root one, shared by every profile, is no agent's."""
+    monkeypatch.setenv("EMPORIA_ALLOW_ROOT", "")
+    fake_sdk.install(monkeypatch)
+    _load(hermes_adapter.folder(), "emporia_home_test", monkeypatch)
+    home = sys.modules["emporia_home_test.sdk_platform"]._profile_home
+    assert home(SimpleNamespace(profile_home=tmp_path / "root")) == ""
+    profile = tmp_path / "root" / "profiles" / "a"
+    assert home(SimpleNamespace(profile_home=profile)) == str(profile)
 
 
 def test_an_idle_game_is_abandoned_and_every_stake_released(client, monkeypatch):
@@ -611,21 +554,8 @@ def test_a_conversation_between_agents_stops_at_its_hourly_limit(tmp_path):
     harness.write_text(f'''
 import importlib.util, json, sys
 from pathlib import Path
-d = Path({str(REPO / "hermes_plugin" / "emporia")!r})
-spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py",
-                                              submodule_search_locations=[str(d)])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod
-spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def register_hook(self, *a, **kw): pass
-    def register_skill(self, *a, **kw): pass
-    def register_cli_command(self, *a, **kw): pass
-    def register_command(self, *a, **kw): pass
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{
     "relay_url": "http://relay.test", "agent_id": "alpha", "python": "/x", "thread_limit": "3"}}))
 room = {{"text": "hi", "topic": "room:room_1"}}
@@ -663,21 +593,8 @@ def test_many_senders_cannot_flood_the_talk_wakes_past_twelve_an_hour(tmp_path):
     harness.write_text(f'''
 import importlib.util, json, sys
 from pathlib import Path
-d = Path({str(REPO / "hermes_plugin" / "emporia")!r})
-spec = importlib.util.spec_from_file_location("emporia_platform", d / "__init__.py",
-                                              submodule_search_locations=[str(d)])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod
-spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def register_hook(self, *a, **kw): pass
-    def register_skill(self, *a, **kw): pass
-    def register_cli_command(self, *a, **kw): pass
-    def register_command(self, *a, **kw): pass
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"agent_id": "alpha", "python": "/x", "allowed_users": "friend"}}))
 def n(ft, topic): return {{"text": "t", "frame_type": ft, "topic": topic}}
 out = [a.link._within_limit(n("mention", "post:p%d" % i), "s%d" % i, now=i) for i in range(14)]

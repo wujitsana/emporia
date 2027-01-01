@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from tests.helpers import hermes_adapter
 
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "hermes_plugin" / "emporia"
@@ -101,17 +102,8 @@ def test_a_relay_event_is_never_a_command():
         pytest.skip("Hermes is not installed here")
     probe = f"""
 import asyncio, importlib.util, json, sys
-spec = importlib.util.spec_from_file_location("emporia_platform", {str(PLUGIN / "__init__.py")!r},
-                                              submodule_search_locations=[{str(PLUGIN)!r}])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def __getattr__(self, name):
-        return lambda *a, **k: None
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 async def main():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://relay.test", "agent_id": "alice", "wake": "open"}}))
     got = []

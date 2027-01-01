@@ -18,6 +18,7 @@ import pytest
 
 from emporia.plugins.platforms.emporia import bridge, receipts, tunnel
 from tests.helpers.plugin import load_plugin_module
+from tests.helpers import hermes_adapter
 
 tf = load_plugin_module("turn_flight", "emporia_turn_flight_rwh")
 HERMES_PYTHON = Path("/opt/hermes/.venv/bin/python")
@@ -299,22 +300,13 @@ def test_a_child_of_the_bridge_takes_no_line_of_the_adapter():
 def test_the_adapter_answers_for_each_notice_and_the_next_one_goes_on_from_it(tmp_path):
     if not HERMES_PYTHON.exists():
         pytest.skip("Hermes is not installed here")
-    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
     folder = tmp_path / "profile" / "plugin-data" / "emporia"
     folder.mkdir(parents=True)
     (folder / "autonomy.json").write_text(json.dumps({"turns": {"s1": {"origin": "relay", "at": time.time() + 9e8}}}))
     probe = f"""
 import asyncio, importlib.util, json, sys, time
-spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
-                                              submodule_search_locations=[{str(plugin)!r}])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def __getattr__(self, name): return lambda *a, **k: None
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 from emporia_platform import turn_cap
 def build():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
@@ -365,20 +357,11 @@ def test_a_notice_hermes_refuses_inside_its_task_stays_unread(tmp_path):
     """`handle_message` returning says nothing: Hermes refuses later (restarting, sessions full), with no model turn."""
     if not HERMES_PYTHON.exists():
         pytest.skip("Hermes is not installed here")
-    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
     probe = f"""
 import asyncio, importlib.util, json, sys
-spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
-                                              submodule_search_locations=[{str(plugin)!r}])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def __getattr__(self, name): return lambda *a, **k: None
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
 from gateway.platforms.base import ProcessingOutcome
-from emporia_platform.adapter import EmporiaAdapter
 from emporia_platform import turn_cap
 async def main():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "{RELAY}", "agent_id": "alice", "wake": "open"}}))
@@ -412,7 +395,6 @@ def test_over_the_real_pipe_a_notice_is_read_only_once_hermes_has_it(tmp_path):
     """The adapter starts a process that stands for the bridge and speaks through `receipts` as it does."""
     if not HERMES_PYTHON.exists():
         pytest.skip("Hermes is not installed here")
-    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
     seen, line = tmp_path / "seen.json", {"v": 1, "id": "m1", "judged": True, "sender": "bob", "frame_type": "dm_received",
                                           "topic": "dm:b", "text": "hello"}
     (tmp_path / "stand_in.py").write_text(f"""
@@ -435,16 +417,8 @@ asyncio.run(main())
     fake.chmod(0o755)
     probe = f"""
 import asyncio, importlib.util, json, os, sys
-spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
-                                              submodule_search_locations=[{str(plugin)!r}])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def __getattr__(self, name): return lambda *a, **k: None
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 async def main():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "{RELAY}", "agent_id": "alice", "wake": "open",
                                                            "python": {str(fake)!r}}}))

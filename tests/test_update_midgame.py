@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 from tests.helpers.plugin import load_plugin_module
+from tests.helpers import hermes_adapter
 
 rt = load_plugin_module("relay_turn", "emporia_relay_turn_mg")
 setup_cli = load_plugin_module("setup_cli", "emporia_setup_cli_mg")
@@ -125,24 +126,14 @@ def test_held_notices_pass_to_the_next_adapter_and_a_spent_clock_does_not(tmp_pa
     hermes_python = Path("/opt/hermes/.venv/bin/python")
     if not hermes_python.exists():
         pytest.skip("Hermes is not installed here")
-    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
     home = tmp_path / "profile"
     folder = home / "plugin-data" / "emporia"
     folder.mkdir(parents=True)
     (folder / "autonomy.json").write_text(json.dumps({"turns": {"s1": {"origin": "relay", "at": 4102444800.0}}}))   # live "forever"
     probe = f"""
 import asyncio, importlib.util, json, sys, time
-spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
-                                              submodule_search_locations=[{str(plugin)!r}])
-mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
-from gateway.platform_registry import PlatformEntry, platform_registry
-class Ctx:
-    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
-    def __getattr__(self, name):
-        return lambda *a, **k: None
-mod.register(Ctx())
+{hermes_adapter.harness()}
 from gateway.config import PlatformConfig
-from emporia_platform.adapter import EmporiaAdapter
 def build():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
     a.link.profile_home = {str(home)!r}
@@ -160,8 +151,6 @@ async def main():
     path = old.link._data_path("held-notices.json")
     saved = json.loads(path.read_text()) if path.is_file() else None
     new = build()
-    from gateway.platforms.helpers import carry_inbound_dedup
-    carry_inbound_dedup(old, new)       # what Hermes does as it rebuilds a failed adapter: the ids the old one saw, the held ones too
     await new.link._restore_held()
     again = build()
     await again.link._restore_held()
