@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-BMTQP7xm.js","assets/Root-CONjsw8v.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-COHylXW1.js","assets/Root-Boy76Fqg.css"])))=>i.map(i=>d[i]);
 // \0rolldown/runtime.js
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -11631,6 +11631,585 @@ function consoleSocketProtocols() {
 	const secret = consoleSecret();
 	return secret ? ["emporia.v1", `${CONSOLE_SECRET_PROTOCOL}${secret}`] : void 0;
 }
+// src/badges/color.ts
+function hexToRgb(hex) {
+	const h = hex.replace(/^#/, "");
+	const v = h.length === 3 ? h.split("").map((ch) => ch + ch).join("") : h.slice(0, 6);
+	const n = parseInt(v, 16);
+	return [
+		(n >> 16 & 255) / 255,
+		(n >> 8 & 255) / 255,
+		(n & 255) / 255
+	];
+}
+var toLinear = (x) => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4;
+var toGamma = (x) => x <= .0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - .055;
+function linearToOklab([r, g, b]) {
+	const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b);
+	const m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b);
+	const s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+	return [
+		.2104542553 * l + .793617785 * m - .0040720468 * s,
+		1.9779984951 * l - 2.428592205 * m + .4505937099 * s,
+		.0259040371 * l + .7827717662 * m - .808675766 * s
+	];
+}
+function oklabToLinear([L, a, b]) {
+	const l = (L + .3963377774 * a + .2158037573 * b) ** 3;
+	const m = (L - .1055613458 * a - .0638541728 * b) ** 3;
+	const s = (L - .0894841775 * a - 1.291485548 * b) ** 3;
+	return [
+		4.0767416621 * l - 3.3077115913 * m + .2309699292 * s,
+		-1.2684380046 * l + 2.6097574011 * m - .3413193965 * s,
+		-.0041960863 * l - .7034186147 * m + 1.707614701 * s
+	];
+}
+function rgbToOklch(rgb) {
+	const [L, a, b] = linearToOklab(rgb.map(toLinear));
+	const c = Math.hypot(a, b);
+	return {
+		l: L,
+		c,
+		h: c < 1e-6 ? 0 : (Math.atan2(b, a) * 180 / Math.PI + 360) % 360
+	};
+}
+function oklchToLab({ l, c, h }) {
+	const r = h * Math.PI / 180;
+	return [
+		l,
+		c * Math.cos(r),
+		c * Math.sin(r)
+	];
+}
+/** Unclipped gamma-encoded sRGB (may fall outside 0–1). */
+function oklchToRgbRaw(o) {
+	return oklabToLinear(oklchToLab(o)).map((x) => Math.sign(x) * toGamma(Math.abs(x)));
+}
+var clip = (rgb) => rgb.map((x) => Math.min(1, Math.max(0, x)));
+var inGamut = (rgb) => rgb.every((x) => x >= -1e-6 && x <= 1 + 1e-6);
+function deltaEOK(a, b) {
+	const p = linearToOklab(a.map(toLinear));
+	const q = linearToOklab(b.map(toLinear));
+	return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+}
+/** OKLCH → displayable sRGB. */
+function oklchToRgb(o, gamut = "css") {
+	const raw = oklchToRgbRaw(o);
+	if (inGamut(raw)) return clip(raw);
+	if (gamut === "clip") return clip(raw);
+	if (o.l >= 1) return [
+		1,
+		1,
+		1
+	];
+	if (o.l <= 0) return [
+		0,
+		0,
+		0
+	];
+	const JND = .02;
+	let lo = 0;
+	let hi = o.c;
+	let lastClipped = clip(oklchToRgbRaw({
+		...o,
+		c: 0
+	}));
+	while (hi - lo > 1e-4) {
+		const mid = (lo + hi) / 2;
+		const cand = oklchToRgbRaw({
+			...o,
+			c: mid
+		});
+		if (inGamut(cand)) {
+			lo = mid;
+			lastClipped = clip(cand);
+			continue;
+		}
+		const clipped = clip(cand);
+		if (deltaEOK(clipped, cand) < JND) {
+			lo = mid;
+			lastClipped = clipped;
+			if (JND - deltaEOK(clipped, cand) < 1e-4) break;
+		} else hi = mid;
+	}
+	return lastClipped;
+}
+/** `oklch(from <hex> L C h)`: the origin's hue, L and C as given (numbers or functions of l, c). */
+function relativeOklch(hex, L, C, gamut = "css") {
+	const o = rgbToOklch(hexToRgb(hex));
+	const l = typeof L === "function" ? L(o.l) : L;
+	const c = typeof C === "function" ? C(o.c) : C;
+	return oklchToRgb({
+		l,
+		c: Math.max(0, c),
+		h: o.h
+	}, gamut);
+}
+/** `color-mix(in srgb, a p%, transparent)` laid over `under`: a straight blend. */
+function mixOver(a, p, under) {
+	return a.map((x, i) => x * p + under[i] * (1 - p));
+}
+function luminance(rgb) {
+	const [r, g, b] = rgb.map(toLinear);
+	return .2126 * r + .7152 * g + .0722 * b;
+}
+/** The WCAG contrast ratio, 1–21. */
+function contrast(a, b) {
+	const la = luminance(a);
+	const lb = luminance(b);
+	return (Math.max(la, lb) + .05) / (Math.min(la, lb) + .05);
+}
+// src/theme/tokens.ts
+/**
+* The one source of the theme's colors. The tints, their companions, the four ramps (light, pastel, vivid, deep =
+* the dark theme) and the pins that override a ramp are written here once. Three things read them:
+*
+* - `emitCss.ts` writes the CSS (`theme.generated.css`, `npm run build:theme`);
+* - `lightPalette` / `pastelPalette` / `vividPalette` / `deepPalette` compute the same colors as numbers, for the contrast
+*   tests, the badges and the theme control's circles;
+* - the agent pictures (`avatars.ts`) take the companions.
+*
+* - pastel: a colored page and panel per tint (PASTEL_PAGES) and black for everything written or drawn on them; a
+*   fourth theme beside light, vivid and dark.
+*
+* The ramps are OKLCH relative to the tint: `oklch(from <tint> L calc(c * C) h)`.
+*
+* - light: white with a breath of the tint, near-black ink. Charcoal, green and cream keep pinned pages (below).
+* - vivid: the tint is the background, ink is the tint's deep dark (white on blue, crimson and purple), the
+*   panel a step darker (lighter for orange and charcoal). Green is exact: bg #2ae13f, flat panel, ink #001b00;
+*   cream too (VIVID_PINS): bg gold #f5c518, panel #e5b508, ink #241b00.
+* - deep: the demo video's all-dark-green screens in OKLCH relative to the tint, green pinned to the video's
+*   colors with #2ae13f as the accent. The accent as text is the tint's light companion.
+*/
+/**
+* Cream, the seventh tint (the user's pick, 11-24): gold is the tint, `page` the light page, `pastel` and `panel` the
+* pastel page and panel, `ink` the dark brown on gold (the vivid ink, the light chip's ink). The agent pictures
+* (`avatars.ts`) read this same table; avatars.py keeps its own copy of the values.
+*/
+var CREAM = {
+	gold: "#f5c518",
+	ink: "#241b00",
+	page: "#feffef",
+	pastel: "#f2e49a",
+	panel: "#e2d48a"
+};
+/** Green is the default tint (the no-tint fallback) and the first in the cycle. */
+var TINTS = [
+	"tint-green",
+	"tint-blue",
+	"tint-red",
+	"tint-orange",
+	"tint-purple",
+	"tint-charcoal",
+	"tint-cream"
+];
+var TINT_COLORS = {
+	"tint-green": "#2ae13f",
+	"tint-blue": "#0047ff",
+	"tint-red": "#b00331",
+	"tint-orange": "#ff7a12",
+	"tint-purple": "#7d3c98",
+	"tint-charcoal": "#888888",
+	"tint-cream": CREAM.gold
+};
+/**
+* Each tint with a light and a deep companion, used by the themes (the dark theme's accent is the light
+* companion, the light theme's accent the deep one; dark green is pinned to the video's green as players show
+* it, #2ae13f), the agent pictures (their shades and accents) and the chat sender names.
+*/
+var COMPANIONS = {
+	"tint-green": {
+		light: "#72e072",
+		deep: "#006c00"
+	},
+	"tint-blue": {
+		light: "#69cdff",
+		deep: "#005e8b"
+	},
+	"tint-red": {
+		light: "#ffbeff",
+		deep: "#7d0022"
+	},
+	"tint-orange": {
+		light: "#ffad33",
+		deep: "#5f3a22"
+	},
+	"tint-purple": {
+		light: "#dc97fb",
+		deep: "#431655"
+	},
+	"tint-charcoal": {
+		light: "#b7b7b7",
+		deep: "#555555"
+	},
+	"tint-cream": {
+		light: CREAM.pastel,
+		deep: "#6b5a24"
+	}
+};
+/** Tints whose vivid and dark ink is white (the tint is too dark for a dark ink). */
+var WHITE_INK = [
+	"tint-blue",
+	"tint-red",
+	"tint-purple"
+];
+/** Tints whose vivid panel is the tint lightened (a mix with white), not darkened. */
+var LIGHT_PANEL = ["tint-orange", "tint-charcoal"];
+var LIGHT_PANEL_WHITE = .2;
+/** Tints whose vivid ink and panel are exact colors, not the ramp's (cream; green is pinned in its own rules). */
+var VIVID_PINS = { "tint-cream": {
+	ink: CREAM.ink,
+	panel: "#e5b508"
+} };
+/** The light ramp. */
+var LIGHT = {
+	canvas: [.97, .1],
+	panel: [.92, .18],
+	footer: [.86, .22],
+	border: [.84, .28],
+	ink: [.18, .4],
+	shadow: [.7, .28]
+};
+/** The deep ramp (the dark theme). */
+var DEEP = {
+	canvas: [.192, .243],
+	panel: [.253, .243],
+	border: [.366, .328],
+	ink: [.962, .243],
+	shadow: [.15, .243]
+};
+/** The vivid ramp: the ink is the deep canvas step; the panel is the tint a step darker. */
+var VIVID = {
+	ink: DEEP.canvas,
+	panelDarker: .082,
+	panelChroma: .91,
+	panelWhite: 80,
+	hairline: 35
+};
+/** A chip or caption band is the tint at least this light (the look's `--anim-fill`). */
+var FILL_L = .86;
+/** The selected-row wash: light lays this share of the fill over the canvas, vivid this share of the ink; dark's wash is the panel. */
+var WASH = {
+	light: .45,
+	vivid: .12,
+	vividCharcoal: .3
+};
+var LIGHT_PINS = {
+	"tint-green": {
+		bg: "#ebfaea",
+		panel: "#d2eed0",
+		footer: "#bbdcb9",
+		border: "#aed8ab",
+		subdued: "#d2eed0",
+		hairline: "#c1e2bf",
+		buttonForeground: "#bbdcb9",
+		shadow: "#83ab80"
+	},
+	"tint-charcoal": {
+		bg: "#ececec",
+		panel: "#e0e0e0",
+		footer: "#d4d4d4",
+		border: "#b8b8b8",
+		subdued: "#c8c8c8",
+		hairline: "#c8c8c8"
+	},
+	"tint-cream": {
+		bg: CREAM.page,
+		panel: "#f3f2d6",
+		footer: "#e8e5bd",
+		border: "#d8d2a0",
+		subdued: "#f3f2d6",
+		hairline: "#e6e2b8",
+		buttonForeground: "#e8e5bd",
+		shadow: "#b9b27a"
+	}
+};
+Object.fromEntries(Object.entries(LIGHT_PINS).map(([t, p]) => [t, {
+	bg: p.bg,
+	panel: p.panel
+}]));
+/** Green in the dark theme and in vivid: the demo video's exact colors. */
+var DEEP_GREEN = {
+	bg: "#001b00",
+	panel: "#0b2a0b",
+	border: "#1d4a1d",
+	text: "#d8ffd8",
+	accent: "#2ae13f",
+	shadow: "#000f00"
+};
+var VIVID_GREEN = {
+	ink: "#001b00",
+	panel: "#2ae13f",
+	fill: "#26cd39"
+};
+var WHITE = [
+	1,
+	1,
+	1
+];
+var hex = hexToRgb;
+var same = (x) => x;
+var rel = (t, [l, c], gamut) => relativeOklch(t, l, (x) => x * c, gamut);
+/** The light theme's soft fill: the tint at least this light. Most tints' fill, and every tint's selected-row wash. */
+var lightSoftFill = (tint, gamut = "css") => relativeOklch(TINT_COLORS[tint], (l) => Math.max(l, FILL_L), same, gamut);
+/** A tint whose soft fill renders off-color takes its light companion instead (purple's renders pink: the user's call 11-24, lavender). */
+var LIGHT_FILL_PINS = {
+	"tint-purple": COMPANIONS["tint-purple"].light,
+	"tint-cream": CREAM.gold
+};
+/** A tint whose chip ink on the light page is an exact color, not the ramp's ink (cream: the dark brown on gold). */
+var LIGHT_INK_PINS = { "tint-cream": CREAM.ink };
+function lightPalette(tint, gamut = "css") {
+	const t = TINT_COLORS[tint];
+	const pin = LIGHT_PINS[tint];
+	const pinned = (h) => relativeOklch(h, same, same, gamut);
+	const text = rel(t, LIGHT.ink, gamut);
+	return {
+		bg: pin ? pinned(pin.bg) : rel(t, LIGHT.canvas, gamut),
+		panel: pin ? pinned(pin.panel) : rel(t, LIGHT.panel, gamut),
+		border: pin ? pinned(pin.border) : rel(t, LIGHT.border, gamut),
+		text,
+		accent: hex(COMPANIONS[tint].deep),
+		fill: LIGHT_FILL_PINS[tint] ? hex(LIGHT_FILL_PINS[tint]) : lightSoftFill(tint, gamut),
+		fillInk: LIGHT_INK_PINS[tint] ? hex(LIGHT_INK_PINS[tint]) : text
+	};
+}
+/**
+* The pastel table (the user's colors, 11-24): each tint's page and panel, a colored light theme darker than light
+* (the page is about the depth of the logo's field, mint for green). The only literal colors pastel adds.
+*/
+var PASTEL_PAGES = {
+	"tint-green": {
+		bg: "#b9f5c3",
+		panel: "#a7e5b1"
+	},
+	"tint-blue": {
+		bg: "#69cdff",
+		panel: "#58bdee"
+	},
+	"tint-red": {
+		bg: "#ffbeff",
+		panel: "#eeaeee"
+	},
+	"tint-orange": {
+		bg: "#ffad33",
+		panel: "#ee9d16"
+	},
+	"tint-purple": {
+		bg: "#dc97fb",
+		panel: "#cc87ea"
+	},
+	"tint-charcoal": {
+		bg: "#e3e3e3",
+		panel: "#d3d3d3"
+	},
+	"tint-cream": {
+		bg: CREAM.pastel,
+		panel: CREAM.panel
+	}
+};
+/** Everything written on pastel is black, like the logo: text, heads, labels, bar ink, frames, lines, chat names. */
+var PASTEL_INK = "#000000";
+/**
+* Pastel (the user's look, 11-24): each tint's page and panel from the table, and black for the rest. Label chips, bars
+* and the active tab are filled with the tint's panel color, in black with a thin black frame, like the logo's black
+* on mint. No bright fills, no companions: the only colors are PASTEL_PAGES and black.
+*/
+function pastelPalette(tint) {
+	const bg = hex(PASTEL_PAGES[tint].bg), panel = hex(PASTEL_PAGES[tint].panel), ink = hex(PASTEL_INK);
+	return {
+		bg,
+		panel,
+		border: ink,
+		text: ink,
+		accent: ink,
+		fill: panel,
+		fillInk: ink
+	};
+}
+function vividPalette(tint, gamut = "css") {
+	const t = TINT_COLORS[tint];
+	const bg = hex(t);
+	const green = tint === "tint-green";
+	const pin = VIVID_PINS[tint];
+	const ink = green ? hex(VIVID_GREEN.ink) : pin ? hex(pin.ink) : WHITE_INK.includes(tint) ? WHITE : rel(t, VIVID.ink, gamut);
+	const panel = green ? hex(VIVID_GREEN.panel) : pin ? hex(pin.panel) : LIGHT_PANEL.includes(tint) ? mixOver(WHITE, LIGHT_PANEL_WHITE, bg) : relativeOklch(t, (l) => l - VIVID.panelDarker, (c) => c * VIVID.panelChroma, gamut);
+	if (green) return {
+		bg,
+		panel,
+		border: ink,
+		text: ink,
+		accent: ink,
+		fill: hex(VIVID_GREEN.fill),
+		fillInk: ink
+	};
+	return {
+		bg,
+		panel,
+		border: ink,
+		text: ink,
+		accent: ink,
+		fill: ink,
+		fillInk: bg
+	};
+}
+function deepPalette(tint, gamut = "css") {
+	const t = TINT_COLORS[tint];
+	if (tint === "tint-green") {
+		const bg = hex(DEEP_GREEN.bg);
+		return {
+			bg,
+			panel: hex(DEEP_GREEN.panel),
+			border: hex(DEEP_GREEN.border),
+			text: hex(DEEP_GREEN.text),
+			accent: hex(DEEP_GREEN.accent),
+			fill: hex(t),
+			fillInk: bg
+		};
+	}
+	const bg = rel(t, DEEP.canvas, gamut);
+	return {
+		bg,
+		panel: rel(t, DEEP.panel, gamut),
+		border: rel(t, DEEP.border, gamut),
+		text: rel(t, DEEP.ink, gamut),
+		accent: hex(COMPANIONS[tint].light),
+		fill: hex(t),
+		fillInk: WHITE_INK.includes(tint) ? WHITE : bg
+	};
+}
+var rgbHex = (rgb) => "#" + rgb.map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+// src/theme/themes.ts
+var THEMES = [
+	"theme-light",
+	"theme-pastel",
+	"theme-vivid",
+	"theme-dark"
+];
+var DEFAULT_TINT = "tint-green";
+var TINT_LABELS = {
+	"tint-green": "Green",
+	"tint-blue": "Blue",
+	"tint-red": "Crimson",
+	"tint-orange": "Orange",
+	"tint-purple": "Purple",
+	"tint-charcoal": "Charcoal",
+	"tint-cream": "Cream"
+};
+/** A saved or typed tint → a tint. The old default (`""`, "amber") and anything unknown load as green. */
+function normalizeTint(v) {
+	return TINTS.includes(v ?? "") ? v : DEFAULT_TINT;
+}
+/** A saved theme → a theme; unknown reads as light. */
+function normalizeTheme(v) {
+	return THEMES.includes(v ?? "") ? v : "theme-light";
+}
+/** A saved base (light | dark) → one; unknown falls back to the theme's own base, else light. */
+function normalizeBase(v, theme) {
+	if (v === "theme-light" || v === "theme-dark") return v;
+	return theme === "theme-dark" ? "theme-dark" : "theme-light";
+}
+/** The mode circle: light ⇄ dark. From vivid or pastel it leaves for the *other* of the two. */
+function toggleTheme(current, base = "theme-light") {
+	return (current === "theme-vivid" || current === "theme-pastel" ? base : current) === "theme-dark" ? "theme-light" : "theme-dark";
+}
+/** The `T` key: light → pastel → dark → light. From vivid it goes on from the last of light / dark. */
+var KEY_CYCLE = [
+	"theme-light",
+	"theme-pastel",
+	"theme-dark"
+];
+function cycleTheme(current, base = "theme-light") {
+	const from = current === "theme-vivid" ? base : current;
+	return KEY_CYCLE[(KEY_CYCLE.indexOf(from) + 1) % KEY_CYCLE.length];
+}
+/** A toggle of vivid or pastel: on, or off back to the last of light / dark. Turning one on turns the other off. */
+function toggleOverlay(on, current, base) {
+	return current === on ? base : on;
+}
+var toggleVivid = (current, base) => toggleOverlay("theme-vivid", current, base);
+var togglePastel = (current, base) => toggleOverlay("theme-pastel", current, base);
+/** Light and dark are the bases; anything else (vivid, pastel) is laid over the last of them. */
+var isBaseTheme = (t) => t === "theme-light" || t === "theme-dark";
+function nextTint(current) {
+	const i = TINTS.indexOf(current);
+	return TINTS[i < 0 ? 0 : (i + 1) % TINTS.length];
+}
+var themeRoot = null;
+var fadeTimers = /* @__PURE__ */ new WeakMap();
+/**
+* Put the theme and tint on the app's root. When either *changes*, colors
+* cross-fade (dashboard.css § 28) for a moment; the first paint does not fade,
+* and `prefers-reduced-motion` turns the fade off in CSS. Back-to-back changes
+* (a run through the tints) keep the class on until the last one settles.
+* `fade: false` (the capture hotkeys, capture mode) switches instantly.
+*/
+function applyTheme(theme, tintIn, opts = {}) {
+	const tint = normalizeTint(tintIn);
+	const b = themeRoot ?? document.body;
+	if (!b) return;
+	b.classList.toggle("e-capture", !!opts.capture);
+	const changed = THEMES.some((t) => b.classList.contains(t)) && (!b.classList.contains(theme) || !b.classList.contains(tint));
+	if (opts.fade === false) {
+		clearTimeout(fadeTimers.get(b));
+		b.classList.remove("e-theme-anim");
+	} else if (changed) {
+		b.classList.add("e-theme-anim");
+		clearTimeout(fadeTimers.get(b));
+		fadeTimers.set(b, setTimeout(() => b.classList.remove("e-theme-anim"), 450));
+	}
+	THEMES.forEach((t) => b.classList.remove(t));
+	TINTS.forEach((t) => b.classList.remove(t));
+	b.classList.remove("tint-amber");
+	b.classList.add(theme);
+	b.classList.add("font-use-CommitMono");
+	b.classList.add("e-look");
+	b.classList.add(tint);
+}
+// src/capture.ts
+/**
+* Capture mode, for filming the dashboard (the demo video's kaleidoscope shot).
+*
+*   ?capture=1        no transitions or animations at all, the relay's host:port
+*                     hidden, a phone layout scaled so its smallest text is ≥ 13
+*                     CSS px, and faster refreshes so changes appear on cue.
+*   ?tint=green       start on a tint: green (the default; "amber",
+*                     and "default" mean green too), blue, red, orange,
+*                     purple, charcoal or cream (pink and yellow were removed: they load green). Not saved: the next plain load is unchanged.
+*   ?theme=light|pastel|vivid|dark start on a theme.
+*   t / T (hotkeys)   next tint / light → pastel → dark (vivid and pastel are their own toggles), instantly (no fade), so a capture
+*                     script can switch on the beat. Never while typing.
+*
+* Like every control here, it changes only what is shown. The parameters are read from a page of the app's own (the
+* local console, a relay's page), never from Hermes's address.
+*/
+function params() {
+	try {
+		return new URLSearchParams(pageSearch());
+	} catch {
+		return new URLSearchParams();
+	}
+}
+var CAPTURE = params().get("capture") === "1";
+/** `?tint=green` → "tint-green"; `amber` / `default` (the old default) → green; anything else → null. */
+function tintFromParam(raw) {
+	const v = (raw ?? "").trim().toLowerCase().replace(/^tint-/, "");
+	if (!v) return null;
+	if (v === "amber" || v === "default") return DEFAULT_TINT;
+	const t = `tint-${v}`;
+	return TINTS.includes(t) ? t : null;
+}
+function themeFromParam(raw) {
+	const v = (raw ?? "").trim().toLowerCase().replace(/^theme-/, "");
+	return v === "light" ? "theme-light" : v === "dark" ? "theme-dark" : v === "vivid" ? "theme-vivid" : v === "pastel" ? "theme-pastel" : null;
+}
+var PARAM_TINT = tintFromParam(params().get("tint"));
+var PARAM_THEME = themeFromParam(params().get("theme"));
+/** A poll interval, shortened in capture mode so a quest tick or a reveal shows up on cue. */
+function poll(ms) {
+	return CAPTURE ? Math.min(ms, 3e3) : ms;
+}
+var BlockLoader_module_default = { root: "BlockLoader_root_1fkyl" };
 // node_modules/react/cjs/react-jsx-runtime.production.js
 /**
 * @license React
@@ -11669,8 +12248,343 @@ var require_react_jsx_runtime_production = /* @__PURE__ */ __commonJSMin(((expor
 var require_jsx_runtime = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = require_react_jsx_runtime_production();
 }));
-// \0vite/preload-helper.js
+// src/ui/kit/BlockLoader.tsx
 var import_jsx_runtime = require_jsx_runtime();
+var SEQUENCES = [
+	[
+		"⠁",
+		"⠂",
+		"⠄",
+		"⡀",
+		"⢀",
+		"⠠",
+		"⠐",
+		"⠈"
+	],
+	[
+		"⣾",
+		"⣽",
+		"⣻",
+		"⢿",
+		"⡿",
+		"⣟",
+		"⣯",
+		"⣷"
+	],
+	[
+		"▖",
+		"▘",
+		"▝",
+		"▗"
+	],
+	[
+		"▁",
+		"▂",
+		"▃",
+		"▄",
+		"▅",
+		"▆",
+		"▇",
+		"█",
+		"▇",
+		"▆",
+		"▅",
+		"▄",
+		"▃",
+		"▁"
+	],
+	[
+		"▉",
+		"▊",
+		"▋",
+		"▌",
+		"▍",
+		"▎",
+		"▏",
+		"▎",
+		"▍",
+		"▌",
+		"▋",
+		"▊",
+		"▉"
+	],
+	[
+		"←",
+		"↖",
+		"↑",
+		"↗",
+		"→",
+		"↘",
+		"↓",
+		"↙"
+	],
+	[
+		"┤",
+		"┘",
+		"┴",
+		"└",
+		"├",
+		"┌",
+		"┬",
+		"┐"
+	],
+	[
+		"◢",
+		"◣",
+		"◤",
+		"◥"
+	],
+	[
+		"◰",
+		"◳",
+		"◲",
+		"◱"
+	],
+	[
+		"◴",
+		"◷",
+		"◶",
+		"◵"
+	],
+	[
+		"◐",
+		"◓",
+		"◑",
+		"◒"
+	]
+];
+var BlockLoader = ({ mode = 0 }) => {
+	const [index, setIndex] = import_react.useState(0);
+	const frames = SEQUENCES[mode];
+	const length = frames ? frames.length : 0;
+	import_react.useEffect(() => {
+		if (!length) return;
+		const timer = window.setInterval(() => setIndex((i) => (i + 1) % length), 100);
+		return () => clearInterval(timer);
+	}, [length]);
+	if (!frames) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+		className: BlockLoader_module_default.block,
+		children: "�"
+	});
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+		className: BlockLoader_module_default.root,
+		children: frames[index % length]
+	});
+};
+// src/look.ts
+/**
+* The look's moving parts, shared by the section heading and the header's brand:
+* whether they may move, and the scramble they decode from (the demo's title card,
+* `E#P0R!A` → `EMPORIA`).
+*
+* There is one style (dashboard.css § 30). Light, vivid, dark and the six tints stay the
+* viewer's choice (`t`, `T`, `?tint=`, `?theme=`); nothing else about the look is.
+*/
+/** Whether arrivals may move: not when filming, not when the viewer asked for less motion. */
+function motionAllowed() {
+	if (CAPTURE) return false;
+	try {
+		return !(typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+	} catch {
+		return true;
+	}
+}
+var GLYPHS = "#!%&*+=?<>/\\0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+/** `text` with its first `resolved` letters in place and the rest scrambled; spaces stay spaces. */
+function scrambleFrame(text, resolved, rnd = Math.random) {
+	let out = "";
+	for (let i = 0; i < text.length; i++) {
+		const ch = text[i];
+		out += i < resolved || ch === " " ? ch : GLYPHS[Math.floor(rnd() * 46)];
+	}
+	return out;
+}
+// src/ui/brand.ts
+/** The wordmark's letters. A module of its own: a screen drawn before the app's modules load reads it. */
+var BRAND = "EMPORIA";
+// src/ui/PixelStar.tsx
+/**
+* The brand's star, drawn on a 7 x 7 pixel grid like the wordmark's face (Silkscreen has no star glyph,
+* so a typed ✶ fell back to another font and looked off). Inline SVG: it takes the text's color
+* (`currentColor`), is as tall as the capitals beside it and is hidden from screen readers.
+*/
+var CELLS = [
+	[3, 0],
+	[1, 1],
+	[3, 1],
+	[5, 1],
+	[2, 2],
+	[3, 2],
+	[4, 2],
+	[0, 3],
+	[1, 3],
+	[2, 3],
+	[3, 3],
+	[4, 3],
+	[5, 3],
+	[6, 3],
+	[2, 4],
+	[3, 4],
+	[4, 4],
+	[1, 5],
+	[3, 5],
+	[5, 5],
+	[3, 6]
+];
+function PixelStar({ className = "e-pixel-star", size }) {
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", {
+		className,
+		viewBox: "0 0 7 7",
+		width: size,
+		height: size,
+		shapeRendering: "crispEdges",
+		fill: "currentColor",
+		"aria-hidden": "true",
+		focusable: "false",
+		children: CELLS.map(([x, y]) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", {
+			x,
+			y,
+			width: "1",
+			height: "1"
+		}, `${x}-${y}`))
+	});
+}
+var SLOW_AFTER_MS = 8e3;
+/** Whether `ms` have passed since `since`, or since this was first drawn. */
+function useAfter(ms, since, wanted) {
+	const [from] = (0, import_react.useState)(() => performance.now());
+	const at = (since ?? from) + ms;
+	const [done, setDone] = (0, import_react.useState)(() => at <= performance.now());
+	(0, import_react.useEffect)(() => {
+		if (!wanted || done) return;
+		const t = setTimeout(() => setDone(true), Math.max(0, at - performance.now()));
+		return () => clearTimeout(t);
+	}, [
+		wanted,
+		done,
+		at
+	]);
+	return done;
+}
+function Action({ to, main, alone = false }) {
+	const props = {
+		className: `e-screen__action${main ? " is-main" : ""}${alone ? " is-alone" : ""}`,
+		"data-emporia-action": to.name
+	};
+	return to.href === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+		type: "button",
+		...props,
+		disabled: to.pending,
+		onClick: to.onPress,
+		children: to.label
+	}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("a", {
+		...props,
+		href: to.href,
+		children: to.label
+	});
+}
+function Screen({ line, detail, command, then, busy = false, slow, since, action, other }) {
+	const shown = useAfter(150, since, busy);
+	const late = useAfter(SLOW_AFTER_MS, since, busy);
+	const show = !busy || shown;
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "e-screen",
+		"data-emporia-screen": busy ? "busy" : "still",
+		children: [
+			show && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "e-screen__brand",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+					className: "e-brand",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							"aria-hidden": true,
+							children: "EMPORIA"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "e-brand__star",
+							"aria-hidden": true,
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PixelStar, {})
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "e-sr",
+							children: "Emporia"
+						})
+					]
+				})
+			}), busy && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "e-screen__mark",
+				"aria-hidden": true,
+				children: motionAllowed() && !CAPTURE ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BlockLoader, { mode: 1 }) : "⣿"
+			})] }),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				role: "status",
+				className: "e-screen__said",
+				children: [
+					show && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: line }),
+					busy && late && slow !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "e-screen__dim",
+						children: slow
+					}),
+					show && detail !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "e-screen__dim",
+						children: detail
+					}),
+					show && command !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("pre", {
+						className: "e-screen__command",
+						children: command
+					}),
+					show && then !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "e-screen__dim",
+						children: then
+					})
+				]
+			}),
+			show && (action || other) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "e-screen__actions",
+				children: [action && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Action, {
+					to: action,
+					main: true
+				}), other && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Action, {
+					to: other,
+					main: false
+				})]
+			})
+		]
+	});
+}
+// src/ui/screens.tsx
+/** The screen in the dashboard's own frame, for a host that has no dashboard to show (yet). */
+function FramedScreen(props) {
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: "e-app-shell e-dashboard-shell",
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Screen, { ...props })
+	});
+}
+// src/ui/screenWords.ts
+/**
+* What every host of the dashboard shares for the screen where the dashboard is not (ui/Screen.tsx): the words and the
+* stored look, so the screen says the same everywhere and stands in the colors the dashboard will have.
+*
+* Imports nothing that reads the host or the viewer when it loads (transport.ts, relayEnv.ts): the Hermes tab and the
+* console draw a screen before those are settled.
+*/
+var OPENING = "Opening Emporia…";
+var FINDING = "Finding your agent…";
+var SLOW = "This is taking longer than usual.";
+var TRY_AGAIN = "Try again";
+var NO_ANSWER = "Emporia did not answer";
+var fromBrowser = (key) => {
+	try {
+		return window.localStorage.getItem(key);
+	} catch {
+		return null;
+	}
+};
+/** The theme and tint the app will start with (App.tsx). A host with its own store passes how to read it. */
+function storedTheme(read = fromBrowser) {
+	return [PARAM_THEME ?? (CAPTURE ? "theme-light" : normalizeTheme(read("emporia_theme"))), PARAM_TINT ?? (CAPTURE ? "tint-green" : normalizeTint(read("emporia_tint")))];
+}
+// \0vite/preload-helper.js
 var scriptRel = "modulepreload";
 var assetsURL = function(dep) {
 	return "/" + dep;
@@ -11765,11 +12679,44 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 	});
 };
 // src/main.tsx
-adoptConsoleSecret().then(() => ensureViewer(() => fetch("/agents", withConsoleSecret({ credentials: "same-origin" })).then((r) => r.json()).then((d) => d.agents), void 0, new URLSearchParams(window.location.search).get("as"))).then(async () => {
-	const { default: Root } = await __vitePreload(async () => {
-		const { default: Root } = await import("./Root-BMTQP7xm.js");
-		return { default: Root };
-	}, __vite__mapDeps([0,1]));
-	(0, import_client.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_react.StrictMode, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Root, {}) }));
+var root = (0, import_client.createRoot)(document.getElementById("root"));
+applyTheme(...storedTheme(), {
+	fade: false,
+	capture: CAPTURE
 });
-export { pageBack as a, pageSearch as c, replacePageHash as d, setPageHash as f, __toESM as h, onPageHashChange as i, pushPageHash as l, require_react as m, consoleSocketProtocols as n, pageHasHistory as o, setPageTitle as p, withConsoleSecret as r, pageHash as s, require_jsx_runtime as t, reloadPageAs as u };
+async function start() {
+	const since = performance.now();
+	const say = (line) => root.render(/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FramedScreen, {
+		busy: true,
+		line,
+		slow: SLOW,
+		since
+	}, since));
+	const stop = (retry) => root.render(/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FramedScreen, {
+		line: NO_ANSWER,
+		detail: "The local console did not answer. If it has stopped, start it again and open the link it prints.",
+		action: {
+			name: "retry",
+			label: TRY_AGAIN,
+			onPress: retry
+		}
+	}, "failed"));
+	let silent = false;
+	say(FINDING);
+	await adoptConsoleSecret();
+	await ensureViewer(() => fetch("/agents", withConsoleSecret({ credentials: "same-origin" })).catch((e) => {
+		silent = true;
+		throw e;
+	}).then((r) => r.json()).then((d) => d.agents), void 0, new URLSearchParams(window.location.search).get("as"));
+	if (silent) return stop(() => void start());
+	say(OPENING);
+	let Root;
+	try {
+		({default: Root} = await __vitePreload(() => import("./Root-COHylXW1.js"), __vite__mapDeps([0,1])));
+	} catch {
+		return stop(() => window.location.reload());
+	}
+	root.render(/* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_react.StrictMode, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Root, {}) }));
+}
+start();
+export { lightPalette as A, pageBack as B, COMPANIONS as C, TINT_COLORS as D, TINTS as E, contrast as F, reloadPageAs as G, pageHash as H, mixOver as I, setPageTitle as J, replacePageHash as K, consoleSocketProtocols as L, pastelPalette as M, rgbHex as N, WASH as O, vividPalette as P, withConsoleSecret as R, toggleVivid as S, PASTEL_INK as T, pageSearch as U, pageHasHistory as V, pushPageHash as W, __toESM as X, require_react as Y, normalizeBase as _, BlockLoader as a, togglePastel as b, PARAM_THEME as c, DEFAULT_TINT as d, TINT_LABELS as f, nextTint as g, isBaseTheme as h, scrambleFrame as i, lightSoftFill as j, deepPalette as k, PARAM_TINT as l, cycleTheme as m, BRAND as n, require_jsx_runtime as o, applyTheme as p, setPageHash as q, motionAllowed as r, CAPTURE as s, PixelStar as t, poll as u, normalizeTheme as v, CREAM as w, toggleTheme as x, normalizeTint as y, onPageHashChange as z };

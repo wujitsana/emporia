@@ -121,12 +121,13 @@ def labeled_files(rules: Any, tool: str, args: dict[str, Any], dirs: tuple[str, 
         lf = core.shared("labeled_files")
         for d in dirs:
             folder = turn_record.folder_of(d)
-            held = autonomy_writes.label_in(folder)
-            if autonomy_writes.holds(held) and (written := lf.written_by(tool, args, cwd)):
-                lf.note(folder, written, held.to_dict())
+            # what it reads first: a command may write what it read to another file
             if got := lf.label_of(folder, lf.named_by(tool, args, cwd)):
                 label = autonomy_writes.parse(got)
                 autonomy._locked(lambda f, label=label: autonomy_writes.store_kept(f, label), folder)
+            held = autonomy_writes.label_in(folder)
+            if autonomy_writes.holds(held) and (written := lf.written_by(tool, args, cwd)):
+                lf.note(folder, written, held.to_dict())
     except Exception:  # noqa: BLE001 - a record that cannot be read or written never fails the call
         return
 

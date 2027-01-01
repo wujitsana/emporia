@@ -75,7 +75,7 @@ safe_hook = _verdict.safe_hook
 
 try:
     from . import guard_calls, hermes_tree, key_guard, labeled_files, relay_turn, sealed_rule
-    from ._common import PROCESS_TOOLS, TOOL_PREFIX, call_folders, yaml_loader
+    from ._common import PROCESS_TOOLS, TOOL_PREFIX, call_folders, home, note_process, process_folders, yaml_loader
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
 
@@ -89,6 +89,7 @@ except ImportError:                                  # loaded as a bare file (te
     guard_calls, hermes_tree = _sibling("guard_calls"), _sibling("hermes_tree")
     PROCESS_TOOLS, TOOL_PREFIX, yaml_loader = _common.PROCESS_TOOLS, _common.TOOL_PREFIX, _common.yaml_loader
     call_folders = _common.call_folders
+    process_folders, note_process, home = _common.process_folders, _common.note_process, _common.home
 
 SETTING = "EMPORIA_DESKTOP_AFTER_RELAY"
 #: Tools refused by name in a marked session, whatever the config says.
@@ -719,12 +720,20 @@ def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: st
         # a search hit from an Emporia conversation or a read under the archive path: whose text it was cannot be said
         _hold(UNKNOWN_HELD, session_id, task_id, conversation_id)
         _seed_entry(session_id, UNKNOWN_HELD)
+    if name == "terminal" and isinstance(args, dict):
+        workdir = args.get("workdir")
+        note_process(result, [_started.get(tool_call_id, ("",))[0],
+                              *call_folders(workdir if isinstance(workdir, str) else "", task_id, name)])
     _labeled_files(name, args, session_id, task_id, conversation_id, tool_call_id)
     return None
 
 
-#: The folder each running call started in (tool call id -> folder): after the call the session may be somewhere else.
-_started: OrderedDict[str, str] = OrderedDict()
+#: Where and when each running call started (tool call id -> (folder, time)): after the call the session may be somewhere else.
+_started: OrderedDict[str, tuple[str, float]] = OrderedDict()
+
+
+#: A file's change time may be a clock tick behind the time the call started.
+CLOCK_SLACK = 0.02
 
 
 def _session_folder(task_id: str, name: str) -> str:
@@ -736,7 +745,7 @@ def _note_start(tool_call_id: str, task_id: str, name: str) -> None:
         return
     folder = _session_folder(task_id, name)
     with _lock:
-        _started[tool_call_id] = folder
+        _started[tool_call_id] = (folder, time.time())
         while len(_started) > _MAX:
             _started.popitem(last=False)
 
@@ -749,16 +758,23 @@ def _labeled_files(name: str, args: Any, session_id: str, task_id: str, conversa
         folder = relay_turn.data_dir()
         if name.startswith(TOOL_PREFIX) or not isinstance(args, dict):
             return
-        folders = {f for f in (_started.get(tool_call_id), _session_folder(task_id, name)) if f}
-        held = held_of(session_id, task_id, conversation_id) or _entry_held(session_id)
-        if held and (written := sorted({p for f in folders for p in labeled_files.written_by(name, args, f)})):
-            labeled_files.note(folder, written, held)
-        if not labeled_files.any_noted(folder):
-            return
-        if got := labeled_files.label_of(folder, sorted({p for f in folders for p in labeled_files.named_by(name, args, f)})):
+        began, since = _started.get(tool_call_id, ("", 0.0))
+        running = process_folders(args.get("session_id")) if name.lower() in PROCESS_TOOLS else []
+        folders = {f for f in (began, _session_folder(task_id, name), *running) if f}
+        # what it read first: a command may copy a remembered file, and the copy is then to be remembered too
+        if labeled_files.any_noted(folder) and (
+                got := labeled_files.label_of(folder, sorted({p for f in folders for p in labeled_files.named_by(name, args, f)}))):
             _mark(session_id, task_id, conversation_id)
             _hold(got, session_id, task_id, conversation_id)
             _seed_entry(session_id, got)
+        held = held_of(session_id, task_id, conversation_id) or _entry_held(session_id)
+        if not held:
+            return
+        written = {p for f in folders for p in labeled_files.written_by(name, args, f)}
+        if since and name.lower() in labeled_files.COMMAND_TOOLS:       # a copy, a move, a program's own writing: what the disk shows
+            places = {p for f in folders for p in labeled_files.folders_of(args, f)}
+            written |= set(labeled_files.changed_since(sorted(places), since - CLOCK_SLACK, os.path.realpath(home())))
+        labeled_files.note(folder, sorted(written), held)
     except Exception:  # noqa: BLE001 - a record that cannot be read or written never fails the call
         return
 

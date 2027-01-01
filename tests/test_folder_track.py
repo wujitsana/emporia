@@ -201,6 +201,15 @@ def test_only_a_call_that_says_where_it_runs_is_certain():
     assert p.reach("terminal", {"cwd": "/srv/x"}, "/srv/x") == "/srv/x"                # Hermes's terminal ignores `cwd`
 
 
+def test_text_for_a_process_the_terminal_was_seen_to_start_is_read_where_it_runs(tmp_path):
+    p = _provider()
+    common = type(p).reach.__globals__["common"]
+    common.note_process(json.dumps({"session_id": "p1", "pid": 0}), [str(tmp_path)])
+    assert p.reach("process_manage", {"session_id": "p1", "data": "cat a"}) is None
+    assert p.reach("process_manage", {"session_id": "p2", "data": "cat a"}) == ""
+    assert common.process_folders("p1") == [str(tmp_path)]
+
+
 def test_hermes_own_terminal_reads_nothing_further(guard):
     common = guard._judge.common
     assert isinstance(common.FOLDERS, common.LegacyFolders) and common.folder_reach("terminal", {}) is None

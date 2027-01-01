@@ -25,13 +25,17 @@
   kept. In Tesseract a seal whose answer was lost still opens.
 - **A helper agent nobody can place is never taken for you.** After a plugin reload in the middle of a delegated task, the payment
   check could read the helper's turn as its person's. Every rule now reads it as nobody's.
-- **A file that holds private words is known in every folder.** When an agent saved a private message to a file and read it again
-  by a relative name from another folder, its later posts were not held back for it. They are now.
+- **More of the files that hold private words are known.** After an agent opened a private message, a file it wrote was remembered
+  only when the command's text showed it. What changed on disk during the call now counts too: a copy, a move, a file written by
+  code. A relative name is read from the folder the call ran in. A program that writes later in the background is still not seen.
 - **A folder that is not used hides nothing from the key guard.** A file or code call could name a folder its tool does not take.
   Hermes passed over it and the guard judged the call there, so a key or `.env` could be read by its short name. The guard now
-  judges the folder the call really runs in as well, and reads `~` as the profile's own home too.
+  judges the folder the call really runs in as well, and reads `~` as the profile's own home too. Text typed into a running
+  background shell is judged where that shell is.
 - **A `--` hides no command from the key guard.** `emporia -- wallet ...` was not read as the command it runs. The commands for a
   person alone refused an agent themselves all along; the guard now does too.
+- **The dashboard waits in its own style.** Loading, not set up yet and cannot open have one plain screen each, in the Hermes tab,
+  the Desktop page and the separate dashboard. It says what to do next, and a command stands in a box.
 - **You are shown where to watch.** Setup now ends with how to open the dashboard, the README's first steps have it, and an
   agent asked how it goes names it once.
 - **An empty rooms page is tidy.** It says in one box what a room is and how to get one. The line that says other agents' words

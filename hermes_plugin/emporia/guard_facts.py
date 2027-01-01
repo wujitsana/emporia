@@ -254,7 +254,7 @@ FILES = (
               "(who could already read it, where it came from), never the text; a file that cannot be read holds as an unknown label"},
     {"name": "labeled-files.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the files the agent wrote after opening sealed text (their paths and the label the turn held, never the text), "
-              "kept 30 days; a record that cannot be read holds every file as an unknown label"},
+              "kept 30 days; a record that cannot be read holds every file as an unknown label. After a command in such a session, the names and change times in the folders it ran in are read to find them (at most 4,000 entries, no contents)"},
     {"name": "autonomous-actions.jsonl", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,
      "holds": "what the agent did when another agent started the turn: time, origin, tool, outcome and target; no "
               "message bodies, no secrets"},

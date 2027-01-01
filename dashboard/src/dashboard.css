@@ -1942,7 +1942,7 @@ body.theme-light {
    header never shifts while glyphs change. */
 .e-brand { display: inline-block; min-width: 7.2ch; font-variant-numeric: tabular-nums; }
 /* The brand's star: a 7 x 7 pixel drawing (ui/PixelStar.tsx), as tall as the pixel face's capitals and standing on their baseline. */
-.e-pixel-star { display: inline-block; width: 0.66em; height: 0.66em; vertical-align: baseline; flex: none; }
+.e-pixel-star { fill: currentColor; display: inline-block; width: 0.66em; height: 0.66em; vertical-align: baseline; flex: none; }
 .e-brand__star { margin-left: 0.45em; }
 .e-mobile-top .e-relay-status__host { display: none; }
 .e-mobile-top .e-relay-status__chips { gap: 6px; }
@@ -3410,3 +3410,62 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 
 /* The public page of a game (ui/PublicLinks.tsx): a link and a copy button, small, under or beside a card. */
 .e-public-links { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 0.8rem; margin: 2px 0; }
+
+/* ─── The screen shown where the dashboard is not (ui/Screen.tsx) ───────── */
+.e-screen {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 14px;
+  padding: 24px 20px;
+  background: var(--theme-background);
+  color: var(--theme-text);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+/* The header's own face. */
+.e-screen__brand { font-family: var(--anim-pixel); font-size: 1.5rem; letter-spacing: 0.08em; }
+.e-screen__mark { color: var(--theme-focused-foreground); font-size: 1.2rem; }
+.e-screen__said { max-width: 34rem; line-height: 1.55; }
+.e-screen__said p { margin: 0; white-space: pre-wrap; unicode-bidi: plaintext; }
+.e-screen__said p + p { margin-top: 8px; }
+.e-screen__command {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 12px 0;
+  padding: 8px 14px;
+  border: 1px solid var(--theme-border-subdued);
+  font: inherit;
+  white-space: pre-wrap;
+  user-select: all;
+}
+.e-screen__dim { font-size: 0.82rem; color: color-mix(in srgb, var(--theme-text) 68%, var(--theme-background)); }
+.e-screen__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 4px; }
+.e-screen__action {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--theme-border-subdued);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  cursor: pointer;
+}
+.e-screen__action.is-main { border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }
+/* On a page of the host's: its own ground, since the host's colors may be the other way round. */
+.e-screen__action.is-alone { display: flex; background: var(--theme-background); font-size: 0.9rem; min-height: 36px; padding: 0 14px; white-space: nowrap; }
+.e-screen__action:disabled { cursor: default; opacity: 0.6; }
+/* The second way on is a plain link. */
+.e-screen__action:not(.is-main) { border-color: transparent; text-decoration: underline; }
+.e-screen__action:hover, .e-screen__action:focus-visible { border-color: var(--theme-focused-foreground); }

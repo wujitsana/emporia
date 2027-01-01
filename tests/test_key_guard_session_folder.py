@@ -9,7 +9,9 @@ possibly inside the profile home.
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
+import time
 import types
 
 import pytest
@@ -266,3 +268,87 @@ def test_a_tilde_workdir_is_read_in_the_profiles_own_home_too(world, monkeypatch
     monkeypatch.setenv("HOME", str(tmp_path / "other"))
     hermes_stub(monkeypatch, session=world.work)
     assert action(world.guard, command, workdir=workdir) == "block"
+
+
+@pytest.mark.parametrize("command", ["grep -r TODO .", "cat .env", "ls"])
+def test_a_tilde_workdir_that_the_profiles_home_does_not_have_is_ordinary_work(world, monkeypatch, tmp_path, command):
+    """Its nearest parent there is the home that holds the keys, and no command runs in it."""
+    (tmp_path / "other" / "myproj").mkdir(parents=True)
+    keys = os.path.join(world.home, "home", ".hermes", "keys")
+    os.makedirs(keys)
+    monkeypatch.setenv("HOME", str(tmp_path / "other"))
+    hermes_stub(monkeypatch, session=world.work)
+    assert action(world.guard, command, workdir="~/myproj") == action(world.guard, command, workdir=str(tmp_path / "other" / "myproj"))
+
+
+@pytest.fixture
+def shell(world, monkeypatch):
+    """A shell that runs in the background, as Hermes keeps it: where it started, and its process id."""
+    started = []
+
+    def start(folder, argv=("bash",)):
+        proc = subprocess.Popen(argv, cwd=folder, stdin=subprocess.PIPE, text=True)
+        started.append(proc)
+        common = world.guard._judge.common
+        common.note_process('{"output": "Background process started", "session_id": "p1", "pid": %d}' % proc.pid, [folder])
+        return proc
+    hermes_stub(monkeypatch, session=world.work)
+    with open(os.path.join(world.home, ".env"), "w") as f:
+        f.write("x")
+    yield start
+    for proc in started:
+        proc.kill(), proc.wait()
+
+
+def typed(guard, text, process="p1"):
+    args = {"action": "submit", "session_id": process, "data": text}
+    return (guard.pre_tool_call("process_manage", args, task_id="t1") or {}).get("action", "allow")
+
+
+@pytest.mark.parametrize("text", ["cat .env", "cp keys/a.key /w/"])
+def test_text_typed_into_a_running_shell_is_read_where_the_shell_started(world, shell, text):
+    shell(world.home)
+    assert typed(world.guard, text) == "block"
+
+
+def test_ordinary_text_typed_into_a_shell_at_work_is_free(world, shell):
+    shell(world.work)
+    assert [typed(world.guard, t) for t in ("cat notes.txt", "y", "ls", "print(1)")] == ["allow"] * 4
+    assert typed(world.guard, "cat notes.txt", "gone") == "allow"
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/1/task"), reason="the system keeps no folder links of processes")
+def test_a_shell_that_went_to_the_home_since_is_read_there_and_one_inside_it_too(world, shell):
+    proc = shell(world.work)
+    proc.stdin.write(f"bash -c 'cd {world.home}; echo > {world.work}/there; sleep 30; true'\n")
+    proc.stdin.flush()
+    for _ in range(200):
+        if os.path.exists(f"{world.work}/there"):
+            break
+        time.sleep(0.02)
+    children = os.path.exists(f"/proc/{proc.pid}/task/{proc.pid}/children")
+    assert not children or typed(world.guard, "cat .env") == "block"
+
+
+def test_a_process_nobody_saw_start_counts_as_in_the_home(world, shell):
+    shell(world.work)
+    assert typed(world.guard, "cat .env", "other") == "block" and typed(world.guard, "y", "other") == "allow"
+
+
+@pytest.mark.parametrize("answer", ["", "no json", "[]", "3", None, '{"pid": 4}', '{"session_id": 5}', "[" * 100_000])
+def test_an_answer_that_names_no_process_notes_none(world, answer):
+    common = world.guard._judge.common
+    before = dict(common._processes)
+    common.note_process(answer, ["/w"])
+    assert common._processes == before
+
+
+def test_a_folder_past_the_limit_hides_nothing(world):
+    many = {"path": ".env", "cwd": [f"/w/{i}" for i in range(99)] + [world.home]}
+    assert (world.guard.pre_tool_call("read_file", many, task_id="t1") or {}).get("action") == "block"
+
+
+def test_the_hook_that_sees_the_answer_and_the_guard_share_one_record():
+    """In the plugin both import one `_common`: what one notes the other reads."""
+    from hermes_plugin.emporia import desktop_guard, guard_judge
+    assert desktop_guard.note_process.__globals__ is guard_judge.common.process_folders.__globals__

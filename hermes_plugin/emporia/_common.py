@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import json
 import os
 import re
 import tempfile
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -254,7 +256,9 @@ def _workdir_folders(workdir: str, own: Any) -> list[str]:
     the folder the call would have without a `workdir`."""
     given = [os.path.expanduser(workdir)]            # Hermes expands ~ in a call's workdir as a shell does
     if (workdir == "~" or workdir.startswith("~/")) and (profile := _home_or_empty()):
-        given.append(os.path.join(profile, "home", workdir[2:]))  # a profile's shell has its own HOME: <profile>/home
+        there = os.path.join(profile, "home", workdir[2:].lstrip("/"))  # a profile's shell has its own HOME: <profile>/home
+        if _usable(there):                           # one that is not there is not where the call runs, nor is its parent
+            given.append(there)
     if not os.path.isabs(given[0]):                  # run from the folder the call would have: `cd cron` in the profile
         given[0] = os.path.join(own() or os.getcwd(), given[0])                         # home is <home>/cron (12-20)
     return list(dict.fromkeys(existing_folder(path) for g in given for path in (g, os.path.normpath(g))))
@@ -287,6 +291,53 @@ def folder_reach(tool_name: str, args: dict, workdir: str = "") -> str | None:
     """None when `call_folders` is certain; else what stands before a relative word in the folder nobody knows (the call's own
     relative `workdir`, or ""), for the guard to read such words from wherever they could reach (`guard_reach`)."""
     return FOLDERS.reach(tool_name, args, workdir)
+
+
+#: How many processes under a background one are asked for their folder.
+MAX_PROCESSES = 32
+
+
+#: The background processes the terminal started here: Hermes's id for one -> (the folders it may have started in, its process id).
+_processes: OrderedDict[str, tuple[list[str], int]] = OrderedDict()
+MAX_KNOWN_PROCESSES = 512
+
+
+def note_process(result: Any, folders: list[str]) -> None:
+    """Remember a background process from the terminal's own answer, which names its id and process id."""
+    try:
+        said = json.loads(result) if isinstance(result, str) else result
+        name, pid = said.get("session_id"), said.get("pid")
+    except (ValueError, AttributeError, RecursionError):
+        return
+    if isinstance(name, str) and name:
+        _processes[name] = ([f for f in folders if f], pid if type(pid) is int and pid > 0 else 0)
+        while len(_processes) > MAX_KNOWN_PROCESSES:
+            _processes.popitem(last=False)
+
+
+def process_folders(process_id: Any) -> list[str]:
+    """Where text typed into a background process is read: the folders it may have started in, and the folders it and the processes
+    under it are in now (a shell in a shell, a `cd` typed earlier). [] = not one the terminal was seen to start."""
+    known = _processes.get(process_id) if isinstance(process_id, str) else None
+    if known is None:
+        return []
+    found, pids = list(known[0]), [known[1]] if known[1] else []
+    for pid in pids:                                 # grows while it runs: each process adds its children
+        if len(pids) < MAX_PROCESSES:
+            pids += _children(pid)
+        try:
+            found.append(os.readlink(f"/{'proc'}/{pid}/cwd"))
+        except OSError:                              # it ended, or the system has no such links
+            continue
+    return list(dict.fromkeys(found))
+
+
+def _children(pid: int) -> list[int]:
+    try:
+        with open(f"/{'proc'}/{pid}/task/{pid}/children", encoding="ascii") as f:
+            return [int(p) for p in f.read().split()[:MAX_PROCESSES]]
+    except (OSError, ValueError):
+        return []
 
 
 #: A `cd` whose target the guard cannot know: `cd -`, `popd`, a bare `pushd`, `cd $OLDPWD`, a bare `cd` (the shell's

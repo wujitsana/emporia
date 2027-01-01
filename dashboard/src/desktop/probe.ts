@@ -1,7 +1,7 @@
 /** Which agents this machine's console has keys for, or why it cannot say (desktop/mount.tsx). */
 import { consoleUrl, httpFetch } from "../transport";
 
-export type Probe = { agents: string[] } | { setup: true } | { error: string };
+export type Probe = { agents: string[] } | { setup: true } | { error: string; off?: boolean };
 
 export async function probeConsole(): Promise<Probe> {
   try {
@@ -11,6 +11,8 @@ export async function probeConsole(): Promise<Probe> {
       // P296: no Emporia settings in this profile — the page shows `hermes emporia setup`.
       return d.setup_needed ? { setup: true } : { error: d.detail ?? "the Emporia console is not answering" };
     }
+    // Hermes has no such page while the plugin is off for this profile: that is its 404.
+    if (r.status === 404) return { error: "Hermes found no Emporia backend for this profile.", off: true };
     if (!r.ok) return { error: `the plugin answered ${r.status}` };
     const d = (await r.json()) as { agents?: unknown };
     return { agents: Array.isArray(d.agents) ? d.agents.filter((a): a is string => typeof a === "string") : [] };

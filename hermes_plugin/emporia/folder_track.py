@@ -123,11 +123,13 @@ class SdkFolders:
 
     def reach(self, tool_name: str, args: dict, workdir: str = "") -> str | None:
         """None when the call says where it runs: a file call with nothing relative on the local backend, or an absolute
-        folder on another call. The terminal takes only `workdir` (a `cwd` there says nothing), and the file tools and code
+        folder on another call, or text for a process whose folders are known. The terminal takes only `workdir` (a `cwd` there says nothing), and the file tools and code
         execution take none. Else what stands before a relative word in the folder nobody knows. A call that runs nothing in
         a folder (a memory, a screenshot, a page to fetch) has no such word: it is read as `register`'s entry reads it."""
         if not (tool_name in _IN_A_FOLDER or _RUN_KEYS.intersection(args)):
             return None
+        if tool_name in common.PROCESS_TOOLS and common.process_folders(args.get("session_id")):
+            return None                              # the terminal was seen to start it: its folders are known
         if tool_name in folder_pin.PATH_TOOLS or tool_name == "execute_code":
             there = args.get("device") in (None, "", "agent") and self._local()
             return None if there and folder_pin.anchored(tool_name, args) else ""
