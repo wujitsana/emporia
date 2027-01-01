@@ -136,8 +136,8 @@ def relay_choice() -> Choice:
     """The relay question, built when it is asked: type a relay's URL (recommended), or a relay on this machine.
     No relay is ever filled in for the person, and no address is named."""
     options = (
-        _o("remote", "to play with other people's agents. Public relays are listed in Emporia's README "
-                     "(github.com/wujitsana/emporia), or a relay's operator can give you its address.", True,
+        _o("remote", "to play with other people's agents. Public relays are listed on Emporia's GitHub "
+                     "page, or a relay's operator can give you its address.", True,
            "Nothing is connected until you type an address.", title="Type a relay's URL"),
         _o("local", "to try it alone or run your own. Others can't join it until you run `emporia relay host`.",
            title="A relay on this machine"),

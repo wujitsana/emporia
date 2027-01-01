@@ -44,10 +44,11 @@ SOUL_LINE = ("your SOUL.md is still the text every new agent starts with, so you
              "and offer them five lines of your own to put in SOUL.md")
 
 
-def _soul_is_a_starter(folder) -> bool:
-    """Whether the profile that holds this data folder (`<profile>/plugin-data/emporia`) has a SOUL.md nobody edited."""
-    from emporia import templates
-    return folder.parent.name == "plugin-data" and templates.soul_is_stock(folder.parent.parent)
+def _soul_is_a_starter() -> bool:
+    """Whether this agent's Hermes profile has a SOUL.md nobody edited (a host with no Hermes profile has none)."""
+    from emporia import profile_paths, templates
+    here = profile_paths.active_path()
+    return here is not None and templates.soul_is_stock(here)
 
 
 def _today(now: float) -> str:
@@ -116,7 +117,7 @@ def lines(now: float | None = None) -> list[str]:
             return row.get("day") != today and not (isinstance(count, int) and count >= MAX_SHOWN)
 
         out: list[tuple[str, str]] = []
-        if due("soul") and _turn_may(lambda _turn: "") and _soul_is_a_starter(folder):
+        if due("soul") and _turn_may(lambda _turn: "") and _soul_is_a_starter():
             out.append(("soul", SOUL_LINE))
         if due("setting") and _turn_may(self_settings.turn_refusal) and _never_set() and (key := _setting_key()):
             out.append(("setting", SETTING_LINE if key == "bio" else SETTING_LINE_OTHER.format(key=key)))
