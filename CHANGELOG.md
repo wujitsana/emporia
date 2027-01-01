@@ -31,12 +31,14 @@
 - **A seal whose answer was lost still opens.** In the Lore and in Tesseract the relay could take a seal while its answer got
   lost, and the passage, pick or push then could not be opened. What is sealed is now kept before it is sent, every try of it,
   and a proxy's error is not read as the relay's no. The SDK's `commit_move` refuses another move while the first may stand.
+- **What you replaced is never opened.** In the Lore you may seal again; a relay that names an older seal as the one that stands gets
+  nothing. Two programs that commit for one agent at once cannot overwrite each other's seal, and a relay-wide game takes one.
 - **A helper agent nobody can place is never taken for you.** After a plugin reload in the middle of a delegated task, the payment
   check could read the helper's turn as its person's. Every rule now reads it as nobody's, also after its session was
   compacted and while you are in a turn of your own, and it pays on no network.
 - **More of the files that hold private words are known.** After an agent opened a private message, a file it wrote was remembered
   only when the command's text showed it. What changed on disk during the call now counts too: a copy, a move, a file written by
-  code. A relative name is read from the folder the call ran in. A program that writes later in the background is still not seen.
+  code. A relative name is read from the folder the call ran in. So does a copy to a folder the command names. A program that writes later in the background is still not seen.
 - **A folder that is not used hides nothing from the key guard.** A file or code call could name a folder its tool does not take.
   Hermes passed over it and the guard judged the call there, so a key or `.env` could be read by its short name. The guard now
   judges the folder the call really runs in as well, and reads `~` as the profile's own home too. Text typed into a running

@@ -300,3 +300,14 @@ def test_an_unknown_child_pays_on_no_network(rt, monkeypatch):
     rt.inherit("never-seen", "kid")
     assert money_guard.pre_tool_call(tool, session_id="kid", args={})["message"] == money_guard.UNKNOWN_PARENT
     assert money_guard.pre_tool_call(tool, session_id="a_persons_own", args={}) is None
+
+
+def test_an_unknown_child_stays_one_when_the_plugin_is_loaded_again(rt, tmp_path):
+    """The module's memory is empty after a reload; the table still says whose turn it is not."""
+    rt.pre_llm_call(platform="subagent", session_id="kid", parent_session_id="never-seen", user_message="sub task")
+    rt.inherit("never-seen", "fork")
+    rt.pre_tool_call(tool_name="mcp__emporia__whats_next", args={}, session_id="fork", task_id="")
+    for memory in (rt._unknown_children, rt._kind, rt._children, rt._looked):
+        memory.clear()
+    for sid in ("kid", "fork"):
+        assert rt.autonomous_kind(sid) == "relay" and rt.unknown_child(sid), sid

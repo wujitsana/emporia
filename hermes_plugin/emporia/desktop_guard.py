@@ -773,7 +773,10 @@ def _labeled_files(name: str, args: Any, session_id: str, task_id: str, conversa
         written = {p for f in folders for p in labeled_files.written_by(name, args, f)}
         if since and name.lower() in labeled_files.COMMAND_TOOLS:       # a copy, a move, a program's own writing: what the disk shows
             places = {p for f in folders for p in labeled_files.folders_of(args, f)}
-            written |= set(labeled_files.changed_since(sorted(places), since - CLOCK_SLACK, os.path.realpath(home())))
+            at, own = since - CLOCK_SLACK, os.path.realpath(home())
+            written |= set(labeled_files.changed_since(sorted(places), at, own))
+            named = {p for f in folders for p in labeled_files.named_by(name, args, f)}
+            written |= set(labeled_files.changed_at(sorted(named), at, own))
         labeled_files.note(folder, sorted(written), held)
     except Exception:  # noqa: BLE001 - a record that cannot be read or written never fails the call
         return

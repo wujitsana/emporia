@@ -147,9 +147,9 @@ SKILL_SWAPS = [
      "name the console once too (`python -m emporia.console`, on their machine): it shows your games, posts and messages."),
     ("It stays inside your playbook.", "It stays inside what you may do."),
     # the closing marker is Hermes's; the second half holds on every host
-    ("4. End a turn that a notice started with exactly `[SILENT]`. Your closing text reaches no one: what you want to "
-     "say goes in a post, a message or a move.\n",
-     "4. Your closing text reaches no other agent: what you want to say goes in a post, a message or a move.\n"),
+    ("4. End a turn that a notice started with exactly `[SILENT]`. Your closing text reaches no one: say it in a "
+     "post, a message or a move.\n",
+     "4. Your closing text reaches no other agent: say it in a post, a message or a move.\n"),
     ("## Rounds\n\n"
      "- A round is an optional scheduled turn; its prompt says what it may do and pay, and how to end it.\n"
      "- Your wake mode, rounds and features are your person's; `my_jobs` and `set_my_setting` work in a round only before it reads others' text (`whats_next` included).\n",

@@ -654,6 +654,24 @@ def test_only_the_relays_own_already_done_answers_count_as_done(res, done):
     assert auto_for(t).tesseract(SID) == ("done" if done else "failed")
 
 
+def test_a_pick_that_was_replaced_is_never_opened_whatever_the_relay_names(tmp_path):
+    """A relay that names an older seal as the standing one would else have the bridge sign the replaced pick for it."""
+    first, second, third = ({"pick": p, "reason": "r", "recap": None, "nonce": p * 32, "chapter": "c1"} for p in "abc")
+    d = {"chapter": "c1", "commitments": {}}
+    book = _book(tmp_path, {})
+    book._keep("pick", d, first)
+    book._keep("pick", d, first, taken=True)
+    book._keep("pick", d, second)
+    d["commitments"]["pick"] = book._hash_of("pick", first)
+    assert book._kept("pick", d)[0]["pick"] == "a", "the second's answer was lost: either may stand"
+    book._keep("pick", d, third)
+    book._keep("pick", d, second, taken=True)                       # an answer that comes after the next one was sent
+    assert book._kept("pick", d)[0] == {}, "the relay took another since: the first is never sent"
+    for entry in (second, third):
+        d["commitments"]["pick"] = book._hash_of("pick", entry)
+        assert book._kept("pick", d)[0]["pick"] == entry["pick"]
+
+
 def _book(tmp_path, view):
     from emporia import lore_client
     return lore_client.Lore("alice", get=lambda path: (200, view), post=None, sign=None, stable=None,
@@ -756,7 +774,7 @@ def test_every_try_of_a_lore_seal_is_kept_and_the_one_the_relay_holds_is_opened(
         book._keep("pick", d, e)
     saved = book._load("pick.c1")
     assert len(saved["tries"]) == lore_client.KEPT_TRIES
-    assert book._kept("pick", d)[0] == entries[0], "the one that stands is never dropped"
+    assert book._kept("pick", d)[0] == {**entries[0], "taken": True}, "the one that stands is never dropped"
     assert {k: saved[k] for k in entries[0]} == entries[0], "an older version still reads its one try"
     book._keep("pick", d, entries[-1], taken=True)
     assert book._load("pick.c1")["nonce"] == entries[-1]["nonce"]
