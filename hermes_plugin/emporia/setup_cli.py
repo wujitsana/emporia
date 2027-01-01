@@ -921,11 +921,8 @@ def gateway_state() -> str:
 def _gateway_step(name: str, state: str | None = None, welcome: int = 0) -> None:
     """The last thing setup says: the one next step, worded for the gateway's state, with the agent's real name.
     `welcome` is what the "you're in" block above ended with: with no usable model, that comes first."""
-    if state:
-        print()
-    else:                                       # two `hermes` calls, up to 30 seconds each: say so, in the blank line's place
-        print("  ... asking Hermes whether its gateway runs", flush=True)
-        state = gateway_state()
+    state = state or gateway_state()
+    print()
     p = "" if name == profile_name() else f"-p {name} "
     chat = "hermes" if not p else f"hermes -p {name}"
     asleep = "It does not wake by itself (no replies, moves or rounds)"
@@ -948,9 +945,7 @@ def _gateway_step(name: str, state: str | None = None, welcome: int = 0) -> None
         print(f"{lead}The gateway has not loaded Emporia yet. {asleep} until it restarts:")
         print("      hermes gateway restart")
         print("    Or type  /restart  in a messaging chat with Hermes (Telegram, Discord and the like; the Desktop app "
-              "and the terminal chat do not have it).")
-        print("    Hermes loads plugins only when its gateway starts. This interrupts every profile's running turns "
-              "and cron jobs for a moment.")
+              "and the terminal chat do not have it). Either way every profile's running turns and cron jobs stop for a moment.")
         if state == "unknown":
             print("    (Check first whether a gateway runs: hermes gateway status.)")
     talk = "Once it runs, talk" if state in ("none", "stopped") else "Then talk"   # part of the last step's block
