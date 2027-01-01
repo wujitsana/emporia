@@ -99,7 +99,7 @@ class Ctx:
     def __getattr__(self, name): return lambda *a, **k: None
 mod.register(Ctx())
 from gateway.config import PlatformConfig
-from emporia_platform import adapter, bridge_feed
+from emporia_platform import adapter, bridge_feed, turn_flight
 root = {str(root)!r}
 bridge_feed.RUNTIME_CHECK_S = 0.1
 def point(name):
@@ -131,6 +131,7 @@ async def main():
             await asyncio.sleep(0.6)
             live[0] = True
         got.append(ev.text)
+        turn_flight.started(ev.text)          # a model turn begins with it: the notice is handed over
     a.handle_message = capture; a._message_handler = capture
     link._run_task = asyncio.create_task(link._feed.run())
     await until(lambda: lines("starts") == ["runtime-a", "runtime-b"] and "r1" in lines("marked") and link._hold.pending == 2)
