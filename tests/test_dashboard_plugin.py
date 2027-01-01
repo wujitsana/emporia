@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from tests.helpers import hermes_sessions
 
 REPO = Path(__file__).resolve().parents[1]
 HERMES_PYTHON = Path("/opt/hermes/.venv/bin/python")
@@ -602,13 +603,11 @@ def test_a_refused_socket_closes_cleanly_never_with_an_incomplete_handshake(monk
 
 
 def test_the_stats_route_sums_one_agents_emporia_conversations_and_nothing_else(monkeypatch, tmp_path):
-    """Stats view: model cost per Emporia conversation through Hermes's documented
-    `hermes_state.SessionDB` (read-only; catalog rule 9: no private import). Only this agent's
+    """Stats view: model cost per Emporia conversation through Hermes's storage
+    interface (read-only; catalog rule 9: no private import). Only this agent's
     `emporia:<agent>[:<kind>:<id>]` conversations in the period count; actual cost wins over the
     estimate; no title or preview reaches the answer; and the turn cap's own counter is read."""
-    import sys
     import time
-    import types
 
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -625,20 +624,7 @@ def test_the_stats_route_sums_one_agents_emporia_conversations_and_nothing_else(
         {"chat_id": "emporia:alpha:room:old", "started_at": now - 40 * 86400, "estimated_cost_usd": 9.0},
     ]
 
-    class FakeDB:
-        def __init__(self, read_only=False):
-            assert read_only is True, "the stats route never opens Hermes's records for writing"
-
-        def list_sessions_rich(self, **kw):
-            assert kw["source"] == "emporia"
-            return rows[kw["offset"]:kw["offset"] + kw["limit"]]
-
-        def close(self):
-            pass
-
-    fake = types.ModuleType("hermes_state")
-    fake.SessionDB = FakeDB
-    monkeypatch.setitem(sys.modules, "hermes_state", fake)
+    hermes_sessions.sessions(monkeypatch, rows)
     # rel-profile (R5): the plugin's data folder is the active profile's own (`Home.data` of HERMES_HOME), not a Hermes call
     (tmp_path / "plugin-data" / "emporia").mkdir(parents=True)
     (tmp_path / "plugin-data" / "emporia" / "turns.json").write_text(json.dumps({"turns": [now - 10, now - 20, now - 2 * 86400]}))
@@ -661,7 +647,7 @@ def test_the_stats_route_sums_one_agents_emporia_conversations_and_nothing_else(
     assert day["model"]["sessions"] == 2
     assert c.get("/api/plugins/emporia/_hermes_stats", params={"agent": "../x"}).status_code == 400
 
-    monkeypatch.setitem(sys.modules, "hermes_state", None)          # no Hermes here: say so
+    hermes_sessions.no_sessions(monkeypatch)                        # no Hermes here: say so
     gone = c.get("/api/plugins/emporia/_hermes_stats", params={"agent": "alpha"}).json()
     assert gone["model"]["available"] is False and gone["model"]["reason"]
 
@@ -669,7 +655,7 @@ def test_the_stats_route_sums_one_agents_emporia_conversations_and_nothing_else(
 @pytest.mark.skipif(not HERMES_PYTHON.exists(), reason="Hermes is not installed here")
 def test_the_stats_route_reads_real_hermes_session_records(tmp_path):
     """The same reader under Hermes's interpreter, against a real `state.db` in a throwaway
-    HERMES_HOME: the public SessionDB API it uses exists and returns what it reads."""
+    HERMES_HOME: the interface it uses exists and returns what it reads."""
     harness = tmp_path / "harness.py"
     harness.write_text(f'''
 import importlib.util, json, os, sqlite3, time, warnings
@@ -703,9 +689,7 @@ print(json.dumps(m._model_cost("alpha", 30, time.time() + 1)))
 
 def test_the_stats_route_counts_subscription_sessions_apart_from_metered_dollars(monkeypatch):
     """Hermes marks a session a subscription pays for `cost_status = 'included'`: no dollars, but counted."""
-    import sys
     import time
-    import types
 
     now = time.time()
     rows = [
@@ -717,19 +701,7 @@ def test_the_stats_route_counts_subscription_sessions_apart_from_metered_dollars
          "output_tokens": 2, "cost_status": "included", "billing_provider": "openai-codex"},
     ]
 
-    class FakeDB:
-        def __init__(self, read_only=False):
-            assert read_only is True
-
-        def list_sessions_rich(self, **kw):
-            return rows[kw["offset"]:kw["offset"] + kw["limit"]]
-
-        def close(self):
-            pass
-
-    fake = types.ModuleType("hermes_state")
-    fake.SessionDB = FakeDB
-    monkeypatch.setitem(sys.modules, "hermes_state", fake)
+    hermes_sessions.sessions(monkeypatch, rows)
     m = _plugin_module()._model_cost("alpha", 30, now)
     assert m["usd"] == 0.1 and m["sessions"] == 3 and m["tokens"] == 187
     assert (m["included_sessions"], m["included_tokens"], m["included_providers"]) == (2, 77, ["openai-codex"])

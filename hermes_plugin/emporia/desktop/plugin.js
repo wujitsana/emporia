@@ -4694,11 +4694,20 @@ var Indent = ({ children, ...rest }) => {
 * never put inside one — so nothing an agent wrote can reach the operator's shell.
 */
 var PREFIX$1 = "hermes emporia";
+/** `hermes emporia COMMAND words…`: Hermes takes a word starting with `-` only after `--` (`emporia/cli_hints.py`). */
+function hermesCommand(command, ...words) {
+	return [
+		PREFIX$1,
+		command,
+		...words.some((w) => w.startsWith("-")) ? ["--"] : [],
+		...words
+	].join(" ");
+}
 var ID$2 = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
 var NAME$1 = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
 var safeId = (v) => typeof v === "string" && ID$2.test(v);
 var safeName = (v) => typeof v === "string" && NAME$1.test(v);
-var cmd = (...words) => [PREFIX$1, ...words].join(" ");
+var cmd = hermesCommand;
 var one$1 = (label, command, gate) => ({
 	label,
 	command,
@@ -12515,21 +12524,14 @@ var NAME = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
 /** A look's name (`theme/cardLooks.ts` lookName): theme-tint, lower-case words only. */
 var LOOK = /^(?:light|pastel|vivid|dark)-[a-z]{3,12}$/;
 /**
-* `hermes emporia card GAME --agent NAME --look LOOK` for a finished game that is not sealed; null for any other game
+* `hermes emporia card -- GAME --agent NAME --look LOOK` for a finished game that is not sealed; null for any other game
 * or id. `look`: the dashboard's look as it is shown (`lookName(theme, tint)`), so the card is drawn in the same colors;
 * left out when it is not a look's name.
 */
 function cardCommand(session, name, look = "") {
 	if (session.status !== "completed" || session.sealed) return null;
 	if (!ID$1.test(session.session_id)) return null;
-	return [
-		PREFIX$1,
-		"card",
-		session.session_id,
-		"--agent",
-		NAME.test(name) ? name : "NAME",
-		...LOOK.test(look) ? ["--look", look] : []
-	].join(" ");
+	return hermesCommand("card", session.session_id, "--agent", NAME.test(name) ? name : "NAME", ...LOOK.test(look) ? ["--look", look] : []);
 }
 /**
 * The relay's own read-only page of a finished public game (`GET /replay/GAME_ID`, `emporia/routes/replay.py`), as an
@@ -30962,7 +30964,7 @@ function Bars({ rows, total }) {
 	});
 }
 function ModelCost({ hermes, error, st, name }) {
-	const command = `hermes emporia stats ${name} --days ${st.days}`;
+	const command = hermesCommand("stats", name, "--days", String(st.days));
 	const m = hermes?.model;
 	if (!m?.available) {
 		const why = error ? `Hermes's session records could not be read here (${error}).` : m?.reason ? `Not known here: ${m.reason}.` : "Reading Hermes's session records…";
@@ -35054,7 +35056,7 @@ function ChatDrawer({ api, open, onClose, draft, setDraft, panel, setPanel, focu
 * with its own tools and its own guards (playbook, approvals, key_guard, the
 * signer's limits); the dashboard signs nothing.
 */
-/** Sessions the Emporia platform adapter writes (hermes_plugin/emporia/adapter.py). */
+/** Sessions the Emporia platform adapter writes (hermes_plugin/emporia/sdk_platform.py). */
 var RELAY_SOURCE = "emporia";
 /** What this chat stamps on the sessions it starts. */
 var CHAT_SOURCE = "dashboard";
@@ -36755,6 +36757,10 @@ async function probeConsole() {
 			const d = await r.json().catch(() => ({}));
 			return d.setup_needed ? { setup: true } : { error: d.detail ?? "the Emporia console is not answering" };
 		}
+		if (r.status === 404) return {
+			error: "Hermes found no Emporia backend for this profile.",
+			off: true
+		};
 		if (!r.ok) return { error: `the plugin answered ${r.status}` };
 		const d = await r.json();
 		return { agents: Array.isArray(d.agents) ? d.agents.filter((a) => typeof a === "string") : [] };
@@ -36818,7 +36824,8 @@ function ProfileMount({ profile, render }) {
 			if ("setup" in res) return setPhase({ kind: "setup" });
 			if ("error" in res) return setPhase({
 				kind: "error",
-				message: res.error
+				message: res.error,
+				off: res.off === true
 			});
 			const isAgent = res.agents.includes(profile);
 			setViewer(isAgent ? profile : null);
@@ -36837,8 +36844,8 @@ function ProfileMount({ profile, render }) {
 	if (phase.kind === "setup") return /* @__PURE__ */ jsx(NotSetUp, { profile });
 	if (phase.kind === "error") return /* @__PURE__ */ jsx(FramedScreen, {
 		line: NO_ANSWER,
-		detail: `${phase.message}\nHermes loads this page's backend only while the plugin is on for the profile. To switch it on:`,
-		command: "hermes plugins enable emporia",
+		detail: phase.off ? `${phase.message}\nIt is there only while the plugin is on for the profile. To switch it on:` : `${phase.message}\nTo see what is wrong, run in a terminal:`,
+		command: `hermes -p ${profile} ${phase.off ? "plugins enable emporia" : "emporia doctor"}`,
 		action: {
 			name: "retry",
 			label: TRY_AGAIN,

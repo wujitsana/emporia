@@ -29,7 +29,7 @@ handshake". So ``/agents`` and ``/_hermes_profile`` say whether sockets are carr
 
 One route is answered here, not by the console: ``/_hermes_stats``, the Stats view's Hermes
 side — what the agent's Emporia conversations cost in model tokens, read read-only through
-Hermes's storage interface (``hermes_state.SessionDB`` on 0.23.0 to 0.23.2), and the turn cap's count from this plugin's
+Hermes's storage interface, and the turn cap's count from this plugin's
 own data. Aggregates only; the console's interpreter is not Hermes's, so it cannot read them.
 
 Nothing is logged except the console's start; request and response bodies —
@@ -132,17 +132,15 @@ def _answer_for_hermes() -> None:
 
 
 def _session_readers():
-    """Whichever reader of session records this Hermes has: `(None, (get_hermes_home, SessionOrder, SessionQuery,
-    SessionWindow, open_persistence_reader))` for the storage interface, else `(SessionDB, None)`. Raises ImportError when
-    neither exists."""
+    """Hermes's storage interface: `(get_hermes_home, SessionOrder, SessionQuery, SessionWindow, open_persistence_reader)`.
+    Raises ImportError where there is none."""
     try:
         from hermes_constants import get_hermes_home
         from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
         from persistence_assembly import open_persistence_reader
     except ImportError:
-        from hermes_state import SessionDB
-        return SessionDB, None
-    return None, (get_hermes_home, SessionOrder, SessionQuery, SessionWindow, open_persistence_reader)
+        raise
+    return (get_hermes_home, SessionOrder, SessionQuery, SessionWindow, open_persistence_reader)
 
 
 _answer_for_hermes()
@@ -473,20 +471,11 @@ _DAY = 86400
 
 
 class _SessionRows:
-    """Read-only pages of Hermes's session records, whichever reader this Hermes has: the storage interface
-    (`persistence_assembly.open_persistence_reader`, Hermes 0.23.3 and later) or, for 0.23.0 to 0.23.2, the
-    `hermes_state.SessionDB` it replaced (a shim until 0.27). Raises ImportError when neither exists."""
+    """Read-only pages of Hermes's session records, through its storage interface
+    (`persistence_assembly.open_persistence_reader`). Raises ImportError where there is none."""
 
     def __init__(self) -> None:
-        session_db, storage = _session_readers()
-        if session_db is not None:
-            db = session_db(read_only=True)
-            self._list = lambda source, limit, offset: db.list_sessions_rich(
-                source=source, limit=limit, offset=offset, include_children=True, include_archived=True,
-                include_hidden=True, project_compression_tips=False, compact_rows=True)
-            self.close = db.close
-            return
-        get_hermes_home, SessionOrder, SessionQuery, SessionWindow, open_persistence_reader = storage
+        get_hermes_home, SessionOrder, SessionQuery, SessionWindow, open_persistence_reader = _session_readers()
         context = open_persistence_reader(get_hermes_home())
         handle = context.__enter__()
 
@@ -507,7 +496,7 @@ class _SessionRows:
 def _model_cost(agent: str, days: int, now: float) -> dict:
     """What `agent`'s Emporia conversations cost in model tokens over `days`, from this
     profile's Hermes session records — read through Hermes's storage interface
-    (read-only; `hermes_state.SessionDB` on Hermes 0.23.0 to 0.23.2). Aggregates only: no title, preview or
+    (read-only). Aggregates only: no title, preview or
     message leaves this function. The same figure as `standing(view="stats")` / `emporia stats NAME`."""
     out: dict = {"available": False, "usd": 0.0, "tokens": 0, "sessions": 0, "by_kind": {},
                  "included_sessions": 0, "included_tokens": 0, "included_providers": [],

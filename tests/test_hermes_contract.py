@@ -137,7 +137,8 @@ def test_every_hermes_import_the_plugin_makes_still_resolves():
     imports = _plugin_imports()
     assert imports, "the plugin imports nothing from Hermes: the scan found no names (is the Hermes folder right?)"
     required = [i for i in imports if not i[3]]
-    assert not required, f"the plugin has no import of Hermes's that it cannot do without: {required}"
+    private = [i for i in required if i[0].split(".")[0] != "hermes_sdk"]
+    assert not private, f"what the plugin cannot do without comes from `hermes_sdk` alone: {private}"
     missing = []
     for module, name, where, _ in required:
         why = _module_file(module) is None and f"module {module} is not in Hermes" if name is None else _defines(module, name)

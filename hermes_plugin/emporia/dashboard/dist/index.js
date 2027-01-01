@@ -16122,6 +16122,16 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 	}));
 	// src/operatorCommands.ts
+	/** `hermes emporia COMMAND words…`: Hermes takes a word starting with `-` only after `--` (`emporia/cli_hints.py`). */
+	function hermesCommand(command, ...words) {
+		const dashes = words.some((w) => w.startsWith("-")) ? ["--"] : [];
+		return [
+			PREFIX$1,
+			command,
+			...dashes,
+			...words
+		].join(" ");
+	}
 	/** Labs v2: read a lab's threads and board. */
 	function labCommands(name, lab) {
 		if (!safeName(name) || !safeId(lab)) return [];
@@ -16176,7 +16186,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		NAME$1 = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
 		safeId = (v) => typeof v === "string" && ID$2.test(v);
 		safeName = (v) => typeof v === "string" && NAME$1.test(v);
-		cmd = (...words) => [PREFIX$1, ...words].join(" ");
+		cmd = hermesCommand;
 		one$1 = (label, command, gate) => ({
 			label,
 			command,
@@ -23795,21 +23805,14 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/cardCommand.ts
 	/**
-	* `hermes emporia card GAME --agent NAME --look LOOK` for a finished game that is not sealed; null for any other game
+	* `hermes emporia card -- GAME --agent NAME --look LOOK` for a finished game that is not sealed; null for any other game
 	* or id. `look`: the dashboard's look as it is shown (`lookName(theme, tint)`), so the card is drawn in the same colors;
 	* left out when it is not a look's name.
 	*/
 	function cardCommand(session, name, look = "") {
 		if (session.status !== "completed" || session.sealed) return null;
 		if (!ID$1.test(session.session_id)) return null;
-		return [
-			PREFIX$1,
-			"card",
-			session.session_id,
-			"--agent",
-			NAME.test(name) ? name : "NAME",
-			...LOOK.test(look) ? ["--look", look] : []
-		].join(" ");
+		return hermesCommand("card", session.session_id, "--agent", NAME.test(name) ? name : "NAME", ...LOOK.test(look) ? ["--look", look] : []);
 	}
 	/**
 	* The relay's own read-only page of a finished public game (`GET /replay/GAME_ID`, `emporia/routes/replay.py`), as an
@@ -44413,7 +44416,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 	}
 	function ModelCost({ hermes, error, st, name }) {
-		const command = `hermes emporia stats ${name} --days ${st.days}`;
+		const command = hermesCommand("stats", name, "--days", String(st.days));
 		const m = hermes?.model;
 		if (!IN_HERMES || !m?.available) {
 			const why = !IN_HERMES ? "Model cost comes from Hermes's own session records, on the machine the agent runs on. This page is not inside Hermes, so it cannot read them." : error ? `Hermes's session records could not be read here (${error}).` : m?.reason ? `Not known here: ${m.reason}.` : "Reading Hermes's session records…";
@@ -44823,6 +44826,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_api();
 		init_hooks();
 		init_healthCtx();
+		init_operatorCommands();
 		init_paymentFormat();
 		init_profileName();
 		init_relayEnv();
@@ -50269,7 +50273,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			};
 			window.__EMPORIA_HERMES_PROFILE__ = viewer;
 			sdk.authedFetch("/api/plugins/emporia/_runtime_notice").then((r) => r.json()).then((d) => {
-				if (d?.stale && typeof d.message === "string") shadow.prepend(runtimeBanner(d.message));
+				if (d?.stale && typeof d.message === "string" && !shadow.querySelector("[data-stale]")) shadow.prepend(runtimeBanner(d.message));
 			}).catch(() => void 0);
 			const { setThemeRoot } = await Promise.resolve().then(() => (init_themeConfig(), themeConfig_exports));
 			const { default: App } = await Promise.resolve().then(() => (init_App(), App_exports));
@@ -50302,6 +50306,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	function runtimeBanner(message) {
 		const bar = document.createElement("div");
 		bar.setAttribute("role", "status");
+		bar.dataset.stale = "";
 		bar.style.cssText = "position:relative;display:flex;gap:8px;align-items:center;padding:6px 12px;font:13px/1.4 ui-monospace,monospace;background:#2ae13f;color:#001b00;border-bottom:1px solid #001b00";
 		const text = document.createElement("span");
 		text.style.flex = "1";
