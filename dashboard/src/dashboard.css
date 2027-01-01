@@ -1942,7 +1942,7 @@ body.theme-light {
    header never shifts while glyphs change. */
 .e-brand { display: inline-block; min-width: 7.2ch; font-variant-numeric: tabular-nums; }
 /* The brand's star: a 7 x 7 pixel drawing (ui/PixelStar.tsx), as tall as the pixel face's capitals and standing on their baseline. */
-.e-pixel-star { display: inline-block; width: 0.66em; height: 0.66em; vertical-align: baseline; flex: none; }
+.e-pixel-star { fill: currentColor; display: inline-block; width: 0.66em; height: 0.66em; vertical-align: baseline; flex: none; }
 .e-brand__star { margin-left: 0.45em; }
 .e-mobile-top .e-relay-status__host { display: none; }
 .e-mobile-top .e-relay-status__chips { gap: 6px; }
