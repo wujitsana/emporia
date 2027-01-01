@@ -10,21 +10,22 @@ REPO = Path(__file__).resolve().parents[1]
 PLUGIN = REPO / "hermes_plugin" / "emporia"
 
 
-def _plugin():
-    spec = importlib.util.spec_from_file_location("emporia_plugin_hf", PLUGIN / "__init__.py",
-                                                  submodule_search_locations=[str(PLUGIN)])
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["emporia_plugin_hf"] = mod
-    spec.loader.exec_module(mod)
-    return mod
+def _plugin(tmp_path, monkeypatch):
+    fake_sdk.install(monkeypatch)
+    home = tmp_path / "profiles" / "a"
+    home.mkdir(parents=True)
+    (home / "config.yaml").write_text("{}")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    sdk = Sdk(tmp_path / "package", "emporia_plugin_hf", monkeypatch, str(home), str(tmp_path))
+    return sdk.plugin, sys.modules["emporia_plugin_hf.hook_bodies"]
 
 
 # ── 7: recovery key redaction ───────────────────────────────────────────────────────────────────
 
-def test_the_recovery_key_pattern_matches_a_real_recovery_key_and_nothing_else_of_ours():
+def test_the_recovery_key_pattern_matches_a_real_recovery_key_and_nothing_else_of_ours(tmp_path, monkeypatch):
     from cryptography.hazmat.primitives.asymmetric import ed25519
     from emporia import key_recovery
-    mod = _plugin()
+    _declared, mod = _plugin(tmp_path, monkeypatch)
     assert [p.split("[")[0] for p in mod.REDACTION_PATTERNS] == [key_recovery.RECOVERY_KEY_PREFIX]
     key = key_recovery.encode_recovery_key(ed25519.Ed25519PrivateKey.generate())
     pat = re.compile(mod.REDACTION_PATTERNS[0])
@@ -32,35 +33,17 @@ def test_the_recovery_key_pattern_matches_a_real_recovery_key_and_nothing_else_o
     assert not pat.search("emporia-recovery-v1: see the docs")
 
 
-def test_register_adds_the_pattern_and_no_hook_tool_or_capability():
-    mod = _plugin()
-    got = {"hooks": [], "patterns": []}
-
-    class Ctx:
-        def register_hook(self, name, fn): got["hooks"].append(name)
-        def on_unload(self, callback): pass
-        def register_platform(self, **kw): pass
-        def register_skill(self, *a, **kw): pass
-        def register_cli_command(self, **kw): pass
-        def register_command(self, *a, **kw): pass
-        def register_redaction_patterns(self, patterns): got["patterns"] += list(patterns)
-        def register_session_env(self, names, fn): got["marks"] = (list(names), fn("s1"))   # the agent-tool mark
-        def turn_origin(self): return None              # Hermes 0.23.6's session facts, read by session_facts.bind
-        def fork_origin(self): return None
-        def in_delegated_child(self): return False      # the turn-guard facts, read by session_facts.bind too
-        def turn_client(self): return None
-        def session_viewers(self): return None
-        def session_source(self): return None
-        session_surface = None                    # read by session_facts.bind (getattr with a default)
-        current_cron_execution = None
-        def __getattr__(self, name):
-            raise AssertionError(f"register() used ctx.{name}")
-
-    mod.register(Ctx())
-    assert got["patterns"] == list(mod.REDACTION_PATTERNS)
-    assert got["marks"] == (["EMPORIA_AGENT_TOOL"], {"EMPORIA_AGENT_TOOL": "1"})
+def test_the_plugin_declares_the_pattern_the_mark_and_the_manifests_hooks(tmp_path, monkeypatch):
+    declared, bodies = _plugin(tmp_path, monkeypatch)
+    assert declared.redactions == list(bodies.REDACTION_PATTERNS)
+    assert [(list(names), resolver("s1")) for names, resolver in declared.session_envs] == [
+        (["EMPORIA_AGENT_TOOL"], {"EMPORIA_AGENT_TOOL": "1"})]
     manifest = yaml.safe_load((PLUGIN / "plugin.yaml").read_text())
-    assert sorted(set(got["hooks"])) == sorted(manifest["provides_hooks"])
+    names = {"before_call": "pre_tool_call", "before_start": "pre_llm_call", "reply_ready": "post_llm_call",
+             "transform_result": "transform_tool_result", "compacted": "post_compaction",
+             "subagent_started": "subagent_start", "subagent_stopped": "subagent_stop"}
+    # `edit_args` pins the terminal's folder and is no hook of the manifest's list
+    assert {names[event] for event, _fn in declared.hooks if event != "edit_args"} == set(manifest["provides_hooks"])
     assert "capabilities" not in manifest
 
 
@@ -254,6 +237,9 @@ import subprocess
 import stat
 
 import pytest
+
+from tests.helpers import fake_sdk
+from tests.helpers.sdk_entries import Sdk
 
 
 class _Hermes:

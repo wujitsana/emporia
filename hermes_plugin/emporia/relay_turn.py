@@ -164,7 +164,7 @@ TURN_TTL = turn_table.TURN_TTL          # a live entry older than this is ignore
 RESTAMP_S = turn_table.RESTAMP_S
 SPENT = turn_table.SPENT
 DAY = 24 * 3600
-_cron_call: Any = None      # `ctx.current_cron_execution`, where this Hermes has it (`session_facts.bind` sets it)
+_cron_call: Any = None      # `ctx.current_cron_execution`, where this Hermes has it (`session_facts.use` sets it)
 
 
 def bind_cron(fn: Any) -> None:
@@ -173,7 +173,7 @@ def bind_cron(fn: Any) -> None:
     _cron_call = fn if callable(fn) else None
 
 
-_source_call: Any = None    # `ctx.session_source`, where this Hermes has it (`session_facts.bind` sets it)
+_source_call: Any = None    # `ctx.session_source`, where this Hermes has it (`session_facts.use` sets it)
 #: The launch label of a kanban task's session (`gateway/session_kanban.py:60-61`: `source='kanban'`, `platform='cli'`):
 #: Hermes runs the task on the platform `cli`, which this plugin reads as the person's own surface, and the text is a card
 #: the dispatcher made ("work kanban task t_..."). The launch label is Hermes's own (never read from the environment).
@@ -197,7 +197,7 @@ def kanban_turn() -> bool:
         return True
 
 
-_surface_call: Any = None    # `ctx.session_surface`, where this Hermes has it (`session_facts.bind` sets it)
+_surface_call: Any = None    # `ctx.session_surface`, where this Hermes has it (`session_facts.use` sets it)
 
 
 def bind_surface(fn: Any) -> None:

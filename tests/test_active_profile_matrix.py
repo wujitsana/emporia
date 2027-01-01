@@ -235,13 +235,12 @@ def test_nothing_is_found_by_where_the_code_sits(world, monkeypatch):
 
 # ── R8: no bridge for the root ──
 
-def test_the_adapters_last_resort_is_not_the_root(world):
-    """Source-level (the adapter needs Hermes's gateway to import; tests/test_platform_bridge.py runs it there)."""
+def test_the_platforms_home_is_not_an_unused_root(world):
+    """Source-level (`tests/test_platform_bridge.py` runs it)."""
     from pathlib import Path
     plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
-    src = (plugin / "adapter.py").read_text()
-    assert "or current or process" not in src
-    assert "writable_root_ok(last)" in src and '"profile_unknown"' in (plugin / "relay_link.py").read_text()
+    assert "writable_root_ok(home)" in (plugin / "sdk_platform.py").read_text()
+    assert '"profile_unknown"' in (plugin / "relay_link.py").read_text()
 
 
 def test_a_home_is_handed_to_a_worker_only_when_it_may_be_written(world, monkeypatch):

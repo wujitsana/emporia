@@ -254,15 +254,5 @@ class HandedNotices:
             judged.add(max(rows, key=lambda mid: rows[mid][2]))
         return all(wakes(rows[mid][1], rows[mid][0]) for mid in judged)
 
-    def senders(self, mode: str, listed: frozenset[str]) -> set[str]:
-        """Senders the gateway admits besides EMPORIA_ALLOWED_USERS (`adapter.py`): those with a row whose kind the wake
-        mode of the moment still lets through. The gateway authorizes per sender and cannot say "challenges from anyone,
-        DMs from nobody"; the link decides per kind of notice before it hands anything over, with no allow-all switch."""
-        now = time.time()
-        with self._lock:
-            rows = list(self._rows.values())
-        return {s for s, kind, at, _done in rows if _fresh(at, now) and wake_admits(mode, kind, s, listed)}
-
-
 def _fresh(at: float, now: float) -> bool:
     return now - _ADMIT_TTL_S < at <= now

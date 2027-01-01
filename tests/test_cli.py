@@ -166,7 +166,7 @@ def test_doctor_api_server_off_or_loopback_is_quiet(profiles, capsys, monkeypatc
 def test_the_plugin_passes_the_catalogs_own_validation_and_registers_everything(tmp_path):
     """P295: `hermes plugins validate` is the catalog's CI gate — manifest, load,
     declared hooks against registrations, security scan, no core override. Then,
-    under Hermes's interpreter, what register() hands Hermes."""
+    under Hermes's interpreter, what the plugin declares to `hermes_sdk`."""
     import json
     import shutil
     import subprocess
@@ -182,30 +182,14 @@ import importlib.util, json, sys
 spec = importlib.util.spec_from_file_location("emporia_plugin", {str(plugin / "__init__.py")!r},
                                               submodule_search_locations=[{str(plugin)!r}])
 m = importlib.util.module_from_spec(spec); sys.modules["emporia_plugin"] = m; spec.loader.exec_module(m)
-got = {{}}
-class Ctx:
-    def register_hook(self, name, fn): got.setdefault("hooks", []).append(name)
-    def register_platform(self, **kw): got["platform"] = kw["name"]
-    def register_skill(self, name, path, description=""):
-        assert path.is_file() and description, name
-        got.setdefault("skills", []).append(name)
-    def register_cli_command(self, **kw): got["cli"] = kw["name"]
-    def register_command(self, name, handler, **kw): got["command"] = name
-import hermes_cli
-m.register(Ctx())
-got["hermes"] = str(getattr(hermes_cli, "__version__", ""))
-print(json.dumps(got))
+print(json.dumps({{"platforms": sorted(m.plugin._platforms), "tools": sorted(m.plugin._tools),
+                  "kind": type(m.plugin).__module__}}))
 """
     out = subprocess.run([str(hermes_python), "-c", probe], cwd="/opt/hermes", capture_output=True, text=True,
                          timeout=60, env={**os.environ, "HERMES_HOME": str(tmp_path), "PYTHONPATH": "/opt/hermes"})
     assert out.returncode == 0, out.stderr[-2000:]
     got = json.loads(out.stdout.strip().splitlines()[-1])
-    got.pop("hermes")
-    assert got == {
-        "hooks": ["pre_tool_call", "transform_tool_result", "pre_tool_call", "pre_tool_call", "pre_llm_call", "pre_llm_call",
-                  "post_llm_call", "post_llm_call", "pre_tool_call", "transform_tool_result", "pre_llm_call", "pre_tool_call", "post_compaction",
-                  "post_compaction", "subagent_start", "subagent_stop", "pre_llm_call", "pre_llm_call", "pre_tool_call"], "platform": "emporia",
-        "skills": ["emporia", "emporia-setup"], "cli": "emporia", "command": "emporia"}
+    assert got == {"platforms": ["emporia"], "tools": [], "kind": "hermes_sdk.plugin"}
 
 
 def test_the_agent_id_is_the_profile_name_except_for_the_default_profile(tmp_path, monkeypatch, capsys):

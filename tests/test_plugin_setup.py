@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from tests.helpers.cli_parser import register_cli
 
 REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("emporia_setup_cli", REPO / "hermes_plugin" / "emporia" / "setup_cli.py")
@@ -98,7 +99,7 @@ def test_a_failed_catalog_install_stops_with_the_catalog_command_and_no_git_fall
 
 def test_no_git_url_install_path_or_plugin_source_option_remains():
     parser = argparse.ArgumentParser()
-    setup_cli.register_cli(parser)
+    register_cli(parser)
     assert "--plugin-source" not in set(_option_strings(parser))
     assert not hasattr(setup_cli, "installed_ref")
 
@@ -117,7 +118,7 @@ def test_no_option_of_hermes_emporia_is_one_hermes_takes_for_itself():
     `hermes emporia setup --profile shop` therefore never reached setup ("Profile 'shop' does not
     exist"). The agent profile is `--agent-profile`."""
     parser = argparse.ArgumentParser()
-    setup_cli.register_cli(parser)
+    register_cli(parser)
     options = set(_option_strings(parser))
     assert not {o for o in options if o in ("-p", "--profile") or o.startswith("--profile=")}, options
     setup = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction)).choices["setup"]
@@ -242,7 +243,7 @@ def test_only_the_vault_a_key_source_names_is_handed_and_env_links_only_from_key
             "OP_SERVICE_ACCOUNT_TOKEN": "tok", "AWS_SECRET_ACCESS_KEY": "aws", "BW_SESSION": "bw"}
     monkeypatch.setattr(setup_cli, "_setting", lambda name: held.get(name, ""))
     import types
-    monkeypatch.setitem(sys.modules, "agent.secret_scope", types.SimpleNamespace(current_secret_scope=lambda: held))
+    monkeypatch.setattr(setup_cli, "_host", types.SimpleNamespace(current_secret_scope=lambda: held))
     got = setup_cli._profile_values()
     assert got["OP_SERVICE_ACCOUNT_TOKEN"] == "tok"
     assert not {"AWS_SECRET_ACCESS_KEY", "BW_SESSION", "OPENROUTER_API_KEY"} & got.keys()
@@ -296,7 +297,7 @@ def test_the_catalog_build_has_no_way_to_run_another_runtime():
     from the https source and commit emporia_source.json pins."""
     import inspect
     parser = argparse.ArgumentParser()
-    setup_cli.register_cli(parser)
+    register_cli(parser)
     for argv in (["setup", "--runtime-from", "/somewhere"], ["update", "--runtime-from", "/somewhere"]):
         with pytest.raises(SystemExit):
             parser.parse_args(argv)
@@ -618,7 +619,7 @@ def test_the_runtimes_values_come_from_the_scoped_secret_read(monkeypatch):
             "OP_SERVICE_ACCOUNT_TOKEN": "tok", "OPENROUTER_API_KEY": "sk"}
     monkeypatch.setattr(setup_cli, "_setting", lambda name: held.get(name, ""))
     import types
-    monkeypatch.setitem(sys.modules, "agent.secret_scope", types.SimpleNamespace(current_secret_scope=lambda: held))
+    monkeypatch.setattr(setup_cli, "_host", types.SimpleNamespace(current_secret_scope=lambda: held))
     got = setup_cli._profile_values()
     assert got["EMPORIA_AGENT_ID"] == "alpha" and got["OP_SERVICE_ACCOUNT_TOKEN"] == "tok"
     assert "OPENROUTER_API_KEY" not in got
@@ -697,7 +698,7 @@ def test_doctor_checks_this_profile_and_takes_all(monkeypatch, tmp_path):
     monkeypatch.setattr(setup_cli, "_emporia", lambda r, *a: ran.append(a) or 0)
     monkeypatch.setattr(setup_cli, "profile_name", lambda home=None: "shop")
     parser = argparse.ArgumentParser()
-    setup_cli.register_cli(parser)
+    register_cli(parser)
     assert setup_cli.dispatch(parser.parse_args(["doctor", "--all"])) == 0
     monkeypatch.setattr(setup_cli, "profile_name", lambda home=None: "default")
     assert setup_cli.dispatch(parser.parse_args(["doctor"])) == 0
@@ -723,7 +724,7 @@ def test_hermes_emporia_runs_the_runtimes_command_with_every_word(monkeypatch, t
     monkeypatch.setattr(setup_cli, "runtime", lambda: tmp_path)
     monkeypatch.setattr(setup_cli, "_emporia", lambda r, *a: ran.append(a) or 0)
     parser = argparse.ArgumentParser()
-    setup_cli.register_cli(parser)
+    register_cli(parser)
     for argv in (["agent", "playbook", "shop", "--games", "set-plays"], ["wallet", "--help"], ["operator", "label"],
                  ["house", "run", "h", "--once", "-h"], ["setup", "dashboard", "shop"],
                  ["setup", "relay", "--preset", "base-sepolia"]):
@@ -833,7 +834,7 @@ def test_update_with_nothing_to_do_says_so_and_names_each_profile_to_restart(mon
     py.parent.mkdir(parents=True)
     py.write_text("")
     parser = argparse.ArgumentParser()
-    setup_cli.register_cli(parser)
+    register_cli(parser)
     assert setup_cli.dispatch(parser.parse_args(["update"])) == 0           # first: installs, then restarts
     out = capsys.readouterr().out
     assert out.count("hermes gateway restart") == 1, "one shared gateway: one line, however many profiles"

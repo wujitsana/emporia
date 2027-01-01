@@ -5,10 +5,10 @@ the agent then has every Emporia tool and none of the guards. So the plugin leav
 (`autonomy.json`, key `loaded`), and the server, where setup told it that the plugin belongs here (`emporia.plugin_wiring`),
 refuses while the process that started it has none.
 
-* **Made by a hook that runs, never by `register`.** Hermes tells a plugin nothing when it gives up on its load, and the load
+* **Made by a hook that runs, never by the load.** Hermes tells a plugin nothing when it gives up on its load, and the load
   goes on in a thread nobody waits for. A `pre_tool_call` that Hermes calls is the proof: Hermes asks it before every tool
-  call that will run (a chat, a relay turn, a scheduled run, a delegated child), waits for it, and it is the last thing
-  `register` adds. A call refused before it was asked leaves no mark, and runs no tool that would ask for one.
+  call that will run (a chat, a relay turn, a scheduled run, a delegated child), waits for it, and it is the last one the
+  plugin declares. A call refused before it was asked leaves no mark, and runs no tool that would ask for one.
 * **Bound to one process**: the pid and the moment that process started (`born`), so a mark an earlier run left, or a pid
   used again, does not count. Two processes of one profile each have their own.
 * **Taken back** when Hermes unloads the plugin (`withdraw`).

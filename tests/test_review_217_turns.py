@@ -85,7 +85,7 @@ def test_the_hook_is_registered_and_declared():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
     assert "post_llm_call" in (root / "plugin.yaml").read_text()
-    assert 'ctx.register_hook("post_llm_call", relay_turn.post_llm_call)' in (root / "__init__.py").read_text()
+    assert '_on("post_llm_call", relay_turn.post_llm_call)' in (root / "sdk_entry.py").read_text()
 
 
 # -- (b) a newer person turn does not relabel an older running turn --------------------------------------------------

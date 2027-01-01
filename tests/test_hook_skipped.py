@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import pytest
+from tests.helpers.facts import Facts
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 
@@ -30,7 +31,7 @@ def reload():
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
     monkeypatch.setattr(rt, "data_dir", lambda home=None: tmp_path / "plugin-data" / "emporia")
-    sf.use(sf.LegacyFacts(object()))
+    sf.use(Facts(object()))
     reload()
     yield
     reload()

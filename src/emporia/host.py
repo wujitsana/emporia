@@ -1,7 +1,7 @@
 """The Hermes reads of `profile_paths`, for the runtime's copy of that file.
 
-The functions are the ones of the plugin's `hermes_plugin/emporia/host.py`, word for word (a test keeps them equal): the
-plugin's folder is installed alone, so it has its own. Imports cleanly with no Hermes installed.
+The plugin's folder is installed alone and asks Hermes through `hermes_sdk`, so it has no file like this. Imports cleanly with
+no Hermes installed.
 """
 
 from __future__ import annotations

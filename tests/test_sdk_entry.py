@@ -12,8 +12,8 @@ import pytest
 
 from tests.helpers import fake_sdk
 from tests.helpers import guard_corpus as gc
-from tests.helpers.sdk_entries import ALIAS, Legacy, Sdk
-from tests.helpers.sdk_package import PLUGIN
+from tests.helpers.sdk_entries import ALIAS, Sdk
+from tests.helpers import sdk_package
 
 #: Hermes's own top-level packages and modules: none may be imported by anything the SDK entry reaches.
 HERMES = frozenset({"gateway", "agent", "tools", "hermes_cli", "hermes_constants", "hermes_state", "hermes_logging",
@@ -70,18 +70,29 @@ def test_nothing_the_entry_reaches_imports_hermes(sdk):
     seen, found = _reached(sdk.folder)
     assert {"sdk_entry", "sdk_platform", "sdk_host", "key_guard", "guard_judge", "relay_link", "slash_command"} <= seen
     assert not [hit for hit in found if hit[1] in HERMES]
-    assert not seen & {"host", "adapter", "platform_entry"}
+    assert not seen & {"host", "adapter", "platform_entry"}          # the files of the entry that is gone
 
 
-def test_the_walk_sees_the_legacy_entrys_imports():
-    assert any(top in HERMES for _name, top in _reached(PLUGIN)[1])
+def test_the_walk_sees_an_import_of_hermes(tmp_path):
+    folder = sdk_package.build(tmp_path / "planted")
+    (folder / "__init__.py").write_text("from . import planted\n")
+    (folder / "planted.py").write_text("def read():\n    from gateway.config import Platform\n")
+    assert ("planted", "gateway") in _reached(folder)[1]
 
 
 # -- what it declares --
-def test_hooks_are_the_legacy_ones_in_the_same_order(world, tmp_path, monkeypatch):
-    legacy = Legacy(PLUGIN, "emporia_legacy_order", monkeypatch)
+#: The hooks of each event, in the order they run. The guards first, then the caps; what is not here follows them.
+ORDER = {
+    "before_call": ("key_guard.pre_tool_call", "session_facts.pre_tool_call", "money_guard.pre_tool_call",
+                    "relay_turn.pre_tool_call", "desktop_guard.pre_tool_call"),
+    "before_start": ("relay_turn.pre_llm_call", "session_facts.pre_llm_call", "desktop_guard.pre_llm_call",
+                     "turn_cap.pre_llm_call", "model_declare.pre_llm_call"),
+    "reply_ready": ("desktop_guard.post_llm_call", "relay_turn.post_llm_call"),
+}
+
+
+def test_the_hooks_run_in_their_order(world, tmp_path, monkeypatch):
     entry = Sdk(tmp_path / "package", "emporia_sdk_order", monkeypatch, world.H, world.shape.W)
-    events = {"pre_tool_call": "before_call", "pre_llm_call": "before_start", "post_llm_call": "reply_ready"}
 
     def named(event):
         return [fn.__closure__[0].cell_contents for name, fn in entry.plugin.hooks
@@ -93,13 +104,14 @@ def test_hooks_are_the_legacy_ones_in_the_same_order(world, tmp_path, monkeypatc
             fn = fn.__closure__[0].cell_contents
         return f"{fn.__module__.rsplit('.', 1)[-1]}.{fn.__name__}"
 
-    for hook, event in events.items():
+    for event, want in ORDER.items():
         bodies = [next(c.cell_contents for c in fn.__closure__ if callable(c.cell_contents) and
                        getattr(c.cell_contents, "__module__", "").startswith(entry.mod.__name__))
                   for name, fn in entry.plugin.hooks if name == event]
-        want = [where(fn) for fn in legacy.hooks[hook]]
         got = [where(fn) for fn in bodies]
-        assert got[:-1] == want[:-1] and len(got) == len(want), (hook, got, want)     # last: the mark, each its own way
+        got = got[:-1] if event == "before_call" else got                  # last: the mark
+        assert got == list(want), (event, got)
+    assert where([fn for name, fn in entry.plugin.hooks if name == "before_call"][-1].__closure__[0].cell_contents)
     assert named("before_call")
     assert [fn.__name__ for name, fn in entry.plugin.hooks if name in ("edit_args", "finished", "close")] == [
         "pin_folder"]
@@ -109,7 +121,7 @@ def test_hooks_are_the_legacy_ones_in_the_same_order(world, tmp_path, monkeypatc
     assert [c[0] for c in entry.plugin.commands] == ["emporia"]
 
 
-def test_no_hook_is_asked_for_that_todays_entry_does_not_ask_for(sdk):
+def test_no_hook_is_asked_for_beyond_these(sdk):
     """A longer list would ask everyone who updates for a new consent."""
     used = {name for name, _fn in sdk.plugin.hooks}
     assert used <= {"before_call", "edit_args", "transform_result", "before_start", "reply_ready", "compacted",
@@ -182,8 +194,8 @@ def test_the_slash_command_knows_who_typed_it(sdk, monkeypatch):
 
 def test_the_slash_command_is_refused_from_a_relay_chat(sdk):
     origin = SimpleNamespace(platform="emporia", user_id=ALIAS, chat_id="c", chat_type="dm", thread_id="")
-    legacy_refusal = _part(sdk, "slash_command").handle("status", platform="emporia")
-    assert _command(sdk, "emporia", origin) == legacy_refusal
+    refusal = _part(sdk, "slash_command").handle("status", platform="emporia")
+    assert _command(sdk, "emporia", origin) == refusal
 
 
 # -- the transport --

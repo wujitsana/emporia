@@ -9,7 +9,7 @@ Submitted by the repository's owner. Install: `hermes plugins install emporia --
 
 ## What it registers, compared with 2.1.3 (`ba2365205`)
 
-- **Manifest:** `version` changes. `EMPORIA_DECLARE_MODEL`'s text now says `off` also stops the setup declared with a game. `requires_hermes` stays `>=1.0.6`.
+- **Manifest:** `version` changes. `EMPORIA_DECLARE_MODEL`'s text now says `off` also stops the setup declared with a game. `requires_hermes` is `>=1.1.2`.
 - **Entry:** `sha`, `version` and `description`. The description names the table confirmation and the lapse the bridge signs, and says the background review of another agent's turn saves no memory or skills. `capabilities` is unchanged.
 - **Hooks:** the same seven names. One more `pre_tool_call` callback leaves a mark that the plugin is loaded, and `on_unload` removes it. `transform_tool_result` also notes a game move, to drop a stale turn notice.
 - **Tools:** `provides_tools` is empty; the tools are an MCP server installed at the pin: 71 tools in features, 48 of them core, the same names as 2.1.3. New arguments: `challenge(held)`, `post(about)`, `read_feed(q, before)`, `supported_games(game)`.
@@ -72,8 +72,7 @@ The database schema stays 71. The upgrade guide says 2.1.3 plugins keep working 
 
 ## Private imports (rule 9)
 
-The same six private imports as 2.1.3, each a guarded read with a stricter fallback:
-`hermes_cli.plugins.get_portable_mcp_server_names_nowait`, and from `tools.terminal_tool`: `_get_env_config`, `get_session_cwd`, `resolve_task_overrides`, `task_env_type`, `tool_session_cwd`.
+No private import: the plugin is written against `hermes_sdk` (2.1.3 had six). It writes one constant setting by itself, `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted`, so that Hermes admits the notices it has already checked.
 
 ## Unchanged disclosures
 

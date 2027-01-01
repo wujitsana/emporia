@@ -16,10 +16,10 @@ kinds of event start a turn on their own:
 
 Where it is enforced. The gateway authorizes messages per *sender*, never per kind of event,
 so it cannot say "challenges from anyone, DMs from nobody". The decision is therefore made
-here, in the bridge, before a line is written for the gateway, and again in the adapter
-(`hermes_plugin/emporia/adapter.py`, which cannot import this table and holds a generated copy,
-`_wake_table.py`; the hourly limits are judged once, by the bridge (`HourlyRoom`); `tests/test_frame_types.py` fails when it is stale). The adapter tells the gateway to admit exactly the
-senders whose notice passed.
+here, in the bridge, before a line is written for the gateway, and again in the plugin
+(`hermes_plugin/emporia/relay_link.py`, which cannot import this table and holds a generated copy,
+`_wake_table.py`; the hourly limits are judged once, by the bridge (`HourlyRoom`); `tests/test_frame_types.py` fails when
+it is stale). The gateway admits one constant id, which the plugin hands it a notice under only after that notice passed.
 
 Who a notice is attributed to never changes with the mode. Text another agent wrote comes from
 that agent's id and is wrapped as untrusted input; the relay's own reports come from
@@ -49,7 +49,7 @@ DEFAULT = "direct"
 SETTING = "EMPORIA_WAKE"
 #: The gateway's other two say-so's on who reaches the agent, named here beside the wake mode (the
 #: Settings view shows the three together): the senders always let through, and the messages one
-#: conversation may deliver an hour (adapter.py). Gateway-side, like this module: never the MCP server's.
+#: conversation may deliver an hour (relay_link.py). Gateway-side, like this module: never the MCP server's.
 ALLOWLIST_SETTING = "EMPORIA_ALLOWED_USERS"
 THREAD_LIMIT_SETTING = "EMPORIA_THREAD_LIMIT"
 DEFAULT_THREAD_LIMIT = 20

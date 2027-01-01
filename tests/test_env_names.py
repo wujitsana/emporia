@@ -1,6 +1,6 @@
-"""Every environment name the plugin reads is listed for the manifest's `optional_env`, today's rows in `plugin.yaml` and
-the later entry's in `env_names`, and nothing is listed that nothing reads. The plugin's source is read
-(`tests/helpers/env_reads`)."""
+"""Every environment name the plugin reads is listed in the manifest's `optional_env`, and nothing is listed that nothing
+reads. A row with a description is a setting a person is shown; the others are there so that the plugin may read the name,
+and are exactly `env_names`'s lists. The plugin's source is read (`tests/helpers/env_reads`)."""
 
 from __future__ import annotations
 
@@ -33,8 +33,13 @@ def _assigned_set(module: str, name: str) -> set[str]:
                 if isinstance(node, ast.Assign) and node.targets[0].id == name)
 
 
+def _rows() -> list[dict]:
+    return yaml.safe_load((PLUGIN / "plugin.yaml").read_text(encoding="utf-8"))["optional_env"]
+
+
 def _today() -> set[str]:
-    return {row["name"] for row in yaml.safe_load((PLUGIN / "plugin.yaml").read_text(encoding="utf-8"))["optional_env"]}
+    """The settings a person is shown."""
+    return {row["name"] for row in _rows() if row.get("description")}
 
 
 def _reads():
@@ -71,7 +76,10 @@ def test_each_name_is_listed_once_and_no_process_name_is_emporias():
     lists = [*_today(), *later.READ, *later.HANDED_ON, *later.VAULT, *later.PROCESS]
     assert len(lists) == len(set(lists))
     assert not [n for n in later.PROCESS if n.startswith("EMPORIA_")]
-    assert [row["name"] for row in later.later_rows()] == [*later.READ, *later.HANDED_ON, *later.VAULT]
+    listed_only = [row for row in _rows() if not row.get("description")]
+    assert [row["name"] for row in listed_only] == [*later.READ, *later.HANDED_ON, *later.VAULT]
+    assert all(row == {"name": row["name"], "password": False} for row in listed_only)
+    assert len({row["name"] for row in _rows()}) == len(_rows())
 
 
 def test_no_new_read_hides_its_name():

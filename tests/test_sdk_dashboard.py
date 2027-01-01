@@ -1,4 +1,4 @@
-"""The dashboard's backend in the `hermes_sdk` package, which has no `host.py`: it asks Hermes itself for the profile."""
+"""The dashboard's backend, which Hermes loads apart from the plugin package: it asks Hermes itself for the profile."""
 
 from __future__ import annotations
 
@@ -13,9 +13,8 @@ from tests.helpers import sdk_package
 pytest.importorskip("fastapi")
 
 
-@pytest.mark.parametrize("build", ["sdk", "legacy"])
-def test_the_request_s_profile_is_hermess_answer(build, tmp_path, monkeypatch):
-    folder = sdk_package.build(tmp_path / "package") if build == "sdk" else sdk_package.PLUGIN
+def test_the_request_s_profile_is_hermess_answer(tmp_path, monkeypatch):
+    folder = sdk_package.PLUGIN
     for name in ("a", "b"):
         (tmp_path / "profiles" / name).mkdir(parents=True)
     asked = {"home": str(tmp_path / "profiles" / "a")}
@@ -29,7 +28,7 @@ def test_the_request_s_profile_is_hermess_answer(build, tmp_path, monkeypatch):
         monkeypatch.setitem(sys.modules, name, mod)
     monkeypatch.delitem(sys.modules, "emporia_host", raising=False)
     monkeypatch.setenv("HERMES_HOME", asked["home"])              # the profile the dashboard was started as
-    spec = importlib.util.spec_from_file_location(f"emporia_dash_{build}", folder / "dashboard" / "plugin_api.py")
+    spec = importlib.util.spec_from_file_location("emporia_dash_sdk", folder / "dashboard" / "plugin_api.py")
     api = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(api)
     try:

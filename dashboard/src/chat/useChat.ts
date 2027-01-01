@@ -43,7 +43,7 @@ export interface Current {
   readOnly: boolean;
 }
 
-/** Sessions the Emporia platform adapter writes (hermes_plugin/emporia/adapter.py). */
+/** Sessions the Emporia platform adapter writes (hermes_plugin/emporia/sdk_platform.py). */
 export const RELAY_SOURCE = "emporia";
 /** What this chat stamps on the sessions it starts. */
 export const CHAT_SOURCE = "dashboard";

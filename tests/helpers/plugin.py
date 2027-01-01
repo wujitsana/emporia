@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -14,6 +15,17 @@ def load_plugin_module(name: str, module_name: str = "emporia_{name}") -> Module
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def bare_package(name: str, monkeypatch=None) -> None:
+    """Make `name.<file>` import a file of the plugin, without running the plugin's entry (`__init__.py`, which needs
+    `hermes_sdk`)."""
+    package = ModuleType(name)
+    package.__path__ = [str(PLUGIN)]
+    if monkeypatch is None:
+        sys.modules.setdefault(name, package)
+    else:
+        monkeypatch.setitem(sys.modules, name, package)
 
 
 def _a_persons_turn(session_id: str = "", task_id: str = "") -> bool:

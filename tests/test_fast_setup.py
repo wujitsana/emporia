@@ -152,13 +152,11 @@ def test_uv_and_pip_use_the_users_cache_not_the_profiles_home(monkeypatch, tmp_p
     assert setup_cli._tool_env()["UV_CACHE_DIR"] == str(tmp_path / "chosen")
 
 
-def test_the_real_home_is_hermess_answer_when_there_is_one(monkeypatch, tmp_path):
-    import types
-    monkeypatch.setitem(sys.modules, "hermes_constants", types.SimpleNamespace(get_real_home=lambda: str(tmp_path / "me")))
-    assert setup_cli._real_home() == tmp_path / "me"
-    monkeypatch.delitem(sys.modules, "hermes_constants")
+def test_the_real_home_is_the_launchers_when_hermes_cannot_say(monkeypatch, tmp_path):
     monkeypatch.setenv("HERMES_REAL_HOME", str(tmp_path / "launcher"))
-    assert setup_cli._real_home() in (tmp_path / "launcher", Path.home())
+    assert setup_cli._real_home() == tmp_path / "launcher"
+    monkeypatch.delenv("HERMES_REAL_HOME")
+    assert setup_cli._real_home() == Path.home()
 
 
 def test_the_shared_cache_still_gives_the_tools_no_secret(monkeypatch):

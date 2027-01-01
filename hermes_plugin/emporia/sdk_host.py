@@ -1,4 +1,4 @@
-"""The reads `host.py` answers from Hermes's own modules, answered from `hermes_sdk`'s services, under the same names.
+"""The reads of Hermes the plugin's modules make (`_common.host`), answered from `hermes_sdk`'s services.
 
 `install()` makes the plugin's modules ask here; `use` binds the services at setup. A read the SDK has no route for
 raises ImportError ("Hermes cannot say"), which each caller takes as its strict answer. Every read before `use` does too.
@@ -68,16 +68,6 @@ def real_home():
 
 def mkdir_under_hermes_home():
     raise ImportError("hermes_sdk has no folder maker")
-
-
-# ── the terminal (the folder is pinned on each call: `folder_track`) ──
-
-def loaded_terminal_tool():
-    return None
-
-
-def index_terminal_reads() -> None:
-    return None
 
 
 # ── plugins, the gateway and its platforms ──

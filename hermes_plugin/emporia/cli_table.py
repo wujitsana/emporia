@@ -1,7 +1,6 @@
-"""Every `hermes emporia` command and option, once: both entries build their command lines from this table.
+"""Every `hermes emporia` command and option, once.
 
-`setup_cli.register_cli` builds the argparse tree of `register(ctx)` from it, and `sdk_cli.declare` the `cli_command`
-declarations of the `hermes_sdk` entry, so a command or option cannot be in one and not the other.
+`sdk_cli.declare` builds the `cli_command` declarations from this table.
 
 Pure data. Imports nothing from Emporia or the host. NamedTuples, since `setup_cli` also loads this file by path.
 """

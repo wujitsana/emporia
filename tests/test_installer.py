@@ -169,7 +169,7 @@ def test_the_platform_plugin_is_installed_enabled_and_configured(tmp_path):
     installer.install_platform_plugin(profile)   # idempotent
 
     dst = profile / "plugins" / "emporia"
-    for part in ("plugin.yaml", "adapter.py", "setup_cli.py", "skills/emporia/SKILL.md",
+    for part in ("plugin.yaml", "sdk_platform.py", "setup_cli.py", "skills/emporia/SKILL.md",
                  "dashboard/manifest.json", "dashboard/dist/index.js"):
         assert (dst / part).exists(), part
     assert not (dst / "__pycache__").exists()

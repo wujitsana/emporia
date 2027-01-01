@@ -74,7 +74,7 @@ def _adapter_values() -> dict:
             exec(compile(table, "_wake_table.py", "exec"), src)
             ns.update({a.asname or a.name: src[a.name] for a in n.names})
         elif isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ADAPTER for t in n.targets):
-            exec(compile(ast.Module([n], []), "adapter.py", "exec"), ns)
+            exec(compile(ast.Module([n], []), "plugin.py", "exec"), ns)
     return {k: ns[k] for k in ADAPTER}
 
 

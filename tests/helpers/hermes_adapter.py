@@ -8,20 +8,7 @@ Hermes judges is `ADMITTED_ALIAS` for every admitted sender."""
 
 from __future__ import annotations
 
-import tempfile
-from pathlib import Path
-
-from tests.helpers import sdk_package
-
-_built: list[Path] = []
-
-
-def folder() -> Path:
-    """The plugin folder as the release ships it."""
-    if not _built:
-        _built.append(sdk_package.build(Path(tempfile.mkdtemp(prefix="emporia-sdk-")) / "emporia"))
-    return _built[0]
-
+from tests.helpers.sdk_package import PLUGIN
 
 _SCRIPT = """
 import asyncio, importlib.util, json, os, sys, time
@@ -86,4 +73,4 @@ platform_registry.register(PlatformEntry(
 
 
 def harness() -> str:
-    return _SCRIPT.replace("PLUGIN_FOLDER", repr(str(folder())))
+    return _SCRIPT.replace("PLUGIN_FOLDER", repr(str(PLUGIN)))

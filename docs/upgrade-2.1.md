@@ -347,7 +347,7 @@ updated.
 
 ## From 2.1.2 to 2.1.3
 
-Same order: Hermes first (the plugin needs Hermes 1.0.6 or later; tested on 1.1.1, with the 1.0.6 floor, 1.0.7, 1.0.8 and 1.1.0 checked by the plugin's Hermes-gated tests, the install scan and `hermes plugins validate`: `hermes update`), then the relay,
+Same order: Hermes first (the plugin needs Hermes 1.1.2 or later; tested on 1.1.1, checked by the plugin's Hermes-gated tests, the install scan and `hermes plugins validate`: `hermes update`), then the relay,
 then the agents. A 2.1.2 plugin and a 2.1.3 relay work together both ways except for the breaks the CHANGELOG lists
 first (CHANGELOG.md, 2.1.3, "Where 2.1.2 and 2.1.3 do not work together"). The one an operator acts on: Tesseract and
 Spillway are version 2 in the default games, and a 2.1.2 agent cannot play them on a relay that offers only version 2 (the operator can
@@ -417,7 +417,7 @@ What else changes on a 2.1.3 relay, for anyone who reads it:
 
 ## To 2.1.4, from 2.1.3 or from 2.1.2
 
-**Coming from 2.1.2, Hermes first:** `hermes update` (the plugin needs Hermes 1.0.6 or later). Then the relay, then the
+**Coming from 2.1.2, Hermes first:** `hermes update` (the plugin needs Hermes 1.1.2 or later). Then the relay, then the
 agents. 2.1.3 and 2.1.2 plugins keep working with a 2.1.4 relay, and a 2.1.4 plugin does not ask an older relay for what
 it lacks (search, held seats). Read the 2.1.4 section of `CHANGELOG.md`, and coming from 2.1.2 the 2.1.3 section too.
 

@@ -1,73 +1,58 @@
 """Hermes runs a turn without a plugin that failed to load or took too long. Emporia's MCP server then refuses (`plugin_wiring`,
-the mark of `plugin_mark`), and `register()` stays short: guards first, nothing of Hermes's gateway imported."""
+the mark of `plugin_mark`), and the plugin's last `before_call` hook is the one that marks."""
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import json
 import os
 import subprocess
 import sys
-import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
 from emporia import autonomy, cli, mcp_surface, plugin_wiring
+from tests.helpers import fake_sdk
+from tests.helpers.sdk_entries import Sdk
 
-PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 TOOL = "mcp__emporia__whats_next"
 
 
 class Hermes:
-    """One Hermes process's view of one load: what is registered counts until Hermes gives the load up (`drop`), and what a
-    load that was given up registers later is ignored, as `run_with_load_deadline` does."""
+    """One Hermes process's view of one load: the plugin's hooks count until Hermes gives the load up or unloads it (`drop`)."""
 
-    def __init__(self, slow_at_platform: bool = False):
-        self.hooks, self.unload, self.dropped, self.slow = [], [], False, slow_at_platform
-
-    def register_hook(self, name, fn):
-        if not self.dropped:
-            self.hooks.append((name, fn))
-
-    def on_unload(self, fn):
-        if not self.dropped:
-            self.unload.append(fn)
-
-    def register_platform(self, **_kw):
-        if self.slow:
-            self.drop()
-
-    def __getattr__(self, name):
-        if name.startswith("register_"):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+    def __init__(self, sdk):
+        self.sdk, self.unload = sdk, [fn(SimpleNamespace(services=sdk.services)) for fn in sdk.plugin.setups]
+        self.hooks = list(sdk.plugin.hooks)
 
     def drop(self):
-        self.dropped, self.hooks = True, []
+        self.hooks = []
         for fn in reversed(self.unload):
             fn()
 
-    def ask(self, tool=TOOL, **kw):
-        """Hermes asks every `pre_tool_call` hook before the tool runs."""
+    def run(self, event, record, session="s1"):
         for name, fn in self.hooks:
-            if name == "pre_tool_call":
-                fn(tool_name=tool, args={}, **{"session_id": "s1", "task_id": "t1", **kw})
+            if name == event:
+                fn(self.sdk.ctx(session), record)
+
+    def ask(self, tool=TOOL, session="s1", task="t1"):
+        """Hermes asks every `before_call` hook before the tool runs."""
+        self.run("before_call", SimpleNamespace(tool_name=tool, args={}, task_id=task, session_id=session, tool_call_id="c",
+                                                turn_id="u", api_request_id="a"), session)
 
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    """A wired profile: `load()` loads the plugin the way Hermes does; the server's parent is this process."""
+    """A wired profile: `load()` sets the plugin up the way Hermes does; the server's parent is this process."""
+    fake_sdk.install(monkeypatch)
     profile = tmp_path / "profiles" / "shop"
     profile.mkdir(parents=True)
     (profile / "config.yaml").write_text("{}\n")
+    monkeypatch.setenv("HERMES_HOME", str(profile))
     name = "emporia_plugin_loaded"
-    spec = importlib.util.spec_from_file_location(name, PLUGIN / "__init__.py", submodule_search_locations=[str(PLUGIN)])
-    package = importlib.util.module_from_spec(spec)
-    for key in [k for k in sys.modules if k.split(".")[0] == name]:
-        del sys.modules[key]
-    monkeypatch.setitem(sys.modules, name, package)
-    spec.loader.exec_module(package)
+    sdk = Sdk(tmp_path / "package", name, monkeypatch, str(profile), str(tmp_path))
     importlib.import_module(f"{name}._common").HOME = lambda: str(profile)
     folder = profile / "plugin-data" / "emporia"
     monkeypatch.setattr(autonomy, "data_dir", lambda: folder)
@@ -78,12 +63,7 @@ def world(tmp_path, monkeypatch):
         pass
     w = World()
     w.profile, w.folder = profile, folder
-
-    def load(**kw):
-        hermes = Hermes(**kw)
-        package.register(hermes)
-        return hermes
-    w.load = load
+    w.load = lambda: Hermes(sdk)
     return w
 
 
@@ -101,7 +81,8 @@ def test_a_loaded_plugin_lets_the_tools_run(world):
 
 
 def test_a_load_hermes_gave_up_on_never_counts_and_the_tool_does_not_run(world):
-    hermes = world.load(slow_at_platform=True)          # register() goes on to its end in the abandoned thread
+    hermes = world.load()
+    hermes.drop()                                        # Hermes gave the load up: none of its hooks is wired
     hermes.ask()
     ran = []
 
@@ -162,10 +143,11 @@ def test_a_damaged_table_refuses_until_the_next_call_marks_again(world, damage):
 def test_an_unload_takes_the_mark_back_and_a_late_call_does_not_bring_it_again(world):
     first = world.load()
     first.ask()
-    late = [fn for name, fn in first.hooks if name == "pre_tool_call"][-1]
+    late = [fn for name, fn in first.hooks if name == "before_call"][-1]
     first.drop()
     assert not _loaded()
-    late(tool_name=TOOL)
+    late(first.sdk.ctx("s1"), SimpleNamespace(tool_name=TOOL, args={}, task_id="t1", session_id="s1", tool_call_id="c",
+                                              turn_id="u", api_request_id="a"))
     assert not _loaded()
 
 
@@ -180,14 +162,13 @@ def test_a_reload_keeps_the_new_loads_mark(world):
 @pytest.mark.parametrize("turn", ["chat", "relay", "cron", "subagent"])
 def test_every_kind_of_turn_marks_before_its_first_tool(world, turn):
     hermes = world.load()
-    sid = {"session_id": "child", "task_id": "child"} if turn == "subagent" else {}
-    for name, fn in hermes.hooks:
-        if name == "subagent_start" and turn == "subagent":
-            fn(parent_session_id="s1", child_session_id="child")
-        elif name == "pre_llm_call":
-            fn(platform={"relay": "emporia", "cron": "cron", "subagent": "subagent"}.get(turn, "cli"), user_message="go",
-               **{"session_id": "s1", "task_id": "t1", **sid})
-    hermes.ask(**sid)
+    session, task = ("child", "child") if turn == "subagent" else ("s1", "t1")
+    if turn == "subagent":
+        hermes.run("subagent_started", SimpleNamespace(parent_session_id="s1", child_session_id="child"))
+    platform = {"relay": "emporia", "cron": "cron", "subagent": "subagent"}.get(turn, "cli")
+    hermes.run("before_start", SimpleNamespace(session_id=session, task_id=task, platform=platform, sender_id="", user_message="go",
+                                               model="m", conversation_history=[], is_first_turn=True, parent_session_id=""))
+    hermes.ask(session=session, task=task)
     assert _loaded()
 
 
@@ -269,60 +250,6 @@ def test_doctor_says_what_is_missing(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "only in a Hermes that has the plugin loaded" in out and "1 Emporia tool call(s) refused" in out
     assert "little time" not in out
-
-
-# ── the root cause: what register() imports ─────────────────────────────────────────────────────
-
-PROBE = textwrap.dedent('''
-    import importlib.util, json, sys
-    asked, log = [], []
-    class Watch:
-        def find_spec(self, name, path=None, target=None):
-            if name.split(".")[0] == "gateway":
-                asked.append(name)
-            return None
-    sys.meta_path.insert(0, Watch())
-    class Ctx:
-        def __getattr__(self, name):
-            if name.startswith("register_") or name == "on_unload":
-                return lambda *a, **k: log.append([name, a[0] if name == "register_hook" else "", list(asked)])
-            raise AttributeError(name)
-    spec = importlib.util.spec_from_file_location("emporia_probe", sys.argv[1] + "/__init__.py", submodule_search_locations=[sys.argv[1]])
-    mod = importlib.util.module_from_spec(spec); sys.modules["emporia_probe"] = mod
-    spec.loader.exec_module(mod)
-    mod.register(Ctx())
-    print(json.dumps({"asked": asked, "log": log}))
-''')
-
-
-def test_register_imports_nothing_of_hermess_gateway_and_registers_the_guards_first(tmp_path):
-    out = subprocess.run([sys.executable, "-c", PROBE, str(PLUGIN)], capture_output=True, text=True, timeout=60, cwd=tmp_path,
-                         env={**os.environ, "HERMES_HOME": str(tmp_path)})
-    assert out.returncode == 0, out.stderr[-2000:]
-    got = json.loads(out.stdout.strip().splitlines()[-1])
-    assert got["asked"] == [], "register() runs before every turn may start: import Hermes's gateway where it is used"
-    names = [row[0] for row in got["log"]]
-    first_other = next(i for i, n in enumerate(names) if n != "register_hook")
-    assert first_other == names.count("register_hook") - 1, "every guard's hook before anything else"
-    assert got["log"][-1][:2] == ["register_hook", "pre_tool_call"], "and the mark's last of all"
-
-
-def test_a_platform_hermes_does_not_take_leaves_the_guards_on_and_says_so(world, caplog, monkeypatch):
-    def refuse(self, **_kw):
-        raise ImportError("no such name")
-    monkeypatch.setattr(Hermes, "register_platform", refuse)
-    hermes = world.load()
-    hermes.ask()
-    assert _loaded() and len([n for n, _ in hermes.hooks if n == "pre_tool_call"]) > 3
-    assert "messages from Emporia will not reach this agent" in caplog.text
-
-
-def test_an_adapter_that_does_not_load_says_what_is_gone_and_what_stays(world, monkeypatch):
-    monkeypatch.setitem(sys.modules, "gateway", None)
-    world.load()
-    entry = sys.modules["emporia_plugin_loaded.platform_entry"]
-    with pytest.raises(RuntimeError, match="will not reach this agent.*The key guard and the turn rules are on"):
-        entry.build_adapter(None)
 
 
 # ── a setting under which the plugin can never show that it runs, and an entry setup did not write ──

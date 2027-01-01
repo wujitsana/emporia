@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from emporia import cli, features as F, setup_choices as sc
+from tests.helpers.plugin import load_plugin_module
 
 REPO = Path(__file__).resolve().parents[1]
 GUIDE = REPO / "docs" / "create-an-agent.md"
@@ -27,11 +28,8 @@ sys.modules["build_docs_t"] = build_docs
 _spec.loader.exec_module(build_docs)
 
 def _plugin_passthrough() -> set[str]:
-    """The commands the plugin hands to the runtime, read from its own list (one source)."""
-    import ast
-    tree = ast.parse((REPO / "hermes_plugin" / "emporia" / "setup_cli.py").read_text())
-    node = next(n for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "PASSTHROUGH")
-    return set(ast.literal_eval(node.value))
+    """The commands the plugin hands to the runtime, read from its own table (one source)."""
+    return set(load_plugin_module("cli_table").PASSTHROUGH)
 
 
 PLUGIN_COMMANDS = {"setup", "status", "doctor", "update", "notices"} | _plugin_passthrough()

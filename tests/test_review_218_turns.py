@@ -2,11 +2,12 @@
 mode), S-10 (one LOCAL_PLATFORMS), S-4 (the own-tool check), S-6 (who may talk, and the doors)."""
 from __future__ import annotations
 
-import sys
-import types
 
 import pytest
 from tests.helpers.plugin import load_plugin_module
+from types import SimpleNamespace
+
+from tests.helpers.sdk_reads import sdk_reads
 
 
 def _split(text):
@@ -97,17 +98,15 @@ def test_own_tool_plugin_server_collision_and_failed_parse(tmp_path, monkeypatch
     cfg = home / "config.yaml"
     cfg.write_text("mcp_servers:\n  emporia:\n    command: x\n")
     monkeypatch.setenv("HERMES_HOME", str(home))
-    mod = types.ModuleType("hermes_cli.plugins")
-    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
-    monkeypatch.setitem(sys.modules, "hermes_cli.plugins", mod)
-    mod.get_portable_mcp_server_names_nowait = lambda: {"other"}
+    tool = lambda name, toolset: SimpleNamespace(name=name, toolset=toolset)
+    sdk_host = sdk_reads(monkeypatch, home, tools=[tool("other__x", "mcp-other")])
     assert c.is_own_tool("mcp__emporia__x")
-    mod.get_portable_mcp_server_names_nowait = lambda: {"emporia--fs"}
+    sdk_reads(monkeypatch, home, tools=[tool("mcp__emporia__x", "mcp-emporia--fs")])
     assert not c.is_own_tool("mcp__emporia__x")
 
     def boom():
         raise RuntimeError
-    mod.get_portable_mcp_server_names_nowait = boom
-    assert not c.is_own_tool("mcp__emporia__x")                   # a call that exists and fails: no tool is Emporia's (int-219 S-2)
+    sdk_host._services.inventory = boom
+    assert not c.is_own_tool("mcp__emporia__x")                   # a read that fails: no tool is Emporia's (int-219 S-2)
     cfg.write_text("mcp_servers: [\n")
     assert not c.is_own_tool("mcp__emporia__x")

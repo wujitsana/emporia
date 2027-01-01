@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from tests import test_key_guard_shape as rows
+from tests.helpers.sdk_reads import sdk_reads
 
 
 @pytest.fixture
@@ -120,17 +121,17 @@ def _hooks():
     import importlib
     pkg = "hermes_plugin.emporia"
     mod = {name: importlib.import_module(f"{pkg}.{name}") for name in
-           ("key_guard", "relay_turn", "desktop_guard", "money_guard", "session_facts", "turn_cap", "model_declare")}
-    init = importlib.import_module(pkg)
+           ("key_guard", "relay_turn", "desktop_guard", "money_guard", "session_facts", "turn_cap", "model_declare",
+            "hook_bodies")}
     return [("pre_tool_call", mod["key_guard"].pre_tool_call), ("pre_tool_call", mod["relay_turn"].pre_tool_call),
             ("pre_tool_call", mod["desktop_guard"].pre_tool_call), ("pre_tool_call", mod["money_guard"].pre_tool_call),
             ("pre_tool_call", mod["session_facts"].pre_tool_call),
             ("pre_llm_call", mod["relay_turn"].pre_llm_call), ("pre_llm_call", mod["desktop_guard"].pre_llm_call),
             ("pre_llm_call", mod["session_facts"].pre_llm_call), ("pre_llm_call", mod["turn_cap"].pre_llm_call),
             ("pre_llm_call", mod["model_declare"].pre_llm_call), ("post_llm_call", mod["relay_turn"].post_llm_call),
-            ("transform_tool_result", init.transform_tool_result), ("transform_tool_result", mod["desktop_guard"].transform_tool_result),
+            ("transform_tool_result", mod["hook_bodies"].relay_result), ("transform_tool_result", mod["desktop_guard"].transform_tool_result),
             ("post_compaction", mod["desktop_guard"].post_compaction), ("post_compaction", mod["session_facts"].post_compaction),
-            ("subagent_start", init._subagent_start), ("subagent_stop", init._subagent_stop)]
+            ("subagent_start", mod["hook_bodies"].subagent_start), ("subagent_stop", mod["hook_bodies"].subagent_stop)]
 
 
 class _Boom(dict):
@@ -246,40 +247,34 @@ def common(request, world, monkeypatch):
     return mod
 
 
-def _hermes_plugins(monkeypatch, call):
-    import sys
-    import types
-    mod = types.ModuleType("hermes_cli.plugins")
-    if call is not None:
-        mod.get_portable_mcp_server_names_nowait = call
-    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
-    monkeypatch.setitem(sys.modules, "hermes_cli.plugins", mod)
+def _tool(toolset: str, name: str = "mcp__emporia__whats_next"):
+    from types import SimpleNamespace
+    return SimpleNamespace(name=name, toolset=toolset)
 
 
-def test_s2_a_plugin_server_call_that_raises_leaves_no_tool_emporias(common, monkeypatch):
+def test_s2_an_inventory_that_raises_leaves_no_tool_emporias(common, world, monkeypatch):
     def boom():
         raise RuntimeError("discovery failed")
-    _hermes_plugins(monkeypatch, boom)
+    sdk_host = sdk_reads(monkeypatch, world.H)
+    sdk_host._services.inventory = boom
     assert not common.is_own_tool("mcp__emporia__whats_next")
 
 
 @pytest.mark.parametrize("missing,own", [("hermes_cli", True), ("hermes_cli.plugins", True), ("httpx", False)])
 def test_s2_no_hermes_leaves_the_config_check_and_a_broken_one_is_a_collision(common, monkeypatch, missing, own):
-    import builtins
-    real = builtins.__import__
+    from types import SimpleNamespace
 
-    def without(name, *args, **kwargs):
-        if name == "hermes_cli.plugins":
-            raise ModuleNotFoundError(f"No module named {missing!r}", name=missing)
-        return real(name, *args, **kwargs)
-    monkeypatch.setattr(builtins, "__import__", without)
+    def reader():
+        raise ModuleNotFoundError(f"No module named {missing!r}", name=missing)
+    monkeypatch.setattr(common, "host", SimpleNamespace(portable_mcp_names_reader=reader))
     assert common.is_own_tool("mcp__emporia__whats_next") is own
 
 
-def test_s2_a_normal_install_keeps_emporias_tools_and_a_hermes_without_the_call_does_not(common, monkeypatch):
-    _hermes_plugins(monkeypatch, lambda: set())
+def test_s2_another_toolsets_tool_with_the_prefix_is_a_collision(common, world, monkeypatch):
+    sdk_reads(monkeypatch, world.H, tools=[_tool("mcp-emporia")])
     assert common.is_own_tool("mcp__emporia__whats_next")
-    _hermes_plugins(monkeypatch, None)                           # a Hermes without the call: nobody can say, so none is
+    sdk_reads(monkeypatch, world.H, tools=[_tool("mcp-emporia"), _tool("mcp-emporia-", "mcp__emporia__x")])
     assert not common.is_own_tool("mcp__emporia__whats_next")
-    _hermes_plugins(monkeypatch, lambda: {"emporia-"})           # a plugin's own server with the prefix: a collision
+    sdk_host = sdk_reads(monkeypatch, world.H)
+    monkeypatch.setattr(sdk_host, "_services", None)          # nothing bound yet: nobody can say, so none is
     assert not common.is_own_tool("mcp__emporia__whats_next")

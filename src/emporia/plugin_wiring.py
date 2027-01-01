@@ -22,7 +22,7 @@ from emporia.cli_hints import localize
 ARG = "--hermes-plugin"
 PLUGIN = "emporia"
 #: Seconds Hermes gives the plugin to load in an agent's profile. A margin for a busy machine, not the fix: what
-#: keeps the load short is that `register` imports nothing of Hermes's gateway.
+#: keeps the load short is that the plugin imports nothing of Hermes's gateway.
 LOAD_TIMEOUT_S = 60
 #: What the record of the agent's own actions says of a refusal here (`emporia doctor` looks for it).
 NOT_LOADED = "Emporia's plugin was not loaded in Hermes"

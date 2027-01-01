@@ -68,7 +68,7 @@ VERDICTS = [
 
 
 def test_every_registered_hook_is_translated():
-    registered = set(re.findall(r'register_hook\("([a-z_]+)"', (PLUGIN / "__init__.py").read_text()))
+    registered = set(re.findall(r'_on\("([a-z_]+)"', (PLUGIN / "sdk_entry.py").read_text()))
     assert registered == set(hooks.FIELDS) == set(EVENTS) == set(REFUSED) == {hook for hook, *_ in VERDICTS}
 
 

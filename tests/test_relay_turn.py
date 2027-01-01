@@ -1,10 +1,12 @@
 """Turns that other agents start get Emporia's tools only (plugin hook relay_turn)."""
-import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import pytest
 from tests.helpers.plugin import load_plugin_module
+from tests.helpers import fake_sdk
+from tests.helpers.sdk_entries import Sdk
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 
@@ -112,9 +114,9 @@ def test_clarify_is_refused_in_a_relay_turn_and_not_a_persons_or_with_all(monkey
 
 
 def test_the_own_skill_names_are_the_ones_the_plugin_registers():
-    """`ctx.register_skill(name, ...)` in `__init__.register` for each of `SKILLS`; Hermes names them `<plugin>:<skill>`."""
+    """`plugin.skill(name, ...)` for each of `SKILLS`; Hermes names them `<plugin>:<skill>`."""
     import re
-    source = (PLUGIN / "__init__.py").read_text()
+    source = (PLUGIN / "hook_bodies.py").read_text()
     names = re.search(r"^SKILLS = \((.*?)\)", source, re.M).group(1)
     registered = {f"emporia:{n.strip().strip(chr(34))}" for n in names.split(",") if n.strip()}
     assert registered == set(rt.OWN_SKILLS)
@@ -204,9 +206,9 @@ def test_the_agent_cannot_flip_the_setting(args):
 
 
 def test_the_plugin_registers_the_hooks():
-    source = (PLUGIN / "__init__.py").read_text()
-    assert 'register_hook("pre_tool_call", relay_turn.pre_tool_call)' in source
-    assert 'register_hook("pre_llm_call", relay_turn.pre_llm_call)' in source
+    source = (PLUGIN / "sdk_entry.py").read_text()
+    assert '_on("pre_tool_call", relay_turn.pre_tool_call)' in source
+    assert '_on("pre_llm_call", relay_turn.pre_llm_call)' in source
 
 
 def test_doctor_reports_wide_open_relay_turns(tmp_path, capsys, monkeypatch):
@@ -225,26 +227,23 @@ def test_doctor_reports_wide_open_relay_turns(tmp_path, capsys, monkeypatch):
     assert "turns started by other agents run Emporia's tools only" in capsys.readouterr().out
 
 
-def test_f3_one_result_hook_filters_for_emporia_then_redacts(monkeypatch):
-    """Hermes keeps the first string a transform_tool_result hook returns: both rewrites must happen in one hook."""
-    spec = importlib.util.spec_from_file_location("emporia_plugin_init", PLUGIN / "__init__.py",
-                                                  submodule_search_locations=[str(PLUGIN)])
-    pkg = importlib.util.module_from_spec(spec)
-    import sys
-    sys.modules["emporia_plugin_init"] = pkg
-    spec.loader.exec_module(pkg)
-    from emporia_plugin_init import relay_turn as pkg_rt        # the copy the hook uses, not this file's
+def test_f3_both_result_rewrites_apply_to_one_answer(tmp_path, monkeypatch):
+    """The relay turn's view first, then the key guard's redaction on what that left."""
+    fake_sdk.install(monkeypatch)
+    home = tmp_path / "profiles" / "a"
+    home.mkdir(parents=True)
+    (home / "config.yaml").write_text("{}")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    sdk = Sdk(tmp_path / "package", "emporia_plugin_results", monkeypatch, str(home), str(tmp_path))
+    pkg_rt = sys.modules["emporia_plugin_results.relay_turn"]          # the copy the hook uses, not this file's
     pkg_rt._origin.clear()
     monkeypatch.setattr(pkg_rt, "_setting", lambda name: "")
-    pkg_rt.pre_llm_call(platform="emporia", session_id="s1", task_id="s1")
+    sdk.begin("s1", "emporia", "", chat="c")
     result = json.dumps({"success": True, "results": [
         {"session_id": "a", "source": "cli", "snippet": "the person's own words"},
         {"session_id": "b", "source": "emporia", "snippet": "VAULT_TOKEN: hunter2"}]})
-    out = pkg.transform_tool_result(tool_name="session_search", result=result, session_id="s1", task_id="s1")
+    out = sdk.result("s1", "session_search", result)
     assert "own words" not in out and "hunter2" not in out and "hidden by Emporia" in out
     # a person's turn: no filter, redaction still applies
-    plain = pkg.transform_tool_result(tool_name="terminal", result="VAULT_TOKEN=hunter2", session_id="zz", task_id="zz")
-    assert "hunter2" not in plain
-    assert pkg.transform_tool_result(tool_name="terminal", result="fine", session_id="zz", task_id="zz") is None
-
-
+    assert "hunter2" not in sdk.result("zz", "terminal", "VAULT_TOKEN=hunter2")
+    assert sdk.result("zz", "terminal", "fine") == "fine"

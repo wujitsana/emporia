@@ -79,7 +79,7 @@ ALLOWED_FOR_NOW: dict[str, dict[str, str]] = {
     "seconds_to_next_day": {"registration_quota.py": "a two-line wrapper that passes the quota's own clock (`_now`, which tests patch) to utc_day"},
     # `canonical`: translog.py is the only definer left (it returns bytes, over `canonical.canonical_strict`); the
     # other six import their form from `emporia/canonical.py` (W0-F4), so nothing is listed.
-    # `_setting`: no module defines one now: the plugin's are `_common.setting` and `platform_entry.setting`
+    # `_setting`: no module defines one now: the plugin's are `_common.setting` and `platform_facts.setting`
     # (env, then the platform's `extra`), and importers bind them to the name, so nothing is listed.
 }
 ALLOWED_VALUE_DUPS: dict[str, dict[str, str]] = {}   # `FORMULA` for quests:v9 now lives in quest_book.py only (W0-F4)

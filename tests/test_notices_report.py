@@ -3,8 +3,6 @@ is silent. Nothing here starts Hermes, a relay or a model: `run_hermes` and the 
 import importlib
 import importlib.util
 import re
-import sys
-import types
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,16 +10,13 @@ from types import SimpleNamespace
 import pytest
 
 from emporia import owner_recap
+from tests.helpers.plugin import bare_package
+from tests.helpers.plugin import load_plugin_module
 
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "hermes_plugin" / "emporia"
 
-if "emporia_plugin_pkg" not in sys.modules:
-    _spec = importlib.util.spec_from_file_location("emporia_plugin_pkg", PLUGIN / "__init__.py",
-                                                   submodule_search_locations=[str(PLUGIN)])
-    _pkg = importlib.util.module_from_spec(_spec)
-    sys.modules["emporia_plugin_pkg"] = _pkg
-    _spec.loader.exec_module(_pkg)
+bare_package("emporia_plugin_pkg")
 sc = importlib.import_module("emporia_plugin_pkg.slash_command")
 setup_cli = sc.setup_cli
 notices = importlib.import_module("emporia_plugin_pkg.notices")
@@ -124,12 +119,9 @@ def test_with_neither_the_error_names_push(tmp_path, job):
 
 def test_push_is_found_by_asking_hermes_registry_and_nothing_else(monkeypatch):
     def registry(known, set_up=True):
-        mod = types.ModuleType("gateway.platform_registry")
         entry = SimpleNamespace(check_fn=lambda: set_up)
-        mod.platform_registry = SimpleNamespace(is_registered=lambda name: name in known,
-                                                get=lambda name: entry if name in known else None)
-        monkeypatch.setitem(sys.modules, "gateway", types.ModuleType("gateway"))
-        monkeypatch.setitem(sys.modules, "gateway.platform_registry", mod)
+        answers = SimpleNamespace(is_registered=lambda name: name in known, get=lambda name: entry if name in known else None)
+        monkeypatch.setattr(notices, "host", SimpleNamespace(platform_registry=lambda: answers))
     registry({"push", "emporia"})
     assert notices.push_available() is True and notices.push_state() == notices.PUSH_ON
     # "paired is not notified": the connector is in, but its push relay and install key are not set, so it never buzzes
@@ -137,7 +129,7 @@ def test_push_is_found_by_asking_hermes_registry_and_nothing_else(monkeypatch):
     assert notices.push_available() is False and notices.push_state() == notices.PUSH_OFF
     registry({"emporia"})
     assert notices.push_available() is False and notices.push_state() == notices.PUSH_NONE
-    monkeypatch.setitem(sys.modules, "gateway.platform_registry", None)      # Hermes cannot say: no guessing
+    monkeypatch.setattr(notices, "host", load_plugin_module("plain_host"))      # Hermes cannot say: no guessing
     assert notices.push_available() is False
 
 

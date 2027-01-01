@@ -9,6 +9,7 @@ import types
 from pathlib import Path
 
 import pytest
+from tests.helpers.facts import Facts
 
 REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("emporia_session_facts_failclosed", REPO / "hermes_plugin" / "emporia" / "session_facts.py")
@@ -83,7 +84,7 @@ def test_the_constants_agree():
 
 
 def test_bind_takes_session_surface_from_the_context_and_drops_it_when_absent():
-    sf.bind(types.SimpleNamespace(session_surface=lambda: "emporia"))
+    sf.use(Facts(types.SimpleNamespace(session_surface=lambda: "emporia")))
     assert rt.relay_surface() is True
-    sf.bind(object())
+    sf.use(Facts(object()))
     assert rt.relay_surface() is False

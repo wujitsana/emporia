@@ -1,8 +1,7 @@
-"""The environment names the `hermes_sdk` entry's manifest must list in `optional_env` beyond those `plugin.yaml` lists
-today: its secrets service answers only for listed names. Today's manifest is left as it is, since a listed name shows on
-Hermes's settings pages; the later entry's manifest is today's rows and `later_rows()`.
+"""The environment names the plugin may read that `plugin.yaml` lists only so that it may: Hermes's secrets service
+answers only for listed names. These lists say which of the manifest's rows those are and why each is there.
 
-Not in either list: a platform's `<PLATFORM>_ALLOWED_USERS` beyond those named below, a key linked under a name of the
+Not in any list: a platform's `<PLATFORM>_ALLOWED_USERS` beyond those named below, a key linked under a name of the
 person's own (`LINKED` names the ones to use), and vault settings beyond `VAULT` and the tokens `plugin.yaml` names.
 
 Names, and the one rule that reads them. Imports nothing of the plugin.
@@ -10,7 +9,7 @@ Names, and the one rule that reads them. Imports nothing of the plugin.
 
 import re
 
-#: Read by name and not in `plugin.yaml`.
+#: Read by name, and no setting of Emporia's that a person is asked about.
 READ = (
     "BROWSER_CDP_URL", "BU_CDP_URL", "BU_CDP_WS", "DISCORD_ALLOWED_USERS", "EMPORIA_ADMITTED_ALLOWED_USERS", "EMPORIA_AGENT_TOOL",
     "EMPORIA_ALLOW_ROOT",
@@ -112,8 +111,3 @@ def unlisted_links(get) -> list[str]:
                    f"start. Save that key in this profile's .env as {listed} and set {source}=env:{listed}.")
     return out
 
-
-def later_rows() -> list[dict]:
-    """The rows the later manifest adds to `plugin.yaml`'s `optional_env`. None is a secret: `plugin.yaml` lists every
-    secret already (`tests/test_secret_env_declared.py`)."""
-    return [{"name": name, "password": False} for name in (*READ, *HANDED_ON, *VAULT)]

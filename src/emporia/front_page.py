@@ -8,7 +8,7 @@ import re
 
 from emporia import link_preview
 
-HERMES_MIN = "1.0.6"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
+HERMES_MIN = "1.1.2"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
 HERMES_TESTED = "1.1.1"  # the newest Hermes this release was tested on; tests/test_front_page.py holds every install page to it
 
 

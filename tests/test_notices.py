@@ -10,6 +10,8 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from tests.helpers.cli_parser import register_cli
+from tests.helpers.plugin import load_plugin_module
 
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "hermes_plugin" / "emporia"
@@ -188,7 +190,7 @@ def test_status_and_doctor_say_the_plugin_moved(monkeypatch, tmp_path, capsys):
 
 
 def test_the_gateway_logs_the_notice_once_per_start_from_the_same_check():
-    src = (PLUGIN / "adapter.py").read_text() + (PLUGIN / "relay_link.py").read_text()      # the shell and its link
+    src = (PLUGIN / "sdk_platform.py").read_text() + (PLUGIN / "relay_link.py").read_text()      # the shell and its link
     assert src.count("money_guard.stale_runtime_notice()") == 1 and src.count('logger.warning("Emporia: %s", notice)') == 1
 
 
@@ -401,15 +403,13 @@ def test_notices_off_removes_only_its_own_job_and_the_script(monkeypatch, tmp_pa
 def test_the_channels_are_the_platforms_with_a_home_channel(monkeypatch):
     def cfg(**homes):
         plats = {k: types.SimpleNamespace(home_channel=v, enabled=True) for k, v in homes.items()}
-        gw = types.ModuleType("gateway.config")
-        gw.load_gateway_config = lambda: types.SimpleNamespace(platforms=plats)
-        monkeypatch.setitem(sys.modules, "gateway", types.ModuleType("gateway"))
-        monkeypatch.setitem(sys.modules, "gateway.config", gw)
+        config = types.SimpleNamespace(platforms=plats)
+        monkeypatch.setattr(notices, "host", types.SimpleNamespace(load_gateway_config=lambda: config))
     cfg(telegram=object(), discord=None, local=object())
     assert notices.channels() == ["telegram"]
     cfg(discord=None)
     assert notices.channels() == []
-    monkeypatch.setitem(sys.modules, "gateway", None)
+    monkeypatch.setattr(notices, "host", load_plugin_module("plain_host"))
     assert notices.channels() == []                                             # Hermes cannot say: none, no crash
 
 
@@ -444,7 +444,7 @@ def test_notices_status_lists_the_job_and_the_notices(monkeypatch, tmp_path, cap
 def test_the_hermes_emporia_notices_command_is_the_plugins_own(monkeypatch, tmp_path):
     import argparse
     parser = argparse.ArgumentParser()
-    setup_cli.register_cli(parser)
+    register_cli(parser)
     seen = []
     monkeypatch.setattr(setup_cli, "hermes_home", lambda: tmp_path)
     monkeypatch.setattr(setup_cli, "_notices", lambda: types.SimpleNamespace(main=lambda a, d, h, e: seen.append((a, d, h)) or 0))

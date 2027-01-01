@@ -30,13 +30,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 try:
-    from . import host                                # the Hermes reads (this folder's `host.py`)
-except ImportError:                                  # loaded as a bare file: its neighbor, by path, when there is one
+    from . import host                                # the runtime's Hermes reads (its `host.py`)
+except ImportError:                                  # the plugin, or loaded as a bare file: its neighbor, by path
     import importlib.util as _ilu
-    # Without a `host.py`: what a caller that may ask Hermes put there (the dashboard), else no Hermes to ask.
+    # Without a `host.py`: what a caller that may ask Hermes put there (the dashboard), else `plain_host.py`, which
+    # answers as where there is no Hermes.
     host = sys.modules.get("emporia_host")
-    if Path(__file__).with_name("host.py").is_file():
-        _spec = _ilu.spec_from_file_location("emporia_host", Path(__file__).with_name("host.py"))
+    _reads = Path(__file__).with_name("host.py")
+    if not _reads.is_file() and host is None:
+        _reads = Path(__file__).with_name("plain_host.py")
+    if _reads.is_file():
+        _spec = _ilu.spec_from_file_location("emporia_host", _reads)
         host = _ilu.module_from_spec(_spec)
         _spec.loader.exec_module(host)
 

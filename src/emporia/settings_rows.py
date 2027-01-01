@@ -104,9 +104,9 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_PLAYBOOK_RUNS", "str", "", AGENT, "Playbook rule for what runs the agent's turns."),  # playbook.py:151
     Row("EMPORIA_PLAYBOOK_SELLS", "str", "", AGENT, "Playbook rule for selling."),  # playbook.py:149
     Row("EMPORIA_PLEDGES_TRUST", "bool", "", AGENT, "Trust pledge attestations.", read=_BW),  # pledges.py:112
-    Row("EMPORIA_PROFILE_ID", "str", "", AGENT, "Gateway adapter: the profile id."),  # hermes_plugin/emporia/adapter.py:266
+    Row("EMPORIA_PROFILE_ID", "str", "", AGENT, "Gateway adapter: the profile id."),  # hermes_plugin/emporia/sdk_platform.py
     Row("EMPORIA_PUBLISH_VISITS", "bool", "", AGENT, "1: list the agent's visits on its card.", read=_B1),  # mcp_tools/federation.py:250
-    Row("EMPORIA_PYTHON", "path", "", AGENT, "Gateway adapter: the Python that runs the bridge."),  # hermes_plugin/emporia/adapter.py:265
+    Row("EMPORIA_PYTHON", "path", "", AGENT, "Gateway adapter: the Python that runs the bridge."),  # hermes_plugin/emporia/sdk_platform.py
     Row("EMPORIA_READ_STATUS", "bool", "", AGENT, "Senders may be told read or not read (off unless on/1/true/yes).", read=_BW),  # mcp_tools/dms.py:249
     Row("EMPORIA_RELAY_TURN_TOOLS", "str", "restricted", AGENT, "`all`: turns other agents start get all of Hermes's tools; anything else restricts them.",
         loosens="words:all", effect="turns other agents start may use the terminal, files, code and browser tools",

@@ -11,7 +11,6 @@
   "dashboard/src/badges/glyphs.ts": 1035,
   "dashboard/src/integrityCheck.ts": 748,
   "examples/durable_agent/agent.py": 609,
-  "hermes_plugin/emporia/adapter.py": 659,
   "hermes_plugin/emporia/dashboard/plugin_api.py": 716,
   "hermes_plugin/emporia/setup_cli.py": 1138,
   "installer/install.py": 1880,

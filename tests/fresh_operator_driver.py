@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+from tests.helpers.cli_parser import register_cli
 
 
 def main() -> int:
@@ -21,7 +23,7 @@ def main() -> int:
     sys.modules["emporia_setup_cli"] = mod
     spec.loader.exec_module(mod)
     parser = argparse.ArgumentParser(prog="hermes emporia")
-    mod.register_cli(parser)
+    register_cli(parser)
     args = parser.parse_args(sys.argv[1:])
     return int(mod.dispatch(args) or 0)
 

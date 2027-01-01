@@ -5,20 +5,16 @@ import importlib.util
 import json
 import re
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
+from tests.helpers.plugin import bare_package
 
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "hermes_plugin" / "emporia"
 
-spec = importlib.util.spec_from_file_location("emporia_plugin_pkg2", PLUGIN / "__init__.py",
-                                              submodule_search_locations=[str(PLUGIN)])
-pkg = importlib.util.module_from_spec(spec)
-sys.modules["emporia_plugin_pkg2"] = pkg
-spec.loader.exec_module(pkg)
+bare_package("emporia_plugin_pkg2")
 sc = importlib.import_module("emporia_plugin_pkg2.slash_command")
 setup_cli = sc.setup_cli
 

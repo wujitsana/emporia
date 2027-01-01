@@ -245,8 +245,8 @@ def _base_env() -> dict[str, str]:
 
 
 def _profile_values() -> dict[str, str]:
-    """This profile's Emporia settings and keys, each read through Hermes's secret scope
-    (`get_scoped_secret`), as the gateway adapter does: every EMPORIA_* name the scope (or, with no
+    """This profile's Emporia settings and keys, each read through Hermes (`_common.setting`), as the platform does:
+    every EMPORIA_* name the scope (or, with no
     scope, the environment Hermes loaded the profile into) holds that an agent's runtime reads, a
     key linked by name (`env:NAME`), and the vault variables of a linked vault key source."""
     try:
@@ -1386,37 +1386,6 @@ def _behind_note(code: int) -> int:
             print(f"  Note: this runtime is older than the plugin, so a command or option added since it was installed fails "
                   f"here until it is updated. {stale}")
     return code
-
-
-def register_cli(parser: argparse.ArgumentParser) -> None:
-    """The argparse tree of `cli_table`, for `register(ctx)`."""
-    sub = parser.add_subparsers(dest="emporia_command")
-    for command in cli_table.COMMANDS:
-        if command.runtime:
-            # No option of its own (prefix_chars nobody types): every word after the command,
-            # --help included, goes to the runtime's `emporia NAME`.
-            p = sub.add_parser(command.name, add_help=False, prefix_chars="\x00", help=command.help)
-            p.add_argument(command.rest, nargs=argparse.REMAINDER)
-            continue
-        p = sub.add_parser(command.name, help=command.help)
-        group = p.add_mutually_exclusive_group() if any(a.exclusive for a in command.args) else None
-        for arg in command.args:
-            options: dict = {"help": arg.help}
-            if arg.flag:
-                options["action"] = "store_true"
-            else:
-                options["default"] = arg.default
-                if arg.choices:
-                    options["choices"] = arg.choices
-                if arg.metavar:
-                    options["metavar"] = arg.metavar
-                if not arg.name.startswith("-"):
-                    options["nargs"] = "?"
-            if arg.dest:
-                options["dest"] = arg.dest
-            (group if arg.exclusive else p).add_argument(arg.name, **options)
-        if command.rest:
-            p.add_argument(command.rest, nargs=argparse.REMAINDER, help=command.rest_help)
 
 
 _COMMANDS = {"setup": cmd_setup, "status": cmd_status, "doctor": cmd_doctor, "update": cmd_update,

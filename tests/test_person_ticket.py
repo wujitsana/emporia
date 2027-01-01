@@ -9,26 +9,22 @@ a handler running in a process an agent's tool started makes none."""
 import argparse
 import contextlib
 import importlib
-import importlib.util
 import io
 import json
 import os
 import stat
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
 
 from emporia import cli, person
+from tests.helpers.plugin import bare_package
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 _NAME = "emporia_plugin_person_ticket"
-_spec = importlib.util.spec_from_file_location(_NAME, PLUGIN / "__init__.py", submodule_search_locations=[str(PLUGIN)])
-_pkg = importlib.util.module_from_spec(_spec)
-sys.modules[_NAME] = _pkg
-_spec.loader.exec_module(_pkg)
+bare_package(_NAME)
 sc = importlib.import_module(_NAME + ".slash_command")
 setup_cli = sc.setup_cli
 

@@ -10,7 +10,9 @@ from emporia.key_source import ENV_KEY_NAMES, SOURCE_VARS, STORAGE_VAR
 
 REPO = Path(__file__).resolve().parent.parent
 MANIFEST = yaml.safe_load((REPO / "hermes_plugin" / "emporia" / "plugin.yaml").read_text())
-DECLARED = {e["name"]: e for e in MANIFEST["optional_env"]}
+#: The settings a person is shown. The rows with no description are names the plugin may read (`tests/test_env_names.py`).
+SHOWN = [e for e in MANIFEST["optional_env"] if e.get("description")]
+DECLARED = {e["name"]: e for e in SHOWN}
 
 # Not an agent profile's: the relay's own settings, per-process plumbing, or names no person sets.
 NOT_DECLARED = {
@@ -66,7 +68,7 @@ def test_every_name_setup_writes_is_declared():
 
 
 def test_secrets_are_password_fields_and_settings_are_not():
-    entries = MANIFEST["optional_env"]
+    entries = SHOWN
     secrets = {e["name"] for e in entries if e.get("password") is True}
     assert set(ENV_KEY_NAMES.values()) | {"EMPORIA_SIGNER_TOKEN", "EMPORIA_ENCRYPTION_RETIRED_KEYS"} <= secrets
     for name in set(SOURCE_VARS.values()) | {STORAGE_VAR, "EMPORIA_FEATURES", "EMPORIA_WAKE", "EMPORIA_X_LINK"}:

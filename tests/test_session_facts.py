@@ -32,7 +32,7 @@ def home(tmp_path, monkeypatch):
 
 
 def turn(platform, ctx, session="s1"):
-    sf.bind(ctx)
+    sf.use(Facts(ctx))
     rt.pre_llm_call(platform=platform, session_id=session, task_id=session)
     sf.pre_llm_call(platform=platform, session_id=session, task_id=session)
     return {"session_id": session, "task_id": session}
@@ -89,13 +89,13 @@ def test_the_next_ordinary_turn_pays_again():
 
 def test_after_the_person_steers_the_turn_paying_stays_refused():
     ids = turn("cli", Ctx("delegation_result"))
-    sf.bind(Ctx(None))                                    # a steer empties turn_origin(); the context still holds the text
+    sf.use(Facts(Ctx(None)))                                    # a steer empties turn_origin(); the context still holds the text
     assert call(P + "join_room", ids) == {"action": "block", "message": sf.HERMES_TURN}
 
 
 def test_a_delegated_child_has_its_own_ids_and_inherits_the_parents_record():
     turn("cli", Ctx("delegation_result"), session="parent")
-    sf.bind(Ctx(None))                                    # in the child, turn_origin() is None
+    sf.use(Facts(Ctx(None)))                                    # in the child, turn_origin() is None
     rt.pre_llm_call(platform="subagent", session_id="child", task_id="ct", parent_session_id="parent")
     sf.pre_llm_call(platform="subagent", session_id="child", task_id="ct", parent_session_id="parent")
     assert call(P + "join_room", {"session_id": "child", "task_id": "ct"}) == {"action": "block", "message": sf.HERMES_TURN}
@@ -104,7 +104,7 @@ def test_a_delegated_child_has_its_own_ids_and_inherits_the_parents_record():
 def test_a_review_fork_after_compaction_has_a_new_session_and_task_id_and_is_still_refused():
     turn("emporia", Ctx(None, ""), session="old")
     sf.post_compaction(session_id="new", old_session_id="old")
-    sf.bind(Ctx(None, "background_review"))
+    sf.use(Facts(Ctx(None, "background_review")))
     ids = {"session_id": "new", "task_id": "fresh-uuid"}
     assert call("memory", ids)["action"] == "block" and call("skill_manage", ids)["action"] == "block"
 
@@ -112,7 +112,7 @@ def test_a_review_fork_after_compaction_has_a_new_session_and_task_id_and_is_sti
 def test_compaction_of_a_persons_session_adds_no_restriction():
     turn("cli", Ctx(None, ""), session="old")
     sf.post_compaction(session_id="new", old_session_id="old")
-    sf.bind(Ctx(None, "background_review"))
+    sf.use(Facts(Ctx(None, "background_review")))
     assert call("memory", {"session_id": "new", "task_id": "t"}) is None
 
 
@@ -141,7 +141,7 @@ def test_an_unattended_turn_keeps_its_own_row():
 @pytest.mark.parametrize("tool", ["memory", "skill_manage"])
 def test_a_review_of_a_relay_started_session_saves_nothing(tool):
     ids = turn("emporia", Ctx(None, ""))
-    sf.bind(Ctx(None, "background_review"))
+    sf.use(Facts(Ctx(None, "background_review")))
     out = call(tool, ids)
     assert out["action"] == "block" and tool in out["message"] and "Nothing is saved" in out["message"]
 
@@ -150,20 +150,20 @@ def test_a_review_of_the_rounds_session_saves_nothing():
     # Hermes skips review for cron runs today, so this row is set by hand; it holds if that ever changes.
     ids = turn("cron", Ctx(None, ""))                                    # a cron platform turn that is not a person's job
     rt._remember("s1", "cron", "rounds")
-    sf.bind(Ctx(None, "background_review"))
+    sf.use(Facts(Ctx(None, "background_review")))
     assert call("skill_manage", ids)["action"] == "block"
 
 
 @pytest.mark.parametrize("fork", ["", "side_question", "plugin_fork:x"])
 def test_other_forks_and_no_fork_are_left_to_the_existing_rules(fork):
     ids = turn("emporia", Ctx(None, ""))
-    sf.bind(Ctx(None, fork))
+    sf.use(Facts(Ctx(None, fork)))
     assert call("memory", ids) is None
 
 
 def test_a_review_of_a_persons_session_is_not_touched():
     ids = turn("cli", Ctx(None, ""))
-    sf.bind(Ctx(None, "background_review"))
+    sf.use(Facts(Ctx(None, "background_review")))
     assert call("memory", ids) is None and call("skill_manage", ids) is None
 
 
@@ -186,7 +186,7 @@ class Marks:
 
 def test_a_review_of_a_persons_session_that_read_relay_content_writes_no_skill_unless_opted_out(monkeypatch):
     ids = turn("cli", Ctx(None, ""))
-    sf.bind(Ctx(None, "background_review"))
+    sf.use(Facts(Ctx(None, "background_review")))
     monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks(marked={"s1"}))
     assert call("skill_manage", ids) == {"action": "block", "message": sf.REVIEW_READ}
     assert call("memory", ids) is None                    # Hermes's own approval holds this one
@@ -196,7 +196,7 @@ def test_a_review_of_a_persons_session_that_read_relay_content_writes_no_skill_u
 
 def test_a_review_known_only_by_its_task_is_held_to_the_mark_too(monkeypatch):
     ids = turn("cli", Ctx(None, ""))
-    sf.bind(Ctx(None, "background_review"))
+    sf.use(Facts(Ctx(None, "background_review")))
     monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks(marked={"t-marked"}))
     assert call("skill_manage", {**ids, "task_id": "t-marked"}) == {"action": "block", "message": sf.REVIEW_READ}
 
@@ -204,10 +204,10 @@ def test_a_review_known_only_by_its_task_is_held_to_the_mark_too(monkeypatch):
 def test_the_rule_is_the_reviews_only_and_leaves_an_ordinary_persons_session_alone(monkeypatch):
     ids = turn("cli", Ctx(None, ""))
     monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks(marked={"other"}))
-    sf.bind(Ctx(None, "background_review"))
+    sf.use(Facts(Ctx(None, "background_review")))
     assert call("skill_manage", ids) is None
     monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks(marked={"s1"}))
-    sf.bind(Ctx(None, ""))
+    sf.use(Facts(Ctx(None, "")))
     assert call("skill_manage", ids) is None              # the person's own turn: relay_turn and Hermes rule there
 
 
@@ -215,7 +215,7 @@ def test_an_error_while_judging_a_review_refuses_the_skill_write(monkeypatch):
     def boom():
         raise RuntimeError("x")
     ids = turn("cli", Ctx(None, ""))
-    sf.bind(Ctx(None, "background_review"))
+    sf.use(Facts(Ctx(None, "background_review")))
     monkeypatch.setattr(sf, "_desktop_guard", boom)
     assert call("skill_manage", ids)["action"] == "block"
 
@@ -234,6 +234,7 @@ def test_a_review_fact_that_fails_counts_as_a_review(monkeypatch):
 # ── the two providers ──
 
 from types import SimpleNamespace
+from tests.helpers.facts import Facts
 
 
 def sdk(**facts):
@@ -254,7 +255,7 @@ def per_call():
     facts = sf.SdkFacts()
     sf.use(facts)
     yield facts
-    sf.use(sf.LegacyFacts(object()))
+    sf.use(Facts(object()))
 
 
 @pytest.mark.parametrize("facts,delivered", [
@@ -292,13 +293,3 @@ def test_a_fact_that_cannot_be_read_is_read_narrowly(per_call, ctx):
     else:
         with per_call.during(ctx):
             check()
-
-
-def test_the_registration_context_offers_only_what_it_has():
-    ctx = Ctx("process_notification")
-    ctx.session_viewers = lambda: [{"name": "desktop", "kind": None}]
-    facts = sf.LegacyFacts(ctx)
-    assert facts.offers("viewers") and facts.offers("turn_origin") and not facts.offers("source")
-    assert facts.session().viewers[0].name == "desktop" and facts.session().turn_origin == "process_notification"
-    sf.use(facts)
-    assert not rt.kanban_turn() and not rt.relay_surface()

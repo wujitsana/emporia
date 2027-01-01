@@ -103,7 +103,7 @@ def test_the_transport_imports_nothing_of_a_host_or_of_emporia():
 def test_a_refused_sender_is_never_dispatched_and_nothing_is_recorded(tmp_path):
     made = link(tmp_path, wake="closed")
     asyncio.run(made._dispatch(note("refused-1", sender="mallory")))
-    assert made.host.got == [] and made.handed.senders(made.wake_mode, made.wake_listed) == set()
+    assert made.host.got == [] and not made.handed.may_run("emporia:alice", lambda _kind, _sender: True)
     assert record.sender_of("emporia:alice", "refused-1") == ""
     assert made.said == [{"dropped": ["r-refused-1"]}]
 

@@ -132,8 +132,8 @@ def test_the_plugin_hook_records_the_turns_model_and_off_records_nothing(tmp_pat
 
 
 def test_the_plugin_registers_the_model_hook():
-    source = (Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "__init__.py").read_text()
-    assert 'register_hook("pre_llm_call", model_declare.pre_llm_call)' in source
+    source = (Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "sdk_entry.py").read_text()
+    assert '_on("pre_llm_call", model_declare.pre_llm_call)' in source
 
 
 def test_setup_assigns_a_label_once_and_the_next_agent_reuses_it(tmp_path, monkeypatch):

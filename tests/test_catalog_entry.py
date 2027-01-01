@@ -1,8 +1,10 @@
 """The draft catalog entry (docs/catalog/emporia.yaml) agrees with the plugin it lists:
 catalog rules 6 (capabilities), 13 (known issues disclosed) and 14 (requires_hermes, version)."""
+import re
 from pathlib import Path
 
 import yaml
+from tests.helpers.plugin import load_plugin_module
 
 REPO = Path(__file__).resolve().parents[1]
 ENTRY = yaml.safe_load((REPO / "docs" / "catalog" / "emporia.yaml").read_text())
@@ -23,13 +25,12 @@ def test_compatibility_metadata_matches_the_manifest():
 def test_declared_capabilities_match_what_register_registers():
     caps = ENTRY["capabilities"]
     assert sorted(caps["provides_hooks"]) == sorted(MANIFEST["provides_hooks"])
-    init = (PLUGIN / "__init__.py").read_text()
+    entry = (PLUGIN / "sdk_entry.py").read_text()
     for hook in caps["provides_hooks"]:
-        assert f'ctx.register_hook("{hook}"' in init
-    assert caps["provides_tools"] == [] and "register_tool" not in init
-    assert caps["provides_middleware"] == [] and "register_middleware" not in init
-    platform = (PLUGIN / "platform_entry.py").read_text()
-    assert f"required_env={caps['requires_env']!r}".replace("'", '"') in platform
+        assert f'_on("{hook}"' in entry
+    assert caps["provides_tools"] == [] and "plugin.tool" not in entry
+    assert caps["provides_middleware"] == [] and "plugin.wrap" not in entry
+    assert caps["requires_env"] == [env for env, _key in load_plugin_module("platform_facts", "hermes_plugin.emporia.{name}").REQUIRED]
 
 
 def test_vault_linked_keys_are_a_known_issue_in_the_entry_and_the_readme():
@@ -52,24 +53,15 @@ def test_screenshots_are_raw_github_urls_pinned_to_the_entrys_sha():
         assert s.rsplit("/", 1)[1] in pr
 
 
-def test_the_pr_explains_rule_3_and_names_every_private_import_the_plugin_makes():
-    """The plugin makes private Hermes imports (not on `plugin_api.json`) and the PR says so, each by name: the one
-    from `hermes_cli.plugins` and the five from `tools.terminal_tool`. The command-tree builder
-    (`hermes_cli.main._build_cli_parser`) is no longer one: no plugin file names it.
-    Each name must also be a real import in the plugin, so the list cannot drift from the code."""
+def test_the_pr_explains_rule_3_and_says_the_plugin_makes_no_private_import():
+    """The plugin is written against `hermes_sdk`: no private Hermes import, the command-tree builder included
+    (`hermes_cli.main._build_cli_parser`), and the PR says so."""
     pr = (REPO / "docs" / "catalog" / "PR.md").read_text()
     assert "## Why the runtime is not a self-updater" in pr
-    private = {"hermes_cli.plugins": ("get_portable_mcp_server_names_nowait",),
-               "tools.terminal_tool": ("_get_env_config", "get_session_cwd", "resolve_task_overrides", "task_env_type",
-                                       "tool_session_cwd")}
     code = "\n".join(p.read_text() for p in sorted(PLUGIN.glob("*.py")))
-    assert "six private imports" in pr and sum(len(v) for v in private.values()) == 6
-    for module, names in private.items():
-        assert module in pr, module
-        for name in names:
-            assert name in pr, f"PR.md does not name the private import {name}"
-            assert name in code, f"PR.md names {name}, which the plugin no longer imports"
-    assert "_ws_auth_ok" not in pr and "imports nothing private" not in pr
+    assert "No private import" in pr and "EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted" in pr
+    assert not re.findall(r"^\s*(?:from|import) +(?:hermes_cli|tools|gateway|agent|hermes_constants)\b", code, re.M)
+    assert "_ws_auth_ok" not in pr
     assert "_build_cli_parser" not in code and "_build_cli_parser" not in pr
     assert "runtime-from" not in pr
 

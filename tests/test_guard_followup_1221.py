@@ -221,8 +221,8 @@ def test_a_workdir_is_read_by_its_names_too_when_that_folder_exists(guard, world
 def test_the_folder_of_a_call_is_the_one_the_kernel_leads_to(world):
     from hermes_plugin.emporia import _common
     home = os.path.realpath(world.H)
-    assert _common.call_folder("s/../logs") == os.path.join(home, "logs")
-    assert _common.call_folder(os.path.join(world.W, "s", "..", "logs")) == os.path.join(home, "logs")
+    assert _common.call_folders("s/../logs")[0] == os.path.join(home, "logs")
+    assert _common.call_folders(os.path.join(world.W, "s", "..", "logs"))[0] == os.path.join(home, "logs")
     assert _common.call_folders("s/../logs") == [os.path.join(home, "logs"), os.path.realpath(world.W)]
     assert _common.call_folders("build/..") == [os.path.realpath(world.W)]          # no link on the way: one folder
 

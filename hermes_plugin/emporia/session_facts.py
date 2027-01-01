@@ -2,8 +2,8 @@
 `ctx.session_viewers()`, `ctx.session_source()`, `ctx.in_delegated_child()` and `ctx.current_cron_execution()` where a
 later Hermes has them), used only to narrow what a turn may do.
 
-The facts come from a provider with the shape of `hermes_sdk`'s per-call `ctx.session` (`FACTS`): `LegacyFacts` reads
-them through the registration context's methods, `SdkFacts` through the running call's context. A provider says which
+The facts come from a provider with the shape of `hermes_sdk`'s per-call `ctx.session` (`FACTS`): `SdkFacts` reads
+them through the running call's context. A provider says which
 facts it offers; one it offers and cannot read has failed, which each reader takes as its narrowest answer.
 
 Three rules, all refusals, never a grant:
@@ -48,7 +48,6 @@ import contextlib
 import threading
 from collections import OrderedDict
 from contextvars import ContextVar
-from types import SimpleNamespace
 from typing import Any
 
 try:
@@ -100,48 +99,6 @@ _MAX = 4096
 _gateway = False            # this process holds the gateway's sessions (see `gateway_here`)
 
 
-class _LegacySession:
-    """The registration context's methods, read as `ctx.session` reads: each value asked when it is read."""
-
-    def __init__(self, calls: dict) -> None:
-        self._calls = calls
-
-    def __getattr__(self, name: str) -> Any:
-        value = self._calls[name]()
-        if name != "viewers":
-            return value
-        if not isinstance(value, list) or not all(isinstance(v, dict) for v in value):
-            raise TypeError("not a list of viewers")
-        return tuple(SimpleNamespace(name=v.get("name")) for v in value)
-
-    def in_delegated_child(self) -> Any:
-        return self._calls["in_delegated_child"]()
-
-
-class LegacyFacts:
-    """The facts of the context `register` was given: the ones this Hermes has a method for."""
-
-    def __init__(self, ctx: Any) -> None:
-        # Each name written out: what reads the plugin's source for the context's names has to find them.
-        found = {
-            "turn_origin": getattr(ctx, "turn_origin", None),
-            "fork_origin": getattr(ctx, "fork_origin", None),
-            "in_delegated_child": getattr(ctx, "in_delegated_child", None),
-            "turn_client": getattr(ctx, "turn_client", None),
-            "viewers": getattr(ctx, "session_viewers", None),
-            "source": getattr(ctx, "session_source", None),
-            "surface": getattr(ctx, "session_surface", None),
-            "cron": getattr(ctx, "current_cron_execution", None),
-        }
-        self._calls = {name: fn for name, fn in found.items() if callable(fn)}
-
-    def offers(self, name: str) -> bool:
-        return name in self._calls
-
-    def session(self) -> Any:
-        return _LegacySession(self._calls)
-
-
 class SdkFacts:
     """The facts of `hermes_sdk`'s per-call context. Every fact is offered; outside `during` there is no call to read, so
     each one fails."""
@@ -181,11 +138,6 @@ def use(provider: Any) -> None:
     relay_turn.bind_source(_facts.get("source"))
     relay_turn.bind_surface(_facts.get("surface"))
     relay_turn.bind_cron(_facts.get("cron"))
-
-
-def bind(ctx: Any) -> None:
-    """Read the facts through the registration context; called once from `register`."""
-    use(LegacyFacts(ctx))
 
 
 def gateway_here() -> None:

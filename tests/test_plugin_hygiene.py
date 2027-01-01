@@ -15,17 +15,8 @@ PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 #: Hermes's own top-level modules: what a plugin may not assume is there on every Hermes it supports.
 HERMES_ROOTS = {"hermes_constants", "hermes_cli", "hermes_state", "gateway", "plugins", "agent", "tools", "run_agent",
                 "model_tools"}
-#: The one function that is the Hermes gateway's own contract: only the platform adapter calls it, as it loads, and a
-#: Hermes without these names cannot run the platform at all (the failure is loud, not silent).
-HARD_CONTRACT = ("host.py", "adapter_contract")
-
-
 def _load(name: str):
-    if name == "__init__":                   # the package's own file imports its siblings: load it as a package
-        spec = importlib.util.spec_from_file_location("emporia_hygiene_pkg", PLUGIN / "__init__.py",
-                                                      submodule_search_locations=[str(PLUGIN)])
-    else:
-        spec = importlib.util.spec_from_file_location(f"emporia_hygiene_{name}", PLUGIN / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(f"emporia_hygiene_{name}", PLUGIN / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     try:
@@ -72,9 +63,6 @@ def _unguarded_hermes_imports(path: Path) -> list[str]:
             if isinstance(cur, ast.ExceptHandler) and cur.type is not None and "ImportError" in ast.dump(cur.type):
                 guarded = True
                 break
-            if (path.name, getattr(cur, "name", "")) == HARD_CONTRACT:
-                guarded = True
-                break
         if not guarded:
             found.append(f"{path.name}:{node.lineno}")
     return found
@@ -110,8 +98,8 @@ def test_the_plugin_is_named_the_same_in_its_manifest_dashboard_and_folder():
 def test_the_skill_index_rows_are_unquoted_and_lead_with_the_trigger():
     """Hermes shows the first 60 characters of a skill's description in its index: no stray quote, and the trigger
     within those characters (the wake for the using skill, the install words for the setup skill)."""
-    plugin = _load("__init__")
-    rows = {name: plugin._description(PLUGIN / "skills" / name / "SKILL.md") for name in plugin.SKILLS}
+    plugin = _load("hook_bodies")
+    rows = {name: plugin.description(PLUGIN / "skills" / name / "SKILL.md") for name in plugin.SKILLS}
     for name, row in rows.items():
         assert row and row[0] not in "\"'" and row[-1] not in "\"'", (name, row[:20])
     assert "Emporia" in rows["emporia"][:60] and "wakes you" in rows["emporia"][:60], rows["emporia"][:60]
@@ -120,14 +108,15 @@ def test_the_skill_index_rows_are_unquoted_and_lead_with_the_trigger():
 
 @pytest.mark.parametrize("has_guard", [True, False])
 def test_make_folder_makes_parents_and_uses_hermes_guard_only_when_it_exists(tmp_path, monkeypatch, has_guard):
-    import sys
     import types
     common = _load("_common")
-    fake = types.ModuleType("hermes_constants")
     seen = []
-    if has_guard:
-        fake.mkdir_under_hermes_home = lambda p: (seen.append(Path(p)), Path(p).mkdir(parents=True, exist_ok=True))
-    monkeypatch.setitem(sys.modules, "hermes_constants", fake)
+
+    def guard():
+        if not has_guard:
+            raise ImportError("no folder maker")
+        return lambda p: (seen.append(Path(p)), Path(p).mkdir(parents=True, exist_ok=True))
+    monkeypatch.setattr(common.profile_paths, "host", types.SimpleNamespace(mkdir_under_hermes_home=guard))
     target = tmp_path / "a" / "b" / "plugin-data"
     assert common.make_folder(target) == target and target.is_dir()
     assert common.make_folder(target) == target            # again: exist_ok
@@ -135,15 +124,12 @@ def test_make_folder_makes_parents_and_uses_hermes_guard_only_when_it_exists(tmp
 
 
 def test_a_deleted_profile_home_is_not_brought_back(tmp_path, monkeypatch):
-    import sys
     import types
     common = _load("_common")
-    fake = types.ModuleType("hermes_constants")
 
     def refuse(path):
         raise FileNotFoundError(2, "profile home is gone", str(path))
-    fake.mkdir_under_hermes_home = refuse
-    monkeypatch.setitem(sys.modules, "hermes_constants", fake)
+    monkeypatch.setattr(common.profile_paths, "host", types.SimpleNamespace(mkdir_under_hermes_home=lambda: refuse))
     with pytest.raises(FileNotFoundError):
         common.make_folder(tmp_path / "gone" / "plugin-data" / "emporia")
     assert not (tmp_path / "gone").exists()

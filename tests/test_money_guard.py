@@ -227,8 +227,8 @@ def test_the_list_is_every_tool_that_reaches_the_wallet():
 
 
 def test_the_hook_is_registered():
-    src = (REPO / "hermes_plugin" / "emporia" / "__init__.py").read_text()
-    assert 'ctx.register_hook("pre_tool_call", money_guard.pre_tool_call)' in src
+    src = (REPO / "hermes_plugin" / "emporia" / "sdk_entry.py").read_text()
+    assert '_on("pre_tool_call", money_guard.pre_tool_call)' in src
 
 
 # --- The stale-runtime notice: text only, from the same check that blocks a mainnet payment ---

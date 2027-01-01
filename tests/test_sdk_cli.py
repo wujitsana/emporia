@@ -1,4 +1,4 @@
-"""`hermes emporia` under both entries: one table, the same values read, and what the SDK entry does with the terminal."""
+"""`hermes emporia`: one table, the values a typed line gives, and what the entry does with the terminal."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import pytest
 from tests.helpers import fake_sdk
 from tests.helpers.sdk_entries import Sdk
 from tests.helpers.plugin import PLUGIN, load_plugin_module
+from tests.helpers.cli_parser import register_cli
 
 PY = sys.executable
 
@@ -33,9 +34,9 @@ def _part(sdk, name):
     return sys.modules[f"{sdk.mod.__name__}.{name}"]
 
 
-def _legacy_tree():
+def _tree():
     parser = argparse.ArgumentParser(prog="hermes emporia")
-    load_plugin_module("setup_cli").register_cli(parser)
+    register_cli(parser)
     return parser, next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction)).choices
 
 
@@ -57,13 +58,13 @@ def _run(sdk, command: str, ctx=None, **given):
 
 
 # -- one table --
-def test_both_entries_have_the_same_commands_and_options(sdk):
-    _parser, legacy = _legacy_tree()
+def test_the_declarations_have_the_tables_commands_and_options(sdk):
+    _parser, typed = _tree()
     declared = {name.removeprefix("emporia "): row for name, row in sdk.plugin.cli.items() if name != "emporia"}
-    assert list(declared) == list(legacy) and "emporia" in sdk.plugin.cli
+    assert list(declared) == list(typed) and "emporia" in sdk.plugin.cli
     words = _part(sdk, "sdk_cli")._WORDS
     for name, (_description, arguments, _fn) in declared.items():
-        theirs = [a for a in legacy[name]._actions if a.dest != "help"]
+        theirs = [a for a in typed[name]._actions if a.dest != "help"]
         rest = [a for a in theirs if a.nargs == argparse.REMAINDER]
         mine = [a for a in arguments if a.name not in words]
         assert [a.name for a in mine] == [(a.option_strings or [a.dest])[0] for a in theirs if a not in rest], name
@@ -83,7 +84,7 @@ def test_both_entries_have_the_same_commands_and_options(sdk):
     ("wallet backup shop", "emporia wallet", {"arg1": "backup", "arg2": "shop"}),
 ])
 def test_a_command_reads_the_same_values(sdk, line, command, given):
-    parser, _choices = _legacy_tree()
+    parser, _choices = _tree()
     cli = _part(sdk, "sdk_cli")
     row = next(c for c in _part(sdk, "cli_table").COMMANDS if f"emporia {c.name}" == command)
     assert vars(cli.namespace(row, _values(sdk, command, given))) == vars(parser.parse_args(line.split()))

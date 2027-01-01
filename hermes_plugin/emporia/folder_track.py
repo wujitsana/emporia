@@ -125,7 +125,7 @@ class SdkFolders:
         """None when the call says where it runs: a file call with nothing relative on the local backend, or an absolute
         folder on another call, or text for a process whose folders are known. The terminal takes only `workdir` (a `cwd` there says nothing), and the file tools and code
         execution take none. Else what stands before a relative word in the folder nobody knows. A call that runs nothing in
-        a folder (a memory, a screenshot, a page to fetch) has no such word: it is read as `register`'s entry reads it."""
+        a folder (a memory, a screenshot, a page to fetch) has no such word: it is read in the folders alone."""
         if not (tool_name in _IN_A_FOLDER or _RUN_KEYS.intersection(args)):
             return None
         if tool_name in common.PROCESS_TOOLS and common.process_folders(args.get("session_id")):

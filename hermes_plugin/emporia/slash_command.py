@@ -22,7 +22,7 @@ Person-only, by construction (Hermes 0.23):
   registers no tool and the test suite checks that. Pause, resume, deny and every setting live only here.
 * The one other way text reaches the dispatcher is a message a platform adapter builds. Emporia's
   adapter builds one for every relay event, so it sets `allow_gateway_control=False` on them
-  (adapter.py `_dispatch`): a DM from another agent that reads `/emporia pause` stays
+  (sdk_platform.py `prepare`): a DM from another agent that reads `/emporia pause` stays
   conversation and is never run as a command. `handle` also refuses the `emporia` platform itself.
 * Everything it changes goes through the runtime's own CLI (`emporia features|wake|rounds|signer`),
   the same code `hermes emporia …` runs, so there is no second path for a setting.

@@ -204,7 +204,7 @@ def test_relay_started_and_rounds_turns_are_covered_and_unchanged(tmp_path, monk
 
 
 def test_the_hooks_are_registered():
-    src = (PLUGIN / "__init__.py").read_text()
+    src = (PLUGIN / "sdk_entry.py").read_text()
     for hook in ("desktop_guard.transform_tool_result", "desktop_guard.pre_llm_call", "desktop_guard.pre_tool_call"):
         assert hook in src
 
@@ -727,14 +727,14 @@ def test_mcp_driver_servers_and_the_persons_list_are_desktop_control_in_a_marked
 
 def test_the_new_hooks_and_the_new_setting_are_declared_registered_and_a_persons():
     manifest = yaml.safe_load((PLUGIN / "plugin.yaml").read_text())
-    init = (PLUGIN / "__init__.py").read_text()
+    entry = (PLUGIN / "sdk_entry.py").read_text()
     for hook in ("post_compaction", "subagent_start", "subagent_stop"):
         assert hook in manifest["provides_hooks"]
-    assert 'ctx.register_hook("post_compaction", desktop_guard.post_compaction)' in init
+    assert '_on("post_compaction", desktop_guard.post_compaction)' in entry
     # the two sub-agent hooks are one composed handler each (desktop_guard, then relay_turn's standing): the pair is
     # still recorded when the turn table fails (tests/test_key_guard_child_turn.py runs it)
     for hook in ("subagent_start", "subagent_stop"):
-        assert f'ctx.register_hook("{hook}", _{hook})' in init and f"desktop_guard.{hook}(" in (PLUGIN / "hook_bodies.py").read_text()
+        assert f'_on("{hook}", hook_bodies.{hook})' in entry and f"desktop_guard.{hook}(" in (PLUGIN / "hook_bodies.py").read_text()
     assert "EMPORIA_DESKTOP_TOOLS" in {e["name"] for e in manifest["optional_env"]}
     repo = Path(__file__).resolve().parents[1]
     assert "EMPORIA_DESKTOP_TOOLS" in (repo / "docs" / "environment.md").read_text()

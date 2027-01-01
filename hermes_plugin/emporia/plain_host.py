@@ -34,13 +34,6 @@ def mkdir_under_hermes_home():
     _absent("hermes_constants")
 
 
-def loaded_terminal_tool():
-    return None
-
-
-def index_terminal_reads() -> None:
-    return None
-
 
 def portable_mcp_names_reader():
     _absent("hermes_cli")

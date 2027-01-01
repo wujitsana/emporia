@@ -1,16 +1,10 @@
-"""A terminal call with no `workdir` runs in the folder Hermes keeps for the session (the last `cd` of an earlier call),
-not in the gateway's own: the guard reads relative paths and globs against that folder (`_common.call_folder`).
-
-Hermes's order (tools/terminal_tool.py `_resolve_command_cwd`, `_plan_exec`; file_tools.py): `workdir`, the session's
-recorded folder (`tool_session_cwd(task_id)`), the task's `cwd` override, the configured terminal folder. A container or
-remote backend's folders are not this host's, and a read that raises is not known: both read a relative path or glob as
-possibly inside the profile home.
-"""
+"""A terminal or file call runs in a folder, and the guard reads relative paths and globs against it. The plugin pins the
+folder it tracked on the call (`folder_track`, tested in `tests/test_folder_track.py`), so the guard meets it as the call's
+`workdir`, or as the guard's own folder. A folder that is gone runs in its nearest enterable parent, and is read there."""
 from __future__ import annotations
 
 import os
 import subprocess
-import sys
 import time
 import types
 
@@ -40,101 +34,18 @@ def world(tmp_path, monkeypatch):
     return types.SimpleNamespace(home=str(home), work=str(work), guard=guard)
 
 
-def hermes_stub(monkeypatch, *, session=None, env_type="local", raises=False, override=None, config_cwd=""):
-    """A `tools.terminal_tool` as Hermes has it, in sys.modules (never imported by the guard)."""
-    mod = types.ModuleType("tools.terminal_tool")
-
-    def tool_session_cwd(task_id):
-        if raises:
-            raise RuntimeError("no session")
-        return session
-
-    mod.tool_session_cwd = tool_session_cwd
-    mod.get_session_cwd = lambda key: session
-    mod.resolve_task_overrides = lambda task_id: {"cwd": override} if override else {}
-    mod.task_env_type = lambda config, overrides: env_type
-    mod._get_env_config = lambda: {"env_type": env_type, "cwd": config_cwd}
-    monkeypatch.setitem(sys.modules, "tools.terminal_tool", mod)
-
-
 def action(guard, command, **extra):
     return (guard.pre_tool_call("terminal", {"command": command, **extra}, task_id="t1") or {}).get("action", "allow")
 
 
-@pytest.mark.parametrize("command", CALLS)
-def test_a_session_folder_that_is_the_home_reads_like_a_workdir_of_the_home(world, monkeypatch, command):
-    hermes_stub(monkeypatch, session=world.home)
-    here = action(world.guard, command)
-    assert here == action(world.guard, command, workdir=world.home)
-    if command in WRITES:                                          # a read of the config or `ls` stays what it is in the home
-        assert here != "allow", command
-
-
-@pytest.mark.parametrize("command", ["rm -rf plug*", "echo x > .env"])
-def test_a_hermes_without_the_session_folder_call_is_read_as_in_the_home(world, monkeypatch, command):
-    hermes_stub(monkeypatch, session=world.work)
-    monkeypatch.delattr(sys.modules["tools.terminal_tool"], "tool_session_cwd")
-    assert action(world.guard, command) == action(world.guard, command, workdir=world.home) != "allow"
-
-
-@pytest.mark.parametrize("command", ["rm -rf plug*", "cat config.yaml", "echo x > .env"])
-def test_the_same_call_with_no_session_folder_is_read_in_the_gateways_folder(world, monkeypatch, command):
-    hermes_stub(monkeypatch, session=None)
-    assert action(world.guard, command) == "allow"                # nothing matches in the work folder
-
-
 @pytest.mark.parametrize("command", ["ls", "cat notes.txt", "rm -rf build*", "git status", "echo hi > out.txt"])
-def test_everyday_work_in_a_work_folder_is_allowed(world, monkeypatch, command):
-    hermes_stub(monkeypatch, session=world.work)
+def test_everyday_work_in_a_work_folder_is_allowed(world, command):
     assert action(world.guard, command) == "allow"
 
 
-@pytest.mark.parametrize("command", ["rm -rf plug*", "cat config.yaml", "cp keys/a.key /w/", "echo x > .env"])
-def test_a_folder_that_cannot_be_read_fails_closed_for_relative_words(world, monkeypatch, command):
-    hermes_stub(monkeypatch, raises=True)
-    got = action(world.guard, command)
-    assert got == action(world.guard, command, workdir=world.home)
-    assert (got != "allow") == (command in WRITES)
-
-
-def test_a_failed_read_still_allows_a_call_with_no_relative_path(world, monkeypatch):
-    hermes_stub(monkeypatch, raises=True)
-    assert action(world.guard, "echo hello") == "allow"
-
-
-@pytest.mark.parametrize("env_type", ["docker", "ssh", "modal"])
-def test_a_container_or_remote_backend_fails_closed_for_relative_words(world, monkeypatch, env_type):
-    hermes_stub(monkeypatch, session="/workspace", env_type=env_type)
-    assert action(world.guard, "rm -rf plug*") != "allow"
-    assert action(world.guard, "echo hello") == "allow"
-
-
-def test_a_workdir_the_call_names_wins_over_the_session_folder(world, monkeypatch):
-    hermes_stub(monkeypatch, session=world.home)
-    assert action(world.guard, "rm -rf plug*", workdir=world.work) == "allow"
-
-
-def test_the_recorded_folder_wins_over_the_override_and_the_configured_folder(world, monkeypatch):
-    hermes_stub(monkeypatch, session=world.work, override=world.home, config_cwd=world.home)
-    assert action(world.guard, "rm -rf plug*") == "allow"
-
-
-@pytest.mark.parametrize("where", ["override", "config"])
-def test_with_no_record_the_override_then_the_configured_folder_is_the_folder(world, monkeypatch, where):
-    hermes_stub(monkeypatch, session=None, override=world.home if where == "override" else None,
-                config_cwd=world.home if where == "config" else "")
-    assert action(world.guard, "rm -rf plug*") != "allow"
-
-
-def test_a_recorded_folder_with_a_tilde_is_expanded(world, monkeypatch):
-    monkeypatch.setenv("HOME", os.path.dirname(os.path.dirname(world.home)))
-    hermes_stub(monkeypatch, session="~/profiles/alpha")
-    assert action(world.guard, "rm -rf plug*") != "allow"
-
-
-def test_with_no_hermes_loaded_the_guards_own_folder_is_used(world):
-    assert "tools.terminal_tool" not in sys.modules
-    assert action(world.guard, "rm -rf plug*") == "allow"
+@pytest.mark.parametrize("command", ["rm -rf plug*", "cat config.yaml", "echo x > .env"])
+def test_a_call_that_names_no_folder_is_read_in_the_guards_own(world, command):
+    assert action(world.guard, command) == "allow"                # nothing matches in the work folder
 
 
 @pytest.mark.parametrize("cd", ["cd -", "popd", "pushd", "cd $OLDPWD"])
@@ -148,9 +59,7 @@ def test_a_cd_to_a_work_folder_still_allows_everyday_work(world):
     assert action(world.guard, f"cd {world.work} && rm -rf build*") == "allow"
 
 
-def test_a_workdir_the_call_gives_is_the_folder_even_when_the_session_cannot_be_read(world, monkeypatch):
-    # (covers the deleted helper `_call_folder`: its work is the parser's `workdir` rung, read through the verdicts)
-    hermes_stub(monkeypatch, raises=True)
+def test_a_workdir_the_call_gives_is_the_folder(world):
     assert action(world.guard, "rm -rf plug*", workdir=world.work) == "allow"
     assert action(world.guard, "rm -rf plug*", workdir=world.home) != "allow"
 
@@ -170,64 +79,26 @@ def gone(world):
 
 
 @pytest.mark.parametrize("command", GONE_CALLS)
-def test_a_recorded_folder_that_is_gone_reads_like_the_home_it_runs_in(world, gone, monkeypatch, command):
-    hermes_stub(monkeypatch, session=gone)
-    got = action(world.guard, command)
+def test_a_folder_that_is_gone_reads_like_the_home_it_runs_in(world, gone, command):
+    got = action(world.guard, command, workdir=gone)
     assert got == action(world.guard, command, workdir=world.home)
     assert got != "allow", command
 
 
-@pytest.mark.parametrize("tool, args", [("execute_code", {"code": "import shutil\nshutil.rmtree('plugin-data')"}),
-                                        ("execute_code", {"code": "print(open('.env').read())"}),
-                                        ("read_file", {"path": ".env"}), ("read_file", {"path": "auth.json"})])
-def test_a_file_tool_and_code_read_the_same_folder(world, gone, monkeypatch, tool, args):
-    hermes_stub(monkeypatch, session=gone)
-    assert (world.guard.pre_tool_call(tool, dict(args), task_id="t1") or {}).get("action", "allow") != "allow"
-
-
-def test_a_recorded_folder_two_levels_gone_reads_in_the_nearest_one_that_is_there(world, monkeypatch):
+def test_a_folder_two_levels_gone_reads_in_the_nearest_one_that_is_there(world):
     deep = os.path.join(world.work, "a", "b")
-    hermes_stub(monkeypatch, session=deep)
-    assert action(world.guard, "cat notes.txt") == "allow"                  # Hermes runs it there
-    assert action(world.guard, "rm -rf plug*") == "allow"
-    inner = os.path.join(world.home, "x", "y")                              # gone, inside the home: the home it runs in
-    hermes_stub(monkeypatch, session=inner)
-    assert action(world.guard, "echo x >> config.yaml") != "allow"
+    assert action(world.guard, "cat notes.txt", workdir=deep) == "allow"     # Hermes runs it there
+    assert action(world.guard, "rm -rf plug*", workdir=deep) == "allow"
+    inner = os.path.join(world.home, "x", "y")                               # gone, inside the home: the home it runs in
+    assert action(world.guard, "echo x >> config.yaml", workdir=inner) != "allow"
 
 
-def test_a_folder_that_is_a_link_into_the_home_is_read_as_the_home(world, monkeypatch):
+def test_a_folder_that_is_a_link_into_the_home_is_read_as_the_home(world):
     link = os.path.join(world.work, "lnk")
     os.symlink(world.home, link)
-    for session in (link, os.path.join(link, "gone")):
-        hermes_stub(monkeypatch, session=session)
-        assert action(world.guard, "echo x >> config.yaml") != "allow", session
-        assert action(world.guard, "rm -rf plug*") != "allow", session
-
-
-def test_a_folder_that_exists_is_unchanged(world, monkeypatch):
-    hermes_stub(monkeypatch, session=world.work)
-    sub = os.path.join(world.work, "sub")
-    os.mkdir(sub)
-    hermes_stub(monkeypatch, session=sub)
-    assert action(world.guard, "cat notes.txt") == "allow"
-
-
-def test_code_whose_recorded_folder_is_gone_runs_in_the_next_rung_which_reads_as_the_home(world, gone, monkeypatch):
-    """Code execution does not walk up from the record (`_child_cwd_ladder`): the override, the configured folder, then the
-    process's own. The guard cannot name which, so a gone folder there is the profile home; the terminal's walk is the parent."""
-    deep = os.path.join(world.work, "a")
-    code = {"code": "import shutil\nshutil.rmtree('plugin-data')"}
-    hermes_stub(monkeypatch, session=deep, config_cwd=world.work)
-    assert (world.guard.pre_tool_call("execute_code", dict(code), task_id="t1") or {}).get("action", "allow") != "allow"
-    assert action(world.guard, "rm -rf plug*") == "allow"                     # (the terminal walks up to the work folder: the gateway's own)
-    hermes_stub(monkeypatch, session=gone)
-    assert action(world.guard, "rm -rf plug*") != "allow"                     # (the parent of `w` is the home)
-
-
-def test_an_explicit_workdir_that_is_gone_is_read_where_hermes_runs_it(world, gone, monkeypatch):
-    hermes_stub(monkeypatch, session=None)
-    assert action(world.guard, "cat .env", workdir=gone) != "allow"
-    assert action(world.guard, "cat notes.txt", workdir=os.path.join(world.work, "gone")) == "allow"
+    for folder in (link, os.path.join(link, "gone")):
+        assert action(world.guard, "echo x >> config.yaml", workdir=folder) != "allow", folder
+        assert action(world.guard, "rm -rf plug*", workdir=folder) != "allow", folder
 
 
 def test_a_read_that_raises_while_looking_is_the_home(world, monkeypatch):
@@ -248,12 +119,12 @@ def test_a_folder_argument_the_tool_does_not_have_hides_nothing(world, monkeypat
     """Hermes passes over an argument a tool does not know; the guard judged the call in the folder it named."""
     with open(os.path.join(world.home, ".env"), "w") as f:
         f.write("x")
-    hermes_stub(monkeypatch, session=world.home)
+    monkeypatch.chdir(world.home)
     assert (world.guard.pre_tool_call(tool, {**args, name: world.work}, task_id="t1") or {}).get("action") == "block"
 
 
 def test_the_terminal_has_a_workdir_and_no_cwd(world, monkeypatch):
-    hermes_stub(monkeypatch, session=world.home)
+    monkeypatch.chdir(world.home)
     assert action(world.guard, "cp keys/a.key /w/", cwd=world.work) == "block"
     assert action(world.guard, "cat notes.txt", workdir=world.work) == "allow"
 
@@ -266,7 +137,6 @@ def test_a_tilde_workdir_is_read_in_the_profiles_own_home_too(world, monkeypatch
     with open(os.path.join(keys, "a.key"), "w") as f:
         f.write("k")
     monkeypatch.setenv("HOME", str(tmp_path / "other"))
-    hermes_stub(monkeypatch, session=world.work)
     assert action(world.guard, command, workdir=workdir) == "block"
 
 
@@ -277,12 +147,11 @@ def test_a_tilde_workdir_that_the_profiles_home_does_not_have_is_ordinary_work(w
     keys = os.path.join(world.home, "home", ".hermes", "keys")
     os.makedirs(keys)
     monkeypatch.setenv("HOME", str(tmp_path / "other"))
-    hermes_stub(monkeypatch, session=world.work)
     assert action(world.guard, command, workdir="~/myproj") == action(world.guard, command, workdir=str(tmp_path / "other" / "myproj"))
 
 
 @pytest.fixture
-def shell(world, monkeypatch):
+def shell(world):
     """A shell that runs in the background, as Hermes keeps it: where it started, and its process id."""
     started = []
 
@@ -292,7 +161,6 @@ def shell(world, monkeypatch):
         common = world.guard._judge.common
         common.note_process('{"output": "Background process started", "session_id": "p1", "pid": %d}' % proc.pid, [folder])
         return proc
-    hermes_stub(monkeypatch, session=world.work)
     with open(os.path.join(world.home, ".env"), "w") as f:
         f.write("x")
     yield start

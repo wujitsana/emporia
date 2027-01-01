@@ -28,6 +28,7 @@ from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.helpers import fake_sdk, hermes_adapter
 from tests.helpers.sdk_entries import _load
+from tests.helpers.sdk_package import PLUGIN
 
 REPO = Path(__file__).resolve().parent.parent
 ME = "alice"
@@ -483,7 +484,7 @@ def test_a_root_emporia_is_not_set_up_in_gets_no_bridge(tmp_path, monkeypatch):
     """The home is the one Hermes serves the adapter for; a root one, shared by every profile, is no agent's."""
     monkeypatch.setenv("EMPORIA_ALLOW_ROOT", "")
     fake_sdk.install(monkeypatch)
-    _load(hermes_adapter.folder(), "emporia_home_test", monkeypatch)
+    _load(PLUGIN, "emporia_home_test", monkeypatch)
     home = sys.modules["emporia_home_test.sdk_platform"]._profile_home
     assert home(SimpleNamespace(profile_home=tmp_path / "root")) == ""
     profile = tmp_path / "root" / "profiles" / "a"

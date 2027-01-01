@@ -210,9 +210,9 @@ def test_text_for_a_process_the_terminal_was_seen_to_start_is_read_where_it_runs
     assert common.process_folders("p1") == [str(tmp_path)]
 
 
-def test_hermes_own_terminal_reads_nothing_further(guard):
+def test_a_host_that_says_nothing_of_folders_reads_nothing_further(guard):
     common = guard._judge.common
-    assert isinstance(common.FOLDERS, common.LegacyFolders) and common.folder_reach("terminal", {}) is None
+    assert isinstance(common.FOLDERS, common.PlainFolders) and common.folder_reach("terminal", {}) is None
 
 
 # -- the guard --

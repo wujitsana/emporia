@@ -294,7 +294,7 @@ def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: 
         limit = cap()
         gate = None if limit == 0 else _relay_turn_gate(limit, user_message, sender_id)
         if gate is None:
-            _started(user_message)          # the turn runs: its notice is now the agent's (`adapter._hand`)
+            _started(user_message)          # the turn runs: its notice is now the agent's (`relay_link._hand`)
         return gate
     except Exception:  # noqa: BLE001 - not only OSError: a profile read's RuntimeError ran the turn uncounted (Duet audit 12-19)
         # like `own_job_gate`: a counter that cannot be read or written blocks the turn; it never runs uncounted

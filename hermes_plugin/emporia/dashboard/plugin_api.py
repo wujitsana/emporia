@@ -71,11 +71,9 @@ def _plugin_sibling(name: str):
 
 
 def _answer_for_hermes() -> None:
-    """The `hermes_sdk` package has no `host.py`, and Hermes loads this file apart from the package: ask Hermes here
-    for what the neighbor files read, above all the profile of this request, before any of them is loaded. As in
-    `host.py`, an import that fails raises to the reader, which has the fallback."""
-    if (Path(__file__).resolve().parent.parent / "host.py").is_file():
-        return
+    """Hermes loads this file apart from the plugin package: ask Hermes here for what the neighbor files read, above all
+    the profile of this request, before any of them is loaded. An import that fails raises to the reader, which has the
+    fallback."""
 
     def get_secret(name: str, default: str = ""):
         try:

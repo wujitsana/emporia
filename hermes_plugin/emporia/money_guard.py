@@ -194,7 +194,7 @@ def plugin_moved_to() -> str:
 STALE_RUNTIME_NOTICE = "Emporia's plugin moved to"
 
 
-#: What a person does after an update, in one home. The bridge follows the runtime by itself (`adapter`), but Hermes
+#: What a person does after an update, in one home. The bridge follows the runtime by itself (`bridge_feed`), but Hermes
 #: keeps the tool server it started (its entry does not change) and an open chat keeps its plugin until their process
 #: ends, so the restart is the one sure way.
 RESTART_AFTER_UPDATE = "restart the gateway once (`hermes gateway restart`), then close and reopen open terminal chats"

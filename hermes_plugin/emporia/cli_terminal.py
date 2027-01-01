@@ -1,10 +1,9 @@
 """The person's terminal for one `hermes emporia` command: Ctrl-C, and output that has to be passed on.
 
-Under `register(ctx)` the command runs on Hermes's main thread: Ctrl-C is a KeyboardInterrupt in it, nothing is bound
-here, and `ask`, `run` and `call` are `input`, `subprocess.run` and `subprocess.call`. Under `hermes_sdk` the command
-runs on a worker thread, which no signal reaches: `bound` gives the fact that Ctrl-C was pressed, and a prompt or a
-child then ends with the same KeyboardInterrupt. In a plugin host the command has no output of its own either, so
-`bound` also takes where each line goes.
+Nothing bound (the file run as a plain program): Ctrl-C is a KeyboardInterrupt in the main thread, and `ask`, `run` and
+`call` are `input`, `subprocess.run` and `subprocess.call`. Under `hermes_sdk` the command runs on a worker thread, which
+no signal reaches: `bound` gives the fact that Ctrl-C was pressed, and a prompt or a child then ends with the same
+KeyboardInterrupt. In a plugin host the command has no output of its own either, so `bound` also takes where each line goes.
 
 Standard library only.
 """

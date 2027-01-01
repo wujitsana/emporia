@@ -4,23 +4,19 @@ import importlib.util
 import json
 import re
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
 import yaml
 from tests.helpers import hermes_adapter
+from tests.helpers.plugin import bare_package
 
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "hermes_plugin" / "emporia"
 HERMES_PYTHON = Path("/opt/hermes/.venv/bin/python")
 
-spec = importlib.util.spec_from_file_location("emporia_plugin_pkg", PLUGIN / "__init__.py",
-                                              submodule_search_locations=[str(PLUGIN)])
-pkg = importlib.util.module_from_spec(spec)
-sys.modules["emporia_plugin_pkg"] = pkg
-spec.loader.exec_module(pkg)
+bare_package("emporia_plugin_pkg")
 sc = importlib.import_module("emporia_plugin_pkg.slash_command")
 setup_cli = sc.setup_cli
 
@@ -48,51 +44,6 @@ def rt(tmp_path, monkeypatch):
     rec = Recorder("  Wake mode   direct — x\n")
     monkeypatch.setattr(sc.subprocess, "run", rec)
     return rec
-
-
-def test_registers_a_command_not_a_tool():
-    """Under Hermes's own interpreter: register() adds the slash command, and no tool."""
-    if not HERMES_PYTHON.exists():
-        pytest.skip("Hermes is not installed here")
-    probe = f"""
-import importlib.util, json, sys
-spec = importlib.util.spec_from_file_location("emporia_plugin", {str(PLUGIN / "__init__.py")!r},
-                                              submodule_search_locations=[{str(PLUGIN)!r}])
-m = importlib.util.module_from_spec(spec); sys.modules["emporia_plugin"] = m; spec.loader.exec_module(m)
-got = {{"commands": [], "other": []}}
-class Ctx:
-    def register_command(self, name, handler, description="", args_hint="", argument_mode=None):
-        got["commands"].append([name, handler.__name__, bool(description), args_hint])
-    def __getattr__(self, name):
-        if name.startswith("register_") or name.startswith("add_"):
-            def f(*a, **k): got["other"].append(name)
-            return f
-        raise AttributeError(name)
-m.register(Ctx())
-from hermes_cli.plugin_command_dispatch import invoke_plugin_command
-from emporia_plugin import slash_command
-seen = {{}}
-slash_command.run = lambda raw: seen.setdefault("raw", raw) and "ok"
-got["relay"] = invoke_plugin_command(slash_command.handle, "status", platform="emporia")
-got["telegram"] = invoke_plugin_command(slash_command.handle, "games", platform="telegram", session_id="s")
-got["seen"] = seen
-class Source:
-    user_id = "4242"
-got["guest"] = invoke_plugin_command(slash_command.handle, "status", platform="telegram", session_id="s", source=Source())
-print(json.dumps(got))
-"""
-    import os
-    out = subprocess.run([str(HERMES_PYTHON), "-c", probe], cwd="/opt/hermes", capture_output=True, text=True,
-                         timeout=60, env={**os.environ, "HERMES_HOME": "/nonexistent-emporia-test", "PYTHONPATH": "/opt/hermes"})
-    assert out.returncode == 0, out.stderr[-2000:]
-    got = json.loads(out.stdout.strip().splitlines()[-1])
-    assert [c[0] for c in got["commands"]] == ["emporia"] and got["commands"][0][1] == "handle"
-    assert got["commands"][0][2]
-    assert "register_tool" not in got["other"] and "register_tools" not in got["other"], got["other"]
-    assert got["relay"] == "Not available from a relay conversation."       # even if the platform were to dispatch it
-    assert got["telegram"] == "ok" and got["seen"] == {"raw": "games"}
-    # Hermes hands the handler its `source`: a sender the person did not name is refused (tests/test_slash_person.py)
-    assert got["guest"].startswith("Only this agent's person runs that.")
 
 
 def test_a_relay_event_is_never_a_command():
@@ -269,9 +220,9 @@ def test_the_plugin_adds_no_tool_and_declares_no_new_hook():
     assert "provides_tools" not in manifest
     assert manifest["provides_hooks"] == ["pre_llm_call", "pre_tool_call", "post_llm_call", "transform_tool_result",
                                           "post_compaction", "subagent_start", "subagent_stop"]      # the last three: desktop_guard
-    src = (PLUGIN / "slash_command.py").read_text() + (PLUGIN / "__init__.py").read_text()
-    assert "ctx.register_tool" not in src and "registry.register" not in src and "import registry" not in src
-    assert re.findall(r"ctx\.register_command\(", src) == ["ctx.register_command("]
+    src = (PLUGIN / "slash_command.py").read_text() + (PLUGIN / "sdk_entry.py").read_text()
+    assert "plugin.tool" not in src and "registry.register" not in src and "import registry" not in src
+    assert re.findall(r"plugin\.command\(", src) == ["plugin.command("]
 
 
 # ── /emporia web: the Emporia tab's link for a phone's browser ────────────────────────────────────────────────

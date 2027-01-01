@@ -1,11 +1,11 @@
-"""`hermes emporia` under `hermes_sdk`: one `cli_command` per row of `cli_table`, each run by `setup_cli.dispatch`.
+"""`hermes emporia`: one `cli_command` per row of `cli_table`, each run by `setup_cli.dispatch`.
 
 Hermes parses only what is declared and has no argument for "the rest of the line", so the words of the runtime's
 commands are declared as `arg1` to `argN`: plain words go as typed, and a word that starts with `-` needs `--` before
 it (`hermes emporia wallet -- --help`). Hermes takes the first `--` out, so the runtime gets the line without it.
 
-The command runs in the process the person typed in: its standard streams, environment and files are the ones
-`register(ctx)` has, so the runtime's person-only checks see the same facts. Under `plugins.isolation: host` it runs in
+The command runs in the process the person typed in: the runtime's person-only checks see its standard streams,
+environment and files. Under `plugins.isolation: host` it runs in
 the plugin host, which has no terminal and is not the process the person started: only the commands that change
 nothing run there, and every other one is refused.
 """

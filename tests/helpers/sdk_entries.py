@@ -23,50 +23,8 @@ def _load(folder: Path, name: str, monkeypatch):
     return mod
 
 
-class Legacy:
-    """`register(ctx)` with a context that keeps the hooks."""
-
-    def __init__(self, folder: Path, name: str, monkeypatch) -> None:
-        self.mod = _load(folder, name, monkeypatch)
-        self.hooks: dict[str, list] = {}
-        self.command = None
-        ctx = SimpleNamespace(
-            register_hook=lambda hook, fn: self.hooks.setdefault(hook, []).append(fn),
-            register_command=lambda _name, fn, **_kw: setattr(self, "command", fn),
-            register_redaction_patterns=lambda *_a: None, register_session_env=lambda *_a: None,
-            register_platform=lambda **_kw: None, register_skill=lambda *_a, **_kw: None,
-            register_cli_command=lambda *_a, **_kw: None, on_unload=lambda *_a: None,
-            turn_origin=lambda: "", fork_origin=lambda: "", in_delegated_child=lambda: False, turn_client=lambda: None,
-            session_viewers=lambda: [], session_source=lambda: "", session_surface=lambda: "",
-            current_cron_execution=lambda: None)
-        self.mod.register(ctx)
-
-    def _all(self, hook: str, **kwargs) -> list:
-        return [fn(**kwargs) for fn in self.hooks.get(hook, [])]
-
-    def begin(self, session: str, platform: str, sender: str, message: str = "hello", chat: str = ""):
-        out = self._all("pre_llm_call", session_id=session, task_id=session, platform=platform, sender_id=sender,
-                        user_message=message, model="m", conversation_history=[], is_first_turn=True,
-                        parent_session_id="")
-        return next((("block", v.get("message")) for v in out if isinstance(v, dict) and v.get("action") == "block"), None)
-
-    def call(self, session: str, tool: str, args: dict):
-        """(verdict, message): the first directive in registration order, as Hermes takes it."""
-        for out in self._all("pre_tool_call", tool_name=tool, args=dict(args), task_id=session, session_id=session,
-                             tool_call_id="c", turn_id="u", api_request_id="a"):
-            if out:
-                return out["action"], out.get("message")
-        return None
-
-    def result(self, session: str, tool: str, result: str, args: dict | None = None) -> str:
-        """The result the model sees: Hermes keeps the first string."""
-        out = self._all("transform_tool_result", tool_name=tool, args=args or {}, result=result, session_id=session,
-                        task_id=session)
-        return next((v for v in out if isinstance(v, str)), result)
-
-
 class Sdk:
-    """The SDK build of the folder, set up with services that answer from the test's environment."""
+    """The plugin folder, set up with services that answer from the test's environment."""
 
     def __init__(self, dest: Path, name: str, monkeypatch, home: str, cwd: str) -> None:
         self.folder = sdk_package.build(dest)

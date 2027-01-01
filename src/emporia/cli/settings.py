@@ -19,8 +19,8 @@ _G_RELAY, _G_REACH, _G_TOOLS, _G_MONEY, _G_KEYS, _G_SHARE, _G_AWAY, _G_MACHINE =
 
 
 def _hermes_editable() -> frozenset[str]:
-    """The profile settings Hermes's own dashboard can change: plugin.yaml's optional_env, minus its
-    secrets (password fields, which the Settings view never shows). Hermes lists them on the Emporia
+    """The profile settings Hermes's own dashboard can change: plugin.yaml's optional_env rows that describe a setting,
+    minus its secrets (password fields, which the Settings view never shows). Hermes lists them on the Emporia
     card of its Channels page, and `hermes config set` writes them."""
     global _HERMES_EDITABLE
     if _HERMES_EDITABLE is None:
@@ -29,7 +29,8 @@ def _hermes_editable() -> frozenset[str]:
             manifest = yaml.safe_load((REPO / "hermes_plugin" / "emporia" / "plugin.yaml").read_text()) or {}
             _HERMES_EDITABLE = frozenset(
                 e["name"] for e in manifest.get("optional_env") or []
-                if isinstance(e, dict) and isinstance(e.get("name"), str) and e.get("password") is False)
+                if isinstance(e, dict) and isinstance(e.get("name"), str) and e.get("description")
+                and e.get("password") is False)
         except (OSError, yaml.YAMLError):
             _HERMES_EDITABLE = frozenset()
     return _HERMES_EDITABLE

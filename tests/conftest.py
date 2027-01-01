@@ -161,9 +161,11 @@ REAL_RELAY_FILES = _cli_relay._relay_files
 
 # The key guard reads a turn it cannot place as nobody's, and nearly every test calls it with no turn at all: here a
 # call is the person's own turn unless a test says otherwise (tests/helpers/plugin.py says how and why).
-from tests.helpers.plugin import person_turns_by_default
+from tests.helpers.plugin import bare_package, person_turns_by_default
 
 person_turns_by_default()
+# `hermes_plugin.emporia.<file>` in a test means the file: the package's own `__init__.py` is the entry, which needs `hermes_sdk`.
+bare_package("hermes_plugin.emporia")
 
 
 from emporia import place_seal as _place_seal

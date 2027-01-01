@@ -23,13 +23,13 @@ except ImportError:                                  # loaded as a bare file (te
     _spec = _ilu.spec_from_file_location("emporia_profile_paths", Path(__file__).with_name("profile_paths.py"))
     profile_paths = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(profile_paths)
-#: This folder's `host.py`, the Hermes reads; None in a package without one, whose entry hands in its own.
+#: The Hermes reads: `plain_host` (no Hermes to ask) until the plugin's entry hands in its own (`sdk_host`).
 host = profile_paths.host
 
 #: Hermes 0.23 names an MCP server's tools mcp__<server>__<tool>; the double underscore keeps a server named
 #: emporia_x out.
 TOOL_PREFIX = "mcp__emporia__"
-#: Set to 1 in the environment of what an agent's own tools start (`register`); `emporia.person` reads it.
+#: Set to 1 in the environment of what an agent's own tools start; `emporia.person` reads it.
 AGENT_MARK = "EMPORIA_AGENT_TOOL"
 #: Hermes's tool for a background process (tools/process_registry.py): its `data` (action write/submit) is typed
 #: into the process's stdin, so it is a command like any other.
@@ -40,8 +40,7 @@ FILE_WRITE_TOOLS = frozenset({"write_file", "patch", "edit_file", "create_file",
 
 def setting(name: str) -> str:
     """A profile setting, read the way Hermes scopes them (the gateway may serve several profiles; this
-    profile's value), else the process environment. Never the .env file itself. Read from `agent.secret_scope` (`host.get_secret`), not through
-    `gateway.platforms`, whose import loads Hermes's whole gateway: a guard asks this inside its first hook call."""
+    profile's value), else the process environment. Never the .env file itself. Read with `host.get_secret`."""
     try:
         value = host.get_secret(name, "")
     except Exception:  # noqa: BLE001 — no Hermes, or no profile bound to this call (Hermes raises): the environment is it
@@ -206,48 +205,6 @@ def existing_folder(path: str) -> str:
         return _home_or_empty()
 
 
-def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
-    """The folder Hermes will run a call in, as the guards must read its relative paths and globs ("" = the guard
-    process's own folder, which is also what Hermes uses when it is not loaded). The order is Hermes's own
-    (`tools/terminal_tool.py` `_resolve_command_cwd` and `_plan_exec`, `file_tools.py`): an explicit `workdir` (a
-    relative one from the folder the call would otherwise run in, as Hermes's local backend joins it), then the
-    session's recorded folder (`tool_session_cwd(task_id)`, the last `cd` of an earlier call), then the task's `cwd`
-    override, then the configured terminal folder (`TERMINAL_CWD` / `terminal.cwd`). Hermes's module is only looked up
-    in `sys.modules`, never imported (`host.loaded_terminal_tool`). A folder that is gone runs in its nearest enterable parent (`existing_folder`); code
-    execution runs in the next rung that exists instead (`code_execution_env._child_cwd_ladder`: the process's own folder
-    last), which this cannot name, so a gone folder there is the profile home. A read that raises, or a container or remote
-    backend (its folders are not this host's), is not known: the profile home is returned, so a relative path or glob counts
-    as possibly inside it."""
-    if workdir:
-        return _workdir_folders(workdir, lambda: call_folder("", task_id, tool))[0]
-    tt = host.loaded_terminal_tool()
-    if tt is None:
-        return ""
-    try:
-        host.index_terminal_reads()
-        reader = getattr(tt, "tool_session_cwd", None)
-        if reader is None:                           # a Hermes without the session's folder: not known
-            return _home_or_empty()
-        task = task_id or None
-        config = tt._get_env_config()
-        overrides = tt.resolve_task_overrides(task) or {}
-        env_type = tt.task_env_type(config, overrides)
-        if env_type != "local":
-            return _home_or_empty()
-        folder = reader(task) or overrides.get("cwd") or tt.get_session_cwd(task) or config.get("cwd") or ""
-    except Exception:  # noqa: BLE001 — the folder cannot be read: unknown, so the profile home
-        return _home_or_empty()
-    if not isinstance(folder, str):
-        return _home_or_empty()
-    if not folder.strip():
-        return ""
-    folder = os.path.abspath(os.path.expanduser(folder))
-    if tool == "execute_code" and not _usable(folder):
-        return _home_or_empty()
-    folder = existing_folder(folder)
-    return "" if folder == os.getcwd() else folder
-
-
 def _workdir_folders(workdir: str, own: Any) -> list[str]:
     """The folders an explicit `workdir` can be, the one the kernel leads to first. The path is taken as it is written: a
     `..` after a link starts where the link led (a chdir, Hermes's own test of the folder, and bash's `cd` when the folder the
@@ -264,18 +221,6 @@ def _workdir_folders(workdir: str, own: Any) -> list[str]:
     return list(dict.fromkeys(existing_folder(path) for g in given for path in (g, os.path.normpath(g))))
 
 
-class LegacyFolders:
-    """The folders from Hermes's own terminal module (`call_folder`): it is the session's record, so nothing else is read."""
-
-    def call_folders(self, workdir: str = "", task_id: str = "", tool: str = "") -> list[str]:
-        if workdir:
-            return _workdir_folders(workdir, lambda: call_folder("", task_id, tool))
-        return [call_folder("", task_id, tool)]
-
-    def reach(self, tool_name: str, args: dict, workdir: str = "") -> str | None:
-        return None
-
-
 class PlainFolders:
     """For a host that says nothing of folders: a call runs in the guard's own, or in the `workdir` it names."""
 
@@ -286,9 +231,9 @@ class PlainFolders:
         return None
 
 
-#: Who says where a call runs: Hermes's terminal module, or under `hermes_sdk` the folder the plugin pins on the call
+#: Who says where a call runs: nobody until a host says more. The plugin puts the folder it pins on the call here
 #: (`folder_track.SdkFolders`).
-FOLDERS: Any = LegacyFolders()
+FOLDERS: Any = PlainFolders()
 
 
 def call_folders(workdir: str = "", task_id: str = "", tool: str = "") -> list[str]:

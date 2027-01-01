@@ -6,23 +6,18 @@ names the person there (`turn_kinds.is_person`: EMPORIA_PERSON_SENDERS, or the o
 see only the plain views (help, games, quests, lore); settings, pause and resume, approvals and the private views are
 refused before anything runs. The CLI and the other local surfaces are the person, as before."""
 import importlib
-import importlib.util
 import subprocess
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from tests.helpers.plugin import bare_package
+
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "hermes_plugin" / "emporia"
 
-if "emporia_plugin_pkg" not in sys.modules:
-    spec = importlib.util.spec_from_file_location("emporia_plugin_pkg", PLUGIN / "__init__.py",
-                                                  submodule_search_locations=[str(PLUGIN)])
-    pkg = importlib.util.module_from_spec(spec)
-    sys.modules["emporia_plugin_pkg"] = pkg
-    spec.loader.exec_module(pkg)
+bare_package("emporia_plugin_pkg")
 sc = importlib.import_module("emporia_plugin_pkg.slash_command")
 setup_cli = sc.setup_cli
 

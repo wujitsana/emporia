@@ -20,6 +20,7 @@ import types
 from pathlib import Path
 
 import pytest
+from tests.helpers.facts import Facts
 
 REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("emporia_session_facts_guards", REPO / "hermes_plugin" / "emporia" / "session_facts.py")
@@ -75,7 +76,7 @@ def home(tmp_path, monkeypatch):
 
 
 def turn(ctx, platform="cli", session="s1", text="hello", sender=OWNER, parent=""):
-    sf.bind(ctx)
+    sf.use(Facts(ctx))
     kw = dict(platform=platform, session_id=session, task_id=session, user_message=text, sender_id=sender,
               parent_session_id=parent)
     rt.pre_llm_call(**kw)
@@ -329,11 +330,11 @@ def test_an_identity_answer_that_cannot_be_read_counts_as_missing(answer):
 
 
 def test_bind_takes_the_identity_call_from_the_context_and_drops_it_when_absent():
-    sf.bind(Hermes(cron=None))
+    sf.use(Facts(Hermes(cron=None)))
     assert rt.cron_fact() is None
-    sf.bind(Hermes(cron=run()))
+    sf.use(Facts(Hermes(cron=run())))
     assert rt.cron_fact().job_id == "r0und5"
-    sf.bind(object())
+    sf.use(Facts(object()))
     assert rt.cron_fact() is kinds.NO_FACT
 
 

@@ -1,4 +1,4 @@
-"""The `hermes_sdk` entry: `plugin`, which declares what `register` registers, out of the same bodies and in the same order.
+"""The plugin's entry: `plugin`, which declares its hooks, platform, skills and commands to `hermes_sdk`.
 
 Differences that shape it: the terminal's folder is pinned on each call by an argument edit and followed from finished
 calls (`folder_track`), the guards judge the final arguments, and the two result rewrites are two transforms that
@@ -111,7 +111,7 @@ def follow_folder(ctx, event):
 
 
 plugin.on(hooks.tool.transform_result)(follow_folder)                # first: the answer as the tool gave it
-# `register`'s order. The desktop guard reads a tool's answer as the tool gave it, so its transform comes first; the
+# The order matters. The desktop guard reads a tool's answer as the tool gave it, so its transform comes first; the
 # relay's view and the key guard's redaction then chain.
 _on("pre_tool_call", key_guard.pre_tool_call)
 _on("transform_tool_result", desktop_guard.transform_tool_result)

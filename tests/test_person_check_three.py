@@ -12,19 +12,16 @@ import argparse
 import importlib
 import importlib.util
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from emporia import cli, person, rounds, templates
+from tests.helpers.plugin import bare_package
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 _NAME = "emporia_plugin_person_three"
-_spec = importlib.util.spec_from_file_location(_NAME, PLUGIN / "__init__.py", submodule_search_locations=[str(PLUGIN)])
-_pkg = importlib.util.module_from_spec(_spec)
-sys.modules[_NAME] = _pkg
-_spec.loader.exec_module(_pkg)
+bare_package(_NAME)
 sc = importlib.import_module(_NAME + ".slash_command")
 setup_cli = sc.setup_cli
 _kg_spec = importlib.util.spec_from_file_location("emporia_key_guard_person_three", PLUGIN / "key_guard.py")
