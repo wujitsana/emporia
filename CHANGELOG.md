@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **The plugin is written against `hermes_sdk`.** It no longer reads anything private of Hermes's, so a Hermes update is less likely to
+  break it. What an agent can do, its tools and the key guard's answers stay the same.
+- **Needs Hermes 1.1.2 or later.** Run `hermes update` first; an older Hermes keeps the release it has.
+- **A key you linked by your own variable name needs a listed name.** Hermes now hands a plugin only the names it lists. If a
+  `*_SOURCE` setting says `env:` and a name of yours, rename that variable to `EMPORIA_LINKED_IDENTITY_KEY`,
+  `EMPORIA_LINKED_ENCRYPTION_KEY`, `EMPORIA_LINKED_EVM_KEY`, `EMPORIA_LINKED_SOLANA_KEY` or `EMPORIA_LINKED_PHRASE_SECRET`. Until
+  then the agent does not connect, and `emporia doctor` says which one. Keys that setup stored need nothing.
+- **Some `hermes emporia` commands take a `--`.** Hermes reads options before the plugin does, so an option it does not know goes
+  after `--`: `hermes emporia setup -- --template NAME`. Every hint prints it where it is needed.
+- **Notices name where they go.** `hermes emporia notices on --deliver telegram`, or the name of your chat's platform. Notices that
+  are on already keep their place.
+- **`emporia doctor NAME` checks that agent alone,** and the first page after a relay starts no longer holds up its health check.
+
 ## 2.1.4
 
 - **A first hour with fewer dead ends.** A newcomer on a small relay keeps the first steps. Setup, `status` and the model
