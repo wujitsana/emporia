@@ -22,7 +22,7 @@ export function sourceDigest(inputs: string[]): string {
   const walk = (rel: string) => {
     const st = fs.statSync(rel);
     if (st.isDirectory()) fs.readdirSync(rel).sort().forEach((n) => walk(path.posix.join(rel, n)));
-    else if (!/\.test\.tsx?$/.test(rel)) files.push(rel);
+    else if (!/\.(test\.tsx?|baseline\.json)$/.test(rel)) files.push(rel);
   };
   inputs.forEach(walk);
   const h = crypto.createHash("sha256");
