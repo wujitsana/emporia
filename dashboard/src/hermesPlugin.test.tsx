@@ -25,7 +25,7 @@ function json(body: unknown, status = 200) {
 }
 
 /** Runs the bundle the way Hermes does for one profile and returns the component it registers. */
-async function loadBundle(profile: string): Promise<React.ComponentType> {
+async function loadBundle(profile: string, authedFetch?: (url: string) => Promise<Response>): Promise<React.ComponentType> {
   vi.resetModules();
   const script = document.createElement("script");
   script.setAttribute("data-hermes-profile", profile);
@@ -36,7 +36,7 @@ async function loadBundle(profile: string): Promise<React.ComponentType> {
   w.__HERMES_PLUGIN_SDK__ = {
     React,
     hooks: { useRef: React.useRef, useEffect: React.useEffect },
-    authedFetch: (url: string) => String(url).endsWith("/agents") ? json({ agents: ["alpha", "beta"], sockets: false }) : json({}),
+    authedFetch: authedFetch ?? ((url: string) => String(url).endsWith("/agents") ? json({ agents: ["alpha", "beta"], sockets: false }) : json({})),
     buildWsUrl: async () => "ws://x",
   };
   w.__HERMES_PLUGINS__ = { register: (_n: string, c: unknown) => { registered = c as React.ComponentType; } };
@@ -46,8 +46,15 @@ async function loadBundle(profile: string): Promise<React.ComponentType> {
   return registered;
 }
 
-async function settle() {
-  for (let i = 0; i < 600 && !(roots.at(-1)?.textContent ?? "").trim(); i++) await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+/** Waits until the screen before the app has given way (or, with `until`, until that text shows). */
+async function settle(until?: string) {
+  const done = () => {
+    const root = roots.at(-1);
+    const text = (root?.textContent ?? "").trim();
+    if (until) return text.includes(until);
+    return !!text && !root!.querySelector("[data-emporia-screen]");
+  };
+  for (let i = 0; i < 600 && !done(); i++) await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
 }
 
 beforeEach(() => {
@@ -131,5 +138,29 @@ describe("the Hermes tab", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 300)); });   // alpha's late steps would land now
     expect(roots.at(-1)!.textContent!.length, "beta's tab is blank").toBeGreaterThan(20);
     expect((window as unknown as { __EMPORIA_HERMES_PROFILE__?: { name: string } }).__EMPORIA_HERMES_PROFILE__?.name).toBe("beta");
+  }, 60_000);
+
+  it("says in a profile it is not set up in what Emporia is and which command to run", async () => {
+    const Tab = await loadBundle("default", () => json({ setup_needed: true }, 503));
+    render(React.createElement(Tab));
+    await settle("not set up");
+    const text = roots.at(-1)!.textContent!;
+    expect(text).toContain("Emporia is not set up in this profile");
+    expect(text).toContain("\nhermes emporia setup\n");
+    expect(text).toContain("hermes -p NAME dashboard");
+  }, 60_000);
+
+  it("says why it could not start, and starts on another try", async () => {
+    let broken = true;
+    const Tab = await loadBundle("beta", (url) => {
+      if (broken) throw new Error("no SDK here");
+      return String(url).endsWith("/agents") ? json({ agents: ["beta"], sockets: false }) : json({});
+    });
+    render(React.createElement(Tab));
+    await settle("no SDK here");
+    broken = false;
+    await act(async () => { roots.at(-1)!.querySelector<HTMLButtonElement>('[data-emporia-action="retry"]')!.click(); });
+    await settle();
+    expect(roots.at(-1)!.querySelector(".e-viewer-switch")?.textContent).toContain("beta");
   }, 60_000);
 });

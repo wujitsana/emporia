@@ -42,33 +42,11 @@ export const DESKTOP_POLISH = `
   text-align: left;
 }
 /* The app's frame is this pane (dashboard.css § 3): its view scrolls inside, and the
-   menu and popovers stay inside it. The notes before the app is up may scroll. */
+   menu and popovers stay inside it. */
 .e-desktop-root > .e-host-body {
   --e-frame-h: 100%;
   height: 100%;
   overflow-y: auto;
   box-sizing: border-box;
-}
-/* Before the app has a profile: the "opening", "not set up" and "did not answer" notes, in Desktop's own colors. */
-.e-desktop-root .e-desktop-note {
-  max-width: 36rem;
-  margin: 3rem auto;
-  padding: 0 16px;
-  font: 15px/1.5 system-ui, sans-serif;
-  color: var(--ui-text-secondary, inherit);
-}
-.e-desktop-root .e-desktop-note h2 {
-  font-size: 1.25rem;
-  margin: 0 0 0.75rem;
-  color: var(--ui-text-primary, inherit);
-}
-.e-desktop-root .e-desktop-note pre {
-  padding: 0.75rem 1rem;
-  border-radius: 6px;
-  background: rgba(127, 127, 127, 0.15);
-  overflow-x: auto;
-}
-.e-desktop-root .e-desktop-note__retry {
-  cursor: pointer;
 }
 `;
