@@ -203,7 +203,7 @@ replaces.
 Hermes's probe records the seven hooks `pre_llm_call`, `pre_tool_call`, `post_llm_call`,
 `transform_tool_result`, `post_compaction`, `subagent_start` and `subagent_stop` (the same as 2.1.2, so Hermes's own
 plugin update applies without a new consent), no tools, no middleware, and the `emporia` command. The entry lists exactly those hooks, and as
-`requires_env` the three settings the platform requires (`adapter.py`, `required_env`).
+`requires_env` the three settings the platform requires (`platform_entry.py`, `required_env`).
 `tests/test_catalog_entry.py` keeps the entry, the manifest and `register()` in step.
 
 2.1 adds one registration that is not in that list: `register()` calls `ctx.register_redaction_patterns` once, for the

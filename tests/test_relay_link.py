@@ -226,6 +226,23 @@ def test_behind_an_alias_a_notice_that_waited_is_judged_again_as_it_leaves(tmp_p
     assert ids(made) == ["late-0"]
 
 
+def test_a_notice_held_for_a_running_turn_is_judged_again_as_it_leaves(tmp_path):
+    made, live = link(tmp_path, wake="open"), [True]
+    made._hold = tf.Hold(lambda: live[0], start_grace_s=0, played=made._already_played, dropped=made._let_go)
+
+    async def run():
+        await made._dispatch(note("held"))
+        assert ids(made) == []
+        assert made._control(json.dumps({"v": 1, "control": "wake", "mode": "closed", "allowed": []}))
+        live[0] = False
+        made._poke()
+        await until(lambda: {"dropped": ["r-held"]} in made.said)
+        await made.disconnect()
+
+    asyncio.run(run())
+    assert ids(made) == []
+
+
 def test_a_full_chat_lets_the_new_notice_go_but_never_a_clock_and_a_silent_host_frees_it():
     now, gone = [0.0], []
     gate = tf.ChatGate(10, cap=1, clock=lambda: now[0], dropped=lambda n: gone.append(n["id"]))

@@ -53,8 +53,7 @@ class RelayLink:
     """Runs Emporia's bridge and dispatches each admitted notice to the host.
 
     `one_per_chat`: never a second notice to a chat before the host says it is done with the first (a host that folds a
-    message arriving mid-turn into the running turn). `alias_senders`: the host sees `ADMITTED_ALIAS` for every sender, so it
-    cannot ask per sender later, and a notice that waited is judged again as it leaves."""
+    message arriving mid-turn into the running turn). `alias_senders`: the host sees `ADMITTED_ALIAS` for every sender."""
 
     def __init__(self, host: Any, *, relay_url: str, agent_id: str, python: str, profile_id: str = "", dotenv: str = "",
                  profile_values: dict[str, str] | None = None, profile_home: str = "", thread_limit: str = "",
@@ -231,7 +230,8 @@ class RelayLink:
     async def _deliver(self, item: dict[str, Any]) -> None:
         """It is not read yet: Hermes can still refuse it inside the task it starts (it is restarting, its sessions are
         full), so the bridge is told `handed` only when a model turn begins with its text."""
-        if self.alias_senders and not wake_admits(self.wake_mode, item["frame_type"], item["sender"], self.wake_listed):
+        # Judged again as it leaves: the person may have narrowed who wakes the agent while it waited.
+        if not wake_admits(self.wake_mode, item["frame_type"], item["sender"], self.wake_listed):
             self._free_chat(item)
             self._let_go(item)
             return

@@ -33,7 +33,7 @@ try:
     from . import host                                # the Hermes reads (this folder's `host.py`)
 except ImportError:                                  # loaded as a bare file: its neighbor, by path, when there is one
     import importlib.util as _ilu
-    host = None                                      # a copy of this file alone: no Hermes to ask
+    host = None                                      # this file loaded by itself: no Hermes to ask
     if Path(__file__).with_name("host.py").is_file():
         _spec = _ilu.spec_from_file_location("emporia_host", Path(__file__).with_name("host.py"))
         host = _ilu.module_from_spec(_spec)
