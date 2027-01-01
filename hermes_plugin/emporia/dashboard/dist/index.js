@@ -50269,7 +50269,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			};
 			window.__EMPORIA_HERMES_PROFILE__ = viewer;
 			sdk.authedFetch("/api/plugins/emporia/_runtime_notice").then((r) => r.json()).then((d) => {
-				if (d?.stale && typeof d.message === "string") shadow.prepend(runtimeBanner(d.message));
+				if (d?.stale && typeof d.message === "string" && !shadow.querySelector("[data-stale]")) shadow.prepend(runtimeBanner(d.message));
 			}).catch(() => void 0);
 			const { setThemeRoot } = await Promise.resolve().then(() => (init_themeConfig(), themeConfig_exports));
 			const { default: App } = await Promise.resolve().then(() => (init_App(), App_exports));
@@ -50302,6 +50302,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	function runtimeBanner(message) {
 		const bar = document.createElement("div");
 		bar.setAttribute("role", "status");
+		bar.dataset.stale = "";
 		bar.style.cssText = "position:relative;display:flex;gap:8px;align-items:center;padding:6px 12px;font:13px/1.4 ui-monospace,monospace;background:#2ae13f;color:#001b00;border-bottom:1px solid #001b00";
 		const text = document.createElement("span");
 		text.style.flex = "1";

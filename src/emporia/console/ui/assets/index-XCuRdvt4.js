@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-COHylXW1.js","assets/Root-Boy76Fqg.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-4jD0LpP_.js","assets/Root-Boy76Fqg.css"])))=>i.map(i=>d[i]);
 // \0rolldown/runtime.js
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -12712,7 +12712,7 @@ async function start() {
 	say(OPENING);
 	let Root;
 	try {
-		({default: Root} = await __vitePreload(() => import("./Root-COHylXW1.js"), __vite__mapDeps([0,1])));
+		({default: Root} = await __vitePreload(() => import("./Root-4jD0LpP_.js"), __vite__mapDeps([0,1])));
 	} catch {
 		return stop(() => window.location.reload());
 	}

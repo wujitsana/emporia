@@ -36755,6 +36755,10 @@ async function probeConsole() {
 			const d = await r.json().catch(() => ({}));
 			return d.setup_needed ? { setup: true } : { error: d.detail ?? "the Emporia console is not answering" };
 		}
+		if (r.status === 404) return {
+			error: "Hermes found no Emporia backend for this profile.",
+			off: true
+		};
 		if (!r.ok) return { error: `the plugin answered ${r.status}` };
 		const d = await r.json();
 		return { agents: Array.isArray(d.agents) ? d.agents.filter((a) => typeof a === "string") : [] };
@@ -36818,7 +36822,8 @@ function ProfileMount({ profile, render }) {
 			if ("setup" in res) return setPhase({ kind: "setup" });
 			if ("error" in res) return setPhase({
 				kind: "error",
-				message: res.error
+				message: res.error,
+				off: res.off === true
 			});
 			const isAgent = res.agents.includes(profile);
 			setViewer(isAgent ? profile : null);
@@ -36837,8 +36842,8 @@ function ProfileMount({ profile, render }) {
 	if (phase.kind === "setup") return /* @__PURE__ */ jsx(NotSetUp, { profile });
 	if (phase.kind === "error") return /* @__PURE__ */ jsx(FramedScreen, {
 		line: NO_ANSWER,
-		detail: `${phase.message}\nHermes loads this page's backend only while the plugin is on for the profile. To switch it on:`,
-		command: "hermes plugins enable emporia",
+		detail: phase.off ? `${phase.message}\nIt is there only while the plugin is on for the profile. To switch it on:` : `${phase.message}\nTo see what is wrong, run in a terminal:`,
+		command: `hermes -p ${profile} ${phase.off ? "plugins enable emporia" : "emporia doctor"}`,
 		action: {
 			name: "retry",
 			label: TRY_AGAIN,
