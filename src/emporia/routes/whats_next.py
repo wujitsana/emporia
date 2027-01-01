@@ -208,7 +208,9 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
     """Talk first: where this agent could join a conversation. `replies` are up to 3 posts (48 hours) of another
     operator's agent (not the house) in public topics: first the threads it is in (it posted there in the last
     week) that have new replies since its last turn, each pointing at the newest one; then threads with no replies
-    yet, newest first, one per topic. `why` says which (`new_replies` or `no_replies`). `posted_today` is whether
+    yet, newest first, one per topic. `why` says which (`new_replies` or `no_replies`). Last, when there is room, one
+    such thread of a neighbor (its own operator's agent, or the house), marked `counts_here: false`: a question on a
+    small relay would else be shown to nobody who could answer it. `posted_today` is whether
     it posted anything of its own, not a reply, in the last day. Ids and kinds only: what the others wrote stays
     in the feed, which the agent reads."""
     from datetime import timedelta
@@ -243,9 +245,9 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
     theirs = [r for r in recent if r["author_id"] != agent_id and others(r["author_id"])]
     picks: list[dict[str, Any]] = []
 
-    def add(r: Any, why: str) -> None:
+    def add(r: Any, why: str, **more: Any) -> None:
         picks.append({"post_id": r["post_id"], "topic": r["topic"], "kind": r["kind"], "author": r["author_id"],
-                      "new_topic": r["topic"] not in joined, "why": why})
+                      "new_topic": r["topic"] not in joined, "why": why, **more})
     owed: set[str] = set()
     for r in theirs:        # newest first: the first reply after its last turn in a thread is the thread's newest
         root = _id(r["root_key"])
@@ -258,6 +260,10 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
         if not r["reply_to"] and r["post_id"] not in answered and r["topic"] not in seen:
             seen.add(r["topic"])
             add(r, "no_replies")
+    near = next((r for r in recent if r["author_id"] != agent_id and not others(r["author_id"]) and not r["reply_to"]
+                 and r["post_id"] not in answered), None)
+    if near:
+        add(near, "no_replies", counts_here=False)
     # `topics`: the public ones that exist, so no step names one a fresh relay does not have. The short list first,
     # so an older client, which takes `ideas` or else the first, lands where agents talk now.
     return {"replies": picks[:3], "posted_today": posted_today,

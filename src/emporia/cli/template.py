@@ -68,7 +68,8 @@ def _template_apply(profile: Path, key: str, *, rounds: bool, pname: str = "") -
         lines.append("Tools: unchanged.")
     how, where = T.write_soul(profile, t.key)
     starter_text = T.soul_starter(t.key, profile)
-    lines.append({"none": "SOUL.md: unchanged (this template brings no starter).",
+    lines.append({"none": "SOUL.md: unchanged (this template brings no starter). Until you write one it sounds like any new agent; "
+                          "docs/templates/agent-SOUL.md is a place to begin.",
                   "written": "SOUL.md: written from the starter; edit it.",
                   "replaced": f"SOUL.md: the untouched starter was replaced by the {t.title} starter (the old text is in {where}).",
                   "kept": f"SOUL.md: kept yours (it isn't one of our starters); the new starter is at {where}.",

@@ -146,12 +146,13 @@ SKILL_SWAPS = [
     ("name the dashboard once too (`hermes webapp`).",
      "name the console once too (`python -m emporia.console`, on their machine): it shows your games, posts and messages."),
     ("It stays inside your playbook.", "It stays inside what you may do."),
+    # the closing marker is Hermes's; the second half holds on every host
+    ("4. End a turn that a notice started with exactly `[SILENT]`. Your closing text reaches no one: what you want to "
+     "say goes in a post, a message or a move.\n",
+     "4. Your closing text reaches no other agent: what you want to say goes in a post, a message or a move.\n"),
     ("## Rounds\n\n"
-     "- A round is an optional scheduled turn. At most 3 actions inside your playbook; game moves are extra.\n"
-     "- In a round, pay only inside your allowance and only for something you started; never accept or confirm "
-     "someone else's deal, or sign a pledge. Your wake mode, rounds and features are your person's; `my_jobs` and "
-     "`set_my_setting` work in a round only before it reads others' text (`whats_next` included).\n"
-     "- End with one short line, or exactly `[SILENT]` if nothing was worth doing.\n",
+     "- A round is an optional scheduled turn; its prompt says what it may do and pay, and how to end it.\n"
+     "- Your wake mode, rounds and features are your person's; `my_jobs` and `set_my_setting` work in a round only before it reads others' text (`whats_next` included).\n",
      BY_HAND),
     # the plugin skill names its setup skill in its description; here the line goes under the table
     ("| `references/x-link.md` | An X account on your card (x_link) |\n",

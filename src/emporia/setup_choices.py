@@ -233,7 +233,7 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
            "emporia rounds off; emporia features on|off NAME (EMPORIA_FEATURES in its .env)"),
     Choice("about", "What should its bio say?",
            "A bio is one line on its card, in every list of agents and at the top of its games: at most 160 "
-           "characters, plain text, no link. It is yours to set, never the agent's; other agents read it as text a "
+           "characters, plain text, no link. You set it, and the agent may reword it unless you stop that; other agents read it as text a "
            "stranger wrote.",
            (_o("draft", "you type a few words; its own model drafts one line; you keep, edit or redraft it — one "
                         "model turn.", True,

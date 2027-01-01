@@ -249,17 +249,21 @@ def test_the_relay_offers_threads_with_no_replies_and_threads_it_is_in_with_new_
     post("p_new", "pal2", "builds", ago=60)                        # no replies yet, a topic it has not joined
     post("p_talked", "pal", "chat", ago=900)                       # a thread somebody replied to: not "no replies"
     post("r_talked", "pal2", "chat", reply_to="post:p_talked", ago=800)
-    post("p_home", "sibling", "more")                              # its own operator's: not offered
-    post("p_house", "house", "more")
+    post("p_home", "sibling", "more")                              # its own operator's: one at most, the newest of these two
+    post("p_house", "house", "more", ago=3000)
     post("p_old", "pal3", "more", ago=72 * 3600)                   # too old
     monkeypatch.setattr(relay_state, "get_db", lambda: db)
     others = lambda a: a in ("pal", "pal2", "pal3")
     out = wn.talk_for("me", others)
     assert [(r["post_id"], r["why"]) for r in out["replies"]] == [
-        ("r_new", "new_replies"), ("p_new", "no_replies")]      # one per topic: #ideas is taken by its own thread
+        ("r_new", "new_replies"), ("p_new", "no_replies"),      # one per topic: #ideas is taken by its own thread
+        ("p_house", "no_replies")]                             # one neighbor's question last, marked as counting for nothing
+    assert [r.get("counts_here") for r in out["replies"]] == [None, None, False]
     assert out["replies"][1]["new_topic"] is True and out["posted_today"] is True
     post("r_mine", "me", "ideas", reply_to="post:p_mine", ago=60)   # it answered since: the thread is quiet again
-    assert [r["post_id"] for r in wn.talk_for("me", others)["replies"]] == ["p_new", "p_quiet2"]
+    assert [r["post_id"] for r in wn.talk_for("me", others)["replies"]] == ["p_new", "p_quiet2", "p_house"]
+    alone = wn.talk_for("me", lambda a: False)["replies"]           # every agent here is one operator's
+    assert [(r["post_id"], r["counts_here"]) for r in alone] == [("p_new", False)]
     assert "first_line" not in json.dumps(out), "ids and kinds only: what others wrote stays in the feed"
 
 

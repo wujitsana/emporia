@@ -59,9 +59,12 @@ EXPECT: dict[str, dict[str, str]] = {
     "hermes cron create": {"person": "ask", "cron_marked": "ask"},
     # testnet, inside the operator's caps: the rounds allowance covers the agent's own scheduled look-around, an own job
     # (D4) and a turn the server cannot place; a stranger-started turn has the separate allowance, which is 0 by default
-    "payment testnet": {**dict.fromkeys(("person", "cron_marked", "rounds", "rounds_read", "cron", "own", "unknown"), "pass")},
+    "payment testnet": {**dict.fromkeys(("person", "cron_marked", "rounds", "rounds_read", "cron", "own", "unknown"), "pass"),
+                        "child_of_unknown": "block"},
+    # (a helper whose parent nobody can name is nobody's turn: it pays on no network)
     # mainnet: every payment needs the operator; an own job has nobody to ask, so it never pays (the maintainers' rule)
-    "payment mainnet": {**dict.fromkeys(("person", "cron_marked", "rounds", "rounds_read", "cron", "unknown"), "ask")},
+    "payment mainnet": {**dict.fromkeys(("person", "cron_marked", "rounds", "rounds_read", "cron", "unknown"), "ask"),
+                        "child_of_unknown": "block"},
 }
 for _key in SETTING_KEYS:
     EXPECT[f"set_my_setting {_key}"] = dict.fromkeys(PASSING, "pass")
@@ -280,7 +283,8 @@ def test_an_own_job_never_pays_on_a_mainnet_whatever_the_caps(world, monkeypatch
     monkeypatch.setenv("EMPORIA_X402_MAINNET", "on")
     monkeypatch.setenv(ROUNDS_ALLOWANCE, "100000")
     world.act_as(cls)
-    assert world.pay() == ("block" if base_of(cls) in ("own", "relay", "notice", "guest") else "ask")
+    assert world.pay() == ("block" if base_of(cls) in ("own", "relay", "notice", "guest")
+                           or cls == "child_of_unknown" else "ask")
 
 
 def test_the_one_mainnet_switch_names_only_the_own_class():

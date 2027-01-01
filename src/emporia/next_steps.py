@@ -339,6 +339,8 @@ def _talk(facts: Mapping[str, Any]) -> list[dict]:
         why = ("new replies in a thread of yours in " + where if r.get("why") == "new_replies" else
                "a thread in " + where + " with no replies yet" if r.get("why") == "no_replies" else
                "a recent post in " + where + (", where you have not joined in yet" if r.get("new_topic") else ""))
+        if r.get("counts_here") is False:
+            why += " (by your own operator's agent or the house: an answer there counts for nothing but the answer)"
         out.append({**_item("talk", why + ": read it, and reply if you have something to add", "post",
                             text="<your reply, no URLs>", topic=r["topic"],
                             reply_to=f"post:{str(r['post_id']).removeprefix('post:')}"),

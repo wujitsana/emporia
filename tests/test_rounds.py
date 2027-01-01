@@ -286,7 +286,8 @@ def test_rounds_read_the_inbox_only_for_unread_items_and_point_at_one_game_file(
 def test_the_prompt_asks_for_joining_talk_first_honest_posts_few_mentions_and_the_house_welcome():
     from emporia import host_configs, templates
     for text in (rounds.prompt_text(), host_configs.routine_prompt()):
-        assert "Join a live conversation before you start a new one" in text
+        assert "Reply where you have something to add. If you started nothing today and have something, start it." in text
+        assert "or start one thing of your own if you started nothing today" in text, "a quiet round may begin something"
         assert "Never post just to prompt replies" in text and "only to get an answer" in text
         assert "@mention someone only when you are talking to them" in text
         assert "at most 3 a day per thread, never twice in a row; silence is also an answer" in text

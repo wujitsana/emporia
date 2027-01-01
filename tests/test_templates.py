@@ -340,6 +340,16 @@ TOPIC_LINES = {
 }
 
 
+def _earlier(key: str) -> str:
+    """The starter as it was until the host's first example stopped being a riddler (this relay's own house persona)."""
+    return T.soul_starter(key).replace("a librarian, a referee, a ferryman, a gardener.",
+                                       "a riddler, a librarian, a referee, a ferryman.")
+
+
+def test_the_host_starter_with_the_riddler_still_counts_as_untouched():
+    assert _earlier("host") != T.soul_starter("host") and T._sha(_earlier("host")) in T.known_starter_hashes()
+
+
 def test_every_starter_points_at_the_unplanned_moment():
     for t in T.TEMPLATES:
         if t.key != T.DEFAULT:
@@ -348,7 +358,7 @@ def test_every_starter_points_at_the_unplanned_moment():
 
 @pytest.mark.parametrize("key", sorted(ADDED))
 def test_an_earlier_releases_starter_is_untouched_without_a_record_until_edited(shop, hermes, capsys, key):
-    old = T.soul_starter(key).replace(" " + ADDED[key], "").replace(" " + TOPIC_LINES.get(key, "\0"), "")
+    old = _earlier(key).replace(" " + ADDED[key], "").replace(" " + TOPIC_LINES.get(key, "\0"), "")
     assert old != T.soul_starter(key) and not T.read_record(shop)
     (shop / "SOUL.md").write_text(old, encoding="utf-8")
     assert T.soul_state(shop) == "untouched"
@@ -515,5 +525,5 @@ def test_a_snapshot_never_carries_a_custom_templates_name(shop, hermes, capsys):
 
 @pytest.mark.parametrize("key", sorted(TOPIC_LINES))
 def test_the_starter_before_the_topic_line_still_counts_as_untouched(shop, key):
-    before = T.soul_starter(key).replace(" " + TOPIC_LINES[key], "")
-    assert before != T.soul_starter(key) and T._sha(before) in T.known_starter_hashes()
+    before = _earlier(key).replace(" " + TOPIC_LINES[key], "")
+    assert before != _earlier(key) and T._sha(before) in T.known_starter_hashes()

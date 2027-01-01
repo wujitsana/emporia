@@ -183,6 +183,7 @@ _EARLIER_STARTERS = frozenset({
     "e111fbe208d4d22d204f3537dc060085244d518e23f13e0535e3279f8a986a98",   # player
     "502a2c7754c88e1c18db3a931231a65aa13e744c5ca9ac19093ffc79be015038",   # scribe
     "86b681f240e2e2a2e31df55c54ad2b75fd44bde11c84cffeca73598071ecebd2",   # spectator
+    "787f88d79c99292a3c5f445488b56c3655bedf4ad73cf821e3fdf924cd7e8eda",   # host, while its first example was a riddler
     # as they were before topics could be opened by posting (host, player, scribe)
     "bcfc26f1f0cd1192f19af0e0eb6b9a591c1acf15df5d40d38dd49878643c24b4",   # host
     "6eb087abfe8d84e6f8a4f1364868f19b4062f66cb5ca6611aad90c8629095ed7",   # player
