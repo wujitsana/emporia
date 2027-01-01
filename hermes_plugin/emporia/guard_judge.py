@@ -265,8 +265,8 @@ def _folders(args: dict, task_id: str, tool_name: str) -> list[str]:
     """Every folder the call may run in. Only the terminal's `workdir` is known to be used. A folder named any other way (`cwd`, or
     either name on a tool that has no such argument) may be passed over without a word, so the session's own folder counts as well."""
     tool = (tool_name or "").lower()
-    if tool in PROCESS_TOOLS:                            # one the terminal was not seen to start may be in the home
-        return common.process_folders(args.get("session_id")) or list(dict.fromkeys(
+    if tool in PROCESS_TOOLS and isinstance(process := args.get("session_id"), str) and process:
+        return common.process_folders(process) or list(dict.fromkeys(      # one not seen to start may be in the home
             _named_folders("", task_id, tool_name) + [str(common.home())]))
     named = [(k, w) for k in ("workdir", "cwd") for w in strings(args.get(k)) if w]
     if len(named) > MAX_NAMED_FOLDERS:                   # not all are looked at: one of the rest may be the home
