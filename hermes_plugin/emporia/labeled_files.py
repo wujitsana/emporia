@@ -37,6 +37,9 @@ _PATCH_HEADER = re.compile(r"^\*\*\*[ \t]*(?:Update|Add|Move to|Move File)[ \t]*
 _REDIRECT = re.compile(r"(?:^|[\s;&|(])(?:\d?|&)>>?[ \t]*(?!&)(?P<file>\"[^\"\n]+\"|'[^'\n]+'|[^\s;&|<>()\"']+)")
 _TEE = re.compile(r"(?:^|[|;&\s])tee(?:[ \t]+-[a-zA-Z]+)*[ \t]+(?P<file>\"[^\"\n]+\"|'[^'\n]+'|[^\s;&|<>()\"'-][^\s;&|<>()\"']*)")
 _WORD = re.compile(r"[^\s'\"=;&|<>(){}`$,]+")
+#: A `cd` or `pushd` in a command: its relative words after it are read from there.
+_CD = re.compile(r"(?:^|[;&|({\s])(?:cd|pushd)[ \t]+(?:--[ \t]+)?(?P<to>\"[^\"\n]+\"|'[^'\n]+'|[^\s;&|<>()\"']+)")
+MAX_FOLDERS = 8
 
 
 def _key(path: str, workdir: str = "") -> str:
@@ -45,6 +48,28 @@ def _key(path: str, workdir: str = "") -> str:
     if not os.path.isabs(p) and workdir:
         p = os.path.join(os.path.expanduser(workdir), p)
     return os.path.realpath(p)
+
+
+def _folders(args: dict, workdir: str) -> list[str]:
+    """The folders the call's relative paths may be in: where it starts, its own `workdir`, and where each `cd` in its text leads.
+    One file too many is harmless here (a note nobody reads), one too few loses a label."""
+    own = str(args.get("workdir") or args.get("cwd") or "")
+    out = [workdir] if workdir or not own else []
+    if own:
+        out.append(os.path.join(workdir, os.path.expanduser(own)))
+    start = last = out[-1]
+    for text in _command_texts(args):
+        for m in _CD.finditer(text[:200_000]):           # from the folder before it, or from the start (a subshell ended)
+            to = os.path.expanduser(m.group("to").strip("\"'"))
+            last = os.path.join(last, to)
+            out += [last, os.path.join(start, to)]
+    return list(dict.fromkeys(out))[:MAX_FOLDERS]
+
+
+def _keys(paths: list[str], args: dict, workdir: str) -> list[str]:
+    fixed = {p for p in paths if os.path.isabs(os.path.expanduser(p))}
+    moving = set(paths) - fixed
+    return sorted({_key(p) for p in fixed} | {_key(p, folder) for folder in _folders(args, workdir) for p in moving})
 
 
 def _strings(value: Any, depth: int = 0) -> list[str]:
@@ -84,13 +109,12 @@ def written_by(tool: str, args: Any, workdir: str = "") -> list[str]:
     name = (tool or "").lower()
     if not isinstance(args, dict):
         return []
-    workdir = workdir or str(args.get("workdir") or args.get("cwd") or "")
     out: list[str] = []
     if name in WRITE_TOOLS:
         out += _paths_of(args)
     if name in COMMAND_TOOLS or name in ("terminal", "execute_code"):
         out += [t for text in _command_texts(args) for t in redirect_targets(text[:200_000])]
-    return sorted({_key(p, workdir) for p in out})
+    return _keys(out, args, workdir)
 
 
 def named_by(tool: str, args: Any, workdir: str = "") -> list[str]:
@@ -99,14 +123,13 @@ def named_by(tool: str, args: Any, workdir: str = "") -> list[str]:
     name = (tool or "").lower()
     if not isinstance(args, dict):
         return []
-    workdir = workdir or str(args.get("workdir") or args.get("cwd") or "")
     out: list[str] = []
     if name in READ_TOOLS or name in WRITE_TOOLS:
         out += _paths_of(args)
     if name in COMMAND_TOOLS or name in ("terminal", "execute_code"):
         for text in _command_texts(args):
             out += [w for w in _WORD.findall(text[:200_000])[:MAX_WORDS] if "/" in w or "." in w or w.startswith("~")]
-    return sorted({_key(p, workdir) for p in out})
+    return _keys(out, args, workdir)
 
 
 # -- the record ---------------------------------------------------------------------------------------------------------------
@@ -185,6 +208,11 @@ def note(folder: Any, keys: list[str], held: dict | None, now: float | None = No
         _locked(folder, apply)
     except OSError:
         pass
+
+
+def any_noted(folder: Any) -> bool:
+    """Whether there is a record at all: without one no call needs its paths resolved."""
+    return os.path.lexists(_path(folder))
 
 
 def label_of(folder: Any, keys: list[str], now: float | None = None) -> dict | None:

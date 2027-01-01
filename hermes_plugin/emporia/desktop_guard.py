@@ -75,7 +75,7 @@ safe_hook = _verdict.safe_hook
 
 try:
     from . import guard_calls, hermes_tree, key_guard, labeled_files, relay_turn, sealed_rule
-    from ._common import PROCESS_TOOLS, TOOL_PREFIX, yaml_loader
+    from ._common import PROCESS_TOOLS, TOOL_PREFIX, call_folders, yaml_loader
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
 
@@ -88,6 +88,7 @@ except ImportError:                                  # loaded as a bare file (te
     sealed_rule, labeled_files = _sibling("sealed_rule"), _sibling("labeled_files")
     guard_calls, hermes_tree = _sibling("guard_calls"), _sibling("hermes_tree")
     PROCESS_TOOLS, TOOL_PREFIX, yaml_loader = _common.PROCESS_TOOLS, _common.TOOL_PREFIX, _common.yaml_loader
+    call_folders = _common.call_folders
 
 SETTING = "EMPORIA_DESKTOP_AFTER_RELAY"
 #: Tools refused by name in a marked session, whatever the config says.
@@ -694,7 +695,7 @@ def reads_relay_content(name: str, args: Any, result: Any) -> bool:
 
 @safe_hook()
 def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: str = "", conversation_id: str = "",
-                          args: Any = None, result: Any = None, **_ignored: Any) -> None:
+                          args: Any = None, result: Any = None, tool_call_id: str = "", **_ignored: Any) -> None:
     """An Emporia tool answered, or the terminal, a file read or the session search brought Emporia's text in: this
     session now holds other agents' words. A `delegate_task` answer from a session with a marked child carries the
     mark up. Never changes the result."""
@@ -712,17 +713,35 @@ def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: st
         # Hermes's Tool Search bridge: each tool it ran counts as if called directly (the same reading relay_turn uses)
         for inner_name, inner_args in relay_turn._wrapped_calls(args) or ():
             transform_tool_result(tool_name=inner_name, session_id=session_id, task_id=task_id,
-                                  conversation_id=conversation_id, args=inner_args, result=result)
+                                  conversation_id=conversation_id, args=inner_args, result=result, tool_call_id=tool_call_id)
     elif reads_relay_content(name, args, result):
         _mark(session_id, task_id, conversation_id)
         # a search hit from an Emporia conversation or a read under the archive path: whose text it was cannot be said
         _hold(UNKNOWN_HELD, session_id, task_id, conversation_id)
         _seed_entry(session_id, UNKNOWN_HELD)
-    _labeled_files(name, args, session_id, task_id, conversation_id)
+    _labeled_files(name, args, session_id, task_id, conversation_id, tool_call_id)
     return None
 
 
-def _labeled_files(name: str, args: Any, session_id: str, task_id: str, conversation_id: str) -> None:
+#: The folder each running call started in (tool call id -> folder): after the call the session may be somewhere else.
+_started: OrderedDict[str, str] = OrderedDict()
+
+
+def _session_folder(task_id: str, name: str) -> str:
+    return call_folders("", task_id, name)[0] or os.getcwd()
+
+
+def _note_start(tool_call_id: str, task_id: str, name: str) -> None:
+    if not tool_call_id:
+        return
+    folder = _session_folder(task_id, name)
+    with _lock:
+        _started[tool_call_id] = folder
+        while len(_started) > _MAX:
+            _started.popitem(last=False)
+
+
+def _labeled_files(name: str, args: Any, session_id: str, task_id: str, conversation_id: str, tool_call_id: str) -> None:
     """A file written after sealed text was opened is remembered as holding it; reading such a file later puts its label back on
     this conversation (the record is `labeled_files`, beside the state; the neutral check keeps the same one). Writing stays free:
     only what leaves afterwards is held. Never changes the call or its result."""
@@ -730,10 +749,13 @@ def _labeled_files(name: str, args: Any, session_id: str, task_id: str, conversa
         folder = relay_turn.data_dir()
         if name.startswith(TOOL_PREFIX) or not isinstance(args, dict):
             return
+        folders = {f for f in (_started.get(tool_call_id), _session_folder(task_id, name)) if f}
         held = held_of(session_id, task_id, conversation_id) or _entry_held(session_id)
-        if held and (written := labeled_files.written_by(name, args, os.getcwd())):
+        if held and (written := sorted({p for f in folders for p in labeled_files.written_by(name, args, f)})):
             labeled_files.note(folder, written, held)
-        if got := labeled_files.label_of(folder, labeled_files.named_by(name, args, os.getcwd())):
+        if not labeled_files.any_noted(folder):
+            return
+        if got := labeled_files.label_of(folder, sorted({p for f in folders for p in labeled_files.named_by(name, args, f)})):
             _mark(session_id, task_id, conversation_id)
             _hold(got, session_id, task_id, conversation_id)
             _seed_entry(session_id, got)
@@ -1108,12 +1130,13 @@ def _sealed_verdict(name: str, tool_name: str, args: Any, session_id: str, task_
 
 @safe_hook(blocks=True)
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", conversation_id: str = "",
-                  args: Any = None, **_ignored: Any) -> dict | None:
+                  args: Any = None, tool_call_id: str = "", **_ignored: Any) -> dict | None:
     """Refuse desktop control (and what reaches around it) in a session that read relay content, or a
     relay-started or rounds turn."""
     name = (tool_name or "").lower()
     if _mcp_server(name) == "emporia":
         return None
+    _note_start(tool_call_id, task_id, name)
     if name == relay_turn.WRAPPER:
         return _wrapped_verdict(session_id, task_id, conversation_id, args)
     if is_desktop_tool(name):

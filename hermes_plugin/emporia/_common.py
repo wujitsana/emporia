@@ -253,10 +253,12 @@ def _workdir_folders(workdir: str, own: Any) -> list[str]:
     names spell is not there), so `link/../logs` is beside the link's target. Bash's `cd` takes each `..` back by name when
     that folder exists, so that reading is second when it is another folder. With no link on the way they are one. `own()` is
     the folder the call would have without a `workdir`."""
-    workdir = os.path.expanduser(workdir)            # Hermes expands ~ in a call's workdir as a shell does
-    if not os.path.isabs(workdir):                   # run from the folder the call would have: `cd cron` in the profile
-        workdir = os.path.join(own() or os.getcwd(), workdir)                           # home is <home>/cron (12-20)
-    return list(dict.fromkeys(existing_folder(path) for path in (workdir, os.path.normpath(workdir))))
+    given = [os.path.expanduser(workdir)]            # Hermes expands ~ in a call's workdir as a shell does
+    if (workdir == "~" or workdir.startswith("~/")) and (profile := _home_or_empty()):
+        given.append(os.path.join(profile, "home", workdir[2:]))  # a profile's shell has its own HOME: <profile>/home
+    if not os.path.isabs(given[0]):                  # run from the folder the call would have: `cd cron` in the profile
+        given[0] = os.path.join(own() or os.getcwd(), given[0])                         # home is <home>/cron (12-20)
+    return list(dict.fromkeys(existing_folder(path) for g in given for path in (g, os.path.normpath(g))))
 
 
 class LegacyFolders:
