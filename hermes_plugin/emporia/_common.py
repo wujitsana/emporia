@@ -15,15 +15,14 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from . import host, profile_paths
-except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
+    from . import profile_paths
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("emporia_host", Path(__file__).with_name("host.py"))
-    host = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(host)
     _spec = _ilu.spec_from_file_location("emporia_profile_paths", Path(__file__).with_name("profile_paths.py"))
     profile_paths = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(profile_paths)
+#: This folder's `host.py`, the Hermes reads; None in a package without one, whose entry hands in its own.
+host = profile_paths.host
 
 #: Hermes 0.23 names an MCP server's tools mcp__<server>__<tool>; the double underscore keeps a server named
 #: emporia_x out.

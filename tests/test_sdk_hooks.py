@@ -87,7 +87,7 @@ def test_an_event_becomes_the_bodys_arguments(hook):
 
     facts = sf.SdkFacts()
     event = SimpleNamespace(**EVENTS[hook], present=frozenset(), empty_ids=frozenset())
-    assert hooks.wrap(hook, body, T, facts)(event, CTX) is None
+    assert hooks.wrap(hook, body, T, facts)(CTX, event) is None
     assert seen == {**EVENTS[hook], "origin": "delegation_result"}
     with pytest.raises(LookupError):                                   # the context ends with the call
         facts.session()
@@ -104,14 +104,14 @@ def test_a_body_that_raises_is_refused(hook):
     def body(**_):
         raise RuntimeError("broken")
 
-    assert hooks.wrap(hook, body, T, sf.SdkFacts())(SimpleNamespace(**EVENTS[hook]), CTX) == REFUSED[hook]
+    assert hooks.wrap(hook, body, T, sf.SdkFacts())(CTX, SimpleNamespace(**EVENTS[hook])) == REFUSED[hook]
 
 
 @pytest.mark.parametrize("event", [SimpleNamespace(), SimpleNamespace(tool_name="", args={}), SimpleNamespace(tool_name="terminal"),
                                    SimpleNamespace(tool_name="terminal", args="ls"), None])
 def test_a_tool_call_that_cannot_be_read_is_blocked_unjudged(event):
     handler = hooks.wrap("pre_tool_call", lambda **_: None, T, sf.SdkFacts())
-    assert handler(event, CTX) == REFUSED["pre_tool_call"]
+    assert handler(CTX, event) == REFUSED["pre_tool_call"]
 
 
 def test_an_unknown_hook_is_no_hook():

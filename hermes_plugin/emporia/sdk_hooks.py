@@ -1,7 +1,7 @@
 """Between `hermes_sdk`'s hooks and this plugin's hook bodies: event objects in, result records out.
 
 The bodies keep taking keyword arguments and answering with a `verdict` dict, a string (a rewritten tool result) or None.
-`wrap` gives each one the shape the SDK calls, `handler(event, ctx)`. Nothing here imports `hermes_sdk`: the plugin also
+`wrap` gives each one the shape the SDK calls, `handler(ctx, event)`, unannotated: the SDK refuses annotations that are not its own. Nothing here imports `hermes_sdk`: the plugin also
 loads on a Hermes without it, so the caller hands in the result records (`types`, with the SDK's names: `ToolBlock`,
 `RequestApproval`, `BlockTurn`, `ReplaceResult`).
 
@@ -103,7 +103,7 @@ def wrap(hook: str, body: Any, types: Any, facts: Any):
     if hook not in FIELDS:
         raise KeyError(hook)
 
-    def handler(event: Any, ctx: Any) -> Any:
+    def handler(ctx, event):
         try:
             with facts.during(ctx):
                 return result_of(hook, body(**kwargs_of(hook, event)), types)

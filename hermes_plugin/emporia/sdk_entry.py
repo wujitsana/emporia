@@ -1,0 +1,161 @@
+"""The `hermes_sdk` entry: `plugin`, which declares what `register` registers, out of the same bodies and in the same order.
+
+Differences that shape it: the terminal's folder is pinned on each call by an argument edit and followed from finished
+calls (`folder_track`), the guards judge the final arguments, and the two result rewrites are two transforms that
+chain. The decision hooks run in the order declared, the mark last. The terminal command (`emporia ...`) is not declared
+here: it is a `plugin.cli_command` per command, the seam being after the slash command.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from types import SimpleNamespace
+
+import hermes_sdk
+from hermes_sdk import hooks
+
+from . import sdk_host
+
+sdk_host.install()                        # before any module below takes a Hermes read from `_common`
+
+from . import (_common, desktop_guard, hook_bodies, key_guard, model_declare, money_guard, plugin_mark, relay_turn,
+               sdk_hooks, sdk_platform, session_facts, slash_command, turn_cap, turn_kinds, wake_scope)
+from .folder_track import SdkFolders
+from .relay_message import ADMITTED_ALIAS
+from .verdict import safe_hook
+
+PLATFORM = "emporia"
+
+
+class _Calls(session_facts.SdkFacts):
+    """The facts and the folder of the call a hook is running for."""
+
+    folders: SdkFolders
+
+    @contextlib.contextmanager
+    def during(self, ctx):
+        with super().during(ctx), self.folders.during(ctx, ctx.session.session_id):
+            yield
+
+
+CALLS = _Calls()
+plugin = hermes_sdk.Plugin()
+_mark: list[plugin_mark.Mark] = []
+
+
+@plugin.setup
+def setup(ctx):
+    sdk_host.use(ctx.services, hook_bodies.HERE / "plugin.yaml")
+    CALLS.folders = _common.FOLDERS = SdkFolders(ctx.services.host_settings.get)
+    session_facts.use(CALLS)
+    _mark[:] = [plugin_mark.Mark(relay_turn)]
+    return _mark[0].withdraw
+
+
+def _real_sender(body):
+    """`body` with Hermes's one id for every admitted sender replaced by who wrote the message of this chat; "" when that
+    is not known, an unnamed stranger. The alias is never read as the person."""
+    def hook(**kwargs):
+        platform = str(kwargs.get("platform") or "").lower()
+        if platform == PLATFORM or kwargs.get("sender_id") == ADMITTED_ALIAS:
+            origin = CALLS.session().origin
+            chat = origin.chat_id if origin is not None and origin.platform == PLATFORM else ""
+            kwargs.update(platform=PLATFORM, sender_id=wake_scope.sender_of(chat) if chat else "")
+        return body(**kwargs)
+    return hook
+
+
+def _mark_stands(tool_name: str = "", **_ignored):
+    return _mark[0].pre_tool_call(tool_name=tool_name)
+
+
+_EVENTS = {"pre_tool_call": hooks.tool.before_call, "transform_tool_result": hooks.tool.transform_result,
+           "pre_llm_call": hooks.turn.before_start, "post_llm_call": hooks.turn.reply_ready,
+           "post_compaction": hooks.session.compacted, "subagent_start": hooks.subagent.started,
+           "subagent_stop": hooks.subagent.stopped}
+
+
+def _on(hook: str, body) -> None:
+    if hook == "pre_llm_call":
+        body = _real_sender(body)
+    plugin.on(_EVENTS[hook])(sdk_hooks.wrap(hook, body, hooks, CALLS))
+
+
+# `register`'s order. The desktop guard reads a tool's answer as the tool gave it, so its transform comes first; the
+# relay's view and the key guard's redaction then chain.
+_on("pre_tool_call", key_guard.pre_tool_call)
+_on("transform_tool_result", desktop_guard.transform_tool_result)
+_on("transform_tool_result", hook_bodies.relay_result)
+_on("transform_tool_result", key_guard.transform_tool_result)
+_on("pre_tool_call", session_facts.pre_tool_call)
+_on("pre_tool_call", money_guard.pre_tool_call)
+_on("pre_llm_call", relay_turn.pre_llm_call)
+_on("pre_llm_call", session_facts.pre_llm_call)
+_on("post_llm_call", desktop_guard.post_llm_call)
+_on("post_llm_call", relay_turn.post_llm_call)
+_on("pre_tool_call", relay_turn.pre_tool_call)
+_on("pre_llm_call", desktop_guard.pre_llm_call)
+_on("pre_tool_call", desktop_guard.pre_tool_call)
+_on("post_compaction", desktop_guard.post_compaction)
+_on("post_compaction", session_facts.post_compaction)
+_on("subagent_start", hook_bodies.subagent_start)
+_on("subagent_stop", hook_bodies.subagent_stop)
+_on("pre_llm_call", turn_cap.pre_llm_call)
+_on("pre_llm_call", model_declare.pre_llm_call)
+
+
+def pin_folder(ctx, event):
+    """The tracked folder on a terminal or file call, before the guards judge it. What raises here refuses the call."""
+    with CALLS.during(ctx):
+        call = sdk_hooks.kwargs_of("pre_tool_call", event)
+        patch = CALLS.folders.pin(call["tool_name"], call["args"], call.get("task_id", ""))
+    return hooks.ModifyArgs(patch) if patch else None
+
+
+def follow_folder(ctx, event):
+    with CALLS.during(ctx):
+        CALLS.folders.observe(event.tool_name, dict(event.args or {}), event.result, event.task_id or "")
+
+
+def move_folder(ctx, event):
+    CALLS.folders.move(event.old_session_id or "", event.session_id or "")
+
+
+def drop_folder(ctx, event):
+    CALLS.folders.drop(event.session_id or "")
+
+
+plugin.on(hooks.tool.edit_args)(pin_folder)
+plugin.on(hooks.tool.finished)(follow_folder)
+plugin.on(hooks.session.compacted)(move_folder)
+plugin.on(hooks.session.close)(drop_folder)
+_on("pre_tool_call", safe_hook()(_mark_stands))          # last: a load given up on never gets this far
+
+plugin.platform(sdk_platform.declaration())
+for _name in hook_bodies.SKILLS:
+    _skill = f"skills/{_name}/SKILL.md"
+    plugin.skill(_name, _skill, description=hook_bodies.description(hook_bodies.HERE / _skill))
+plugin.redaction_patterns(list(hook_bodies.REDACTION_PATTERNS))
+plugin.session_env([_common.AGENT_MARK], lambda _session_id: {_common.AGENT_MARK: "1"})
+
+
+def _source(ctx):
+    """The sender of a slash command as `slash_command.handle` reads one: None on the person's own surfaces, else who the
+    session's chat says typed it; a messaging surface with no chat names nobody."""
+    origin = ctx.session.origin
+    platform = str(ctx.platform or "").lower()
+    if origin is not None and str(origin.platform).lower() not in turn_kinds.LOCAL_PLATFORMS:
+        return SimpleNamespace(platform=SimpleNamespace(value=origin.platform), user_id=origin.user_id,
+                               chat_id=origin.chat_id, chat_type=origin.chat_type,
+                               thread_id=getattr(origin, "thread_id", None))
+    if not platform or platform in turn_kinds.LOCAL_PLATFORMS:
+        return None
+    return SimpleNamespace(platform=SimpleNamespace(value=platform), user_id="", chat_id="", chat_type="", thread_id=None)
+
+
+@plugin.command("emporia", "Emporia: status, features, wake mode, rounds, doctor",
+                args_hint="[status|features|wake|rounds|doctor|help]")
+def emporia_command(ctx, raw_args):
+    source = _source(ctx)
+    platform = source.platform.value if source is not None else str(ctx.platform or "")
+    return slash_command.handle(raw_args, platform=platform, source=source)
