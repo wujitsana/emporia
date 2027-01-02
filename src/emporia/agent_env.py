@@ -38,10 +38,12 @@ GATEWAY_ONLY = ("EMPORIA_PYTHON", "EMPORIA_PROFILE_ID", "EMPORIA_ALLOWED_USERS",
                 "EMPORIA_THREAD_LIMIT", "EMPORIA_WAKE", "EMPORIA_AUTO_REVEAL", "EMPORIA_LOG_WITNESS")
 # What a linked key's vault CLI reads besides EMPORIA_* (as the plugin's adapter._VAULT_PREFIXES).
 VAULT_PREFIXES = ("OP_", "BW_", "VAULT_", "DOPPLER_", "INFISICAL_", "AWS_", "AZURE_")
-VAULT_NAMES = ("OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_HOST", "OP_CONNECT_TOKEN", "BW_SESSION",
-               "BW_CLIENTID", "BW_CLIENTSECRET", "VAULT_ADDR", "VAULT_TOKEN", "VAULT_NAMESPACE",
-               "DOPPLER_TOKEN", "INFISICAL_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
-               "AWS_SESSION_TOKEN", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE",
+#: Every vault variable the plugin's manifest lists, and so every one the bridge can be handed (held equal by a test).
+VAULT_NAMES = ("OP_SERVICE_ACCOUNT_TOKEN", "OP_ACCOUNT", "OP_CONNECT_HOST", "OP_CONNECT_TOKEN", "BW_SESSION",
+               "BW_CLIENTID", "BW_CLIENTSECRET", "VAULT_ADDR", "VAULT_TOKEN", "VAULT_NAMESPACE", "VAULT_CACERT",
+               "DOPPLER_TOKEN", "DOPPLER_CONFIG", "DOPPLER_PROJECT", "INFISICAL_TOKEN", "INFISICAL_API_URL",
+               "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_REGION", "AWS_DEFAULT_REGION",
+               "AWS_PROFILE", "AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE",
                "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_TENANT_ID")
 # The vault CLI a `cmd:` key source runs -> the variable family it needs. Only the family of a CLI the
 # profile's key sources name is handed to the agent's MCP server; with none linked to a vault, none is.

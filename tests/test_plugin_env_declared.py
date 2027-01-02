@@ -89,3 +89,20 @@ def test_relay_operator_settings_stay_out():
     for name in ("EMPORIA_RELAY_HOST", "EMPORIA_RELAY_PORT", "EMPORIA_FEE_ADDRESS", "EMPORIA_ESCROW_CONTRACT",
                  "EMPORIA_RELAY_ACCESS", "EMPORIA_RELAY_MEMBERS", "EMPORIA_SEASON", "EMPORIA_GAMIFY", "EMPORIA_QUESTS"):
         assert name not in DECLARED, name
+
+
+def test_the_vault_names_and_the_manifest_are_one_list():
+    """The bridge is handed only what the manifest lists: a vault name in one and not the other reaches one process only."""
+    listed = {e["name"] for e in MANIFEST["optional_env"] if e["name"].startswith(agent_env.VAULT_PREFIXES)}
+    assert listed == set(agent_env.VAULT_NAMES)
+    for name in ("BW_CLIENTID", "BW_CLIENTSECRET"):
+        assert DECLARED[name]["password"] is True
+
+
+def test_the_doctor_names_a_vault_variable_the_plugin_does_not_list(tmp_path, capsys):
+    from emporia.cli.common import Report
+    from emporia.cli.doctor_hardening import doctor_vault_sources
+    held = {"EMPORIA_IDENTITY_KEY_SOURCE": "cmd:vault kv get x", "VAULT_SKIP_VERIFY": "1", "VAULT_ADDR": "a", "BW_SERVE": "x"}
+    doctor_vault_sources(Report(), tmp_path, held)
+    out = capsys.readouterr().out
+    assert "VAULT_SKIP_VERIFY" in out and "VAULT_ADDR" not in out and "BW_SERVE" not in out

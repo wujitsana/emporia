@@ -231,6 +231,11 @@ def doctor_vault_sources(rep: Report, profile: Path, dotenv: dict[str, str]) -> 
     `vault`…, or run it through `sh -c`). When the profile holds some, say so: a presence check, no value read."""
     from emporia import agent_env, profile_env
     from emporia.key_source import SOURCE_VARS
+    family = agent_env.vault_prefixes(dotenv)
+    if unlisted := sorted(n for n in dotenv if family and n.startswith(family) and n not in agent_env.VAULT_NAMES):
+        rep.warn(f"{', '.join(unlisted)}: set for the vault a key source runs, but not a name Emporia's plugin lists, so the "
+                 "relay connection is not handed it",
+                 "give the vault's command the value from its own config file, or use a listed variable")
     blind = [var for var in SOURCE_VARS.values()
              if str(dotenv.get(var, "")).startswith("cmd:") and not agent_env.source_families(dotenv[var][4:])]
     if not blind:

@@ -89,8 +89,9 @@ LINKABLE = frozenset(LINKED.values()) | {
 
 #: Plain settings (no secrets) a vault program reads beside its token: handed on only when a key source names it.
 VAULT = (
-    "AWS_DEFAULT_REGION", "AWS_PROFILE", "AWS_REGION", "AZURE_CLIENT_ID", "AZURE_TENANT_ID", "DOPPLER_CONFIG",
-    "DOPPLER_PROJECT", "INFISICAL_API_URL", "OP_ACCOUNT", "OP_CONNECT_HOST", "VAULT_ADDR", "VAULT_NAMESPACE",
+    "AWS_DEFAULT_REGION", "AWS_PROFILE", "AWS_REGION", "AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "AZURE_CLIENT_ID", "AZURE_TENANT_ID", "DOPPLER_CONFIG", "DOPPLER_PROJECT", "INFISICAL_API_URL", "OP_ACCOUNT",
+    "OP_CONNECT_HOST", "VAULT_ADDR", "VAULT_CACERT", "VAULT_NAMESPACE",
 )
 
 #: What may be shown back as a name. A long run without "_" could be a key someone typed after `env:`.

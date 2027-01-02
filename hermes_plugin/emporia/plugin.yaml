@@ -428,6 +428,14 @@ optional_env:
     description: "A vault token for a linked key — set by emporia setup, not here"
     prompt: "BW_SESSION"
     password: true
+  - name: BW_CLIENTID
+    description: "A vault token for a linked key — set by emporia setup, not here"
+    prompt: "BW_CLIENTID"
+    password: true
+  - name: BW_CLIENTSECRET
+    description: "A vault token for a linked key — set by emporia setup, not here"
+    prompt: "BW_CLIENTSECRET"
+    password: true
   - name: VAULT_TOKEN
     description: "A vault token for a linked key — set by emporia setup, not here"
     prompt: "VAULT_TOKEN"
@@ -646,6 +654,8 @@ optional_env:
   - {name: AWS_DEFAULT_REGION, password: false}
   - {name: AWS_PROFILE, password: false}
   - {name: AWS_REGION, password: false}
+  - {name: AWS_ROLE_ARN, password: false}
+  - {name: AWS_WEB_IDENTITY_TOKEN_FILE, password: false}
   - {name: AZURE_CLIENT_ID, password: false}
   - {name: AZURE_TENANT_ID, password: false}
   - {name: DOPPLER_CONFIG, password: false}
@@ -654,4 +664,5 @@ optional_env:
   - {name: OP_ACCOUNT, password: false}
   - {name: OP_CONNECT_HOST, password: false}
   - {name: VAULT_ADDR, password: false}
+  - {name: VAULT_CACERT, password: false}
   - {name: VAULT_NAMESPACE, password: false}
