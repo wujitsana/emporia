@@ -106,3 +106,24 @@ def test_the_doctor_names_a_vault_variable_the_plugin_does_not_list(tmp_path, ca
     doctor_vault_sources(Report(), tmp_path, held)
     out = capsys.readouterr().out
     assert "VAULT_SKIP_VERIFY" in out and "VAULT_ADDR" not in out and "BW_SERVE" not in out
+
+
+def test_every_list_that_can_name_the_person_is_read_through_hermes():
+    from tests.helpers.plugin import load_plugin_module
+    lists = set(load_plugin_module("turn_kinds").USER_LISTS)
+    read = set(load_plugin_module("env_names").READ)
+    assert {n for n in read if n.endswith("_ALLOWED_USERS")} == lists | {"GATEWAY_ALLOWED_USERS",
+                                                                         "EMPORIA_ADMITTED_ALLOWED_USERS"}
+    assert lists <= {e["name"] for e in MANIFEST["optional_env"]}
+    assert not lists & {"EMAIL_ALLOWED_USERS", "A2A_ALLOWED_USERS", "NTFY_ALLOWED_USERS"}
+
+
+def test_the_doctor_names_a_user_list_it_does_not_read(capsys):
+    from emporia.cli.common import Report
+    from emporia.cli.doctor_blessings import doctor_blessings
+    held = {"FEISHU_ALLOWED_USERS": "u1", "SMS_ALLOWED_USERS": "+1", "TELEGRAM_GROUP_ALLOWED_USERS": "2"}
+    doctor_blessings(Report(), held, "shop")
+    out = capsys.readouterr().out
+    assert "FEISHU_ALLOWED_USERS: a list Emporia does not read" in out and "TELEGRAM_GROUP" not in out
+    doctor_blessings(Report(), {**held, "EMPORIA_PERSON_SENDERS": "feishu:u1"}, "shop")
+    assert "does not read" not in capsys.readouterr().out

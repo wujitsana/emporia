@@ -29,6 +29,14 @@ def doctor_blessings(rep: Any, dotenv: dict[str, str], name: str) -> None:
     kinds = _turn_kinds()
     if kinds is not None:
         rep.ok("the person's turns: " + kinds.describe(lambda n: dotenv.get(n, "")))
+        read = {*kinds.USER_LISTS, "GATEWAY_ALLOWED_USERS"}
+        other = sorted(n for n in dotenv if n.endswith("_ALLOWED_USERS") and not n.endswith("_GROUP_ALLOWED_USERS")
+                       and not n.startswith("EMPORIA_") and n not in read and dotenv.get(n))
+        if other and not dotenv.get(kinds.PERSON_SENDERS):
+            rep.warn(f"{', '.join(other)}: a list Emporia does not read, so nobody is the person on that platform (you are a "
+                     "guest there: nothing is paid in turns you start)",
+                     f"if that platform's senders can be trusted to be you, set {kinds.PERSON_SENDERS}=platform:id in "
+                     f"{name}'s .env")
     if why := blessing.mode_problem(dotenv):
         rep.warn(why, f"set EMPORIA_BLESSINGS=own, ask or off in {name}'s .env (or `emporia setup agent {name} --blessings own`)")
     if why := blessing.amount_env_problem(dotenv):

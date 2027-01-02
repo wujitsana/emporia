@@ -73,6 +73,11 @@ NEVER_PERSON = frozenset({"webhook", "api_server", "email", "msgraph_webhook", "
 #: `classify(cron=NO_FACT)`: this Hermes does not say which scheduled run a turn is (no such call, or it failed).
 NO_FACT = object()
 PERSON_SENDERS = "EMPORIA_PERSON_SENDERS"
+#: The platforms Hermes ships whose senders can be the person: the plugin reads each one's allowed users (`plugin.yaml`).
+#: Not email or webhooks (never the person), not ntfy (anyone who knows the topic sends as it) and not A2A (other agents).
+USER_LISTS = tuple(f"{name}_ALLOWED_USERS" for name in (
+    "BLUEBUBBLES", "BUZZ", "DISCORD", "GOOGLE_CHAT", "IRC", "LINE", "MATRIX", "MATTERMOST", "PHOTON", "SIGNAL", "SIMPLEX",
+    "SLACK", "SMS", "TEAMS", "TELEGRAM", "WHATSAPP", "WHATSAPP_CLOUD"))
 #: How many leading non-empty lines may precede the rounds marker (the gate's script-output block is at most 8).
 ROUNDS_WINDOW = 12
 
@@ -148,9 +153,7 @@ def is_person(platform: str, sender_id: str, setting: Any) -> bool:
 def describe(setting: Any) -> str:
     """For `emporia doctor`: which platforms count as the person, in one line."""
     import re
-    names = sorted({n[:-len("_ALLOWED_USERS")].lower() for n in ("TELEGRAM_ALLOWED_USERS", "DISCORD_ALLOWED_USERS",
-                    "SLACK_ALLOWED_USERS", "SIGNAL_ALLOWED_USERS", "MATRIX_ALLOWED_USERS", "WHATSAPP_ALLOWED_USERS",
-                    "GATEWAY_ALLOWED_USERS") if setting(n)})
+    names = sorted({n[:-len("_ALLOWED_USERS")].lower() for n in (*USER_LISTS, "GATEWAY_ALLOWED_USERS") if setting(n)})
     listed = [i for i in _ids(setting(PERSON_SENDERS)) if re.fullmatch(r"[A-Za-z0-9_.-]+:\S+", i)]
     local = "the CLI, the TUI, the Desktop, the Webapp and the Hermes mobile app (this machine's owner)"
     if listed:

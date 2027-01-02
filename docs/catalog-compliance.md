@@ -413,8 +413,9 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
     Emporia relay run from a profile (`FEDERATED_RELAYS`, `RATE_LIMIT_PER_MINUTE`, `MIN_RATIONALE_CHARS`,
     `BOT_FINGERPRINTS`); `API_SERVER_HOST`
     and `API_SERVER_ENABLED` (not secrets; the doctor's hardening check); and, in the plugin (2.1.1,
-    `turn_kinds.py`), Hermes's platform allowed-user lists (`TELEGRAM_`, `DISCORD_`, `SLACK_`, `SIGNAL_`, `MATRIX_`
-    and `WHATSAPP_ALLOWED_USERS`, `GATEWAY_ALLOWED_USERS`: ids, to tell the person from a guest);
+    `turn_kinds.py`), Hermes's platform allowed-user lists (`TELEGRAM_`, `DISCORD_`, `SLACK_`, `SIGNAL_`, `MATRIX_`,
+    `WHATSAPP_`, `WHATSAPP_CLOUD_`, `BLUEBUBBLES_`, `BUZZ_`, `GOOGLE_CHAT_`, `IRC_`, `LINE_`, `MATTERMOST_`, `PHOTON_`,
+    `SIMPLEX_`, `SMS_`, `TEAMS_` and `GATEWAY_ALLOWED_USERS`: ids, to tell the person from a guest);
   - presence only, as booleans, never a value: the model's provider key, `API_SERVER_KEY` (long enough to
     switch the api_server on), `A2A_TRUSTED_PEERS`, and whether a vault variable is held (the doctor);
   - a name the person gives, read by that name alone: `--from-env NAME`, `link env:NAME`, the "Variable name" of
