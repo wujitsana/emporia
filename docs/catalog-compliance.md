@@ -398,6 +398,8 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
     in the profile's scope; the rest of the profile is never returned to Emporia. Two `emporia doctor` checks (a vault
     variable or a platform's allowed-user list that Emporia does not read) also ask for the names matching a pattern:
     names only, no value;
+  - `emporia doctor` also reads Hermes's `gateway_state.json` (the profile's, and the root's where the root's gateway serves
+    it): the state of Emporia's platform and the gateway's process id and start time, to say whether the plugin loaded there;
   - write: a name on the explicit `hermes_settings.PLAIN_SETTINGS` list (known to hold no secret) goes by
     `hermes -p <profile> config set -- NAME VALUE` / `config unset -- NAME`, with a minimal environment
     and always a profile selector (`default` for the root). **Every other name** (the identity,

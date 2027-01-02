@@ -34,7 +34,7 @@
   `AWS_ACCESS_KEY_ID` and `OP_CONNECT_TOKEN` are treated as secrets, so the agent's own commands no longer get them.
 - **If Hermes changes under the plugin,** a part that no longer fits is left out and logged, and the guards stay. If the
   plugin cannot load at all, `hermes emporia status` and `emporia doctor` say the key guard was off, once an Emporia tool
-  was refused for it.
+  was refused for it; `emporia doctor` also warns when the running gateway has no connected Emporia platform.
 - **`emporia doctor NAME` checks that agent alone,** and the first page after a relay starts no longer holds up its health
   check.
 

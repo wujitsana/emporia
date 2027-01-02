@@ -143,6 +143,17 @@ def doctor_plugin_loaded(rep: Report, profile: Path) -> None:
     if plugin_wiring.enabled(cfg) and plugin_wiring.short_timeout(cfg):
         rep.warn("Hermes gives plugins little time to load (plugins.load_timeout_seconds); past it a turn runs without them",
                  f"{hermes}config set plugins.load_timeout_seconds {plugin_wiring.LOAD_TIMEOUT_S}")
+    platforms = (cfg.get("gateway") or {}).get("platforms")
+    off = isinstance(platforms, dict) and (platforms.get("emporia") or {}).get("enabled") is False
+    state = plugin_wiring.gateway_platform(profile) if plugin_wiring.enabled(cfg) and not blocked and not off else None
+    if state == "connected":
+        rep.ok("the running gateway has Emporia's platform connected, so the plugin and its guard loaded there")
+    elif state:
+        rep.warn(f"nothing shows that the running gateway loaded Emporia's plugin: its platform there is {state}. Either the "
+                 "plugin did not load (its key guard is then off in that gateway), its platform part was left out, or the "
+                 "relay connection did not start",
+                 f"look in {profile}/logs/agent.log (search: Failed to load plugin, Emporia loads without), then "
+                 f"{hermes}gateway restart")
     since = time.time() - 7 * 86400
     missed = [r for r in autonomy.recent_actions(300, home_dir=profile)
               if r.get("why") == plugin_wiring.NOT_LOADED and float(r.get("at") or 0) > since]

@@ -307,3 +307,39 @@ def test_doctor_names_no_profile_for_the_default_one(tmp_path, capsys):
     assert "-p .hermes" not in printed and "refresh .hermes" not in printed
     assert "hermes plugins enable emporia" in printed and "hermes config set plugins.load_timeout_seconds 60" in printed
     assert "emporia agent refresh default" in printed
+
+
+# ── what the running gateway's own record shows ─────────────────────────────────────────────────
+
+def _gateway_record(folder, key, state="connected", *, writer=None, served=None):
+    pid = os.getpid()
+    born = plugin_wiring.mark().born(pid)
+    start = int(born.rsplit(":", 1)[-1]) if Path(f"/proc/{pid}/stat").exists() else 7
+    entry = {"state": state, "writer_pid": writer or pid, "writer_start_time": start}
+    (folder / "gateway_state.json").write_text(json.dumps({
+        "gateway_state": "running", "pid": pid, "start_time": start, "served_profiles": served or [],
+        "platforms": {key: entry} if key else {}}))
+
+
+def test_only_a_platform_connected_by_the_running_gateway_shows_the_plugin_loaded(tmp_path, capsys):
+    from emporia.cli.common import Report
+    from emporia.cli.doctor_hardening import doctor_plugin_loaded
+    profile = _profile(tmp_path, {"enabled": ["emporia"]})
+    assert plugin_wiring.gateway_platform(profile) is None          # no gateway: nothing to say
+    _gateway_record(profile, "emporia")
+    assert plugin_wiring.gateway_platform(profile) == "connected"
+    doctor_plugin_loaded(Report(), profile)
+    assert "the plugin and its guard loaded there" in capsys.readouterr().out
+    for key, kw in ((None, {}), ("emporia", {"writer": 1}), ("emporia", {"state": "retrying"})):
+        _gateway_record(profile, key, **kw)                          # none, an earlier run's, not connected
+        assert plugin_wiring.gateway_platform(profile) in ("absent", "retrying")
+        doctor_plugin_loaded(Report(), profile)
+        assert "nothing shows that the running gateway loaded" in capsys.readouterr().out
+
+
+def test_the_roots_gateway_says_it_of_a_profile_it_serves(tmp_path):
+    profile = _profile(tmp_path, {"enabled": ["emporia"]})
+    _gateway_record(tmp_path, "shop:emporia", served=["shop"])
+    assert plugin_wiring.gateway_platform(profile) == "connected"
+    _gateway_record(tmp_path, "shop:emporia", served=["other"])
+    assert plugin_wiring.gateway_platform(profile) is None
