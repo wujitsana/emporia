@@ -73,14 +73,15 @@ NEVER_PERSON = frozenset({"webhook", "api_server", "email", "msgraph_webhook", "
 #: `classify(cron=NO_FACT)`: this Hermes does not say which scheduled run a turn is (no such call, or it failed).
 NO_FACT = object()
 PERSON_SENDERS = "EMPORIA_PERSON_SENDERS"
-#: The platforms Hermes ships whose senders can be the person: the plugin reads each one's allowed users (`plugin.yaml`).
-#: Not email or webhooks (never the person), not ntfy (anyone who knows the topic sends as it) and not A2A (other agents).
+#: The platforms Hermes ships whose one allowed user is taken as the person: the plugin reads each list (`plugin.yaml`).
+#: Left out, so the person names themselves in `EMPORIA_PERSON_SENDERS`: email and webhooks (never the person by a list);
+#: ntfy (anyone who knows the topic sends as it); A2A (other agents); LINE, BlueBubbles and Photon (a chat's id stands in
+#: for a sender that has none, so a listed group makes every such member that id); IRC and SMS (a nick or a number can be
+#: claimed by someone else).
 USER_LISTS = (
-    "BLUEBUBBLES_ALLOWED_USERS", "BUZZ_ALLOWED_USERS", "DISCORD_ALLOWED_USERS", "GOOGLE_CHAT_ALLOWED_USERS",
-    "IRC_ALLOWED_USERS", "LINE_ALLOWED_USERS", "MATRIX_ALLOWED_USERS", "MATTERMOST_ALLOWED_USERS",
-    "PHOTON_ALLOWED_USERS", "SIGNAL_ALLOWED_USERS", "SIMPLEX_ALLOWED_USERS", "SLACK_ALLOWED_USERS",
-    "SMS_ALLOWED_USERS", "TEAMS_ALLOWED_USERS", "TELEGRAM_ALLOWED_USERS", "WHATSAPP_ALLOWED_USERS",
-    "WHATSAPP_CLOUD_ALLOWED_USERS",
+    "BUZZ_ALLOWED_USERS", "DISCORD_ALLOWED_USERS", "GOOGLE_CHAT_ALLOWED_USERS", "MATRIX_ALLOWED_USERS",
+    "MATTERMOST_ALLOWED_USERS", "SIGNAL_ALLOWED_USERS", "SIMPLEX_ALLOWED_USERS", "SLACK_ALLOWED_USERS",
+    "TEAMS_ALLOWED_USERS", "TELEGRAM_ALLOWED_USERS", "WHATSAPP_ALLOWED_USERS", "WHATSAPP_CLOUD_ALLOWED_USERS",
 )
 #: How many leading non-empty lines may precede the rounds marker (the gate's script-output block is at most 8).
 ROUNDS_WINDOW = 12

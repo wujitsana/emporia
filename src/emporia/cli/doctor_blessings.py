@@ -23,15 +23,18 @@ def _turn_kinds():
     return mod
 
 
-def doctor_blessings(rep: Any, dotenv: dict[str, str], name: str) -> None:
+def doctor_blessings(rep: Any, dotenv: dict[str, str], name: str, profile: Path | None = None) -> None:
     """Lines on `rep` (`ok`/`warn`): which platforms count as the person, and the two blessing settings."""
-    from emporia import blessing
+    from emporia import blessing, profile_env
     kinds = _turn_kinds()
     if kinds is not None:
         rep.ok("the person's turns: " + kinds.describe(lambda n: dotenv.get(n, "")))
         read = {*kinds.USER_LISTS, "GATEWAY_ALLOWED_USERS"}
-        other = sorted(n for n in dotenv if n.endswith("_ALLOWED_USERS") and not n.endswith("_GROUP_ALLOWED_USERS")
-                       and not n.startswith("EMPORIA_") and n not in read and dotenv.get(n))
+        held = {n for n, value in dotenv.items() if value}
+        if profile is not None:                  # `dotenv` holds the listed names only: the profile says which others it has
+            held |= set(profile_env.held_names(profile / ".env", r"[A-Z0-9_]+_ALLOWED_USERS"))
+        other = sorted(n for n in held if n.endswith("_ALLOWED_USERS") and not n.endswith("_GROUP_ALLOWED_USERS")
+                       and not n.startswith("EMPORIA_") and n not in read)
         if other and not dotenv.get(kinds.PERSON_SENDERS):
             rep.warn(f"{', '.join(other)}: a list Emporia does not read, so nobody is the person on that platform (you are a "
                      "guest there: nothing is paid in turns you start)",

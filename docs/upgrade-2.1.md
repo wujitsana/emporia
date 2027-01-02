@@ -543,6 +543,9 @@ the 2.1.4 updater pulls first and does not check. Then update each agent machine
   `EMPORIA_LINKED_EVM_KEY`, `EMPORIA_LINKED_SOLANA_KEY`, `EMPORIA_LINKED_PHRASE_SECRET` for the other sources).
 - **A managed install** that does not let a program write the profile's `.env`: add
   `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted` yourself.
+- **You, on LINE, BlueBubbles, Photon, IRC or SMS.** 2.1.4 took a platform's one allowed user as you. On these five it no
+  longer does (a chat's id can stand in for the sender there, or a nick or number can be claimed): set
+  `EMPORIA_PERSON_SENDERS=platform:id`, for example `sms:+15551234567`. The same on ntfy, A2A and third-party platforms.
 - **Notices.** Setup no longer turns them on. A new notices job names its channel (`--deliver`); a job that is there keeps its own.
 
 **Once, around the restart:**

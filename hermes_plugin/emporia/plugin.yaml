@@ -479,7 +479,6 @@ optional_env:
   # Names the plugin may read: Hermes's secrets service answers only for listed names, and each row below has no other
   # purpose (Hermes's settings pages show it under the platform's name). No secret is among them: those are above.
   # Read by name, handed to the bridge, and vault settings, in the order of env_names.py (tests/test_env_names.py).
-  - {name: BLUEBUBBLES_ALLOWED_USERS, password: false}
   - {name: BROWSER_CDP_URL, password: false}
   - {name: BUZZ_ALLOWED_USERS, password: false}
   - {name: BU_CDP_URL, password: false}
@@ -492,15 +491,11 @@ optional_env:
   - {name: GATEWAY_ALLOWED_USERS, password: false}
   - {name: GOOGLE_CHAT_ALLOWED_USERS, password: false}
   - {name: HERMES_GATEWAY_BUSY_INPUT_MODE, password: false}
-  - {name: IRC_ALLOWED_USERS, password: false}
-  - {name: LINE_ALLOWED_USERS, password: false}
   - {name: MATRIX_ALLOWED_USERS, password: false}
   - {name: MATTERMOST_ALLOWED_USERS, password: false}
-  - {name: PHOTON_ALLOWED_USERS, password: false}
   - {name: SIGNAL_ALLOWED_USERS, password: false}
   - {name: SIMPLEX_ALLOWED_USERS, password: false}
   - {name: SLACK_ALLOWED_USERS, password: false}
-  - {name: SMS_ALLOWED_USERS, password: false}
   - {name: TEAMS_ALLOWED_USERS, password: false}
   - {name: TELEGRAM_ALLOWED_USERS, password: false}
   - {name: WHATSAPP_ALLOWED_USERS, password: false}

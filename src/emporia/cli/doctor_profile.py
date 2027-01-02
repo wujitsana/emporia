@@ -123,7 +123,7 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool, alone:
     elif checked:
         rep.ok(log_witness.line(checked))
     doctor_role(rep, profile, name, has["evm"] or has["svm"])
-    doctor_agent_hardening(rep, profile, dotenv); doctor_blessings(rep, dotenv, name)
+    doctor_agent_hardening(rep, profile, dotenv); doctor_blessings(rep, dotenv, name, profile)
     plugin = profile / "plugins" / "emporia"
     repo_digest = inst._tree_digest(REPO / "hermes_plugin" / "emporia")
     if (profile / "plugins" / "platforms" / "emporia").exists():

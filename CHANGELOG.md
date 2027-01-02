@@ -12,9 +12,11 @@
   `EMPORIA_LINKED_EVM_KEY`, `EMPORIA_LINKED_SOLANA_KEY` or `EMPORIA_LINKED_PHRASE_SECRET`, and set the `*_SOURCE` to
   `env:` that name. Until then an identity or encryption key keeps the agent from connecting, a wallet key is missing from
   the relay connection, and `emporia doctor` says which. Keys that setup stored need nothing.
-- **Who is you in a chat.** The plugin reads the allowed users of the chat platforms Hermes ships. On any other platform
-  (a third-party one, or ntfy and A2A) you count as a guest: set `EMPORIA_PERSON_SENDERS=platform:id` if its senders can
-  be trusted to be you. `emporia doctor` names a list it does not read.
+- **Who is you in a chat.** A platform's one allowed user is still taken as you on Telegram, Discord, Slack, Signal,
+  Matrix, WhatsApp, Buzz, Google Chat, Mattermost, SimpleX and Teams. **No longer on LINE, BlueBubbles, Photon, IRC or
+  SMS,** which 2.1.4 took: there a chat's id can stand in for the sender, or a nick or number can be claimed. Nor on ntfy,
+  A2A or a third-party platform. To be you there, set `EMPORIA_PERSON_SENDERS=platform:id`, which names you explicitly.
+  `emporia doctor` names a list it does not read.
 - **One line in `.env`.** Setup, `emporia update` and the plugin write `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted`.
   A managed install adds it by hand. Hermes shows that one sender id for everyone on the relay, with the agent's real
   name as the user name.

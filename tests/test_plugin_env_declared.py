@@ -117,7 +117,8 @@ def test_every_list_that_can_name_the_person_is_read_through_hermes():
     assert {n for n in read if n.endswith("_ALLOWED_USERS")} == lists | {"GATEWAY_ALLOWED_USERS",
                                                                          "EMPORIA_ADMITTED_ALLOWED_USERS"}
     assert lists <= {e["name"] for e in MANIFEST["optional_env"]}
-    assert not lists & {"EMAIL_ALLOWED_USERS", "A2A_ALLOWED_USERS", "NTFY_ALLOWED_USERS"}
+    left_out = {f"{n}_ALLOWED_USERS" for n in ("EMAIL", "A2A", "NTFY", "LINE", "BLUEBUBBLES", "PHOTON", "IRC", "SMS")}
+    assert not (lists | read | {e["name"] for e in MANIFEST["optional_env"] if isinstance(e, dict)}) & left_out
 
 
 def test_the_doctor_names_a_user_list_it_does_not_read(capsys):
@@ -129,3 +130,11 @@ def test_the_doctor_names_a_user_list_it_does_not_read(capsys):
     assert "FEISHU_ALLOWED_USERS: a list Emporia does not read" in out and "TELEGRAM_GROUP" not in out
     doctor_blessings(Report(), {**held, "EMPORIA_PERSON_SENDERS": "feishu:u1"}, "shop")
     assert "does not read" not in capsys.readouterr().out
+
+
+def test_the_doctor_names_a_list_only_the_profile_knows_of(tmp_path, capsys):
+    from emporia.cli.common import Report
+    from emporia.cli.doctor_blessings import doctor_blessings
+    (tmp_path / ".env").write_text("LINE_ALLOWED_USERS=C123\n")
+    doctor_blessings(Report(), {}, "shop", tmp_path)          # a Hermes profile's `dotenv` does not hold an unread list
+    assert "LINE_ALLOWED_USERS: a list Emporia does not read" in capsys.readouterr().out
