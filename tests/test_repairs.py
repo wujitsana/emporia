@@ -97,12 +97,15 @@ def test_a_row_that_fails_is_reported_and_the_others_still_run(tmp_path, monkeyp
     assert json.loads((tmp_path / "repairs.json").read_text())["bad@a"]["result"] == "failed"
 
 
-def test_an_update_writes_the_admitted_sender_before_the_restart(tmp_path):
+def test_an_update_writes_the_admitted_sender_before_the_restart(tmp_path, monkeypatch):
+    import importlib
     from emporia.cli.common import installer
     from emporia.repairs import run
-    from tests.helpers.plugin import load_plugin_module
+    from tests.helpers.plugin import bare_package
+    bare_package("emporia_admitted", monkeypatch)
+    alias = importlib.import_module("emporia_admitted.relay_message").ADMITTED_ALIAS
     inst = installer()
-    assert inst.ADMITTED == {"EMPORIA_ADMITTED_ALLOWED_USERS": load_plugin_module("relay_message").ADMITTED_ALIAS}
+    assert {"EMPORIA_ADMITTED_ALLOWED_USERS": alias} == inst.ADMITTED
     profile = tmp_path / "shop"
     (profile / "plugins" / "emporia").mkdir(parents=True)
     (profile / ".env").write_text("OTHER=1\n")
