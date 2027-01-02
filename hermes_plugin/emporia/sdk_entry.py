@@ -71,9 +71,12 @@ def _refused(chat: str, text: str) -> None:
 
 def _sender(chat: str) -> str:
     """Who wrote what the turn of this relay chat stands for: the message being worked on, else the link's kept record (a
-    turn replayed after a restart). "" when neither says."""
+    turn replayed after a restart). "" when neither says, and for a turn Hermes started itself, which stands for no kept
+    message."""
     if name := wake_scope.sender_of(chat):
         return name
+    if session_facts.turn_origin():
+        return ""
     with contextlib.suppress(Exception):         # unknown is a stranger
         if link := relay_link.link_for(_common.home()):
             return link.handed.sender_of(chat)

@@ -378,3 +378,13 @@ def test_a_refused_turn_whose_message_came_in_parts_counts_too(world):
     assert _say(world, first.chat_id, [{"type": "text", "text": first.text}])
     link.wake_mode = "open"
     assert _arrives(link).message_id == "m1~again1"
+
+
+def test_a_turn_hermes_starts_itself_takes_no_sender_from_the_kept_record(world, monkeypatch):
+    first = _arrives(world.link())
+    world.link()
+    entry = world.part("sdk_entry")
+    sys.modules[f"{world.sdk.mod.__name__}.wake_scope"]._senders.clear()
+    assert entry._sender(first.chat_id) == "friend"
+    monkeypatch.setattr(entry.session_facts, "turn_origin", lambda: "process_notification")
+    assert entry._sender(first.chat_id) == ""
