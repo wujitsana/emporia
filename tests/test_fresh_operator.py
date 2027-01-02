@@ -15,6 +15,7 @@ has not built are marked xfail with the slice named; they turn into passes when 
 """
 from __future__ import annotations
 
+import re
 import os
 import socket
 import sys
@@ -88,6 +89,7 @@ def test_recommended_path_with_relay_given(root, relay):
     # 45 was the design target before the recommended-settings preview and the closing Settings list were added; 96 is
     # a measured run (12-15) after every repeated line was cut (rounds cost twice, the tools line, a blank before the end)
     assert len(s.lines) <= 96, f"{len(s.lines)} lines of output"
+    assert "Emporia notices?  off for now" in re.sub(r"\x1b\[[0-9;]*m", "", s.output), "the summary promises what setup then does"
     last = [line.strip() for line in _last_block(s)]      # this new profile has no model: choosing one comes first
     assert last[0].startswith("Next step. It has no model it can use") and last[1].endswith(" model"), last
     assert any(line.startswith("After that. ") for line in last), f"and then the gateway: {last}"

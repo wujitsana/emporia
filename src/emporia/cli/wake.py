@@ -369,6 +369,11 @@ def _notices_state(profile: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _notices_channels(state: dict) -> list[str]:
+    """Where Hermes says it can deliver notices: its home channels, else the paired Hermes mobile app (`push`), else none."""
+    return [str(c) for c in state.get("channels") or []] or (["push"] if state.get("push") is True else [])
+
+
 def _notices_check(profile: Path) -> str:
     name = this_profile_name(profile)
     return ("hermes" if name == "default" else f"hermes -p {name}") + " emporia notices check"
@@ -387,9 +392,7 @@ def _setup_notices(profile: Path, existing: bool, fast: bool) -> str:
         return ""
     if state.get("choice") in ("on", "off"):
         return state["choice"]
-    channels = [str(c) for c in state.get("channels") or []]
-    if not channels and state.get("push") is True:
-        channels = ["push"]                 # no home channel set, but the Hermes mobile app is paired: deliver by its `push`
+    channels = _notices_channels(state)
     if not channels:
         print(localize("  Notices: off. To get them, name where they go: `/sethome` in your chat, then `hermes emporia notices "
                        "on --deliver telegram` (or the name of your chat's platform; `push` is the Hermes mobile app), or "
