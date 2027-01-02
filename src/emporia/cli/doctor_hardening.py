@@ -106,7 +106,8 @@ def doctor_hermes_version(rep: Report) -> None:
     from emporia import hermes_version
     state, what, fix = hermes_version.check()
     if state == "old":
-        rep.warn(what, fix)
+        rep.warn(f"{what}. This release's plugin does not load there, so its key guard is off (an older plugin that Hermes "
+                 "kept still guards)", fix)
     elif state == "ok":
         rep.ok(f"{what} (Emporia runs on v{'.'.join(map(str, hermes_version.MIN_VERSION))} or newer)")
 
@@ -146,7 +147,8 @@ def doctor_plugin_loaded(rep: Report, profile: Path) -> None:
     missed = [r for r in autonomy.recent_actions(300, home_dir=profile)
               if r.get("why") == plugin_wiring.NOT_LOADED and float(r.get("at") or 0) > since]
     if missed:
-        rep.warn(f"{len(missed)} Emporia tool call(s) refused in the last 7 days because Hermes had not loaded the plugin, last "
+        rep.warn(f"the plugin did not load, so the key guard was off: {len(missed)} Emporia tool call(s) refused in the last "
+                 "7 days because Hermes had not loaded the plugin, last "
                  f"{time.strftime('%m-%d %H:%M', time.localtime(float(missed[-1]['at'])))}",
                  f"{hermes}{blocked[1]}, then restart Hermes" if blocked else
                  "restart the gateway: `hermes gateway restart` (a terminal chat: close and reopen it). Only a load that "

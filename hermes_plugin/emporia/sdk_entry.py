@@ -4,12 +4,18 @@ Differences that shape it: the terminal's folder is pinned on each call by an ar
 calls (`folder_track`), the guards judge the final arguments, and the two result rewrites are two transforms that
 chain. The decision hooks run in the order declared, the mark last. The terminal command (`hermes emporia ...`) is
 declared by `sdk_cli`.
+
+The guards (setup and every hook) are declared at the top level: what raises there ends the load, so no mark is made and
+Emporia's tools refuse. Everything else is declared one piece at a time (`_piece`), so a `hermes_sdk` that no longer
+takes a piece's shape costs that piece only. What Hermes refuses later, while it binds the declaration, cannot be caught
+here: it ends the whole load, hooks included.
 """
 
 from __future__ import annotations
 
 import contextlib
 import functools
+import logging
 from types import SimpleNamespace
 
 import hermes_sdk
@@ -20,11 +26,12 @@ from . import sdk_host
 sdk_host.install()                        # before any module below takes a Hermes read from `_common`
 
 from . import (_common, desktop_guard, hook_bodies, key_guard, model_declare, money_guard, plugin_mark, relay_turn,
-               relay_link, sdk_cli, sdk_hooks, sdk_platform, session_facts, slash_command, turn_cap, turn_kinds, wake_scope)
+               relay_link, sdk_hooks, session_facts, turn_cap, turn_kinds, wake_scope)
 from .folder_track import SdkFolders
 from .relay_message import ADMITTED_ALIAS
 from .verdict import block, safe_hook
 
+logger = logging.getLogger(__name__)
 PLATFORM = "emporia"
 HELD_BY_WAKE = ("Emporia held this turn: what started it may no longer wake the agent under EMPORIA_WAKE, or that cannot be "
                 "checked. Its person can see the setting with `emporia wake`.")
@@ -155,12 +162,34 @@ plugin.on(hooks.tool.edit_args)(pin_folder)
 plugin.on(hooks.session.compacted)(move_folder)
 _on("pre_tool_call", safe_hook()(_mark_stands))          # last: a load given up on never gets this far
 
-plugin.platform(sdk_platform.declaration())
-for _name in hook_bodies.SKILLS:
-    _skill = f"skills/{_name}/SKILL.md"
-    plugin.skill(_name, _skill, description=hook_bodies.description(hook_bodies.HERE / _skill))
-plugin.redaction_patterns(list(hook_bodies.REDACTION_PATTERNS))
-plugin.session_env([_common.AGENT_MARK], lambda _session_id: {_common.AGENT_MARK: "1"})
+
+
+def _piece(name: str, declare) -> None:
+    """Declare one piece that is no guard. What fails is logged and left out; the guards above stay."""
+    try:
+        declare()
+    except Exception:      # whatever a changed Hermes raises, it costs this piece only
+        logger.warning("Emporia loads without %s: this Hermes did not take the declaration. The key guard and the turn "
+                       "rules are on. Update Hermes and Emporia, then restart the gateway", name, exc_info=True)
+
+
+def _platform() -> None:
+    from . import sdk_platform
+    plugin.platform(sdk_platform.declaration())
+
+
+def _skills() -> None:
+    for name in hook_bodies.SKILLS:
+        path = f"skills/{name}/SKILL.md"
+        plugin.skill(name, path, description=hook_bodies.description(hook_bodies.HERE / path))
+
+
+def _redaction() -> None:
+    plugin.redaction_patterns(list(hook_bodies.REDACTION_PATTERNS))
+
+
+def _agent_mark() -> None:
+    plugin.session_env([_common.AGENT_MARK], lambda _session_id: {_common.AGENT_MARK: "1"})
 
 
 def _source(ctx):
@@ -177,12 +206,25 @@ def _source(ctx):
     return SimpleNamespace(platform=SimpleNamespace(value=platform), user_id="", chat_id="", chat_type="", thread_id=None)
 
 
-@plugin.command("emporia", "Emporia: status, features, wake mode, rounds, doctor",
-                args_hint="[status|features|wake|rounds|doctor|help]")
-def emporia_command(ctx, raw_args):
-    source = _source(ctx)
-    platform = source.platform.value if source is not None else str(ctx.platform or "")
-    return slash_command.handle(raw_args, platform=platform, source=source)
+def _slash_command() -> None:
+    from . import slash_command
+
+    @plugin.command("emporia", "Emporia: status, features, wake mode, rounds, doctor",
+                    args_hint="[status|features|wake|rounds|doctor|help]")
+    def emporia_command(ctx, raw_args):
+        source = _source(ctx)
+        platform = source.platform.value if source is not None else str(ctx.platform or "")
+        return slash_command.handle(raw_args, platform=platform, source=source)
 
 
-sdk_cli.declare(plugin)
+def _terminal_command() -> None:
+    from . import sdk_cli
+    sdk_cli.declare(plugin)
+
+
+_piece("its platform (messages from Emporia do not reach this agent)", _platform)
+_piece("its skills", _skills)
+_piece("its log redaction of recovery keys", _redaction)
+_piece("the mark on the agent's own tool processes", _agent_mark)
+_piece("the /emporia chat command", _slash_command)
+_piece("the `hermes emporia` terminal command", _terminal_command)

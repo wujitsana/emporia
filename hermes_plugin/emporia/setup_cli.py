@@ -29,6 +29,7 @@ the agent is set up for. Nothing is sent anywhere else.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import json
 import os
@@ -1027,9 +1028,30 @@ def _agent_profiles_elsewhere() -> list[str]:
     return sorted(d.name for d in root.glob("profiles/*/") if d.name != profile_name() and _has_agent(d.name))
 
 
+def _guard_gap() -> str:
+    """The last time in a week that an Emporia tool was refused because Hermes had not loaded the plugin, as one line
+    (the runtime's log of the agent's own actions: only its time and reason are read); "" for none."""
+    try:
+        why, last = _sibling("plugin_mark").NOT_LOADED, 0.0
+        log = _common.data_of(Path(hermes_home())) / "autonomous-actions.jsonl"
+        for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+            with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
+                row = json.loads(line)
+                if row.get("why") == why:
+                    last = max(last, float(row["at"]))
+        if last < time.time() - 7 * 86400:
+            return ""
+        return (f"the plugin did not load on {time.strftime('%m-%d %H:%M', time.localtime(last))} in a Hermes that asked "
+                "for an Emporia tool: the key guard was off there. Restart the gateway, then `hermes emporia doctor`")
+    except Exception:                                         # noqa: BLE001 — a notice never breaks `status`
+        return ""
+
+
 def cmd_status(_args: argparse.Namespace) -> int:
     src, rt = source(), runtime()
     print(f"Profile : {profile_name()} ({hermes_home()})")
+    if gap := _guard_gap():
+        print(f"Guards  : {gap}")
     if not _setting("EMPORIA_AGENT_ID") and (others := _agent_profiles_elsewhere()):
         print("No agent in this profile. Your agents: " + ", ".join(f"`hermes -p {n} emporia status`" for n in others))
         return 1

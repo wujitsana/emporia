@@ -27,6 +27,8 @@ from pathlib import Path
 from typing import Any
 
 KEY = "loaded"
+#: What the log of the agent's own actions says of a tool refused because no mark was there.
+NOT_LOADED = "Emporia's plugin was not loaded in Hermes"
 
 
 def born(pid: int) -> str:

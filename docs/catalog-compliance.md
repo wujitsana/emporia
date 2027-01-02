@@ -114,6 +114,16 @@ Validation passed.
   own CI runs it on the PR), not in this one. Here, `tests/test_catalog_entry.py` keeps `docs/catalog/emporia.yaml`
   equal to the manifest and to what the entry (`sdk_entry.py`) declares.
 
+## What a load keeps when Hermes changes
+
+The plugin declares each piece that is not a guard (the platform, the skills, the log redaction, the agent-tool mark,
+`/emporia`, `hermes emporia`) on its own: a `hermes_sdk` that no longer takes one costs that piece only, and the log
+says so. One limit is Hermes's and cannot be caught by a plugin: Hermes binds the declaration itself, platform and
+commands before the hooks, and one refusal there (a `/emporia` or `hermes emporia` that Hermes takes for itself, say)
+ends the whole load. Then the key guard is off: the agent's terminal and file tools are not checked. Emporia's own tools
+refuse and say it, `emporia doctor` and `hermes emporia status` report refused calls, and `logs/agent.log` names the
+cause (search: Failed to load plugin).
+
 ## Rule by rule
 
 ### 2. Exact SHA pins — pass

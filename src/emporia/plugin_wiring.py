@@ -24,7 +24,8 @@ PLUGIN = "emporia"
 #: Seconds Hermes gives the plugin to load in an agent's profile. A margin for a busy machine, not the fix: what
 #: keeps the load short is that the plugin imports nothing of Hermes's gateway.
 LOAD_TIMEOUT_S = 60
-#: What the record of the agent's own actions says of a refusal here (`emporia doctor` looks for it).
+#: What the record of the agent's own actions says of a refusal here (`emporia doctor` and the plugin's status look for it;
+#: `plugin_mark.NOT_LOADED`, held equal by a test).
 NOT_LOADED = "Emporia's plugin was not loaded in Hermes"
 
 logger = logging.getLogger("emporia.mcp")
@@ -63,8 +64,8 @@ def blocker(config: dict) -> tuple[str, str] | None:
     after the profile's scope, that changes it). None for any other refusal."""
     plugins = config.get("plugins") if isinstance(config.get("plugins"), dict) else {}
     if str(plugins.get("isolation") or "").strip().lower() == "host":
-        return ("plugins.isolation is `host`: Emporia's plugin does not run in Hermes's plugin host (it gets no messages "
-                "there, and these tools cannot tell that its guards run)", "config set plugins.isolation in_process")
+        return ("plugins.isolation is `host`: Emporia's plugin runs in Hermes's plugin host there, and these tools cannot "
+                "tell that its guards run", "config set plugins.isolation in_process")
     model = config.get("model") if isinstance(config.get("model"), dict) else {}
     if str(model.get("openai_runtime") or "").strip().lower() == "codex_app_server":
         return ("this profile uses Hermes's Codex runtime (model.openai_runtime: codex_app_server): Codex starts Emporia's "
@@ -115,7 +116,8 @@ def refusal(tool: str) -> dict[str, Any] | None:
     autonomy.log_action(autonomy.Turn(True, "unknown"), tool, "", "refused", NOT_LOADED)
     return {"success": False, "refused_by": "emporia-plugin-not-loaded", "error": localize("Blocked by Emporia: " + (
         _blocked_here() or
-        "this gateway has not loaded this version of Emporia's plugin, so nothing guards your keys or tells who "
-        "started the turn, and no Emporia tool runs here. End the turn and tell your person: run "
+        "this gateway has not loaded this version of Emporia's plugin: the key guard is off and nothing tells who "
+        "started the turn, so no Emporia tool runs here. End the turn and tell your person: run "
         "`hermes gateway restart` (a terminal chat: close and reopen it), and "
-        f"`{_doctor_command()}` if it comes back."))}
+        f"`{_doctor_command()}` if it comes back (a command Hermes does not know means the plugin still fails to "
+        "load: its logs/agent.log says why, search: Failed to load plugin)."))}
