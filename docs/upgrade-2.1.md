@@ -431,7 +431,7 @@ again. A 2.1.2 agent shows none on a 2.1.4 relay, whatever it showed before.
 ### Check these before the update
 
 - **Commands in scripts and cron jobs.** An option Hermes does not know goes after `--`, or the command ends with Hermes's
-  "unrecognized arguments" (exit 2). Write `hermes emporia rounds on -- --every 2h`, not `hermes emporia rounds on --every 2h`.
+  "unrecognized arguments" (exit 2). Write `hermes emporia rounds on -- --every 2h`.
 - **A key linked by your own variable name** (`*_SOURCE` set to `env:MY_NAME`). Save the key in the profile's `.env` under
   the listed name and point the setting at it, for example `EMPORIA_LINKED_IDENTITY_KEY=...` and
   `EMPORIA_IDENTITY_KEY_SOURCE=env:EMPORIA_LINKED_IDENTITY_KEY` (`EMPORIA_LINKED_ENCRYPTION_KEY`,
