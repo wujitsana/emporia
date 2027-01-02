@@ -941,10 +941,12 @@ def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str
     every = (every or "").strip().lower() or every_of(state)
     if every not in EVERY:
         raise ValueError(f"{every!r} is not a cadence: one of {', '.join(EVERY)}")
-    existing = job_id(home)
     deliver = (deliver or "").strip()
-    if deliver or not existing:
+    if deliver:                     # a named target is judged before Hermes is asked anything
         deliver = _target(deliver)
+    existing = job_id(home)
+    if not deliver and not existing:
+        deliver = _target("")
     _write_script(home)
     base = ["cron"]
     flags = [*(("--deliver", deliver) if deliver else ()), "--failure-deliver", "local", "--script", SCRIPT,

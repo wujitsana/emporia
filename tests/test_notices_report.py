@@ -115,7 +115,8 @@ def test_push_is_the_delivery_when_there_is_no_home_channel_and_hermes_has_it(mo
 def test_with_neither_the_error_names_push(tmp_path, job):
     with pytest.raises(ValueError) as e:
         notices.turn_on(tmp_path)
-    assert "--deliver push" in str(e.value) and "/emporia notices on push" in str(e.value) and job.calls == []
+    assert "--deliver push" in str(e.value) and "/emporia notices on push" in str(e.value)
+    assert job.calls == [["cron", "list", "--all"]]           # asked whether a job is there, and none is made
 
 
 def test_push_is_found_by_asking_hermes_registry_and_nothing_else(monkeypatch):

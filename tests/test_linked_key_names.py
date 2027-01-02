@@ -84,7 +84,7 @@ def test_a_vaults_plain_settings_go_only_with_a_source_that_names_its_program():
     bridge_env = _load("bridge_env")
     held = {"EMPORIA_IDENTITY_KEY_SOURCE": "cmd:vault kv get x", **{name: f"v-{name}" for name in env_names.VAULT}}
     got = bridge_env.profile_values(set(held), lambda name, default="": held.get(name, default))
-    assert set(got) & set(env_names.VAULT) == {"VAULT_ADDR", "VAULT_NAMESPACE"}
+    assert set(got) & set(env_names.VAULT) == {"VAULT_ADDR", "VAULT_CACERT", "VAULT_NAMESPACE"}
     held["EMPORIA_IDENTITY_KEY_SOURCE"] = "cmd:cat /k"
     assert not set(bridge_env.profile_values(set(held), lambda name, default="": held.get(name, default))) & set(env_names.VAULT)
 

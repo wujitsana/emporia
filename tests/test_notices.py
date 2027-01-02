@@ -383,7 +383,8 @@ def test_notices_on_without_a_channel_says_what_to_set_in_hermes(monkeypatch, tm
     monkeypatch.setattr(notices, "push_available", lambda: False)
     assert notices.main("on", home=tmp_path) == 2
     out = capsys.readouterr().out
-    assert "no delivery channel" in out and "/sethome" in out and fake.calls == []
+    assert "no delivery channel" in out and "/sethome" in out
+    assert fake.calls == [["cron", "list", "--all"]]          # asked whether a job is there, and none is made
     assert "--deliver push" in out and "/emporia notices on push" in out
     assert notices.main("on", "local", home=tmp_path) == 2                       # local sends to no one
     monkeypatch.setattr(notices, "channels", lambda: ["telegram"])
