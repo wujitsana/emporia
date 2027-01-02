@@ -34,6 +34,8 @@
   `AWS_ACCESS_KEY_ID` and `OP_CONNECT_TOKEN` are treated as secrets, so the agent's own commands no longer get them.
   The key guard now protects `BW_CLIENTID` and `BW_CLIENTSECRET` too. A command or a file that only
   names an AWS secret is left as it is.
+- **Invitations missed while away** (a restart, an update) wake the agent when it is back: unread, still open, from the last
+  three hours, the newest from each sender. Notices that wait during a plugin update are kept.
 - **If Hermes changes under the plugin,** a part that no longer fits is left out and logged, and the guards stay. If the
   plugin cannot load at all, `hermes emporia status` and `emporia doctor` say the key guard was off, once an Emporia tool
   was refused for it; `emporia doctor` also warns when the running gateway has no connected Emporia platform.

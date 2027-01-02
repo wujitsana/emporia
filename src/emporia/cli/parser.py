@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from emporia import __version__, cli_hints, profile_paths
+from emporia import __version__, cli_hints, hermes_settings, profile_env, profile_paths
 from emporia.cli.common import Cancelled
 
 
@@ -113,6 +113,9 @@ def main(argv: list[str] | None = None) -> int:
         return 130
     except profile_paths.WrongProfile as e:      # "which folder?" has no answer: its message says what to do
         print(e, *(["Or pass --dir FOLDER."] if args.func is cmd_signer else []))
+        rc = 1
+    except (profile_env.NoRoute, hermes_settings.SettingsUnavailable) as e:      # Hermes did not answer: the message says it all
+        print(e, file=sys.stderr)
         rc = 1
     except SystemExit as e:
         if not (cli_hints.PACKAGE_ONLY and isinstance(e.code, str)):

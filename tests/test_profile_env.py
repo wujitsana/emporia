@@ -99,6 +99,16 @@ def test_a_catalog_runtime_without_hermes_reads_and_writes_nothing(profile, monk
     assert (profile / ".env").read_text() == "EMPORIA_AGENT_ID=zed\n"
 
 
+def test_a_command_that_hermes_does_not_answer_says_so_in_a_sentence(monkeypatch, capsys):
+    from emporia.cli import parser
+    for raised in (profile_env.NoRoute("Hermes cannot be found"), hermes_settings.SettingsUnavailable("Hermes did not answer")):
+        def refuses(args, raised=raised):
+            raise raised
+        monkeypatch.setattr(parser, "build_parser", lambda f=refuses: type("P", (), {"parse_args": lambda s, a: type("A", (), {"func": staticmethod(f)})()})())
+        assert parser.main(["doctor"]) == 1
+        assert capsys.readouterr().err.strip() == str(raised)
+
+
 def test_no_module_opens_a_profiles_env_but_profile_env():
     """The one place: every other module asks profile_env (or reads a relay's own folder)."""
     opener = re.compile(r"""(\.env['"]\s*\)?\.(?:read_text|read_bytes|write_text|open)\b"""
