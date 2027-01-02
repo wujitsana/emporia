@@ -32,8 +32,8 @@
   `notices status` do.
 - **Vault variables:** only the listed ones are handed on, and `emporia doctor` names one that is held and not listed.
   `AWS_ACCESS_KEY_ID` and `OP_CONNECT_TOKEN` are treated as secrets, so the agent's own commands no longer get them.
-  The key guard now protects `BW_CLIENTID` and `BW_CLIENTSECRET` too. AWS's secrets are masked where they would be
-  printed; a command that only names one is not refused.
+  The key guard now protects `BW_CLIENTID` and `BW_CLIENTSECRET` too. A command or a file that only
+  names an AWS secret is left as it is.
 - **If Hermes changes under the plugin,** a part that no longer fits is left out and logged, and the guards stay. If the
   plugin cannot load at all, `hermes emporia status` and `emporia doctor` say the key guard was off, once an Emporia tool
   was refused for it; `emporia doctor` also warns when the running gateway has no connected Emporia platform.

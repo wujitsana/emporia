@@ -152,8 +152,8 @@ def doctor_plugin_loaded(rep: Report, profile: Path) -> None:
         rep.warn(f"nothing shows that the running gateway loaded Emporia's plugin: its platform there is {state}. Either the "
                  "plugin did not load (its key guard is then off in that gateway), its platform part was left out, or the "
                  "relay connection did not start",
-                 f"look in {profile}/logs/agent.log (search: Failed to load plugin, Emporia loads without), then "
-                 f"{hermes}gateway restart")
+                 f"if the gateway started just now, run this again in a minute; else look in {profile}/logs/agent.log (search: "
+                 f"Failed to load plugin, Emporia loads without), then {hermes}gateway restart")
     since = time.time() - 7 * 86400
     missed = [r for r in autonomy.recent_actions(300, home_dir=profile)
               if r.get("why") == plugin_wiring.NOT_LOADED and float(r.get("at") or 0) > since]

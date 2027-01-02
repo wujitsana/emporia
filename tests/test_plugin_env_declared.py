@@ -145,15 +145,14 @@ def test_one_list_of_vault_secrets_for_the_manifest_the_runtime_and_the_key_guar
     from tests.helpers.plugin import bare_package
     bare_package("emporia_secrets", monkeypatch)
     part = lambda name: importlib.import_module(f"emporia_secrets.{name}")
-    secrets, plain = set(part("guard_facts").VAULT_SECRETS), set(part("env_names").VAULT)
+    facts = part("guard_facts")
+    secrets, cloud, plain = set(facts.VAULT_SECRETS), set(facts.CLOUD_SECRETS), set(part("env_names").VAULT)
     rows = {e["name"]: e for e in MANIFEST["optional_env"] if isinstance(e, dict)}
-    assert {n for n, e in rows.items() if e.get("password") is True and n.startswith(agent_env.VAULT_PREFIXES)} == secrets
-    assert set(agent_env.VAULT_NAMES) - plain == secrets
+    assert {n for n, e in rows.items() if e.get("password") is True and n.startswith(agent_env.VAULT_PREFIXES)} == secrets | cloud
+    assert set(agent_env.VAULT_NAMES) - plain == secrets | cloud
     paths, guard = part("guard_paths"), part("key_guard")
     chat = (REPO / "dashboard" / "src" / "chat" / "redact.ts").read_text()
-    cloud = set(part("guard_facts").CLOUD_SECRETS)            # an agent's own cloud work names these: redacted, not refused
-    assert cloud < secrets and all(n.startswith("AWS_") for n in cloud)
     for name in secrets:
-        assert paths.names_key_env(f"echo ${name}") is (name not in cloud) and guard._ASSIGNMENT.search(f"{name}=abc123") and f"|{name}" in chat
-    for name in plain:
+        assert paths.names_key_env(f"echo ${name}") and guard._ASSIGNMENT.search(f"{name}=abc123") and f"|{name}" in chat
+    for name in plain | cloud:          # a deploy file that names a cloud secret is read as it stands
         assert not paths.names_key_env(f"echo ${name}") and not guard._ASSIGNMENT.search(f"{name}=abc123")
