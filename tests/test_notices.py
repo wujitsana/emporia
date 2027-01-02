@@ -751,3 +751,16 @@ def test_where_hermes_does_not_tell_its_channels_it_is_not_said_that_there_are_n
         notices.turn_on(tmp_path)
     notices.turn_on(tmp_path, deliver="push")
     assert made[0][made[0].index("--deliver") + 1] == "push"
+
+
+@pytest.mark.parametrize("channels_said", [[], ["telegram"]])
+def test_notices_on_with_no_platform_keeps_where_the_job_there_sends(monkeypatch, tmp_path, channels_said):
+    fake = _Hermes(existing=True)
+    monkeypatch.setattr(notices, "run_hermes", fake)
+    monkeypatch.setattr(notices, "channels", lambda: channels_said)
+    monkeypatch.setattr(notices, "hermes_says", lambda: bool(channels_said))
+    monkeypatch.setattr(notices, "hermes_bin", lambda: "/usr/bin/hermes")
+    done = notices.turn_on(tmp_path, every="3h")
+    assert "where it sent them before" in done
+    edit = next(c for c in fake.calls if c[:2] == ["cron", "edit"])
+    assert "--deliver" not in edit and edit[edit.index("--script") + 1] == "emporia_notices.py"

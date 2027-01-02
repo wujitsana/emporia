@@ -73,8 +73,8 @@ COMMANDS = (
     Command("notices", "What needs your attention, and the optional report to your own channel or phone", (
         Arg("action", "status (default): the job and the notices now; on/off: the report job; check: what the job runs",
             default="status", choices=("status", "on", "off", "check", "channel")),
-        Arg("--deliver", "with on: the Hermes platform to send to (default: the first with a home channel; "
-            "else push when Hermes has it; `--deliver push` is the Hermes mobile app)", default="", metavar="PLATFORM"),
+        Arg("--deliver", "with on: the Hermes platform to send to, needed to turn them on (a job that is there keeps its "
+            "own); `--deliver push` is the Hermes mobile app", default="", metavar="PLATFORM"),
         Arg("--every", "with on: how often it reports, when something is new (default: daily, at most one a day)",
             default="", choices=("", "1h", "3h", "6h", "12h", "daily"), metavar="1h|3h|6h|12h|daily"),
     )),

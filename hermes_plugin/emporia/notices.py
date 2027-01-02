@@ -911,15 +911,8 @@ NAME_ONE = ("say where they go, since Hermes does not tell a plugin which channe
             "The Emporia tab in the Hermes dashboard lists the channels that are set")
 
 
-def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str:
-    """Create (or bring to this target and cadence) the profile's notices job; records the choice. With no platform
-    named: the first with a home channel, else `push` when Hermes has it. With no cadence named: the one chosen
-    before, else daily. Raises OSError/ValueError with a text safe to show; returns what was done and what happens next."""
-    home = home or _home()
-    state = read_state(home)
-    every = (every or "").strip().lower() or every_of(state)
-    if every not in EVERY:
-        raise ValueError(f"{every!r} is not a cadence: one of {', '.join(EVERY)}")
+def _target(deliver: str) -> str:
+    """The delivery target to write: the one named, else the first home channel, else `push`; raises ValueError."""
     found = channels()
     deliver = (deliver or (found[0] if found else PUSH if push_available() else "")).strip()
     platform_part, _, chat_part = deliver.partition(":")
@@ -935,11 +928,27 @@ def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str
     if deliver != BOT_CHAT and (not _PLATFORM.fullmatch(platform_part.lower()) or platform_part.lower() == "local" or (
             chat_part and not _CHAT.fullmatch(chat_part))):
         raise ValueError(f"{deliver!r} is not a delivery platform name (for example telegram, discord, signal, push)")
+    return deliver
+
+
+def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str:
+    """Create (or bring to this target and cadence) the profile's notices job; records the choice. With no platform
+    named, a job that is there keeps where it sends; a new one goes to the first home channel, else `push` when Hermes
+    has it. With no cadence named: the one chosen before, else daily. Raises OSError/ValueError with a text safe to
+    show; returns what was done and what happens next."""
+    home = home or _home()
+    state = read_state(home)
+    every = (every or "").strip().lower() or every_of(state)
+    if every not in EVERY:
+        raise ValueError(f"{every!r} is not a cadence: one of {', '.join(EVERY)}")
+    existing = job_id(home)
+    deliver = (deliver or "").strip()
+    if deliver or not existing:
+        deliver = _target(deliver)
     _write_script(home)
     base = ["cron"]
-    existing = job_id(home)
-    flags = ["--deliver", deliver, "--failure-deliver", "local", "--script", SCRIPT, "--no-wrap-response",
-             "--catch-up", "off"]
+    flags = [*(("--deliver", deliver) if deliver else ()), "--failure-deliver", "local", "--script", SCRIPT,
+             "--no-wrap-response", "--catch-up", "off"]
     if existing:
         run_hermes([*base, "edit", existing, "--schedule", schedule_of(every), "--name", JOB_NAME, *flags], home)
         head, job = "Notices are updated", existing
@@ -951,7 +960,8 @@ def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str
     state = read_state(home)
     state["every"] = every
     write_state(state, home)
-    return (f"{head} (job {job}): Hermes sends them to {where(deliver)} {every_words(every)}"
+    sent_to = f"to {where(deliver)}" if deliver else "where it sent them before"
+    return (f"{head} (job {job}): Hermes sends them {sent_to} {every_words(every)}"
             f"{' (at 09:00)' if every == 'daily' else ''}, when something is new. /emporia notices off stops them.")
 
 

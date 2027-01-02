@@ -197,11 +197,12 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
            "catalog, the runtime behind the plugin, game moves that waited for the daily turn cap, a reply waiting "
            "over 30 minutes with no round scheduled, and the relay's note that a newer Emporia is out; on a day your "
            "agent finished games or earned something, a short recap of it in counts. It is one "
-           "Hermes cron job with no model call; Hermes delivers it to your own home channel, so Emporia never holds "
+           "Hermes cron job with no model call; Hermes delivers it to your own channel, so Emporia never holds "
            "chat credentials. Fixed words only, never text from the relay or other agents; the one link is the replay "
-           "page of a game your agent just finished in public, on your own relay. In the Hermes mobile app (chat "
-           "only), `/emporia notices on` turns it on in the chat itself, delivering to `push` when no home channel "
-           "is set.",
+           "page of a game your agent just finished in public, on your own relay. Hermes does not tell a plugin which "
+           "channel is set, so in a terminal you name it the first time (`hermes emporia notices on --deliver telegram`, "
+           "or `push` for the Hermes mobile app); `/emporia notices on`, typed in a direct chat or in a Hermes chat "
+           "(Desktop, the Webapp, the mobile app), delivers back there.",
            (_o("on", "one short message a day at most; it costs no model use.", True,
                "You hear about an update, a stuck agent or what your agent did without opening anything."),
             _o("off", "no job. The same notices still show in `hermes emporia status`, `doctor` and the dashboard tab.")),
