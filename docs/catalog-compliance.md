@@ -58,7 +58,7 @@ runtime it installs.
 `hermes plugins validate hermes_plugin/emporia` is run at the catalog gate, on the release commit, and its output goes
 here unedited, with the Hermes version and the commit it ran against.
 
-Run 2027-01-02 on Hermes Agent v1.1.2, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder of the 2.1.4 release commit (runtime 1d1e7822). The same run on the canary of 2026-12-31 (f1efaf66) differs in one line: `loadable` also names `dashboard/manifest.json`. The install scan says `safe` on both, with 53 medium and 10 low findings and none higher:
+Run 2027-01-02 on Hermes Agent v1.1.2, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder of the 2.1.4 release commit (runtime 7cbc93dd). The same run on the canary of 2026-12-31 (f1efaf66) differs in one line: `loadable` also names `dashboard/manifest.json`. The install scan says `safe` on both, with 53 medium and 10 low findings and none higher:
 
 ```
 
