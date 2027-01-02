@@ -69,6 +69,17 @@ def _refused(chat: str, text: str) -> None:
             link.held(chat, text)
 
 
+def _sender(chat: str) -> str:
+    """Who wrote what the turn of this relay chat stands for: the message being worked on, else the link's kept record (a
+    turn replayed after a restart). "" when neither says."""
+    if name := wake_scope.sender_of(chat):
+        return name
+    with contextlib.suppress(Exception):         # unknown is a stranger
+        if link := relay_link.link_for(_common.home()):
+            return link.handed.sender_of(chat)
+    return ""
+
+
 def _real_sender(body):
     """`body` with Hermes's one id for every admitted sender replaced by who wrote the message of this chat; "" when that
     is not known, an unnamed stranger. The alias is never read as the person. A relay turn that `body` refuses (any
@@ -79,7 +90,7 @@ def _real_sender(body):
         here = origin is not None and origin.platform == PLATFORM
         if platform == PLATFORM or kwargs.get("sender_id") == ADMITTED_ALIAS or here and not platform:
             chat = origin.chat_id if here else ""
-            kwargs.update(platform=PLATFORM, sender_id=wake_scope.sender_of(chat) if chat else "")
+            kwargs.update(platform=PLATFORM, sender_id=_sender(chat) if chat else "")
         refused = True
         try:
             answer = body(**kwargs)

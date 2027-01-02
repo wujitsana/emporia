@@ -353,3 +353,18 @@ def test_a_record_from_before_reads_as_never_refused(world):
     path.write_text(json.dumps({"v": 2, "rows": [["c", "m1", "friend", "room_message", time.time(), False]]}))
     handed = world.link().handed
     assert handed.times_refused("m1") == 0 and handed.open_in("c") == {"m1"}
+
+
+def test_a_turn_replayed_after_a_restart_knows_its_one_sender(world):
+    first = _arrives(world.link())
+    world.link()
+    entry = world.part("sdk_entry")
+    # nothing in memory says who wrote it: the kept record does
+    sys.modules[f"{world.sdk.mod.__name__}.wake_scope"]._senders.clear()
+    assert entry._sender(first.chat_id) == "friend"
+    handed = world.part("relay_link").link_for(world.home).handed
+    handed.put(first.chat_id, "m2", "other", "room_message")
+    assert entry._sender(first.chat_id) == ""                            # two could be meant
+    for mid in ("m1", "m2"):
+        handed.finished(first.chat_id, mid)
+    assert entry._sender(first.chat_id) == ""                            # a turn of Hermes's own stands for neither

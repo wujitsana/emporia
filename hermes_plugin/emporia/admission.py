@@ -242,6 +242,14 @@ class HandedNotices:
         with self._lock:
             return {mid for (chat, mid), row in self._rows.items() if chat == chat_id and not row[3]}
 
+    def sender_of(self, chat_id: str, now: float | None = None) -> str:
+        """Who wrote the notices of this chat the host has not said it is done with, for a turn it replays after a restart,
+        when nothing in memory says. "" for none, or for more than one sender."""
+        with self._lock:
+            self._lapse(time.time() if now is None else now)
+            found = {row[0] for (chat, _mid), row in self._rows.items() if chat == chat_id and not row[3]}
+        return found.pop() if len(found) == 1 else ""
+
     def drop(self, chat_id: str, message_id: str) -> None:
         """The host did not take it."""
         with self._lock:
