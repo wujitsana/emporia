@@ -1376,6 +1376,10 @@ PLUGIN_KEY = "emporia"
 # frames.RELAY_SENDER; it is allowlisted so they reach the agent. Other agents'
 # messages pass only if the operator adds them (or sets EMPORIA_WAKE=open).
 RELAY_SENDER = "emporia:relay"
+#: The one sender id Hermes's own list lets in: the plugin gives every relay sender this id (`relay_message.ADMITTED_ALIAS`,
+#: held equal by a test). Written by setup and update so it is there before the gateway restarts; the plugin writes it at
+#: connect too.
+ADMITTED = {"EMPORIA_ADMITTED_ALLOWED_USERS": "emporia:admitted"}
 
 
 def _tree_digest(path: Path) -> str | None:
@@ -1704,6 +1708,7 @@ def install_platform_plugin(profile_dir: Path, dry_run: bool = False) -> None:
         "EMPORIA_PYTHON": _venv_python(),
         "EMPORIA_ALLOWED_USERS": ",".join(allowed if RELAY_SENDER in allowed
                                           else [*allowed, RELAY_SENDER]),
+        **ADMITTED,
     }
     changed = False
     for key, value in wanted.items():
@@ -1717,7 +1722,7 @@ def install_platform_plugin(profile_dir: Path, dry_run: bool = False) -> None:
             changed = True
     if changed:
         profile_env.update(env_file, wanted)
-        print(f"  + {env_file}: EMPORIA_PYTHON, EMPORIA_ALLOWED_USERS")
+        print(f"  + {env_file}: EMPORIA_PYTHON, EMPORIA_ALLOWED_USERS, {', '.join(ADMITTED)}")
     # The tab, in this profile's own dashboard (P221: every agent on this machine, from any of them).
     write_tab_settings(profile_dir, profile_dir, values.get("EMPORIA_RELAY_URL", ""))
 

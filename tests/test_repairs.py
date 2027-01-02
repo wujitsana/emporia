@@ -95,3 +95,20 @@ def test_a_row_that_fails_is_reported_and_the_others_still_run(tmp_path, monkeyp
     out = repairs.run([p], say=lambda m: None, record=tmp_path)
     assert [x["id"] for x in out["ran"]] == ["ok"] and len(out["pending"]) == 1 and "bad failed" in out["pending"][0]
     assert json.loads((tmp_path / "repairs.json").read_text())["bad@a"]["result"] == "failed"
+
+
+def test_an_update_writes_the_admitted_sender_before_the_restart(tmp_path):
+    from emporia.cli.common import installer
+    from emporia.repairs import run
+    from tests.helpers.plugin import load_plugin_module
+    inst = installer()
+    assert inst.ADMITTED == {"EMPORIA_ADMITTED_ALLOWED_USERS": load_plugin_module("relay_message").ADMITTED_ALIAS}
+    profile = tmp_path / "shop"
+    (profile / "plugins" / "emporia").mkdir(parents=True)
+    (profile / ".env").write_text("OTHER=1\n")
+    rows = tuple(r for r in ROWS if r.id == "admitted-sender")
+    assert run([profile], rows=rows, say=lambda m: None)["ran"] == []          # no plugin files: nothing to do
+    (profile / "plugins" / "emporia" / "plugin.yaml").write_text("name: emporia\n")
+    assert [r["id"] for r in run([profile], rows=rows, say=lambda m: None)["ran"]] == ["admitted-sender"]
+    assert (profile / ".env").read_text().splitlines() == ["OTHER=1", "EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted"]
+    assert run([profile], rows=rows, say=lambda m: None)["ran"] == []

@@ -184,6 +184,7 @@ def test_the_platform_plugin_is_installed_enabled_and_configured(tmp_path):
     )
     assert env["EMPORIA_PYTHON"] == installer._venv_python()
     assert env["OTHER"] == "1"
+    assert env["EMPORIA_ADMITTED_ALLOWED_USERS"] == "emporia:admitted"
 
 
 def test_hermes_discovers_the_installed_plugin(tmp_path):

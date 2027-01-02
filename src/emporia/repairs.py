@@ -110,6 +110,19 @@ def _gateway_strict(profile: Path, dry_run: bool) -> str:
     return "gateway.strict: true (a reply attaches only files from Hermes's cache folders or made in the last ten minutes)"
 
 
+def _admitted_sender(profile: Path, dry_run: bool) -> str:
+    """The line Hermes's own allowlist needs for relay notices to be taken, in a profile that holds the plugin."""
+    from emporia import profile_env
+    from emporia.cli.common import installer
+    wanted = installer().ADMITTED
+    held = installer().harvest_env(profile)
+    if not (profile / "plugins" / "emporia" / "plugin.yaml").is_file() or all(held.get(k) == v for k, v in wanted.items()):
+        return ""
+    if not dry_run:
+        profile_env.update(profile / ".env", wanted)
+    return f"{', '.join(wanted)} in its .env, so Hermes takes the relay's notices (restart the gateway)"
+
+
 def _row(id: str, since: str, words: str, touches: tuple[str, ...], fn: Callable[[Path, bool], str], safe: bool = False) -> Repair:
     return Repair(id, since, words, touches, safe, lambda p: fn(p, True), lambda p: fn(p, False))
 
@@ -125,6 +138,8 @@ ROWS: tuple[Repair, ...] = (
     _row("rounds-prompt", "2.1.0", "rewrites an existing rounds job's stored prompt (the job is kept)", ("cron.rounds.prompt",), _rounds_prompt),
     _row("gateway-strict", "2.1.3", "turns strict media delivery on (`gateway.strict: true`) unless the profile names a value",
          ("gateway.strict", "HERMES_MEDIA_DELIVERY_STRICT"), _gateway_strict, safe=True),
+    _row("admitted-sender", "2.1.4", "writes the one sender id Hermes's own list lets in, so relay notices are taken after "
+         "the restart", ("EMPORIA_ADMITTED_ALLOWED_USERS",), _admitted_sender),
 )
 #: What `emporia agent refresh` runs: every row but the one that writes through Hermes's own `config set`.
 REFRESH_ROWS = tuple(r for r in ROWS if r.id != "gateway-strict")

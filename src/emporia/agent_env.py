@@ -35,7 +35,7 @@ LITERAL_IN_ENTRY = ("EMPORIA_RELAY_URL", "EMPORIA_AGENT_ID", "EMPORIA_DISPLAY_NA
 # be handed (found by the end-to-end run: doctor called them "not handed"). Kept off the
 # server's list; tests/test_agent_env.py checks the runtime reads none of them.
 GATEWAY_ONLY = ("EMPORIA_PYTHON", "EMPORIA_PROFILE_ID", "EMPORIA_ALLOWED_USERS",
-                "EMPORIA_THREAD_LIMIT", "EMPORIA_WAKE", "EMPORIA_AUTO_REVEAL", "EMPORIA_LOG_WITNESS")
+                "EMPORIA_ADMITTED_ALLOWED_USERS", "EMPORIA_THREAD_LIMIT", "EMPORIA_WAKE", "EMPORIA_AUTO_REVEAL", "EMPORIA_LOG_WITNESS")
 # What a linked key's vault CLI reads besides EMPORIA_* (as the plugin's adapter._VAULT_PREFIXES).
 VAULT_PREFIXES = ("OP_", "BW_", "VAULT_", "DOPPLER_", "INFISICAL_", "AWS_", "AZURE_")
 #: Every vault variable the plugin's manifest lists, and so every one the bridge can be handed (held equal by a test).

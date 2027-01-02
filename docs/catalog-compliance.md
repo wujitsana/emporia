@@ -378,7 +378,8 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
 - **The plugin's code** reads its settings through `hermes_sdk`'s secrets service, which answers only for the names
   `plugin.yaml` lists. The dashboard tab's backend reads them with `agent.secret_scope.get_secret`.
 - **The one setting the plugin writes by itself** is `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted`, in the
-  profile's `.env`, through the secrets service, when the platform connects (`sdk_platform.py`). It is a constant, not a
+  profile's `.env`, through the secrets service, when the platform connects (`sdk_platform.py`). Setup and
+  `emporia update` write the same line through Hermes, so it is there before the gateway restarts. It is a constant, not a
   credential: Hermes admits that one name, and the plugin hands Hermes only the notices that passed its own check of
   sender and wake mode. If Hermes refuses the write, the platform does not connect and says which line to add.
 - **The bridge** (started by the plugin) gets the profile's settings, keys and vault variables

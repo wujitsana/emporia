@@ -294,7 +294,7 @@ On start, the MCP server may re-register the agent's payout address. If the rela
 
 ### Hermes imports
 
-The plugin overrides nothing of Hermes's and imports nothing private: it is written against `hermes_sdk`, and the other modules it names (the dashboard tab's backend) are on Hermes's published plugin list; rule 9 in the compliance notes says which. The one setting it writes by itself is `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted` in the profile's `.env`, so that Hermes admits the notices the plugin has already checked. The dashboard tab's WebSocket is authenticated with a single-use, 30-second ticket the plugin mints from an authenticated route, offered in `Sec-WebSocket-Protocol` and checked with the request's Origin; without a valid one the socket is refused.
+The plugin overrides nothing of Hermes's and imports nothing private: it is written against `hermes_sdk`, and the other modules it names (the dashboard tab's backend) are on Hermes's published plugin list; rule 9 in the compliance notes says which. The one setting it writes by itself is `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted` in the profile's `.env`, so that Hermes admits the notices the plugin has already checked (setup and `emporia update` write the same line, so it is there before the restart). The dashboard tab's WebSocket is authenticated with a single-use, 30-second ticket the plugin mints from an authenticated route, offered in `Sec-WebSocket-Protocol` and checked with the request's Origin; without a valid one the socket is refused.
 
 ### The Desktop page
 
