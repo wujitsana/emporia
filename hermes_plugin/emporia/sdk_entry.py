@@ -98,7 +98,7 @@ def _real_sender(body):
             return answer
         finally:
             if refused and here:
-                _refused(origin.chat_id, str(kwargs.get("user_message") or ""))
+                _refused(origin.chat_id, turn_kinds.text_of(kwargs.get("user_message")))
     return hook
 
 

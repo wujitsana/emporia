@@ -368,3 +368,13 @@ def test_a_turn_replayed_after_a_restart_knows_its_one_sender(world):
     for mid in ("m1", "m2"):
         handed.finished(first.chat_id, mid)
     assert entry._sender(first.chat_id) == ""                            # a turn of Hermes's own stands for neither
+
+
+def test_a_refused_turn_whose_message_came_in_parts_counts_too(world):
+    link = world.link()
+    first = _arrives(link)
+    _ran(link, first)
+    link.wake_mode = "closed"
+    assert _say(world, first.chat_id, [{"type": "text", "text": first.text}])
+    link.wake_mode = "open"
+    assert _arrives(link).message_id == "m1~again1"
