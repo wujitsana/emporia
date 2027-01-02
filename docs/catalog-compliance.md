@@ -395,7 +395,9 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   profile's `.env`. `emporia.profile_env` is the one place that reads or writes one, and it does
   so through Hermes's own interpreter with Hermes's public functions:
   - read: only the declared names (`emporia.agent_env`), each with `agent.secret_scope.get_secret`
-    in the profile's scope; the rest of the profile is never returned to Emporia;
+    in the profile's scope; the rest of the profile is never returned to Emporia. Two `emporia doctor` checks (a vault
+    variable or a platform's allowed-user list that Emporia does not read) also ask for the names matching a pattern:
+    names only, no value;
   - write: a name on the explicit `hermes_settings.PLAIN_SETTINGS` list (known to hold no secret) goes by
     `hermes -p <profile> config set -- NAME VALUE` / `config unset -- NAME`, with a minimal environment
     and always a profile selector (`default` for the root). **Every other name** (the identity,

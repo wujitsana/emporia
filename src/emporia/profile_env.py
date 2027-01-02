@@ -14,6 +14,7 @@ a checkout's) is not Hermes's store, and is read and written as a file.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 
@@ -90,6 +91,14 @@ def present(path: Path, names: dict[str, int] | list[str]) -> dict[str, bool]:
     want = dict(names) if isinstance(names, dict) else {n: 1 for n in names}
     have = read(path)
     return {n: len(have.get(n, "")) >= max(1, m) for n, m in want.items()}
+
+
+def held_names(path: Path, match: str) -> list[str]:
+    """The names the `.env` at `path` holds that match the regex `match`, whether Emporia reads them or not. Names only."""
+    path = Path(path).expanduser()
+    if through_hermes(path):
+        return _hermes().held_names(path.parent, match)
+    return sorted(n for n, v in read(path).items() if v and re.fullmatch(match, n))
 
 
 def lines(path: Path) -> list[str]:

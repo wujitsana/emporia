@@ -91,6 +91,13 @@ _PRESENT = ("import json, sys\n"
             "out = {n: len(get_secret(n) or scope.get(n) or '') >= max(1, m) for n, m in want['names'].items()}\n"
             "reset_secret_scope(tok)\n"
             "sys.stdout.write(json.dumps(out))\n")
+# {"match": regex} on stdin: the names the profile holds, with a value, that match it. Names only: no value is printed.
+_NAMES = ("import json, re, sys\n"
+          "from pathlib import Path\n"
+          "from agent.secret_scope import build_profile_secret_scope\n"
+          "match = json.load(sys.stdin)['match']\n"
+          "scope = build_profile_secret_scope(Path(sys.argv[1]))\n"
+          "sys.stdout.write(json.dumps(sorted(n for n, v in scope.items() if v and re.fullmatch(match, n))))\n")
 # A secret's write, its value on stdin (never argv, which `ps` shows).
 _WRITE_SECRET = ("import json, sys\n"
                  "from hermes_cli.config import remove_env_value, save_env_value\n"
@@ -165,6 +172,16 @@ def present(home: Path, names: dict[str, int] | list[str]) -> dict[str, bool]:
     if not isinstance(data, dict) or not data.keys() >= want.keys():      # no answer is not "none is there"
         raise SettingsUnavailable("Hermes did not answer which settings the profile holds")
     return {n: bool(data[n]) for n in want}
+
+
+def held_names(home: Path, match: str) -> list[str]:
+    """The names the profile at `home` holds that match `match`, for the doctor to say what Emporia does not read.
+    Names only: no value reaches Emporia."""
+    home = Path(home).expanduser()
+    data = json.loads(_run(_NAMES, home, str(home), stdin=json.dumps({"match": match})) or "null")
+    if not isinstance(data, list):
+        raise SettingsUnavailable("Hermes did not answer which settings the profile holds")
+    return [str(n) for n in data]
 
 
 def read_named(home: Path, names: list[str]) -> dict[str, str]:

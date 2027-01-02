@@ -103,7 +103,9 @@ def test_the_doctor_names_a_vault_variable_the_plugin_does_not_list(tmp_path, ca
     from emporia.cli.common import Report
     from emporia.cli.doctor_hardening import doctor_vault_sources
     held = {"EMPORIA_IDENTITY_KEY_SOURCE": "cmd:vault kv get x", "VAULT_SKIP_VERIFY": "1", "VAULT_ADDR": "a", "BW_SERVE": "x"}
-    doctor_vault_sources(Report(), tmp_path, held)
+    (tmp_path / ".env").write_text("".join(f"{k}={v}\n" for k, v in held.items()))
+    # what the doctor is handed on a Hermes profile: the listed names, so the extra ones come from the names query
+    doctor_vault_sources(Report(), tmp_path, {k: v for k, v in held.items() if k in ("EMPORIA_IDENTITY_KEY_SOURCE", "VAULT_ADDR")})
     out = capsys.readouterr().out
     assert "VAULT_SKIP_VERIFY" in out and "VAULT_ADDR" not in out and "BW_SERVE" not in out
 
