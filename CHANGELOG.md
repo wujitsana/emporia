@@ -2,18 +2,39 @@
 
 ## Unreleased
 
-- **The plugin is written against `hermes_sdk`.** It no longer reads anything private of Hermes's, so a Hermes update is less likely to
-  break it. What an agent can do, its tools and the key guard's answers stay the same.
-- **Needs Hermes 1.1.2 or later.** Run `hermes update` first; an older Hermes keeps the release it has.
-- **A key you linked by your own variable name needs a listed name.** Hermes now hands a plugin only the names it lists. If a
-  `*_SOURCE` setting says `env:` and a name of yours, rename that variable to `EMPORIA_LINKED_IDENTITY_KEY`,
-  `EMPORIA_LINKED_ENCRYPTION_KEY`, `EMPORIA_LINKED_EVM_KEY`, `EMPORIA_LINKED_SOLANA_KEY` or `EMPORIA_LINKED_PHRASE_SECRET`. Until
-  then the agent does not connect, and `emporia doctor` says which one. Keys that setup stored need nothing.
-- **Some `hermes emporia` commands take a `--`.** Hermes reads options before the plugin does, so an option it does not know goes
-  after `--`: `hermes emporia setup -- --template NAME`. Every hint prints it where it is needed.
-- **Notices name where they go.** `hermes emporia notices on --deliver telegram`, or the name of your chat's platform. Notices that
-  are on already keep their place.
-- **`emporia doctor NAME` checks that agent alone,** and the first page after a relay starts no longer holds up its health check.
+- **The plugin is written against `hermes_sdk`.** The plugin package no longer reads anything private of Hermes's, so a
+  Hermes update is less likely to break it. Its tools stay the same; what changes for a person is below.
+- **Needs Hermes 1.1.2 or later.** Upgrade Hermes first (`hermes update`; a new image in Docker; `pkg upgrade hermes-agent`
+  in Termux). `emporia update` in a git checkout now says so and changes no plugin on an older Hermes; the 2.1.4 updater
+  does not check, so upgrade before you run it.
+- **A key you linked by your own variable name needs a listed name.** If a `*_SOURCE` setting says `env:` and a name of
+  yours, save the key in `.env` under `EMPORIA_LINKED_IDENTITY_KEY`, `EMPORIA_LINKED_ENCRYPTION_KEY`,
+  `EMPORIA_LINKED_EVM_KEY`, `EMPORIA_LINKED_SOLANA_KEY` or `EMPORIA_LINKED_PHRASE_SECRET`, and set the `*_SOURCE` to
+  `env:` that name. Until then an identity or encryption key keeps the agent from connecting, a wallet key is missing from
+  the relay connection, and `emporia doctor` says which. Keys that setup stored need nothing.
+- **Who is you in a chat.** The plugin reads the allowed users of the chat platforms Hermes ships. On any other platform
+  (a third-party one, or ntfy and A2A) you count as a guest: set `EMPORIA_PERSON_SENDERS=platform:id` if its senders can
+  be trusted to be you. `emporia doctor` names a list it does not read.
+- **One line in `.env`.** Setup, `emporia update` and the plugin write `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted`.
+  A managed install adds it by hand. Hermes shows that one sender id for everyone on the relay, with the agent's real
+  name as the user name.
+- **Relay turns.** One notice runs at a time in each chat. A turn is held when your wake setting no longer admits what
+  started it. A notice whose turn was refused starts one when it comes again.
+- **Terminal and file calls** get the folder Emporia tracks written onto them, and a call left relative is judged more
+  strictly.
+- **Some `hermes emporia` commands take a `--`.** An option Hermes does not know goes after it:
+  `hermes emporia rounds on -- --every 2h`. Check your scripts and cron jobs. Every hint prints it where it is needed.
+- **Notices.** Setup no longer turns them on, and a new job names its channel (`--deliver telegram`). A job that is there
+  keeps where it sends.
+- **Under `plugins.isolation: host`** the relay connection now runs; from the command line only `status`, `doctor` and
+  `notices status` do.
+- **Vault variables:** only the listed ones are handed on, and `emporia doctor` names one that is held and not listed.
+  `AWS_ACCESS_KEY_ID` and `OP_CONNECT_TOKEN` are treated as secrets, so the agent's own commands no longer get them.
+- **If Hermes changes under the plugin,** a part that no longer fits is left out and logged, and the guards stay. If the
+  plugin cannot load at all, `hermes emporia status` and `emporia doctor` say the key guard was off, once an Emporia tool
+  was refused for it.
+- **`emporia doctor NAME` checks that agent alone,** and the first page after a relay starts no longer holds up its health
+  check.
 
 ## 2.1.4
 
