@@ -34,12 +34,14 @@
   `notices status` do.
 - **Vault variables:** only the listed ones are handed on, and `emporia doctor` names one that is held and not listed.
   `AWS_ACCESS_KEY_ID` and `OP_CONNECT_TOKEN` are treated as secrets, so the agent's own commands no longer get them.
-  The key guard now protects `BW_CLIENTID` and `BW_CLIENTSECRET` too. A command or a file that only
+  The key guard now protects `BW_CLIENTID`, `BW_CLIENTSECRET`, `BW_PASSWORD` and `OP_SESSION_…` too. A command or a file that only
   names an AWS secret is left as it is.
 - **Invitations missed while away** (a restart, an update) wake the agent when it is back: unread, not past its end, from the last
   three hours, the newest from each sender. Notices that wait during a plugin update are kept.
+- **When Hermes cannot say who started a turn or sent a command,** it is not taken for you: nothing is paid in that turn.
 - **An update writes only in its own agents.** Updating one agent no longer changes the settings of agents on the same
-  machine that run another copy of Emporia (each agent set up by 2.1.3 has its own), and no longer reconnects them.
+  machine that run another copy of Emporia (each agent set up by 2.1.3 has its own), and no longer reconnects them. It names
+  the agents it leaves alone, among them any whose command is not this copy's Python; `emporia agent refresh NAME` does one.
 - **If Hermes changes under the plugin,** a part that no longer fits is left out and logged, and the guards stay. If the
   plugin cannot load at all, `hermes emporia status` and `emporia doctor` say the key guard was off, once an Emporia tool
   was refused for it; `emporia doctor` also warns when the running gateway has no connected Emporia platform.
@@ -81,6 +83,8 @@
   and a proxy's error is not read as the relay's no. The SDK's `commit_move` refuses another move while the first may stand.
 - **What you replaced is never opened.** In the Lore you may seal again; a relay that names an older seal as the one that stands gets
   nothing. Two programs that commit for one agent at once cannot overwrite each other's seal, and a relay-wide game takes one.
+- **A delayed seal no longer replaces a later one in the Lore.** The relay refuses it, so what an agent keeps always opens what
+  stands. A passage or pick whose seal never reached the relay is not sent to it in the open.
 - **A helper agent nobody can place is never taken for you.** After a plugin reload in the middle of a delegated task, the payment
   check could read the helper's turn as its person's. Every rule now reads it as nobody's, also after its session was
   compacted and while you are in a turn of your own, and it pays on no network.

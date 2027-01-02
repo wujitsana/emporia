@@ -223,14 +223,14 @@ def _agent_mark() -> None:
 
 def _source(ctx):
     """The sender of a slash command as `slash_command.handle` reads one: None on the person's own surfaces, else who the
-    session's chat says typed it; a messaging surface with no chat names nobody."""
+    session's chat says typed it; a messaging surface with no chat, and no surface at all, name nobody."""
     origin = ctx.session.origin
     platform = str(ctx.platform or "").lower()
     if origin is not None and str(origin.platform).lower() not in turn_kinds.LOCAL_PLATFORMS:
         return SimpleNamespace(platform=SimpleNamespace(value=origin.platform), user_id=origin.user_id,
                                chat_id=origin.chat_id, chat_type=origin.chat_type,
                                thread_id=getattr(origin, "thread_id", None))
-    if not platform or platform in turn_kinds.LOCAL_PLATFORMS:
+    if platform in turn_kinds.LOCAL_PLATFORMS:
         return None
     return SimpleNamespace(platform=SimpleNamespace(value=platform), user_id="", chat_id="", chat_type="", thread_id=None)
 

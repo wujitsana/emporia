@@ -65,7 +65,7 @@ def test_any_origin_hermes_names_is_a_hermes_started_turn(origin):
     assert rt.autonomous_kind(**ids, guest=True) == "guest"
 
 
-@pytest.mark.parametrize("ctx", [Ctx(None, None), Ctx(None), Ctx(""), Ctx(1), Ctx(["process_notification"]), Ctx(b"x")])
+@pytest.mark.parametrize("ctx", [Ctx(None, None), Ctx(None), Ctx("")])
 def test_absent_or_empty_facts_leave_a_persons_turn_paying(ctx):
     ids = turn("cli", ctx)
     for tool in ("join_room", "subscribe_agora_topic", "bless"):
@@ -73,11 +73,17 @@ def test_absent_or_empty_facts_leave_a_persons_turn_paying(ctx):
     assert rt.autonomous_kind(**ids, guest=True) == ""
 
 
-def test_a_facts_call_that_raises_counts_as_missing():
+@pytest.mark.parametrize("ctx", [Ctx(1), Ctx(["process_notification"]), Ctx(b"x")])
+def test_an_origin_of_another_shape_is_not_the_persons(ctx):
+    assert call(P + "bless", turn("cli", ctx)) == {"action": "block", "message": sf.UNREADABLE_TURN}
+
+
+def test_an_origin_hermes_cannot_tell_is_never_the_persons():
     ctx = Ctx("process_notification")
     ctx.turn_origin = lambda: (_ for _ in ()).throw(RuntimeError("no gateway"))
     ids = turn("cli", ctx)
-    assert call(P + "bless", ids) is None
+    assert "could not say who started this turn" in call(P + "bless", ids)["message"]
+    assert call(P + "bless", turn("cli", Ctx(None))) is None
 
 
 def test_the_next_ordinary_turn_pays_again():
@@ -287,7 +293,7 @@ def test_a_fact_that_cannot_be_read_is_read_narrowly(per_call, ctx):
     def check():
         assert sf.in_review() and rt.kanban_turn() and rt.relay_surface()
         assert rt.cron_fact() is rt.turn_kinds.NO_FACT
-        assert not sf.delivered() and sf.turn_origin() == "" and sf.fork_origin() == ""
+        assert not sf.delivered() and sf.turn_origin() == sf.UNREADABLE and sf.fork_origin() == ""
     if ctx is None:
         check()
     else:

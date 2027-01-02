@@ -156,3 +156,7 @@ def test_one_list_of_vault_secrets_for_the_manifest_the_runtime_and_the_key_guar
         assert paths.names_key_env(f"echo ${name}") and guard._ASSIGNMENT.search(f"{name}=abc123") and f"|{name}" in chat
     for name in plain | cloud:          # a deploy file that names a cloud secret is read as it stands
         assert not paths.names_key_env(f"echo ${name}") and not guard._ASSIGNMENT.search(f"{name}=abc123")
+    for said in ("echo $OP_SESSION_my_team", 'printenv "OP_SESSION_abc"'):          # the name ends in the person's account
+        assert paths.names_key_env(said) and guard._ASSIGNMENT.search("OP_SESSION_my_team=abc123")
+    assert paths.expands_key_env("echo ${OP_SESSION_my_team}") and "|OP_SESSION_" in chat
+    assert not paths.names_key_env("OP_SESSION_") and not paths.names_key_env("MY_OP_SESSION_x")

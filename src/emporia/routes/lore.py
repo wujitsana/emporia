@@ -760,6 +760,9 @@ async def seal(c: str, request: Request, req: SealIn):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = [r for r in conn.execute("SELECT * FROM lore_seals WHERE chapter = ? ORDER BY seq", (c,))
                 if unit_of.get(r["agent_id"]) == who["unit"]]
+        # The last seal stands, so an earlier one that comes late (or again) would replace it: the agent keeps only what opens the later
+        if any(_ts(req.at) < (_ts(r["signed_at"]) or 0) for r in mine if r["agent_id"] == caller and r["what"] == req.what):
+            raise HTTPException(409, f"a later seal of your {req.what} is already held here: sign a new one to replace it")
         if req.what == "passage":
             if seated not in ("scribe", "alternate"):
                 raise HTTPException(403, f"you are seated as {seated or 'nothing'} this chapter: only scribes and "

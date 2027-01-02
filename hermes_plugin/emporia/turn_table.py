@@ -151,6 +151,15 @@ def stamp(data: dict, key: str, now: float, remake: tuple[str, str] | None = Non
     return True
 
 
+def move(data: dict, old: str, new: str) -> None:
+    """A live turn goes on under another id: its entry goes with it, so the turn's end finds it. An unattended entry the new
+    id already has stays as it is (the old one then waits for its own end or lapse); a person's never stands over one."""
+    entry, there = data["turns"].get(old), data["turns"].get(new)
+    if not isinstance(entry, dict) or (isinstance(there, dict) and there.get("origin") != "person"):
+        return
+    data["turns"][new] = data["turns"].pop(old)
+
+
 def end(data: dict, key: str) -> dict | None:
     """End a turn: its entry goes; the entry is returned (its label is carried on by the caller)."""
     gone = data["turns"].pop(key, None)

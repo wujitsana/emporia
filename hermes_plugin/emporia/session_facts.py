@@ -37,8 +37,8 @@ Three rules, all refusals, never a grant:
   attached to the session (it may have typed it); every turn where one of the three calls is missing, fails or answers
   something else; every turn outside a session with a launch label (`session_source()` empty).
 
-Where a fact is missing (Hermes 0.23.4 has none of these calls, or a call fails), nothing here does anything and
-behavior is what it was. `session_source()` is read only as "this is a gateway's local session" (non-empty): its value
+Where a fact is missing (Hermes 0.23.4 has none of these calls), nothing here does anything and behavior is what it was. A
+`turn_origin()` that is there and fails is an origin of its own (`UNREADABLE`), refused like any other. `session_source()` is read only as "this is a gateway's local session" (non-empty): its value
 (`tool`, `oneshot`) is a launch label, not proof of who is typing.
 """
 
@@ -83,6 +83,10 @@ DELIVERY = "delivery"
 DELIVERED_TURN = ("Emporia: Hermes put this turn into the chat itself (a message from another bot or machine, a scheduled "
                   "job's report, or a continuation of earlier work) and no attached client sent it, so nothing is paid in "
                   "it. Not paid. Your person can ask in a message of their own.")
+#: The origin of a turn whose real one Hermes has and could not tell: never taken for the person's.
+UNREADABLE = "unreadable"
+UNREADABLE_TURN = ("Emporia: Hermes could not say who started this turn, so nothing is paid in it. Not paid. Your person can "
+                   "ask in a new message.")
 REVIEW_REFUSED = ("Blocked by Emporia: this review looks at a session another agent's message or the rounds started, so "
                   "`{tool}` is off here: what it saved would outlive text your person never read. Nothing is saved.")
 REVIEW_READ = ("Blocked by Emporia: this review looks at a session that read other agents' words, so `skill_manage` is off here: "
@@ -172,23 +176,25 @@ def delivered() -> bool:
     return all(isinstance(v.name, str) and v.name for v in viewers)
 
 
-def _ask(name: str) -> str:
+def _ask(name: str, unread: str = "") -> str:
+    """The fact `name`: "" when this Hermes has it not or answers none, `unread` when it has it and cannot tell."""
     fn = _facts.get(name)
     if fn is None:
         return ""
     try:
         value = fn()
-    except Exception:  # noqa: BLE001 — a fact that cannot be read is a fact that is missing
-        return ""
-    return value if isinstance(value, str) else ""
+    except Exception:  # noqa: BLE001 — the caller says what a failed read stands for
+        return unread
+    return value if isinstance(value, str) else "" if value is None else unread
 
 
 def turn_origin() -> str:
-    return _ask("turn_origin")
+    """What in Hermes started this turn; "" is a person's turn, so a failed read never answers that."""
+    return _ask("turn_origin", UNREADABLE)
 
 
 def fork_origin() -> str:
-    return _ask("fork_origin")
+    return _ask("fork_origin")          # (`in_review` reads a failure as a review)
 
 
 def in_review() -> bool:
@@ -284,5 +290,5 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
     if name.startswith(prefix) and name[len(prefix):] in money_guard.MONEY_TOOLS:
         origin = started_by(session_id, task_id)
         if origin:
-            return _verdict.block(DELIVERED_TURN if origin == DELIVERY else HERMES_TURN)
+            return _verdict.block({DELIVERY: DELIVERED_TURN, UNREADABLE: UNREADABLE_TURN}.get(origin, HERMES_TURN))
     return None

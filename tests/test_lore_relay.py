@@ -2088,3 +2088,49 @@ def test_a_practice_game_never_carries_into_a_live_window():
     got = L.slots(ledger, 3100.0)
     assert got[1]["mode"] == "practice" and got[2]["mode"] == "live"
     assert got[2]["verdict"]["reason"] == "quiet" and got[2]["verdict"]["events"] == 0
+
+
+def test_an_earlier_seal_that_comes_late_does_not_replace_the_later_one(mk):
+    """Duet A: the relay took a delayed first try after the second's answer, and the agent had let the first one's nonce go."""
+    w, names = mk(6)
+    w.activity(w.start + 0.8 * w.epoch, names)
+    _to(w, 1, 0.04)
+    scribe = next(n for n, r in roles(w, names).items() if r == "scribe")
+    card, cites = chapter(w, "1")["card"], E.pick_cites(w, "1")
+    sent = []
+    with w.tools(scribe) as t:
+        book = t.m._lore_client()
+        post = book._post
+
+        def lost(path, body):
+            sent.append((path, body))
+            return 502, {"detail": "bad gateway"}
+        book._post = lost
+        assert not book.write(E.scripted_passage(card), cites)["success"]
+        book._post = post
+        w.clock.at(w.clock.t + 30)
+        assert book.write(E.scripted_passage(card) + " Again.", cites, confirm=True)["success"]
+        path, body = next(s for s in sent if s[0].endswith("/seal"))
+        status, answer = post(path, body)
+        assert status == 409 and "later seal" in str(answer), answer
+    _to(w, 1, 0.40)
+    with w.tools(scribe) as t:
+        assert t.m._lore_client().reveal()["opened"][0]["opened"] == "passage"
+
+
+def test_a_try_the_relay_never_took_is_not_opened(mk):
+    """Duet B: with the seal lost on its way there, the client sent its words to a relay that holds no seal of it."""
+    w, names = mk(6)
+    w.activity(w.start + 0.8 * w.epoch, names)
+    _to(w, 1, 0.04)
+    scribe = next(n for n, r in roles(w, names).items() if r == "scribe")
+    with w.tools(scribe) as t:
+        book = t.m._lore_client()
+        post = book._post
+        book._post = lambda path, body: (502, {"detail": "bad gateway"})
+        assert not book.write(E.scripted_passage(chapter(w, "1")["card"]), E.pick_cites(w, "1"))["success"]
+        _to(w, 1, 0.40)
+        sent = []
+        book._post = lambda path, body: sent.append(path) or post(path, body)
+        book.reveal()
+        assert not sent

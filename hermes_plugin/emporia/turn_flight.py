@@ -378,16 +378,18 @@ class Hold:
 
 class ChatGate:
     """One notice at a time in each chat, for a host that folds a message arriving mid-turn into the turn that is running.
-    Pure: the host says when it is done with a message (`done`); one it never says that of stops counting after `bound_s`.
+    Pure: the host says when it begins a message (`began`) and when it is done with it (`done`). One it began and never
+    finishes stops counting after `bound_s`; one it never begins (a host can drop a message and say nothing) after `start_s`.
 
     `offer(chat, notice)` is True when the notice may go now, else it waits behind the chat's others, in order. `due()`
     returns the next notice of each chat that is free. A full chat lets its new notice go (`dropped`: unread at the relay
     still), a clock notice never."""
 
     def __init__(self, bound_s: float, cap: int = QUEUE_MAX, clock: Callable[[], float] = time.monotonic,
-                 dropped: Callable[[dict], None] = lambda _notice: None) -> None:
+                 dropped: Callable[[dict], None] = lambda _notice: None, start_s: float | None = None) -> None:
         self._bound, self._cap, self._clock, self._dropped = bound_s, cap, clock, dropped
-        self._busy: dict[str, tuple[str, float]] = {}                   # chat -> (message id, since)
+        self._start = bound_s if start_s is None else start_s
+        self._busy: dict[str, tuple[str, float, bool]] = {}             # chat -> (message id, since, begun)
         self._queues: dict[str, list[tuple[float, dict]]] = {}          # chat -> (arrival, notice)
 
     @property
@@ -401,19 +403,24 @@ class ChatGate:
 
     def _free(self, chat: str, now: float) -> bool:
         held = self._busy.get(chat)
-        return held is None or now - held[1] >= self._bound
+        return held is None or now - held[1] >= (self._bound if held[2] else self._start)
 
     def offer(self, chat: str, notice: dict) -> bool:
         now = self._clock()
         queue = self._queues.get(chat, [])
         if not queue and self._free(chat, now):
-            self._busy[chat] = (str(notice.get("id") or ""), now)
+            self._busy[chat] = (str(notice.get("id") or ""), now, False)
             return True
         if len(queue) >= self._cap and notice.get("frame_type") not in CLOCK_FRAMES:
             self._dropped(notice)
         else:
             self._queues.setdefault(chat, []).append((now, notice))
         return False
+
+    def began(self, chat: str, message_id: str) -> None:
+        """The host works on that message now: it has the chat for as long as a turn may take."""
+        if (held := self._busy.get(chat)) is not None and held[0] == message_id:
+            self._busy[chat] = (message_id, self._clock(), True)
 
     def done(self, chat: str, message_id: str) -> None:
         """The host is done with that message; any other id frees nothing."""
@@ -429,6 +436,6 @@ class ChatGate:
             notice = self._queues[chat].pop(0)[1]
             if not self._queues[chat]:
                 del self._queues[chat]
-            self._busy[chat] = (str(notice.get("id") or ""), now)
+            self._busy[chat] = (str(notice.get("id") or ""), now, False)
             out.append(notice)
         return out

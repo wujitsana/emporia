@@ -355,10 +355,11 @@ def test_a_record_from_before_reads_as_never_refused(world):
     assert handed.times_refused("m1") == 0 and handed.open_in("c") == {"m1"}
 
 
-def test_a_turn_replayed_after_a_restart_knows_its_one_sender(world):
+def test_a_turn_replayed_after_a_restart_knows_its_one_sender(world, monkeypatch):
     first = _arrives(world.link())
     world.link()
     entry = world.part("sdk_entry")
+    monkeypatch.setattr(entry.session_facts, "turn_origin", lambda: "")
     # nothing in memory says who wrote it: the kept record does
     sys.modules[f"{world.sdk.mod.__name__}.wake_scope"]._senders.clear()
     assert entry._sender(first.chat_id) == "friend"
@@ -386,6 +387,7 @@ def test_a_turn_hermes_starts_itself_takes_no_sender_from_the_kept_record(world,
     world.link()
     entry = world.part("sdk_entry")
     sys.modules[f"{world.sdk.mod.__name__}.wake_scope"]._senders.clear()
+    monkeypatch.setattr(entry.session_facts, "turn_origin", lambda: "")
     assert entry._sender(first.chat_id) == "friend"
     monkeypatch.setattr(entry.session_facts, "turn_origin", lambda: "process_notification")
     assert entry._sender(first.chat_id) == ""

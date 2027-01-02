@@ -57,10 +57,12 @@ Rows only. No imports, no functions, no patterns: what reads a row builds what i
 #: With `CLOUD_SECRETS` they are the manifest's `password: true` vault rows (held equal by a test, as is
 #: `emporia.agent_env.VAULT_NAMES`). A vault program's plain settings (`env_names.VAULT`) are not here.
 VAULT_SECRETS = (
-    "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN", "BW_SESSION", "BW_CLIENTID", "BW_CLIENTSECRET", "VAULT_TOKEN",
+    "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN", "BW_SESSION", "BW_CLIENTID", "BW_CLIENTSECRET", "BW_PASSWORD", "VAULT_TOKEN",
     "DOPPLER_TOKEN", "INFISICAL_TOKEN", "AZURE_CLIENT_SECRET")
+#: A vault secret whose name ends in the person's own account (`op signin` prints one): no manifest can list it.
+VAULT_SECRET_PREFIXES = ("OP_SESSION_",)
 #: Secrets that deploy files and an agent's own cloud work name every day. Hermes keeps them out of the agent's commands
-#: and hides key values by their shape; hiding by name here would garble such files.
+#: and hides what looks like a key in their output; hiding by name here would garble such files.
 CLOUD_SECRETS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
 
 #: Where each `folder` of `FILES` is, and the line the README puts above its files.

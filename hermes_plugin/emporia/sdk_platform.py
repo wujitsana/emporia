@@ -117,9 +117,10 @@ class Transport:
         if dispatch is None or not await authorized(event.user_id, "dm", event.chat_id):
             raise RuntimeError(f"Hermes does not take a message from {event.user_id} now (is {ADMITTED_ENV} set to it?)")
         # Who wrote it, for Hermes to show and for what tells people apart (a memory kept per person, a burst of messages).
-        # The id it judges stays the alias.
+        # The id it judges stays the alias. The second id is marked as Emporia's: an agent picks its own name, and a bare one
+        # could be the id of a person on another platform.
         name = wake_scope.sender_of(event.chat_id, notice_of(event.message_id or "")) or None
-        await dispatch(dataclasses.replace(event, user_name=name, user_id_alt=name))
+        await dispatch(dataclasses.replace(event, user_name=name, user_id_alt=name and f"emporia:{name}"))
 
     def claim(self, identity: str, label: str) -> bool:
         return True                 # Hermes holds one connection per `credential`

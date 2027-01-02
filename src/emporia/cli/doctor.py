@@ -56,16 +56,18 @@ def _agent_profiles(root: Path, only: str = "") -> list[tuple[Path, dict]]:
 
 
 def _on_another_runtime(entry: dict) -> bool:
-    """Whether an agent's tools run from another copy of Emporia than this one: its `command` is a Python that is there,
-    in another environment. (The folders are compared resolved: an entry names the `runtime` link, this process may
+    """Whether an agent's tools run from something else than this copy of Emporia. Ours is a program in this
+    environment, as setup writes it; of anything else (another environment, a bare `uv`, a script of the person's) nothing
+    here can say what it runs. (The folders are compared resolved: an entry names the `runtime` link, this process may
     have been started through the folder behind it.)"""
     command = Path(str(entry.get("command") or ""))
-    return command.is_absolute() and command.exists() and command.parents[1].resolve() != Path(sys.prefix).resolve()
+    return not (command.is_absolute() and len(command.parents) > 1
+                and command.parents[1].resolve() == Path(sys.prefix).resolve())
 
 
 def _agents_of_this_runtime(root: Path) -> tuple[list[Path], list[Path]]:
-    """Every agent profile, as (those this copy of Emporia runs, those another copy runs). An update, its repairs and
-    `agent refresh all` write in the first only: another copy's agents may be on another release, and a changed
+    """Every agent profile, as (those this copy of Emporia runs, the others). An update, its repairs and
+    `agent refresh all` write in the first only: the others may be on another release, and a changed
     config.yaml makes the gateway reconnect them."""
     here: list[Path] = []
     other: list[Path] = []

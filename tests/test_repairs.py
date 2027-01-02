@@ -1,5 +1,7 @@
 """U4: the one list of once-per-version repairs, its record, and the rule that nothing of the person's runs unattended."""
 import json
+import pytest
+
 
 from emporia import repairs
 from emporia.repairs import PERSON_ONLY, ROWS, Repair
@@ -158,4 +160,10 @@ def test_refresh_all_names_the_agents_it_leaves_alone(tmp_path, monkeypatch, cap
     files = _agents_on_two_copies(tmp_path, monkeypatch)
     before = files["theirs"].read_bytes()
     assert agent.cmd_agent_refresh("all", yes=True, dry_run=True) == 0
-    assert "another copy of Emporia runs them: theirs" in capsys.readouterr().out and files["theirs"].read_bytes() == before
+    assert "this copy of Emporia does not run them: theirs" in capsys.readouterr().out and files["theirs"].read_bytes() == before
+
+
+@pytest.mark.parametrize("command", ["uv", "python3", "/nowhere/.venv/bin/python", "/usr/local/bin/start-emporia", "", "/"])
+def test_an_agent_whose_command_says_nothing_of_this_copy_is_left_alone(command):
+    from emporia.cli.doctor import _on_another_runtime
+    assert _on_another_runtime({"command": command})

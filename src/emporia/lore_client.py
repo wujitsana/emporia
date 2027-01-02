@@ -257,7 +257,8 @@ class Lore:
 
     def _kept(self, what: str, d: dict[str, Any]) -> tuple[dict[str, Any], str]:
         """(the kept try the relay's seal was made from, or {}; the commitment the relay says it holds from this agent, or
-        ''). A relay that names none (an older one): the one try an older client would have sent. The last seal stands, so
+        ''). A relay that names no seals at all (an older one): the one try an older client would have sent. One that names
+        them and not this one holds none, so a try it never took is not opened. The last seal stands, so
         only the last try the relay took, or one sent after it, can be the one: a pick or draft that was replaced is never
         opened, whatever the relay names."""
         saved = self._load(f"{what}.{_safe(d['chapter'])}")
@@ -265,7 +266,7 @@ class Lore:
             saved = {}
         stands = (d.get("commitments") or {}).get(what) or ""
         if not stands:
-            return saved, ""
+            return ({} if isinstance(d.get("commitments"), dict) else saved), ""
         tries = saved.get("tries") or [saved]
         return next((t for t in tries[self._last_taken(tries):] if self._hash_of(what, t) == stands), {}), stands
 

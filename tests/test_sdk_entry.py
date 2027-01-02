@@ -121,6 +121,18 @@ def test_the_hooks_run_in_their_order(world, tmp_path, monkeypatch):
     assert [c[0] for c in entry.plugin.commands] == ["emporia"]
 
 
+def test_a_command_from_no_surface_at_all_is_not_the_persons(sdk):
+    """Hermes names a surface with every command (`cli`, `tui`, a messaging platform): none is one that went missing."""
+    from types import SimpleNamespace
+    source = _part(sdk, "sdk_entry")._source
+    call = lambda platform: SimpleNamespace(platform=platform, session=SimpleNamespace(origin=None))
+    assert source(call("cli")) is None and source(call("TUI")) is None
+    for platform in ("", None):
+        assert source(call(platform)).user_id == ""
+        assert _part(sdk, "slash_command").handle("rounds off", platform="", source=source(call(platform))) \
+            == _part(sdk, "slash_command").NOT_THE_PERSON
+
+
 def test_no_hook_is_asked_for_beyond_these(sdk):
     """A longer list would ask everyone who updates for a new consent."""
     used = {name for name, _fn in sdk.plugin.hooks}
@@ -261,7 +273,7 @@ def test_a_message_goes_to_hermes_only_when_it_would_be_taken(sdk, authorized):
     assert inbound.user_id == ALIAS and inbound.allow_gateway_control is False
     if authorized:
         asyncio.run(transport.dispatch(inbound))
-        assert [(s.user_id, s.user_name, s.user_id_alt) for s in sent] == [(ALIAS, "alice", "alice")]
+        assert [(s.user_id, s.user_name, s.user_id_alt) for s in sent] == [(ALIAS, "alice", "emporia:alice")]
     else:
         with pytest.raises(RuntimeError):                              # the link frees the chat and lets the notice go
             asyncio.run(transport.dispatch(inbound))

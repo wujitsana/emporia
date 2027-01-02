@@ -839,20 +839,34 @@ def key_env_names() -> tuple:
             "EMPORIA_LINKED_SOLANA_KEY", "EMPORIA_LINKED_PHRASE_SECRET")
 
 
+def _key_env_starts(up: str):
+    """Where each key environment name starts in an upper-case text (whole: no longer name goes on from it). What comes before
+    it is the caller's to judge."""
+    def ends(at: int) -> bool:
+        return at >= len(up) or not (up[at].isalnum() or up[at] == "_")
+    for name in key_env_names():
+        at = up.find(name)
+        while at >= 0:
+            if ends(at + len(name)):
+                yield at
+            at = up.find(name, at + 1)
+    for prefix in facts.VAULT_SECRET_PREFIXES:          # the rest of the name is the person's account
+        at = up.find(prefix)
+        while at >= 0:
+            end = at + len(prefix)
+            while not ends(end):
+                end += 1
+            if end > at + len(prefix):
+                yield at
+            at = up.find(prefix, at + 1)
+
+
 def names_key_env(text: str) -> bool:
     """Whether a word or a string value holds one of the key environment names (as a name: not inside a longer one)."""
     if "_" not in text and len(text) < 8:
         return False
     up = text.upper()
-    for name in key_env_names():
-        at = up.find(name)
-        while at >= 0:
-            before = up[at - 1] if at else " "
-            after = up[at + len(name)] if at + len(name) < len(up) else " "
-            if not (before.isalnum() or before == "_") and not (after.isalnum() or after == "_"):
-                return True
-            at = up.find(name, at + 1)
-    return False
+    return any(not at or not (up[at - 1].isalnum() or up[at - 1] == "_") for at in _key_env_starts(up))
 
 
 def expands_key_env(text: str) -> bool:
@@ -861,18 +875,14 @@ def expands_key_env(text: str) -> bool:
     if "$" not in text:
         return False
     up = text.upper()
-    for name in key_env_names():
-        at = up.find(name)
-        while at >= 0:
-            j = at
-            if up[max(0, j - 4):j] == "ENV:":
-                j -= 4
-            while j and up[j - 1] in "{!":
-                j -= 1
-            after = up[at + len(name)] if at + len(name) < len(up) else " "
-            if j and up[j - 1] == "$" and not (after.isalnum() or after == "_"):
-                return True
-            at = up.find(name, at + 1)
+    for at in _key_env_starts(up):
+        j = at
+        if up[max(0, j - 4):j] == "ENV:":
+            j -= 4
+        while j and up[j - 1] in "{!":
+            j -= 1
+        if j and up[j - 1] == "$":
+            return True
     return False
 
 

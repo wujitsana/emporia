@@ -254,6 +254,55 @@ def test_a_full_chat_lets_the_new_notice_go_but_never_a_clock_and_a_silent_host_
     assert [n["id"] for n in gate.due()] == ["b"]
 
 
+def test_a_notice_the_host_never_begins_holds_its_chat_a_minute_and_one_it_began_a_turn():
+    """Duet N1: Hermes can drop a message and report nothing; the next move of that game waited twenty minutes behind it."""
+    now = [0.0]
+    gate = tf.ChatGate(1200, clock=lambda: now[0], start_s=60)
+    assert gate.offer("game", {"id": "dropped"}) and not gate.offer("game", {"id": "move", "frame_type": "your_turn"})
+    now[0] = 59.0
+    assert gate.due() == []
+    now[0] = 61.0
+    assert [n["id"] for n in gate.due()] == ["move"]
+    gate.began("game", "dropped")                                       # too late, and another message's: changes nothing
+    gate.began("game", "move")
+    assert not gate.offer("game", {"id": "next"})
+    now[0] = 600.0
+    assert gate.due() == [], "a turn that runs is never joined"
+    now[0] = 1262.0
+    assert [n["id"] for n in gate.due()] == ["next"]
+
+
+def test_the_link_gives_the_next_move_when_hermes_never_began_the_last_notice(tmp_path, monkeypatch):
+    made = link(tmp_path, wake="open", one_per_chat=True)
+    monkeypatch.setattr(sys.modules[type(made).__module__], "START_MAX_S", 60)
+    now = [0.0]
+    made._chats._clock = lambda: now[0]
+
+    async def run():
+        await made._dispatch(note("dropped", frame="session_update", topic="session:s1"))
+        await made._dispatch(note("move", frame="your_turn", topic="session:s1", clock_left_s=600))
+        assert ids(made) == ["dropped"]
+        now[0] = 61.0
+        made._poke()
+        await until(lambda: "move" in ids(made))
+        await made.processing_started(made.host.got[-1].chat_id, "move")
+        assert made._chats._busy[made.host.got[-1].chat_id][2], "begun: it has the chat for a turn's time"
+        await made.disconnect()
+
+    asyncio.run(run())
+
+
+def test_a_kept_move_loses_the_time_it_waited_before_the_restart_too(tmp_path):
+    from pathlib import Path
+    mod = sys.modules[type(link(tmp_path)).__module__].held_notices
+    path = tmp_path / "held.json"
+    mod.save(path, [(400.0, {"notice": {"id": "late", "clock_left_s": 450}}), (500.0, {"notice": {"id": "out", "clock_left_s": 450}})],
+             [], lambda p: Path(p).mkdir(exist_ok=True))
+    saved = json.loads(path.read_text())["saved_at"]
+    _handed, kept = mod.take(path, saved + 20)
+    assert [(n["id"], round(n["clock_left_s"])) for n in kept] == [("late", 30)]
+
+
 def test_connect_says_why_not_and_a_claimed_identity_starts_nothing(tmp_path):
     missing = link(tmp_path, python="")
     taken = link(tmp_path, Host(free=False), python=sys.executable)

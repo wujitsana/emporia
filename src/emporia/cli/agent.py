@@ -90,7 +90,7 @@ def cmd_agent_refresh(name: str, yes: bool = False, dry_run: bool = False) -> in
     root = profiles_root().parent
     targets, other = _agents_of_this_runtime(profiles_root()) if name == "all" else ([profile_dir(name)], [])
     if other:
-        print("agent refresh: left alone, another copy of Emporia runs them: " + ", ".join(p.name for p in other)
+        print("agent refresh: left alone, this copy of Emporia does not run them: " + ", ".join(p.name for p in other)
               + " (`hermes -p NAME emporia agent refresh NAME`)")
     if not targets or not (targets[0] / "config.yaml").exists():
         print(f"agent refresh: no profile {name!r} under {root}" if name != "all"

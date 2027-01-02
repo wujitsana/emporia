@@ -732,7 +732,8 @@ def rekey(old_session_id: str, session_id: str) -> None:
     """The session id rotated (compaction): the new id takes the old one's label, platform and child registration, and
     the mark of a child whose parent is unknown. Never a label the new id already holds that is lower (a label does not
     move up). The old id's label is read from the turn table if memory lost it (a reload): no tool call of the turn
-    need have come through here to bring it back."""
+    need have come through here to bring it back. The turn's entry in the table moves too: left under the old id it would
+    outlive the turn, whose end names the new one."""
     if not old_session_id or not session_id or old_session_id == session_id:
         return
     with contextlib.suppress(RuntimeError):     # WrongProfile: no table to read, and the rest of the move still happens
@@ -745,6 +746,11 @@ def rekey(old_session_id: str, session_id: str) -> None:
             _children[session_id] = _children[old_session_id]
         if old_session_id in _unknown_children:
             _mark_unknown_child_locked(session_id)
+        if old_session_id in _stamped:
+            _stamped[session_id] = _stamped.pop(old_session_id)
+        _ended[old_session_id] = time.time()        # a late call under the old id makes no entry of its own
+    with contextlib.suppress(OSError, RuntimeError):     # not writable, or no profile to write in: the entry lapses by itself
+        _locked_update(lambda data: turn_table.move(data, old_session_id, session_id))
 
 
 def person_turn(session_id: str = "", task_id: str = "") -> bool:

@@ -46,6 +46,9 @@ FINISH_S = 1.0
 FINISHING_MAX_S = 5.0
 #: A notice Hermes never says it is done with stops counting after this long (a turn's own limit, `turn_table.TURN_TTL`).
 IN_HERMES_MAX_S = 20 * 60
+#: A notice Hermes never says it began (it can drop a message and report nothing) holds its chat only this long: the next
+#: notice of that chat can be a move whose clock runs.
+START_MAX_S = 60
 #: How long a stopping adapter reads the lines its bridge had already written before it stopped.
 DRAIN_S = 5.0
 #: The link that serves each profile of this process (a gateway can serve several), by the real path of its home.
@@ -96,7 +99,8 @@ class RelayLink:
         # One unattended turn at a time (ROUNDS-RACE): a notice that arrives while a relay or rounds turn of this
         # profile is live waits here, and is released when that turn ends or after `turn_flight.HOLD_MAX_S`.
         self._hold = turn_flight.Hold(self._unattended_live, played=self._already_played, dropped=self._let_go)
-        self._chats = turn_flight.ChatGate(IN_HERMES_MAX_S, dropped=self._let_go) if one_per_chat else None
+        self._chats = (turn_flight.ChatGate(IN_HERMES_MAX_S, dropped=self._let_go, start_s=START_MAX_S)
+                       if one_per_chat else None)
         self._receipts = turn_flight.Receipts(self._answer_bridge)
         self._unstarted: dict[str, dict[str, Any]] = {}       # handed to Hermes, no model turn begun for it yet
         self._hold_task: asyncio.Task | None = None
@@ -340,7 +344,7 @@ class RelayLink:
                                           sender=ADMITTED_ALIAS if self.alias_senders else sender))
         item = {"id": message_id, "frame_type": str(notice.get("frame_type") or ""),
                 "topic": str(notice.get("topic") or ""), "event": event, "notice": notice,
-                "chat_id": chat_id, "sender": sender}
+                "chat_id": chat_id, "sender": sender, "came": time.monotonic()}
         left = notice.get("clock_left_s")
         if isinstance(left, (int, float)) and not isinstance(left, bool) and left >= 0:
             item["clock_left_s"] = left       # the bridge's own read of the deadline: the hold's bound (turn_flight)
@@ -355,8 +359,11 @@ class RelayLink:
             self._start_release()
 
     def _save_held(self) -> None:
-        """Keep what waits, a chat's queue first (it was released first), and the ids handed over lately."""
-        queued = (self._chats.waiting() if self._chats else []) + self._hold.waiting()
+        """Keep what waits, a chat's queue first (it was released first), and the ids handed over lately. A notice waited
+        since it came: one that left the hold for its chat's queue has been in both."""
+        now = time.monotonic()
+        queued = [(max(waited, now - item.get("came", now)), item)
+                  for waited, item in (self._chats.waiting() if self._chats else []) + self._hold.waiting()]
         held_notices.save(self._data_path(HELD_FILE), queued, self._receipts.kept(), self._make_folder)
 
     def _take_held(self, now: float | None = None) -> list[dict[str, Any]]:
@@ -392,6 +399,8 @@ class RelayLink:
         """The host begins to work on a notice. `token` names this one run where the host can (else the two ids)."""
         message_id = notice_of(str(message_id or ""))
         self._in_hermes[(chat_id, message_id) if token is None else token] = time.monotonic()
+        if self._chats is not None:
+            self._chats.began(chat_id, message_id)
         wake_scope.working(chat_id, message_id)
         self.handed.started(chat_id, message_id)
 

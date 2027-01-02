@@ -436,6 +436,10 @@ optional_env:
     description: "A vault token for a linked key — set by emporia setup, not here"
     prompt: "BW_CLIENTSECRET"
     password: true
+  - name: BW_PASSWORD
+    description: "A vault token for a linked key — set by emporia setup, not here"
+    prompt: "BW_PASSWORD"
+    password: true
   - name: VAULT_TOKEN
     description: "A vault token for a linked key — set by emporia setup, not here"
     prompt: "VAULT_TOKEN"

@@ -72,9 +72,9 @@ def take(path: Path | None, now: float | None = None) -> tuple[tuple[str, ...] |
         gone = away + (waited if isinstance(waited, (int, float)) and not isinstance(waited, bool) else 0.0)
         left = notice.get("clock_left_s")
         if isinstance(left, (int, float)) and not isinstance(left, bool) and left >= 0:
-            if left - away <= 0:
-                continue                  # the clock ran out while no adapter ran: a held move is no move
-            notice = {**notice, "clock_left_s": left - away}
+            if left - gone <= 0:
+                continue                  # the clock ran out while it waited: a held move is no move
+            notice = {**notice, "clock_left_s": left - gone}
         elif gone >= HELD_KEEP_S:
             continue
         out.append(notice)
