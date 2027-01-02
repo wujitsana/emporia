@@ -9,10 +9,9 @@ import json
 import logging
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-
-from . import _common
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +24,8 @@ HELD_FILE = "held-notices.json"
 HELD_KEEP_S = 600
 
 
-def save(path: Path | None, queued: list[tuple[float, dict[str, Any]]], handed: list[str]) -> None:
+def save(path: Path | None, queued: list[tuple[float, dict[str, Any]]], handed: list[str],
+         make_folder: Callable[[Path], object]) -> None:
     """Keep the notices still held for a live turn (`queued`: seconds waited, notice), for the adapter that replaces this
     one, and the ids it handed over lately (`Receipts.kept`). Neither: the file is removed (a stale one is never offered
     twice). What a file that cannot be written would have kept is unread at the relay still."""
@@ -37,12 +37,12 @@ def save(path: Path | None, queued: list[tuple[float, dict[str, Any]]], handed: 
         if not waiting and not handed:
             path.unlink(missing_ok=True)
             return
-        _common.make_folder(path.parent)
+        make_folder(path.parent)
         tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps({"saved_at": time.time(), "items": waiting, "handed": handed}), encoding="utf-8")
         os.replace(tmp, path)
         logger.info("Emporia: %d notice(s) held for a live turn are kept for the next adapter", len(waiting))
-    except (OSError, TypeError, ValueError):
+    except Exception:       # the transport still has to close
         logger.warning("Emporia: held notices could not be kept", exc_info=True)
 
 

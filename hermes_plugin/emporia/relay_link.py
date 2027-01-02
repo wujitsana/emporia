@@ -88,7 +88,8 @@ class RelayLink:
         self.wake_mode = (raw_mode if raw_mode in WAKE_MODES else "closed") if raw_mode else DEFAULT_WAKE
         self.wake_listed = frozenset(s.strip() for s in allowed_users.split(",") if s.strip())
         self.alias_senders = alias_senders
-        self.handed = HandedNotices(lambda: self._data_path(ADMITTED_FILE))
+        self._folder_made = False
+        self.handed = HandedNotices(lambda: self._data_path(ADMITTED_FILE), self._make_folder)
         self._feed = Feed(lambda: self.python, lambda: self._bridge_argv(), lambda: self._bridge_env(),
                           lambda: self._write_bridge({"receipts": True}), self._pump_line)
         self._run_task: asyncio.Task | None = None
@@ -131,12 +132,21 @@ class RelayLink:
     def _data_path(self, name: str) -> Path | None:
         return _common.data_of(self.profile_home) / name if self.profile_home else None
 
+    def _make_folder(self, path: Path) -> None:
+        """Make the profile's data folder, once: Hermes is asked then whether this profile may be written. A link that a plugin
+        reload replaces closes after Hermes has stopped answering for it, and must still keep what it holds. A folder that
+        is gone is asked about again."""
+        if self._folder_made and path.is_dir():
+            return
+        _common.make_folder(path)
+        self._folder_made = True
+
     def chat_for(self, notice: dict[str, Any], now: datetime.datetime | None = None, chars: int = 0) -> tuple[str, str]:
         """(chat id, chat name) for a notice of `chars` characters: one conversation per topic — a session, a DM
         partner, a room, an Agora (P129). In one conversation for everything, a long game re-sent the agent's whole
         Emporia history with every move. When a conversation ends is `conversations`' rule."""
         chat_id, label = conversations.choose(self.chat_id, notice.get("topic"), self._data_path(conversations.FILE),
-                                              _common.make_folder, chars, now)
+                                              self._make_folder, chars, now)
         return chat_id, f"Emporia ({self.agent_id}) {label}"
 
     def _bridge_env(self) -> dict[str, str]:
@@ -172,6 +182,8 @@ class RelayLink:
         if not self.host.claim(f"{self.relay_url}:{self.agent_id}", f"Emporia agent {self.agent_id}@{self.relay_url}"):
             return False
         self._feed.stopping = False
+        with contextlib.suppress(Exception):       # each write asks again, and says so, while this has not passed
+            self._make_folder(_common.data_of(self.profile_home))
         _LINKS.setdefault(os.path.realpath(self.profile_home), self)    # connected again after a disconnect
         self._run_task = asyncio.create_task(self._feed.run(), name=f"emporia-bridge-{self.agent_id}")
         self.host.report_connected()
@@ -345,7 +357,7 @@ class RelayLink:
     def _save_held(self) -> None:
         """Keep what waits, a chat's queue first (it was released first), and the ids handed over lately."""
         queued = (self._chats.waiting() if self._chats else []) + self._hold.waiting()
-        held_notices.save(self._data_path(HELD_FILE), queued, self._receipts.kept())
+        held_notices.save(self._data_path(HELD_FILE), queued, self._receipts.kept(), self._make_folder)
 
     def _take_held(self, now: float | None = None) -> list[dict[str, Any]]:
         """The notices the adapter before this one kept (`held_notices.take`), its handed ids answered for again."""
@@ -458,7 +470,7 @@ class RelayLink:
         through the MCP server's signed tools, so a plain reply has no destination on the relay. Accepted rather than
         failed, so the gateway does not retry a delivery that has nowhere to go."""
         conversations.replied(self._data_path(conversations.FILE), self.chat_id, message.chat_id,
-                              len(message.text or ""), _common.make_folder)
+                              len(message.text or ""), self._make_folder)
         logger.debug("Emporia: reply to %s kept in the session (inbound-only platform)", message.chat_id)
         return Sent(success=True)
 

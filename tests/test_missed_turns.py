@@ -106,3 +106,23 @@ def test_a_room_mention_filed_as_a_mention_is_replayed_and_a_plain_room_message_
                "created_at": (NOW - timedelta(minutes=2)).isoformat(), "payload": frame}
     plain = {**mention, "inbox_id": "p1", "event_type": "room_message", "payload": {**frame, "mentions_you": False}}
     assert [f["inbox_id"] for f in missed_turn_frames([mention, plain], now=NOW)] == ["m1"]
+
+
+def invite(iid, sid, minutes_ago, by="heron", *, read=False, ends=120):
+    e = ev(iid, sid, minutes_ago, read=read, kind="session_invite")
+    e["payload"].update(from_agent_id=by, expires_at=(NOW + timedelta(minutes=ends)).isoformat())
+    return e
+
+
+def test_an_open_invitation_missed_while_away_is_replayed_the_newest_from_each_sender():
+    frames = missed_turn_frames([invite("i3", "s3", 1), invite("i2", "s2", 5, by="crane"), invite("i1", "s1", 9)], now=NOW)
+    assert [f["inbox_id"] for f in frames] == ["i2", "i3"] and all(f["replayed"] for f in frames)
+
+
+def test_an_invitation_that_is_read_old_closed_or_already_gone_on_is_not_replayed():
+    no_end = invite("i5", "s5", 1)
+    del no_end["payload"]["expires_at"]
+    for events in ([invite("i1", "s1", 1, read=True)], [invite("i2", "s2", 181)], [invite("i3", "s3", 1, ends=0)], [no_end],
+                   [ev("x", "s4", 1, kind="session_started"), invite("i4", "s4", 2)],
+                   [ev("x", "s4", 1, kind="session_completed"), invite("i4", "s4", 2)]):
+        assert missed_turn_frames(events, now=NOW) == [], events

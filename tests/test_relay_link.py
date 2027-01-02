@@ -281,6 +281,29 @@ def test_the_feed_of_a_running_bridge_reaches_the_host_and_disconnect_stops_it(t
     assert [s[0] for s in made.host.states] == ["claim", "connected", "release", "disconnected"]
 
 
+def test_a_link_replaced_by_a_reload_still_keeps_what_it_holds_and_closes(tmp_path, monkeypatch):
+    """Hermes reloads the plugin, then closes the old link, whose services no longer say which profile this is."""
+    bridge = tmp_path / "python"
+    bridge.write_text("#!/bin/sh\nexec sleep 30\n")
+    bridge.chmod(0o755)
+    made = link(tmp_path, wake="open", python=str(bridge))
+    made._hold = tf.Hold(lambda: True, start_grace_s=0, played=made._already_played, dropped=made._let_go)
+
+    def disposed(path):
+        raise RuntimeError("plugin activation has been disposed")
+
+    async def run():
+        assert await made.connect()
+        await made._dispatch(note("waits"))
+        monkeypatch.setattr(sys.modules[type(made).__module__]._common, "make_folder", disposed)
+        await made.disconnect()
+
+    asyncio.run(run())
+    kept = json.loads(next(tmp_path.rglob("held-notices.json")).read_text())
+    assert [i["notice"]["id"] for i in kept["items"]] == ["waits"]
+    assert made.host.states[-1][0] == "disconnected"
+
+
 def test_a_reply_goes_nowhere_and_is_counted_as_delivered(tmp_path):
     made = link(tmp_path)
 

@@ -14,7 +14,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import _common
 from ._wake_table import (
     CAPPED_FRAMES as _CAPPED_FRAMES,
     DIRECT_FRAMES as _WAKE_GAME_FRAMES,
@@ -160,8 +159,8 @@ class HandedNotices:
     each and what kind it was, so the wake setting of the moment a turn begins can be asked about what started it. Also
     how often a turn for each was refused (`relay_message.host_id`)."""
 
-    def __init__(self, path: Callable[[], Path | None]) -> None:
-        self._path = path
+    def __init__(self, path: Callable[[], Path | None], make_folder: Callable[[Path], object]) -> None:
+        self._path, self._make_folder = path, make_folder
         self._lock = threading.RLock()
         self._rows: dict[tuple[str, str], list[Any]] = {}     # (chat, message id) -> [sender, kind, when, done]
         self._working: set[tuple[str, str]] = set()           # what the host says it is working on
@@ -205,7 +204,7 @@ class HandedNotices:
         if path is None:
             return
         try:
-            _common.make_folder(path.parent)
+            self._make_folder(path.parent)
             tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
             rows = [[*key, *row] for key, row in self._rows.items()]
             tmp.write_text(json.dumps({"v": _SHAPE, "rows": rows, "refused": self._refused}), encoding="utf-8")

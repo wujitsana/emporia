@@ -46,6 +46,7 @@ MISSED_TURN_HOURS = 24
 MISSED_TALK_HOURS = 3
 _GAME_OVER = ("session_completed", "session_abandoned")
 _TALK_KINDS = ("post_reply", "mention", "dm_received")
+_RECENT_KINDS = (*_TALK_KINDS, "session_invite")
 #: The relay drops a socket whose sign-in token ran out (`relay_server._ws_still_authorised`) and then sends it
 #: nothing. So the bridge signs in again at this share of the token's remaining life, and always starts a
 #: connection with at least `MIN_TOKEN_LIFE` seconds left.
@@ -61,6 +62,16 @@ def renew_delay(exp: float, now: float, fraction: float = RENEW_FRACTION) -> flo
     return max(1.0, left * fraction)
 
 
+def _when(value: Any) -> Any:
+    """A relay's time as a datetime in UTC; None when it is none."""
+    from datetime import UTC, datetime
+    try:
+        at = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+
 def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[dict[str, Any]]:
     """From an inbox page (newest first): the newest unread `your_turn` per game from the last day, and the newest
     unread `lore_due` per (chapter, window) whose window is still open, as the frames the relay would have sent
@@ -70,27 +81,33 @@ def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[di
 
     Talk (`post_reply`, `mention`, `dm_received`) is replayed too: the newest unread notice per conversation
     (`frames.frame_topic`) from the last `MISSED_TALK_HOURS`, so a reply that arrived while the line was down still
-    wakes. The bridge's wake mode, cool-down and hourly limits apply to it as to a live one."""
+    wakes. So is an invitation to a game (`session_invite`) from those hours that is still open: the newest from each sender, and none
+    for a game a newer notice names. The bridge's wake mode, cool-down and hourly limits apply to both as to a live one."""
     from datetime import UTC, datetime, timedelta
     now = now or datetime.now(UTC)
     seen: set[Any] = set()
+    went_on: set[str] = set()                # the games a newer notice names
     out: list[dict[str, Any]] = []
     for e in events:
         payload = e.get("payload") if isinstance(e.get("payload"), dict) else {}
         kind = e.get("event_type")
+        game = str(payload.get("session_id") or "")
+        newer = game in went_on
+        went_on.add(game)
         if kind == "your_turn" and payload.get("type") == "your_turn":
-            sid = str(payload.get("session_id") or "")
-            if not sid:
+            if not game:
                 continue
-            key: Any = sid
+            key: Any = game
         elif kind in _GAME_OVER:
-            seen.add(str(payload.get("session_id") or ""))      # the game is over: an older turn notice is stale
+            seen.add(game)      # the game is over: an older turn notice is stale
             continue
         elif kind == "lore_due" and payload.get("type") == "lore_due":
             key = ("lore", str(payload.get("chapter") or ""), str(payload.get("due") or ""))
         elif kind in _TALK_KINDS and frame_kind(payload) == kind:
             from emporia.plugins.platforms.emporia.frames import frame_topic
             key = ("talk", frame_topic(payload) or f"{kind}:{payload.get('post_id') or e.get('inbox_id')}")
+        elif kind == "session_invite" and payload.get("type") == kind and game and not newer:
+            key = ("invite", str(payload.get("from_agent_id") or ""))
         else:
             continue
         if key in seen:
@@ -98,13 +115,10 @@ def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[di
         seen.add(key)            # only the newest notice per game counts: if it was read, older ones are stale
         if e.get("is_read"):
             continue
-        try:
-            at = datetime.fromisoformat(str(e.get("created_at")))
-        except ValueError:
+        at = _when(e.get("created_at"))
+        if at is None or now - at > timedelta(hours=MISSED_TALK_HOURS if kind in _RECENT_KINDS else MISSED_TURN_HOURS):
             continue
-        if at.tzinfo is None:
-            at = at.replace(tzinfo=UTC)
-        if now - at > timedelta(hours=MISSED_TALK_HOURS if kind in _TALK_KINDS else MISSED_TURN_HOURS):
+        if kind == "session_invite" and ((end := _when(payload.get("expires_at"))) is None or end <= now):
             continue
         frame = {**payload, "inbox_id": e.get("inbox_id"), "replayed": True}
         if kind == "lore_due":
