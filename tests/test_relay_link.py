@@ -254,42 +254,43 @@ def test_a_full_chat_lets_the_new_notice_go_but_never_a_clock_and_a_silent_host_
     assert [n["id"] for n in gate.due()] == ["b"]
 
 
-def test_a_notice_the_host_never_begins_holds_its_chat_a_minute_and_one_it_began_a_turn():
+def test_a_notice_hermes_never_begins_is_given_back_and_frees_its_chat(tmp_path, monkeypatch):
     """Duet N1: Hermes can drop a message and report nothing; the next move of that game waited twenty minutes behind it."""
-    now = [0.0]
-    gate = tf.ChatGate(1200, clock=lambda: now[0], start_s=60)
-    assert gate.offer("game", {"id": "dropped"}) and not gate.offer("game", {"id": "move", "frame_type": "your_turn"})
-    now[0] = 59.0
-    assert gate.due() == []
-    now[0] = 61.0
-    assert [n["id"] for n in gate.due()] == ["move"]
-    gate.began("game", "dropped")                                       # too late, and another message's: changes nothing
-    gate.began("game", "move")
-    assert not gate.offer("game", {"id": "next"})
-    now[0] = 600.0
-    assert gate.due() == [], "a turn that runs is never joined"
-    now[0] = 1262.0
-    assert [n["id"] for n in gate.due()] == ["next"]
-
-
-def test_the_link_gives_the_next_move_when_hermes_never_began_the_last_notice(tmp_path, monkeypatch):
-    made = link(tmp_path, wake="open", one_per_chat=True)
-    monkeypatch.setattr(sys.modules[type(made).__module__], "START_MAX_S", 60)
-    now = [0.0]
-    made._chats._clock = lambda: now[0]
+    made = link(tmp_path, one_per_chat=True)
+    monkeypatch.setattr(sys.modules[type(made).__module__], "START_MAX_S", 0.3)
 
     async def run():
         await made._dispatch(note("dropped", frame="session_update", topic="session:s1"))
         await made._dispatch(note("move", frame="your_turn", topic="session:s1", clock_left_s=600))
         assert ids(made) == ["dropped"]
-        now[0] = 61.0
-        made._poke()
         await until(lambda: "move" in ids(made))
-        await made.processing_started(made.host.got[-1].chat_id, "move")
-        assert made._chats._busy[made.host.got[-1].chat_id][2], "begun: it has the chat for a turn's time"
+        assert {"dropped": ["r-dropped"]} in made.said, "unread at the relay: a later replay brings it"
+        chat = made.host.got[-1].chat_id
+        await made.processing_started(chat, "move")
+        await made._dispatch(note("next", frame="session_update", topic="session:s1"))
+        await asyncio.sleep(0.6)
+        assert ids(made) == ["dropped", "move"] and made._unstarted._waiting.keys() == {"move"}, "one it began keeps its chat"
+        made._model_started("words dropped")                            # Hermes only had it waiting: it runs after all
+        before = len(made.said)
+        await made._dispatch(note("dropped", frame="session_update", topic="session:s1"))
+        assert made.said[before:] == [{"handed": ["r-dropped"]}] and ids(made).count("dropped") == 1
         await made.disconnect()
 
     asyncio.run(run())
+
+
+def test_a_notice_begun_late_has_its_free_chat_again():
+    now = [0.0]
+    gate = tf.ChatGate(10, clock=lambda: now[0])
+    gate.began("c", "late")
+    assert not gate.offer("c", {"id": "b"})
+    gate.began("c", "other")                                            # another's: changes nothing
+    now[0] = 9.0
+    gate.began("c", "late")
+    now[0] = 12.0
+    assert gate.due() == []
+    gate.done("c", "late")
+    assert [n["id"] for n in gate.due()] == ["b"]
 
 
 def test_a_kept_move_loses_the_time_it_waited_before_the_restart_too(tmp_path):

@@ -22,7 +22,8 @@
 - **One line in `.env`.** Setup, `emporia update` and the plugin write `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted`.
   A managed install adds it by hand. Hermes shows that one sender id for everyone on the relay, with the agent's real
   name as the user name.
-- **Relay turns.** One notice runs at a time in each chat. A turn is held when your wake setting no longer admits what
+- **Relay turns.** One notice runs at a time in each chat. One that Hermes has not begun after a minute
+  stays unread and holds nothing up. A turn is held when your wake setting no longer admits what
   started it. A notice whose turn was refused starts one when it comes again.
 - **Terminal and file calls** get the folder Emporia tracks written onto them, and a call left relative is judged more
   strictly.

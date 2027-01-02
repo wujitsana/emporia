@@ -313,7 +313,7 @@ def test_a_refused_turns_notice_comes_again_under_a_new_id(world):
     assert not _say(world, second.chat_id, second.text)                  # the same notice to the wake gate
     assert world.part("wake_scope").sender_of(second.chat_id) == "friend"
     _done(link, second)
-    assert link._unstarted == {} and link.handed.times_refused("m1") == 1
+    assert not link._unstarted._waiting and link.handed.times_refused("m1") == 1
 
 
 def test_the_new_id_is_kept_across_a_restart(world):

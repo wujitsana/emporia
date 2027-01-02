@@ -46,8 +46,8 @@ FINISH_S = 1.0
 FINISHING_MAX_S = 5.0
 #: A notice Hermes never says it is done with stops counting after this long (a turn's own limit, `turn_table.TURN_TTL`).
 IN_HERMES_MAX_S = 20 * 60
-#: A notice Hermes never says it began (it can drop a message and report nothing) holds its chat only this long: the next
-#: notice of that chat can be a move whose clock runs.
+#: A notice Hermes has not begun after this long (it can drop a message and report nothing) is given back: unread at the relay,
+#: and its chat free, since the next notice there can be a move whose clock runs.
 START_MAX_S = 60
 #: How long a stopping adapter reads the lines its bridge had already written before it stopped.
 DRAIN_S = 5.0
@@ -57,12 +57,6 @@ _LINKS: dict[str, RelayLink] = {}
 
 def link_for(profile_home: Any) -> RelayLink | None:
     return _LINKS.get(os.path.realpath(profile_home))
-
-
-def _stands_in(item: dict[str, Any], text: str) -> bool:
-    """Whether the turn's `text` holds this handed notice (the host can merge two into one turn)."""
-    said = str(getattr(item["event"], "text", "") or "").strip()
-    return bool(said) and said in text
 
 
 class RelayLink:
@@ -99,10 +93,9 @@ class RelayLink:
         # One unattended turn at a time (ROUNDS-RACE): a notice that arrives while a relay or rounds turn of this
         # profile is live waits here, and is released when that turn ends or after `turn_flight.HOLD_MAX_S`.
         self._hold = turn_flight.Hold(self._unattended_live, played=self._already_played, dropped=self._let_go)
-        self._chats = (turn_flight.ChatGate(IN_HERMES_MAX_S, dropped=self._let_go, start_s=START_MAX_S)
-                       if one_per_chat else None)
+        self._chats = turn_flight.ChatGate(IN_HERMES_MAX_S, dropped=self._let_go) if one_per_chat else None
         self._receipts = turn_flight.Receipts(self._answer_bridge)
-        self._unstarted: dict[str, dict[str, Any]] = {}       # handed to Hermes, no model turn begun for it yet
+        self._unstarted = turn_flight.Unstarted()
         self._hold_task: asyncio.Task | None = None
         self._hold_wake: asyncio.Event | None = None
         self._hold_loop: asyncio.AbstractEventLoop | None = None
@@ -123,9 +116,8 @@ class RelayLink:
         host is done with the ids it ran, so the notices it stood for go under new ones when they come again; one it
         replayed after a restart is any of the chat's it never finished. A notice the host has not run (queued in a paused
         conversation) is asked about by no turn and keeps its id: a second one would run twice."""
-        waiting = {mid: item for mid, item in list(self._unstarted.items()) if item["chat_id"] == chat_id}
-        ran = [mid for mid, item in waiting.items() if _stands_in(item, text)]
-        for mid in ran or self.handed.open_in(chat_id) - waiting.keys():
+        waiting, ran = self._unstarted.of_chat(chat_id, text)
+        for mid in ran or self.handed.open_in(chat_id) - waiting:
             self.handed.refused(mid)
 
     @property
@@ -288,23 +280,36 @@ class RelayLink:
         wake_scope.carried(item["chat_id"], str(item["id"]), item["sender"])      # as it leaves: the record's time starts now
         self.handed.put(item["chat_id"], str(item["id"]), item["sender"], item["frame_type"])
         loop = asyncio.get_running_loop()
-        self._unstarted[str(item["id"])] = item
+        self._unstarted.add(item)
         turn_flight.on_start(self, lambda text: loop.call_soon_threadsafe(self._model_started, text))
         try:
             await self.host.dispatch(item["event"])
         except BaseException:
-            self._unstarted.pop(str(item["id"]), None)
+            self._unstarted.pop(str(item["id"]))
             self.handed.drop(item["chat_id"], str(item["id"]))
             self._free_chat(item)
             self._let_go(item)
             raise
+        if self._chats is not None:
+            loop.call_later(START_MAX_S, self._never_begun, item)
+
+    def _never_begun(self, item: dict[str, Any]) -> None:
+        """Give back a notice Hermes has not begun in all this time. Its id and its record stay as they are: Hermes may
+        only have it waiting, and then knows a second copy by its id."""
+        if not self._unstarted.give_back(item):
+            return
+        logger.warning("Emporia: Hermes began no turn for a %s notice: it stays unread at the relay", item["frame_type"])
+        self._let_go(item)
+        self._free_chat(item)
+        self._poke()
 
     def _model_started(self, text: str) -> None:
         """A turn's model is about to be called with `text`: every notice in it (Hermes can merge two) is the agent's."""
-        for notice_id, item in list(self._unstarted.items()):
-            if _stands_in(item, text):
-                del self._unstarted[notice_id]
-                self._receipts.handed(notice_id)
+        started, late = self._unstarted.started(text)
+        for notice_id in started:
+            self._receipts.handed(notice_id)
+        for notice_id in late:
+            self._receipts.late(notice_id)
 
     async def _take(self, notice: dict[str, Any]) -> None:
         """`_dispatch` one notice. One that fails costs itself alone: it is let go (unread at the relay) and the next is read."""
@@ -399,6 +404,7 @@ class RelayLink:
         """The host begins to work on a notice. `token` names this one run where the host can (else the two ids)."""
         message_id = notice_of(str(message_id or ""))
         self._in_hermes[(chat_id, message_id) if token is None else token] = time.monotonic()
+        self._unstarted.begun(message_id)
         if self._chats is not None:
             self._chats.began(chat_id, message_id)
         wake_scope.working(chat_id, message_id)
@@ -407,7 +413,7 @@ class RelayLink:
     async def processing_finished(self, chat_id: str, message_id: str, outcome: Any = None, token: Any = None) -> None:
         """The host is done with it, but for its last cleaning up (`FINISH_S`): what waits goes on after that."""
         message_id = notice_of(str(message_id or ""))
-        if item := self._unstarted.pop(message_id, None):
+        if item := self._unstarted.pop(message_id):
             self._let_go(item)          # Hermes is done with it and no model turn began: unread still
         wake_scope.finished(chat_id, message_id)
         self.handed.finished(chat_id, message_id)

@@ -243,11 +243,17 @@ class Receipts:
 
     def handed(self, notice_id: str) -> None:
         """Hermes has it."""
-        if receipts := self._open.pop(notice_id, None):
+        if (receipts := self._open.pop(notice_id, None)) is not None:
             self._handed[notice_id] = None
             while len(self._handed) > self.KEPT:
                 self._handed.popitem(last=False)
-            self._send("handed", receipts)
+            if receipts:
+                self._send("handed", receipts)
+
+    def late(self, notice_id: str) -> None:
+        """Hermes began one that was answered `dropped`: when it comes again it is answered `handed`, not run twice."""
+        self._open.setdefault(notice_id, [])
+        self.handed(notice_id)
 
     def dropped(self, notice_id: str) -> None:
         """The agent does not get it from here."""
@@ -256,6 +262,53 @@ class Receipts:
 
     def kept(self) -> list[str]:
         return list(self._handed)
+
+
+class Unstarted:
+    """The notices handed to Hermes whose model turn has not started, and those given back because Hermes never began them."""
+
+    KEPT = 64
+
+    def __init__(self) -> None:
+        self._waiting: dict[str, dict] = {}
+        self._back: OrderedDict[str, dict] = OrderedDict()
+
+    @staticmethod
+    def _stands_in(item: dict, text: str) -> bool:
+        """Whether the turn's `text` holds this notice (the host can merge two into one turn)."""
+        said = str(getattr(item["event"], "text", "") or "").strip()
+        return bool(said) and said in text
+
+    def add(self, item: dict) -> None:
+        self._waiting[str(item["id"])] = item
+
+    def pop(self, notice_id: str) -> dict | None:
+        return self._waiting.pop(notice_id, None)
+
+    def begun(self, notice_id: str) -> None:
+        if item := self._waiting.get(notice_id):
+            item["begun"] = True
+
+    def give_back(self, item: dict) -> bool:
+        """Hermes had its time for it: True when it is still here and was not begun."""
+        notice_id = str(item["id"])
+        if self._waiting.get(notice_id) is not item or item.get("begun"):
+            return False
+        self._back[notice_id] = self._waiting.pop(notice_id)
+        while len(self._back) > self.KEPT:
+            self._back.popitem(last=False)
+        return True
+
+    def started(self, text: str) -> tuple[list[str], list[str]]:
+        """A model turn starts with `text`: (the waiting notices in it, those given back before), each taken out."""
+        out = tuple([mid for mid, item in list(held.items()) if self._stands_in(item, text) and held.pop(mid)]
+                    for held in (self._waiting, self._back))
+        return out[0], out[1]
+
+    def of_chat(self, chat: str, text: str) -> tuple[set[str], list[str]]:
+        """(the ids waiting in this chat, those of them that `text` holds)."""
+        here = {mid: item for mid, item in list(self._waiting.items()) if item["chat_id"] == chat}
+        return set(here), [mid for mid, item in here.items() if self._stands_in(item, text)]
 
 
 class Hold:
@@ -378,18 +431,16 @@ class Hold:
 
 class ChatGate:
     """One notice at a time in each chat, for a host that folds a message arriving mid-turn into the turn that is running.
-    Pure: the host says when it begins a message (`began`) and when it is done with it (`done`). One it began and never
-    finishes stops counting after `bound_s`; one it never begins (a host can drop a message and say nothing) after `start_s`.
+    Pure: the host says when it is done with a message (`done`); one it never says that of stops counting after `bound_s`.
 
     `offer(chat, notice)` is True when the notice may go now, else it waits behind the chat's others, in order. `due()`
     returns the next notice of each chat that is free. A full chat lets its new notice go (`dropped`: unread at the relay
     still), a clock notice never."""
 
     def __init__(self, bound_s: float, cap: int = QUEUE_MAX, clock: Callable[[], float] = time.monotonic,
-                 dropped: Callable[[dict], None] = lambda _notice: None, start_s: float | None = None) -> None:
+                 dropped: Callable[[dict], None] = lambda _notice: None) -> None:
         self._bound, self._cap, self._clock, self._dropped = bound_s, cap, clock, dropped
-        self._start = bound_s if start_s is None else start_s
-        self._busy: dict[str, tuple[str, float, bool]] = {}             # chat -> (message id, since, begun)
+        self._busy: dict[str, tuple[str, float]] = {}                   # chat -> (message id, since)
         self._queues: dict[str, list[tuple[float, dict]]] = {}          # chat -> (arrival, notice)
 
     @property
@@ -403,13 +454,13 @@ class ChatGate:
 
     def _free(self, chat: str, now: float) -> bool:
         held = self._busy.get(chat)
-        return held is None or now - held[1] >= (self._bound if held[2] else self._start)
+        return held is None or now - held[1] >= self._bound
 
     def offer(self, chat: str, notice: dict) -> bool:
         now = self._clock()
         queue = self._queues.get(chat, [])
         if not queue and self._free(chat, now):
-            self._busy[chat] = (str(notice.get("id") or ""), now, False)
+            self._busy[chat] = (str(notice.get("id") or ""), now)
             return True
         if len(queue) >= self._cap and notice.get("frame_type") not in CLOCK_FRAMES:
             self._dropped(notice)
@@ -418,9 +469,10 @@ class ChatGate:
         return False
 
     def began(self, chat: str, message_id: str) -> None:
-        """The host works on that message now: it has the chat for as long as a turn may take."""
-        if (held := self._busy.get(chat)) is not None and held[0] == message_id:
-            self._busy[chat] = (message_id, self._clock(), True)
+        """The host works on that message now: its time counts from here, and one begun late has a free chat again."""
+        now = self._clock()
+        if self._free(chat, now) or self._busy[chat][0] == message_id:
+            self._busy[chat] = (message_id, now)
 
     def done(self, chat: str, message_id: str) -> None:
         """The host is done with that message; any other id frees nothing."""
@@ -436,6 +488,6 @@ class ChatGate:
             notice = self._queues[chat].pop(0)[1]
             if not self._queues[chat]:
                 del self._queues[chat]
-            self._busy[chat] = (str(notice.get("id") or ""), now, False)
+            self._busy[chat] = (str(notice.get("id") or ""), now)
             out.append(notice)
         return out

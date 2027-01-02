@@ -839,9 +839,10 @@ def key_env_names() -> tuple:
             "EMPORIA_LINKED_SOLANA_KEY", "EMPORIA_LINKED_PHRASE_SECRET")
 
 
-def _key_env_starts(up: str):
-    """Where each key environment name starts in an upper-case text (whole: no longer name goes on from it). What comes before
-    it is the caller's to judge."""
+def _key_env_starts(text: str, up: str):
+    """Where each key environment name starts in `up`, `text` in upper case (whole: no longer name goes on from it). What comes
+    before it is the caller's to judge. A name known by its beginning alone is looked for as it is written: a program's own
+    `op_session_id` is none."""
     def ends(at: int) -> bool:
         return at >= len(up) or not (up[at].isalnum() or up[at] == "_")
     for name in key_env_names():
@@ -851,14 +852,14 @@ def _key_env_starts(up: str):
                 yield at
             at = up.find(name, at + 1)
     for prefix in facts.VAULT_SECRET_PREFIXES:          # the rest of the name is the person's account
-        at = up.find(prefix)
+        at = text.find(prefix)
         while at >= 0:
             end = at + len(prefix)
             while not ends(end):
                 end += 1
             if end > at + len(prefix):
                 yield at
-            at = up.find(prefix, at + 1)
+            at = text.find(prefix, at + 1)
 
 
 def names_key_env(text: str) -> bool:
@@ -866,7 +867,7 @@ def names_key_env(text: str) -> bool:
     if "_" not in text and len(text) < 8:
         return False
     up = text.upper()
-    return any(not at or not (up[at - 1].isalnum() or up[at - 1] == "_") for at in _key_env_starts(up))
+    return any(not at or not (up[at - 1].isalnum() or up[at - 1] == "_") for at in _key_env_starts(text, up))
 
 
 def expands_key_env(text: str) -> bool:
@@ -875,7 +876,7 @@ def expands_key_env(text: str) -> bool:
     if "$" not in text:
         return False
     up = text.upper()
-    for at in _key_env_starts(up):
+    for at in _key_env_starts(text, up):
         j = at
         if up[max(0, j - 4):j] == "ENV:":
             j -= 4

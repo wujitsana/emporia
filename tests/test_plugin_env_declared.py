@@ -160,3 +160,4 @@ def test_one_list_of_vault_secrets_for_the_manifest_the_runtime_and_the_key_guar
         assert paths.names_key_env(said) and guard._ASSIGNMENT.search("OP_SESSION_my_team=abc123")
     assert paths.expands_key_env("echo ${OP_SESSION_my_team}") and "|OP_SESSION_" in chat
     assert not paths.names_key_env("OP_SESSION_") and not paths.names_key_env("MY_OP_SESSION_x")
+    assert not paths.names_key_env("op_session_id = 3")
