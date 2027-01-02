@@ -37,6 +37,7 @@ facts = build.facts()
 
 # Not a file the agent's plugin or runtime writes into the agent's profile.
 NOT_PLUGIN_FILES = {
+    "gateway_state.json": "Hermes's own record of its gateway: read by the doctor, never written",
     # the plugin's own shipped dashboard manifest (code, read-only: `/emporia web` reads the tab's path from it)
     "manifest.json": "plugin code (dashboard/manifest.json)",
     # `emporia relay start` from an installed package, which has no Hermes; from a checkout it is the checkout's .relay.log

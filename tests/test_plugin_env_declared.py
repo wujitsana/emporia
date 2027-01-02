@@ -128,7 +128,7 @@ def test_the_doctor_names_a_user_list_it_does_not_read(capsys):
     held = {"FEISHU_ALLOWED_USERS": "u1", "SMS_ALLOWED_USERS": "+1", "TELEGRAM_GROUP_ALLOWED_USERS": "2"}
     doctor_blessings(Report(), held, "shop")
     out = capsys.readouterr().out
-    assert "FEISHU_ALLOWED_USERS: a list Emporia does not read" in out and "TELEGRAM_GROUP" not in out
+    assert "FEISHU_ALLOWED_USERS, SMS_ALLOWED_USERS: a list Emporia does not read" in out and "TELEGRAM_GROUP" not in out
     doctor_blessings(Report(), {**held, "EMPORIA_PERSON_SENDERS": "feishu:u1"}, "shop")
     assert "does not read" not in capsys.readouterr().out
 
@@ -151,7 +151,9 @@ def test_one_list_of_vault_secrets_for_the_manifest_the_runtime_and_the_key_guar
     assert set(agent_env.VAULT_NAMES) - plain == secrets
     paths, guard = part("guard_paths"), part("key_guard")
     chat = (REPO / "dashboard" / "src" / "chat" / "redact.ts").read_text()
+    cloud = set(part("guard_facts").CLOUD_SECRETS)            # an agent's own cloud work names these: redacted, not refused
+    assert cloud < secrets and all(n.startswith("AWS_") for n in cloud)
     for name in secrets:
-        assert paths.names_key_env(f"echo ${name}") and guard._ASSIGNMENT.search(f"{name}=abc123") and f"|{name}" in chat
+        assert paths.names_key_env(f"echo ${name}") is (name not in cloud) and guard._ASSIGNMENT.search(f"{name}=abc123") and f"|{name}" in chat
     for name in plain:
         assert not paths.names_key_env(f"echo ${name}") and not guard._ASSIGNMENT.search(f"{name}=abc123")

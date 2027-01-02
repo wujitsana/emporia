@@ -376,6 +376,7 @@ def test_a_refused_turn_whose_message_came_in_parts_counts_too(world):
     _ran(link, first)
     link.wake_mode = "closed"
     assert _say(world, first.chat_id, [{"type": "text", "text": first.text}])
+    _done(link, first)
     link.wake_mode = "open"
     assert _arrives(link).message_id == "m1~again1"
 
