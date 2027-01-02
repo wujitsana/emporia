@@ -80,12 +80,12 @@ def cmd_update(args: argparse.Namespace) -> int:
     # P295: each agent profile's plugin carries the dashboard tab (its bundle
     # committed), so refreshing the agents' plugins updates the tab too. Nothing
     # else is touched: a profile that is not an Emporia agent is left alone.
-    if _agent_profiles(profiles_root()):
+    if agents := _agents_of_this_runtime(profiles_root())[0]:
         cmd_agent_refresh("all", yes=True)
         # N1 (Hermes 1.0.4 audit): a profile set up before `gateway.strict` was written to its config.yaml is repaired, through
         # Hermes's own `config set`; a profile that names a value of its own keeps it. Says so for each it changes.
         from emporia.cli.wake import _setup_media_delivery
-        for folder, _name in _agent_profiles(profiles_root()):
+        for folder in agents:
             _setup_media_delivery(folder)
 
     pid_file, _ = _relay_files()
@@ -345,6 +345,6 @@ def _zero_and_unlink(path: Path) -> None:
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.cli.agent import cmd_agent_refresh
-from emporia.cli.doctor import _agent_profiles
+from emporia.cli.doctor import _agent_profiles, _agents_of_this_runtime
 from emporia.cli.relay import _relay_files, cmd_relay
 from emporia.cli.relay_lifecycle import relay_schema_behind

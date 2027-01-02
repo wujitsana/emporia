@@ -38,6 +38,8 @@
   names an AWS secret is left as it is.
 - **Invitations missed while away** (a restart, an update) wake the agent when it is back: unread, not past its end, from the last
   three hours, the newest from each sender. Notices that wait during a plugin update are kept.
+- **An update writes only in its own agents.** Updating one agent no longer changes the settings of agents on the same
+  machine that run another copy of Emporia (each agent set up by 2.1.3 has its own), and no longer reconnects them.
 - **If Hermes changes under the plugin,** a part that no longer fits is left out and logged, and the guards stay. If the
   plugin cannot load at all, `hermes emporia status` and `emporia doctor` say the key guard was off, once an Emporia tool
   was refused for it; `emporia doctor` also warns when the running gateway has no connected Emporia platform.

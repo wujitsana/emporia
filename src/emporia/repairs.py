@@ -211,9 +211,10 @@ def run(profiles: list[Path], *, unattended: bool = False, dry_run: bool = False
 
 
 def cmd_repairs(args) -> int:
-    """`emporia agent repairs list|run [--json] [--unattended] [--dry-run]`: the list, or run it for every agent profile."""
+    """`emporia agent repairs list|run [--json] [--unattended] [--dry-run]`: the list, or run it for every agent this copy of
+    Emporia runs."""
     from emporia.cli.common import profiles_root
-    from emporia.cli.doctor import _agent_profiles
+    from emporia.cli.doctor import _agents_of_this_runtime
     if args.url_or_name not in ("list", "run"):
         print("usage: emporia agent repairs list|run [--json] [--unattended] [--dry-run]")
         return 2
@@ -221,7 +222,7 @@ def cmd_repairs(args) -> int:
         for r in ROWS:
             print(f"{r.id:18} since {r.since:6} {'unattended-safe' if r.unattended_safe else 'person runs it':16} {r.words}")
         return 0
-    profiles = [p for p, _ in _agent_profiles(profiles_root())]
+    profiles, _ = _agents_of_this_runtime(profiles_root())
     if args.json:
         import contextlib
         import io

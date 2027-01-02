@@ -88,10 +88,13 @@ def cmd_agent_refresh(name: str, yes: bool = False, dry_run: bool = False) -> in
     # Only profiles that are Emporia agents (an `emporia` MCP server in their config):
     # never one that merely shows the dashboard tab, like a Hermes root left alone.
     root = profiles_root().parent
-    targets = ([p for p, _ in _agent_profiles(profiles_root())] if name == "all" else [profile_dir(name)])
+    targets, other = _agents_of_this_runtime(profiles_root()) if name == "all" else ([profile_dir(name)], [])
+    if other:
+        print("agent refresh: left alone, another copy of Emporia runs them: " + ", ".join(p.name for p in other)
+              + " (`hermes -p NAME emporia agent refresh NAME`)")
     if not targets or not (targets[0] / "config.yaml").exists():
         print(f"agent refresh: no profile {name!r} under {root}" if name != "all"
-              else f"agent refresh: no profile under {root} has the Emporia plugin")
+              else f"agent refresh: no agent under {root} runs on this copy of Emporia")
         return 1
     if name == "all" and not _confirm_refresh_all(targets, yes):
         return 1
@@ -557,7 +560,7 @@ def cmd_agent_settings(name: str, args: argparse.Namespace) -> int:
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.cli.agent_cmds import _agent_to_change
-from emporia.cli.doctor import _agent_profiles, _signed_get
+from emporia.cli.doctor import _agent_profiles, _agents_of_this_runtime, _signed_get
 from emporia.cli.identity import _key_file
 from emporia.cli.setup_relay import merge_env_file
 from emporia.cli.update import _as_agent

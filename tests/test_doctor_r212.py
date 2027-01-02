@@ -152,7 +152,7 @@ def _two_profiles(tmp_path, monkeypatch):
     fake = SimpleNamespace(harvest_env=lambda p: {"EMPORIA_RELAY_URL": relays[p.name]})
     monkeypatch.setattr(agent_cli, "installer", lambda: fake)
     monkeypatch.setattr(agent_cli, "profiles_root", lambda: root)
-    monkeypatch.setattr(agent_cli, "_agent_profiles", lambda r: [(root / n, {}) for n in ("alpha", "beta")])
+    monkeypatch.setattr(agent_cli, "_agents_of_this_runtime", lambda r: ([root / n for n in ("alpha", "beta")], []))
     return root
 
 

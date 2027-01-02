@@ -154,7 +154,7 @@ def test_emporia_update_repairs_each_agent_profile_through_the_same_helper(tmp_p
     monkeypatch.setattr(update, "installer", lambda: type("I", (), {"from_catalog": lambda s: False, "print_restart_instructions": lambda s, x: None})())
     monkeypatch.setattr(update, "_run", lambda *a, **k: True)
     monkeypatch.setattr(update, "profiles_root", lambda: tmp_path)
-    monkeypatch.setattr(update, "_agent_profiles", lambda root: [(tmp_path / "alpha", {}), (tmp_path / "beta", {})])
+    monkeypatch.setattr(update, "_agents_of_this_runtime", lambda root: ([tmp_path / "alpha", tmp_path / "beta"], []))
     monkeypatch.setattr(update, "cmd_agent_refresh", lambda *a, **k: None)
     monkeypatch.setattr(update, "_relay_files", lambda: (tmp_path / "no.pid", None))
     monkeypatch.setattr(update, "health", lambda: False)

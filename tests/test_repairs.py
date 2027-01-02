@@ -116,3 +116,46 @@ def test_an_update_writes_the_admitted_sender_before_the_restart(tmp_path, monke
     assert [r["id"] for r in run([profile], rows=rows, say=lambda m: None)["ran"]] == ["admitted-sender"]
     assert (profile / ".env").read_text().splitlines() == ["OTHER=1", "EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted"]
     assert run([profile], rows=rows, say=lambda m: None)["ran"] == []
+
+
+def _agents_on_two_copies(tmp_path, monkeypatch):
+    """Two agents in one Hermes: `mine` runs from this environment (named through a link, as `runtime` is), `theirs`
+    from another copy's. Their config.yaml files."""
+    import sys
+    from pathlib import Path
+
+    from emporia.cli import common
+    link = tmp_path / "runtime"
+    link.mkdir()
+    (link / ".venv").symlink_to(sys.prefix)
+    other = tmp_path / "runtime-other" / ".venv" / "bin" / "python"
+    other.parent.mkdir(parents=True)
+    other.symlink_to(Path(sys.executable).resolve())          # the same Python behind it: the environment tells them apart
+    root = tmp_path / "hermes" / "profiles"
+    files = {}
+    for name, command in (("mine", link / ".venv" / "bin" / Path(sys.executable).name), ("theirs", other)):
+        files[name] = root / name / "config.yaml"
+        files[name].parent.mkdir(parents=True)
+        files[name].write_text(f"mcp_servers:\n  emporia:\n    command: {command}\n    args: [-m, emporia.mcp_server]\n")
+    monkeypatch.setenv("HERMES_HOME", str(root.parent))
+    assert common.profiles_root() == root
+    return files
+
+
+def test_repairs_leave_an_agent_that_another_copy_of_emporia_runs_alone(tmp_path, monkeypatch, capsys):
+    """01-02: one agent's update wrote new settings into every agent's config.yaml, and the gateway reconnected them all."""
+    import argparse
+    files = _agents_on_two_copies(tmp_path, monkeypatch)
+    before = files["theirs"].read_bytes()
+    assert repairs.cmd_repairs(argparse.Namespace(url_or_name="run", json=True, unattended=False, dry_run=False)) == 0
+    ran = json.loads(capsys.readouterr().out.strip().splitlines()[-1])["ran"]
+    assert any(x.startswith("mine: ") for x in ran) and not [x for x in ran if x.startswith("theirs: ")], ran
+    assert files["theirs"].read_bytes() == before
+
+
+def test_refresh_all_names_the_agents_it_leaves_alone(tmp_path, monkeypatch, capsys):
+    from emporia.cli import agent
+    files = _agents_on_two_copies(tmp_path, monkeypatch)
+    before = files["theirs"].read_bytes()
+    assert agent.cmd_agent_refresh("all", yes=True, dry_run=True) == 0
+    assert "another copy of Emporia runs them: theirs" in capsys.readouterr().out and files["theirs"].read_bytes() == before
