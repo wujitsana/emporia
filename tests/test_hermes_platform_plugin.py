@@ -1,4 +1,5 @@
 """P201: the Emporia platform plugin tells Hermes which of a profile's settings are secret."""
+import sys
 from pathlib import Path
 
 import yaml
@@ -66,7 +67,7 @@ def test_agent_refresh_all_brings_every_copy_up_to_date(tmp_path, monkeypatch, c
         shutil.copytree(MANIFEST.parent, installed, ignore=shutil.ignore_patterns("__pycache__"))
         (installed / "key_guard.py").write_text("# old\n")
         (root / name / "config.yaml").write_text(
-            "plugins:\n  enabled: [emporia]\nmcp_servers:\n  emporia: {command: x}\n")
+            "plugins:\n  enabled: [emporia]\nmcp_servers:\n  emporia: {command: " + sys.executable + "}\n")
     (root / "plain").mkdir()
     (root / "plain" / "config.yaml").write_text("{}")             # never set up for Emporia: left alone
     tab_only = tmp_path / "plugins" / "emporia"                   # P295: a root that only shows the tab

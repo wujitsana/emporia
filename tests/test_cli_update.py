@@ -74,7 +74,7 @@ def test_no_pull_updates_packages_agents_plugins_and_relay(calls, monkeypatch, t
     pid = tmp_path / "relay.pid"
     pid.write_text("1")
     monkeypatch.setattr(cli, "_relay_files", lambda: (pid, tmp_path / "relay.log"))
-    monkeypatch.setattr(cli, "_agent_profiles", lambda root: [(profile, {})])
+    monkeypatch.setattr(cli, "_agent_profiles", lambda root: [(profile, {"command": sys.executable})])
     seen: dict = {}
 
     class Inst:
