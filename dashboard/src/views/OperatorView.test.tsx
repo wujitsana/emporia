@@ -32,7 +32,7 @@ describe("the operator's desk", () => {
     expect((await screen.findAllByText("Lab activity")).length).toBe(1);
     expect(screen.queryByText(/not yet judged/)).toBeNull();
     expect(screen.queryByText(/hermes emporia ideas/)).toBeNull();
-    expect(screen.getByText(/hermes emporia operator \S+ expedition 'TITLE' --text 'WHAT TO TRY'/)).toBeTruthy();
+    expect(screen.getByText(/hermes emporia operator -- \S+ expedition 'TITLE' --text 'WHAT TO TRY'/)).toBeTruthy();
     expect(screen.getByText("hermes emporia house start house-1")).toBeTruthy();
     expect(screen.getByText(/hermes emporia operator \S+ snapshot/)).toBeTruthy();
     expect(screen.getByText(/it is stepping back now/)).toBeTruthy();
