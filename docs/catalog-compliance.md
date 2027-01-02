@@ -39,7 +39,7 @@ runtime it installs.
 | 6 | Capabilities match | pass | Generated from Hermes's own probe, and kept in step with the manifest by a test. |
 | 7 | Install scanner | pass | `hermes plugins validate` scans the plugin dir; its verdict is `safe` (53 medium, 10 low, none higher; see Validator). The runtime it installs scans `dangerous` (high or critical findings, each explained below). |
 | 8 | Desktop SDK surface | pass | `desktop/plugin.js` imports only `@hermes/plugin-sdk`, `react` and `react/jsx-runtime`; no `eval`, `new Function`, dynamic `import()`, script tags, prototype patching (the one `.prototype.` write is the bundled PEG parser's own class) or reads of Desktop's markup; `desktop surface` passes. |
-| 9 | No core overrides | pass | No core overrides, no write into Hermes's own files, and, apart from six private imports (each in a `try`, each with a stricter fallback; listed under rule 9), no import of a Hermes module that is not on Hermes's published plugin API (`hermes_cli/data/plugin_api.json`). The validator reports those six as warnings and passes. The tab's WebSocket is authenticated with the plugin's own single-use ticket, minted by an authenticated route. |
+| 9 | No core overrides | pass | No core overrides, no write into Hermes's own files, and no import of a Hermes module that is not on Hermes's published plugin API: the plugin is written against `hermes_sdk` (2.1.3 had six private imports). The validator gives no warning. The tab's WebSocket is authenticated with the plugin's own single-use ticket, minted by an authenticated route. |
 | 10 | Dependency policy | pass | The plugin declares no Python dependencies. The runtime's are bounded (floor and upper bound, dev tools included) and locked; `installer/runtime-requirements.txt` is exact pins with hashes. |
 | 11 | Credentials through Hermes | pass | Every profile setting and key is read and written through Hermes. The MCP server gets them as `${NAME}`. Nothing opens a profile's `.env` or `auth.json`. No Nous token is read or sent. |
 | 12 | Approvals, unattended runs | pass | No child inherits an approval bypass. No install or delete is forced past Hermes's own question (`--force` and `--yes` are gone). Nothing waits on a terminal that is not there; a docker or sudo hosting step needs a terminal and a yes. Jobs the agent schedules (`my_jobs`) ask no question and answer none: the tool refuses at once outside the person's own turn and the agent's rounds, over its counts, or over the turn budget; a job's own turns are held to Emporia's tools by `pre_tool_call`, where an "approve" verdict is a block, and a fire over the budget is stopped before the model call. Hermes's `cron.allow_agent_scheduling` is read through `cron.plugin_api.agent_scheduling_allowed` before any job is made from inside a scheduled run. Hermes's own job tool and `hermes cron` are judged by one rule: Emporia's jobs are never touched through them, and outside the person's own turn they create nothing. A shared chat platform gets Emporia's approval questions only under `display.busy_input_mode: queue` (the key guard reads that setting and `HERMES_GATEWAY_BUSY_INPUT_MODE`); under any other mode a question there is refused, never answered. |
@@ -58,16 +58,13 @@ runtime it installs.
 `hermes plugins validate hermes_plugin/emporia` is run at the catalog gate, on the release commit, and its output goes
 here unedited, with the Hermes version and the commit it ran against.
 
-**This record is of the plugin before it moved to `hermes_sdk`** (the `register(ctx)` entry, with its six private
-imports): run it again on the commit to be pinned, and replace it.
-
-Run 2027-01-01 on Hermes Agent v1.1.2, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder of the 2.1.4 release commit (runtime e2c5601e). The same run on the canary of 2026-12-31 (f1efaf66) differs in one line: `loadable` also names `dashboard/manifest.json`. The install scan says `safe` on both, with 53 medium and 10 low findings and none higher:
+Run 2027-01-02 on Hermes Agent v1.1.2, with `--install-deps` (the plugin declares no Python dependencies, so it installed nothing), on the plugin folder of the 2.1.4 release commit (runtime 1d1e7822). The same run on the canary of 2026-12-31 (f1efaf66) differs in one line: `loadable` also names `dashboard/manifest.json`. The install scan says `safe` on both, with 53 medium and 10 low findings and none higher:
 
 ```
 
 ✓ manifest — plugin.yaml parses
 ✓ manifest fields — name, version, description present
-✓ requires_hermes — spec '>=1.0.6' parses
+✓ requires_hermes — spec '>=1.1.2' parses
 ✓ config schema — not declared
 ✓ requires_env — all entries UPPER_SNAKE
 ✓ oauth — not declared
@@ -81,28 +78,15 @@ Run 2027-01-01 on Hermes Agent v1.1.2, with `--install-deps` (the plugin declare
 ✓ security scan — safe
 ✓ no core override — no runtime rebinds of Hermes core
 ✓ desktop surface — stays inside the plugin SDK surface
-⚠ private core imports (catalog rule 9: public surfaces only; these can break on
-any release): _common.py:140 
-hermes_cli.plugins.get_portable_mcp_server_names_nowait; _common.py:216 
-tools.terminal_tool._get_env_config; _common.py:216 
-tools.terminal_tool.get_session_cwd; _common.py:216 
-tools.terminal_tool.resolve_task_overrides; _common.py:216 
-tools.terminal_tool.task_env_type; _common.py:216 
-tools.terminal_tool.tool_session_cwd. Use ctx.* / documented plugin APIs, or 
-open an issue for the seam you need.
 ◇ Isolation — in-process only: kind 'platform': gateway platform adapters run in
 the Hermes process; dashboard backend API streams (SSE/websocket); the host 
-bridge buffers responses; __init__.py:156 ctx.register_platform(): platform 
-adapters run on the gateway's event loop with native SDK clients; 
-platform_entry.py:60 ctx.register_platform(): platform adapters run on the 
-gateway's event loop with native SDK clients
-  · ctx.register_cli_command() is skipped in the host (`hermes <command>` 
-subcommands are wired into the local CLI parser)
+bridge buffers responses
 
 Validation passed.
+
 ```
 
-- **Against 2.1.2.** The same checks pass. New is the one warning line: the six private imports explained under rule 9 below.
+- **Against 2.1.2.** The same checks pass, with no warning. (2.1.3 had one, for six private imports; the move to `hermes_sdk` removed them.)
 - **What to expect.** Earlier runs passed with no failures and no warnings, and one note: the isolation note, which every platform
   adapter gets (platform adapters run in the gateway process). (An older run had one warning, `security scan caution:
   dump_all_env`: text with a bare `env` followed by a pipe, which the scanner reads as an environment dump. The
