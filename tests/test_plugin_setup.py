@@ -1201,3 +1201,13 @@ def test_moving_the_runtime_in_the_root_opens_that_one_folder_and_only_for_that_
                 pytest.raises(common.profile_paths.WrongProfile):
             common.make_folder(folder / "more")
     assert sorted(p.name for p in root.iterdir()) == ["plugin-data"]
+
+
+def test_status_with_an_agent_on_disk_and_unread_settings_does_not_say_there_is_none(monkeypatch, capsys):
+    monkeypatch.setattr(setup_cli, "runtime", lambda: REPO)
+    monkeypatch.setattr(setup_cli, "_setting", lambda n: "")
+    monkeypatch.setattr(setup_cli, "_has_agent", lambda n: True)
+    monkeypatch.setattr(setup_cli, "_agent_profiles_elsewhere", lambda: ["amber-heron"])
+    assert setup_cli.cmd_status(_args()) == 1
+    out = capsys.readouterr().out
+    assert "settings could not be read" in out and "No agent in this profile" not in out and "not set up" not in out

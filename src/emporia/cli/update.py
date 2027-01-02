@@ -56,6 +56,13 @@ def cmd_update(args: argparse.Namespace) -> int:
             return 1
         # The rest runs as the code just pulled, not as this process's copy of it.
         return subprocess.run([sys.executable, "-m", "emporia.cli", "update", "--no-pull"]).returncode
+    # This is the new code: on a Hermes too old for it nothing is installed, so the plugin copies that guard stay.
+    from emporia import hermes_version
+    state, what, _fix = hermes_version.check()
+    if state == "old":
+        print(f"update: {what}. Upgrade Hermes ({hermes_version.upgrade_step(hermes_version.read()[1])}), then run "
+              "`emporia update` again. No profile's plugin was changed (the copies in place keep working and guarding).")
+        return 1
 
     uv = shutil.which("uv")
     in_repo_venv = Path(sys.prefix).resolve() == (REPO / ".venv").resolve()

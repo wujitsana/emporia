@@ -60,10 +60,13 @@ class Transport:
     # -- the platform adapter --
     async def connect(self, dispatch, *, report_failure, is_reconnect, authorized) -> bool:
         self._dispatch, self._authorized, self._failure = dispatch, authorized, None
-        if unread := env_names.unlisted_links(_common.host.get_secret):    # the bridge would sign in without that key
+        # the bridge would sign in without that key; a wallet key it never uses is only said
+        if unread := env_names.unlisted_links(_common.host.get_secret, env_names.SIGN_IN):
             self._dispatch = None
             await report_failure(" ".join(unread), retryable=False)
             return False
+        for line in env_names.unlisted_links(_common.host.get_secret):
+            logger.warning("%s", line)
         try:
             self._keep_allowlist()
         except Exception as e:  # noqa: BLE001 — a managed install may refuse the write; said, never worked around

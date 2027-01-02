@@ -86,6 +86,8 @@ LINKED = {
     "EMPORIA_X402_SOLANA_KEY_SOURCE": "EMPORIA_LINKED_SOLANA_KEY",
     "EMPORIA_X402_PHRASE_SOURCE": "EMPORIA_LINKED_PHRASE_SECRET",
 }
+#: The sources of the keys the relay connection signs in with. The others pay, which the MCP server does.
+SIGN_IN = ("EMPORIA_IDENTITY_KEY_SOURCE", "EMPORIA_ENCRYPTION_KEY_SOURCE")
 #: What `env:` may name: those, and where `emporia setup` keeps a key in the .env.
 LINKABLE = frozenset(LINKED.values()) | {
     "EMPORIA_IDENTITY_PRIVATE_KEY", "EMPORIA_ENCRYPTION_PRIVATE_KEY", "EMPORIA_X402_EVM_PRIVATE_KEY",
@@ -102,17 +104,18 @@ VAULT = (
 _SHOWABLE = re.compile(r"(?=.{1,31}$|[^_]*_)[A-Za-z_][A-Za-z0-9_]{0,63}")
 
 
-def unlisted_links(get) -> list[str]:
+def unlisted_links(get, sources=tuple(LINKED)) -> list[str]:
     """One sentence for each key source that names a variable the plugin cannot be handed, with the fix. Names only.
     `get` reads one setting (as `emporia.key_source.unlisted_links` says it)."""
     out = []
-    for source, listed in LINKED.items():
+    for source, listed in ((s, LINKED[s]) for s in sources):
         ref = str(get(source) or "").strip()
         name = ref[4:].strip()
         if not ref.startswith("env:") or name in LINKABLE:
             continue
         shown = name if _SHOWABLE.fullmatch(name) else "(not shown: not a variable name)"
-        out.append(f"{source} links env:{shown}, a name Hermes does not hand to a plugin, so the relay connection does not "
-                   f"start. Save that key in this profile's .env as {listed} and set {source}=env:{listed}.")
+        cost = "does not start" if source in SIGN_IN else "runs without that wallet key"
+        out.append(f"{source} links env:{shown}, a name Hermes does not hand to a plugin, so the relay connection {cost}. "
+                   f"Save that key in this profile's .env as {listed} and set {source}=env:{listed}.")
     return out
 

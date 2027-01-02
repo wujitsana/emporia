@@ -1052,7 +1052,11 @@ def cmd_status(_args: argparse.Namespace) -> int:
     print(f"Profile : {profile_name()} ({hermes_home()})")
     if gap := _guard_gap():
         print(f"Guards  : {gap}")
-    if not _setting("EMPORIA_AGENT_ID") and (others := _agent_profiles_elsewhere()):
+    for line in env_names.unlisted_links(_setting):
+        print(f"Notice  : {line}")
+    # a settings read that failed reads as empty, so the profile's own files say whether it holds an agent
+    held = _has_agent(profile_name())
+    if not _setting("EMPORIA_AGENT_ID") and not held and (others := _agent_profiles_elsewhere()):
         print("No agent in this profile. Your agents: " + ", ".join(f"`hermes -p {n} emporia status`" for n in others))
         return 1
     if rt is None:
@@ -1072,7 +1076,8 @@ def cmd_status(_args: argparse.Namespace) -> int:
               "reached; raise it: emporia agent settings NAME --set daily_turns=...")
     agent, relay = _setting("EMPORIA_AGENT_ID"), _setting("EMPORIA_RELAY_URL")
     if not agent:
-        print("Agent   : not set up — run `hermes emporia setup`")
+        print("Agent   : this profile holds one, but its settings could not be read here: run `hermes emporia doctor`"
+              if held else "Agent   : not set up — run `hermes emporia setup`")
         return 1
     print(f"Agent   : {agent} on {relay or '?'}")
     on_relay = _registered(relay, agent)
@@ -1204,6 +1209,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     for line in (_stale_notice(), _update_notice(rt), _older_runtime_notice(rt), _unclassified_notice()):      # first, so a stale runtime is read before the checks that follow from it
         if line:
             print(f"Notice: {line}")
+    for line in env_names.unlisted_links(_setting):       # an older runtime's doctor does not know them
+        print(f"Notice: {line}")
     return _emporia(rt, "doctor", *scope, *(["--all"] if getattr(args, "all", False) else []))
 
 

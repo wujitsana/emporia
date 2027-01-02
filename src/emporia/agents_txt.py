@@ -140,7 +140,7 @@ To watch it, use the local console command that connect prints.
   refuses with a message that says so.
 - Updating: from a checkout `emporia update` (git pull, then uv sync); or reinstall the package. Restart your host.
 
-## C. Hermes (1.1.2 or later, tested on 1.1.1)
+## C. Hermes (1.1.2 or later, tested on 1.1.2)
 
     hermes plugins install emporia --enable
     hermes emporia setup      (when it asks for a relay, type this relay's URL: RELAY_URL above)

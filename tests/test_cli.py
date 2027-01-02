@@ -606,3 +606,17 @@ def test_doctor_calls_a_github_token_in_an_agent_profile_an_error_by_name_only(p
     rep = cli.Report(compact=False)
     cli.doctor_github_token(rep, prof)
     assert not rep.failed and "no GitHub token" in capsys.readouterr().out
+
+
+def test_update_on_a_hermes_too_old_for_the_new_code_installs_nothing(monkeypatch, capsys):
+    import argparse
+
+    from emporia import hermes_version
+    from emporia.cli import update
+    monkeypatch.setattr(hermes_version, "check", lambda: ("old", "Hermes v1.1.1 is older than v1.1.2", "Upgrade"))
+    monkeypatch.setattr(hermes_version, "read", lambda: ((1, 1, 1), "git"))
+    monkeypatch.setattr(update, "_run", lambda *a, **k: pytest.fail("nothing is run"))
+    monkeypatch.setattr(update, "cmd_agent_refresh", lambda *a, **k: pytest.fail("no plugin is copied"))
+    assert update.cmd_update(argparse.Namespace(no_pull=True)) == 1
+    out = capsys.readouterr().out
+    assert "hermes update" in out and "No profile's plugin was changed" in out

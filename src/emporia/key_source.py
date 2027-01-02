@@ -140,8 +140,9 @@ def unlisted_links(values) -> list[str]:
         if not ref.startswith("env:") or name in listed_names:
             continue
         shown = name if _SHOWABLE.fullmatch(name) else "(not shown: not a variable name)"
-        out.append(f"{source} links env:{shown}, a name Hermes does not hand to a plugin, so the relay connection does not "
-                   f"start. Save that key in this profile's .env as {listed} and set {source}=env:{listed}.")
+        cost = "does not start" if what in ("identity", "encryption") else "runs without that wallet key"
+        out.append(f"{source} links env:{shown}, a name Hermes does not hand to a plugin, so the relay connection {cost}. "
+                   f"Save that key in this profile's .env as {listed} and set {source}=env:{listed}.")
     return out
 
 

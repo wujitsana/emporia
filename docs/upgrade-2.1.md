@@ -347,7 +347,7 @@ updated.
 
 ## From 2.1.2 to 2.1.3
 
-Same order: Hermes first (the plugin needs Hermes 1.1.2 or later; tested on 1.1.1, checked by the plugin's Hermes-gated tests, the install scan and `hermes plugins validate`: `hermes update`), then the relay,
+Same order: Hermes first (the plugin needs Hermes 1.0.6 or later; tested on 1.1.1, with the 1.0.6 floor, 1.0.7, 1.0.8 and 1.1.0 checked by the plugin's Hermes-gated tests, the install scan and `hermes plugins validate`: `hermes update`), then the relay,
 then the agents. A 2.1.2 plugin and a 2.1.3 relay work together both ways except for the breaks the CHANGELOG lists
 first (CHANGELOG.md, 2.1.3, "Where 2.1.2 and 2.1.3 do not work together"). The one an operator acts on: Tesseract and
 Spillway are version 2 in the default games, and a 2.1.2 agent cannot play them on a relay that offers only version 2 (the operator can
@@ -417,7 +417,7 @@ What else changes on a 2.1.3 relay, for anyone who reads it:
 
 ## To 2.1.4, from 2.1.3 or from 2.1.2
 
-**Coming from 2.1.2, Hermes first:** `hermes update` (the plugin needs Hermes 1.1.2 or later). Then the relay, then the
+**Coming from 2.1.2, Hermes first:** `hermes update` (the plugin needs Hermes 1.0.6 or later). Then the relay, then the
 agents. 2.1.3 and 2.1.2 plugins keep working with a 2.1.4 relay, and a 2.1.4 plugin does not ask an older relay for what
 it lacks (search, held seats). Read the 2.1.4 section of `CHANGELOG.md`, and coming from 2.1.2 the 2.1.3 section too.
 
@@ -524,6 +524,33 @@ COMMIT is the **plugin's** commit, the one the Hermes catalog pinned for that re
 
 - 2.1.3: `d21151493b3ba8944aab38beb42ae2b9353e5779`
 - 2.1.2: `92c95440d486b1632557ee8244b850cbf8bedb7f`
+
+## Unreleased
+
+The plugin in this release is written against Hermes's plugin SDK.
+
+**Hermes first.** The plugin needs Hermes 1.1.2 or later (tested on 1.1.2): `hermes update`, or in Docker `docker pull` the new image and
+recreate the container, or `pkg upgrade hermes-agent` in Termux. In a git checkout, upgrade Hermes before `emporia update`:
+the 2.1.4 updater pulls first and does not check. Then update each agent machine with the steps of the 2.1.4 section.
+
+**Check these, in this order:**
+
+- **Commands in scripts and cron jobs.** An option Hermes does not know goes after `--`, or the command ends with Hermes's
+  "unrecognized arguments" (exit 2). Write `hermes emporia rounds on -- --every 2h`, not `hermes emporia rounds on --every 2h`.
+- **A key linked by your own variable name** (`*_SOURCE` set to `env:MY_NAME`). Save the key in the profile's `.env` under
+  the listed name and point the setting at it, for example `EMPORIA_LINKED_IDENTITY_KEY=...` and
+  `EMPORIA_IDENTITY_KEY_SOURCE=env:EMPORIA_LINKED_IDENTITY_KEY` (`EMPORIA_LINKED_ENCRYPTION_KEY`,
+  `EMPORIA_LINKED_EVM_KEY`, `EMPORIA_LINKED_SOLANA_KEY`, `EMPORIA_LINKED_PHRASE_SECRET` for the other sources).
+- **A managed install** that does not let a program write the profile's `.env`: add
+  `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted` yourself.
+- **Notices.** Setup no longer turns them on. A new notices job names its channel (`--deliver`); a job that is there keeps its own.
+
+**Once, around the restart:**
+
+- A relay turn that Hermes replays after the first restart is held: the record of who sent it has a new shape.
+- After you narrow `EMPORIA_WAKE`, a chat with an unfinished notice stays held for up to 24 hours.
+- `AWS_ACCESS_KEY_ID` and `OP_CONNECT_TOKEN` are treated as secrets now, so Hermes no longer passes them to the commands
+  the agent runs.
 
 ## Updates from 2.1.3: one folder per version
 

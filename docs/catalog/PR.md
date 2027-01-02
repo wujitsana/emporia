@@ -83,7 +83,7 @@ Payments are on testnets, and the relay holds no money. There is no telemetry. S
 - Entry commit `@release-sha@`, runtime commit `@runtime-sha@`.
 - CI run `@ci-run-id@`: `@passed/failed/skipped counts@`. The suite's mixed-version tests run against the `v2.1.2` tag.
 - Mixed 2.1.3 and 2.1.4: `@what was run and the result@`.
-- **Tested on:** `Hermes 1.1.1` (the version the repository records; confirm on the release commit: `@hermes-versions-checked@`).
+- **Tested on:** `Hermes 1.1.2` (the version the repository records; confirm on the release commit: `@hermes-versions-checked@`).
 - `hermes plugins validate` and the install scan: `@result@`.
 - Changed features used for real: `@which, where@`.
 

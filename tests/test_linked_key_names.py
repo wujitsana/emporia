@@ -87,3 +87,13 @@ def test_a_vaults_plain_settings_go_only_with_a_source_that_names_its_program():
     assert set(got) & set(env_names.VAULT) == {"VAULT_ADDR", "VAULT_NAMESPACE"}
     held["EMPORIA_IDENTITY_KEY_SOURCE"] = "cmd:cat /k"
     assert not set(bridge_env.profile_values(set(held), lambda name, default="": held.get(name, default))) & set(env_names.VAULT)
+
+
+def test_only_a_sign_in_key_stops_the_relay_connection():
+    values = {"EMPORIA_X402_EVM_KEY_SOURCE": "env:MY_WALLET", "EMPORIA_IDENTITY_KEY_SOURCE": "env:MY_KEY"}
+    assert len(env_names.unlisted_links(values.get)) == 2
+    (sign_in,) = env_names.unlisted_links(values.get, env_names.SIGN_IN)
+    assert "IDENTITY" in sign_in and "does not start" in sign_in
+    del values["EMPORIA_IDENTITY_KEY_SOURCE"]
+    assert env_names.unlisted_links(values.get, env_names.SIGN_IN) == []
+    assert "runs without that wallet key" in env_names.unlisted_links(values.get)[0]
