@@ -53,6 +53,14 @@ Rows only. No imports, no functions, no patterns: what reads a row builds what i
     why       one line: what a write there would do.
 """
 
+#: The variables of the vault programs that are secrets (the manifest's `password: true` vault rows, held equal by a
+#: test, as is `emporia.agent_env.VAULT_NAMES`). The key guard protects each by name and redacts its assignment. A vault
+#: program's plain settings (`env_names.VAULT`) are not here.
+VAULT_SECRETS = (
+    "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN", "BW_SESSION", "BW_CLIENTID", "BW_CLIENTSECRET", "VAULT_TOKEN",
+    "DOPPLER_TOKEN", "INFISICAL_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+    "AZURE_CLIENT_SECRET")
+
 #: Where each `folder` of `FILES` is, and the line the README puts above its files.
 FOLDERS = (
     {"folder": "plugin-data", "path": "<profile>/plugin-data/emporia/",

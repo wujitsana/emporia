@@ -1,5 +1,6 @@
 """plugin.yaml declares every person-facing setting, so Hermes's setup and dashboard show it with its meaning, and
 every secret as `password: true`. Relay-operator settings (the relay's, not an agent profile's) stay out."""
+import importlib
 import re
 from pathlib import Path
 
@@ -138,3 +139,19 @@ def test_the_doctor_names_a_list_only_the_profile_knows_of(tmp_path, capsys):
     (tmp_path / ".env").write_text("LINE_ALLOWED_USERS=C123\n")
     doctor_blessings(Report(), {}, "shop", tmp_path)          # a Hermes profile's `dotenv` does not hold an unread list
     assert "LINE_ALLOWED_USERS: a list Emporia does not read" in capsys.readouterr().out
+
+
+def test_one_list_of_vault_secrets_for_the_manifest_the_runtime_and_the_key_guard(monkeypatch):
+    from tests.helpers.plugin import bare_package
+    bare_package("emporia_secrets", monkeypatch)
+    part = lambda name: importlib.import_module(f"emporia_secrets.{name}")
+    secrets, plain = set(part("guard_facts").VAULT_SECRETS), set(part("env_names").VAULT)
+    rows = {e["name"]: e for e in MANIFEST["optional_env"] if isinstance(e, dict)}
+    assert {n for n, e in rows.items() if e.get("password") is True and n.startswith(agent_env.VAULT_PREFIXES)} == secrets
+    assert set(agent_env.VAULT_NAMES) - plain == secrets
+    paths, guard = part("guard_paths"), part("key_guard")
+    chat = (REPO / "dashboard" / "src" / "chat" / "redact.ts").read_text()
+    for name in secrets:
+        assert paths.names_key_env(f"echo ${name}") and guard._ASSIGNMENT.search(f"{name}=abc123") and f"|{name}" in chat
+    for name in plain:
+        assert not paths.names_key_env(f"echo ${name}") and not guard._ASSIGNMENT.search(f"{name}=abc123")

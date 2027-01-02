@@ -60,9 +60,8 @@ safe_hook = _verdict.safe_hook
 
 _SECRET_NAME = (r"(EMPORIA_(?:IDENTITY|ENCRYPTION|X402_EVM|X402_SOLANA|OPERATOR)_PRIVATE_KEY"
                 r"|EMPORIA_LINKED_(?:IDENTITY|ENCRYPTION|EVM|SOLANA)_KEY|EMPORIA_LINKED_PHRASE_SECRET"
-                r"|EMPORIA_X402_PHRASE_SECRET|OP_SERVICE_ACCOUNT_TOKEN|OP_CONNECT_TOKEN|BW_SESSION"
-                r"|VAULT_TOKEN|DOPPLER_TOKEN|INFISICAL_TOKEN|AZURE_CLIENT_SECRET|EMPORIA_SIGNER_TOKEN"
-                r"|MM_CLI_TOKEN|MM_MNEMONIC|MM_PASSWORD)")
+                r"|EMPORIA_X402_PHRASE_SECRET|EMPORIA_SIGNER_TOKEN|MM_CLI_TOKEN|MM_MNEMONIC|MM_PASSWORD|"
+                + "|".join(_facts.VAULT_SECRETS) + ")")
 # NAME=value, NAME: value, and the quoted forms a dict, a repr or JSON prints
 # ('NAME': 'value', "NAME": "word word …"). P173: quoted values were missed.
 _ASSIGNMENT = re.compile(
