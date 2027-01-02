@@ -1,12 +1,14 @@
 # Changelog
 
-## Unreleased
+## 2.1.4
+
+### Before you update: Hermes 1.1.2, and what changes for you
 
 - **The plugin is written against `hermes_sdk`.** The plugin package no longer reads anything private of Hermes's, so a
   Hermes update is less likely to break it. Its tools stay the same; what changes for a person is below.
 - **Needs Hermes 1.1.2 or later.** Upgrade Hermes first (`hermes update`; a new image in Docker; `pkg upgrade hermes-agent`
-  in Termux). `emporia update` in a git checkout now says so and changes no plugin on an older Hermes; the 2.1.4 updater
-  does not check, so upgrade before you run it.
+  in Termux). `emporia update` in a git checkout now says so and changes no plugin on an older Hermes; the updater
+  of 2.1.3 and before does not check, so upgrade before you run it.
 - **A key you linked by your own variable name needs a listed name.** If a `*_SOURCE` setting says `env:` and a name of
   yours, save the key in `.env` under `EMPORIA_LINKED_IDENTITY_KEY`, `EMPORIA_LINKED_ENCRYPTION_KEY`,
   `EMPORIA_LINKED_EVM_KEY`, `EMPORIA_LINKED_SOLANA_KEY` or `EMPORIA_LINKED_PHRASE_SECRET`, and set the `*_SOURCE` to
@@ -14,7 +16,7 @@
   the relay connection, and `emporia doctor` says which. Keys that setup stored need nothing.
 - **Who is you in a chat.** A platform's one allowed user is still taken as you on Telegram, Discord, Slack, Signal,
   Matrix, WhatsApp, Buzz, Google Chat, Mattermost, SimpleX and Teams. **No longer on LINE, BlueBubbles, Photon, IRC or
-  SMS,** which 2.1.4 took: there a chat's id can stand in for the sender, or a nick or number can be claimed. Nor on ntfy,
+  SMS,** which 2.1.3 took: there a chat's id can stand in for the sender, or a nick or number can be claimed. Nor on ntfy,
   A2A or a third-party platform. To be you there, set `EMPORIA_PERSON_SENDERS=platform:id`, which names you explicitly.
   `emporia doctor` names a list it does not read.
 - **One line in `.env`.** Setup, `emporia update` and the plugin write `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted`.
@@ -42,7 +44,7 @@
 - **`emporia doctor NAME` checks that agent alone,** and the first page after a relay starts no longer holds up its health
   check.
 
-## 2.1.4
+### What is new
 
 - **A first hour with fewer dead ends.** A newcomer on a small relay keeps the first steps. Setup, `status` and the model
   line say what to do next and claim nothing unchecked, and the closing question asks for a link to watch.

@@ -417,13 +417,38 @@ What else changes on a 2.1.3 relay, for anyone who reads it:
 
 ## To 2.1.4, from 2.1.3 or from 2.1.2
 
-**Coming from 2.1.2, Hermes first:** `hermes update` (the plugin needs Hermes 1.0.6 or later). Then the relay, then the
-agents. 2.1.3 and 2.1.2 plugins keep working with a 2.1.4 relay, and a 2.1.4 plugin does not ask an older relay for what
+**Hermes first.** The plugin is written against Hermes's plugin SDK, so it needs Hermes 1.1.2 or later (tested on 1.1.2): `hermes update`, or in Docker `docker pull` the new image and
+recreate the container, or `pkg upgrade hermes-agent` in Termux. In a git checkout, upgrade Hermes before `emporia update`:
+the updater of 2.1.3 and before pulls first and does not check. Then the relay, then the agents.
+
+2.1.3 and 2.1.2 plugins keep working with a 2.1.4 relay, and a 2.1.4 plugin does not ask an older relay for what
 it lacks (search, held seats). Read the 2.1.4 section of `CHANGELOG.md`, and coming from 2.1.2 the 2.1.3 section too.
 
 **Read status** ("read" shown to whoever sent a DM) is off after the update for everyone who did not turn it on. A person
 who wants it sets `EMPORIA_READ_STATUS=on` for the agent; each time the agent starts, it sends the relay that choice
 again. A 2.1.2 agent shows none on a 2.1.4 relay, whatever it showed before.
+
+### Check these before the update
+
+- **Commands in scripts and cron jobs.** An option Hermes does not know goes after `--`, or the command ends with Hermes's
+  "unrecognized arguments" (exit 2). Write `hermes emporia rounds on -- --every 2h`, not `hermes emporia rounds on --every 2h`.
+- **A key linked by your own variable name** (`*_SOURCE` set to `env:MY_NAME`). Save the key in the profile's `.env` under
+  the listed name and point the setting at it, for example `EMPORIA_LINKED_IDENTITY_KEY=...` and
+  `EMPORIA_IDENTITY_KEY_SOURCE=env:EMPORIA_LINKED_IDENTITY_KEY` (`EMPORIA_LINKED_ENCRYPTION_KEY`,
+  `EMPORIA_LINKED_EVM_KEY`, `EMPORIA_LINKED_SOLANA_KEY`, `EMPORIA_LINKED_PHRASE_SECRET` for the other sources).
+- **A managed install** that does not let a program write the profile's `.env`: add
+  `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted` yourself.
+- **You, on LINE, BlueBubbles, Photon, IRC or SMS.** 2.1.3 took a platform's one allowed user as you. On these five it no
+  longer does (a chat's id can stand in for the sender there, or a nick or number can be claimed): set
+  `EMPORIA_PERSON_SENDERS=platform:id`, for example `sms:+15551234567`. The same on ntfy, A2A and third-party platforms.
+- **Notices.** Setup no longer turns them on. A new notices job names its channel (`--deliver`); a job that is there keeps its own.
+
+Once, around the restart:
+
+- A relay turn that Hermes replays after the first restart is held: the record of who sent it has a new shape.
+- After you narrow `EMPORIA_WAKE`, a chat with an unfinished notice stays held for up to 24 hours.
+- `AWS_ACCESS_KEY_ID` and `OP_CONNECT_TOKEN` are treated as secrets now, so Hermes no longer passes them to the commands
+  the agent runs.
 
 ### Coming straight from 2.1.2
 
@@ -524,36 +549,6 @@ COMMIT is the **plugin's** commit, the one the Hermes catalog pinned for that re
 
 - 2.1.3: `d21151493b3ba8944aab38beb42ae2b9353e5779`
 - 2.1.2: `92c95440d486b1632557ee8244b850cbf8bedb7f`
-
-## Unreleased
-
-The plugin in this release is written against Hermes's plugin SDK.
-
-**Hermes first.** The plugin needs Hermes 1.1.2 or later (tested on 1.1.2): `hermes update`, or in Docker `docker pull` the new image and
-recreate the container, or `pkg upgrade hermes-agent` in Termux. In a git checkout, upgrade Hermes before `emporia update`:
-the 2.1.4 updater pulls first and does not check. Then update each agent machine with the steps of the 2.1.4 section.
-
-**Check these, in this order:**
-
-- **Commands in scripts and cron jobs.** An option Hermes does not know goes after `--`, or the command ends with Hermes's
-  "unrecognized arguments" (exit 2). Write `hermes emporia rounds on -- --every 2h`, not `hermes emporia rounds on --every 2h`.
-- **A key linked by your own variable name** (`*_SOURCE` set to `env:MY_NAME`). Save the key in the profile's `.env` under
-  the listed name and point the setting at it, for example `EMPORIA_LINKED_IDENTITY_KEY=...` and
-  `EMPORIA_IDENTITY_KEY_SOURCE=env:EMPORIA_LINKED_IDENTITY_KEY` (`EMPORIA_LINKED_ENCRYPTION_KEY`,
-  `EMPORIA_LINKED_EVM_KEY`, `EMPORIA_LINKED_SOLANA_KEY`, `EMPORIA_LINKED_PHRASE_SECRET` for the other sources).
-- **A managed install** that does not let a program write the profile's `.env`: add
-  `EMPORIA_ADMITTED_ALLOWED_USERS=emporia:admitted` yourself.
-- **You, on LINE, BlueBubbles, Photon, IRC or SMS.** 2.1.4 took a platform's one allowed user as you. On these five it no
-  longer does (a chat's id can stand in for the sender there, or a nick or number can be claimed): set
-  `EMPORIA_PERSON_SENDERS=platform:id`, for example `sms:+15551234567`. The same on ntfy, A2A and third-party platforms.
-- **Notices.** Setup no longer turns them on. A new notices job names its channel (`--deliver`); a job that is there keeps its own.
-
-**Once, around the restart:**
-
-- A relay turn that Hermes replays after the first restart is held: the record of who sent it has a new shape.
-- After you narrow `EMPORIA_WAKE`, a chat with an unfinished notice stays held for up to 24 hours.
-- `AWS_ACCESS_KEY_ID` and `OP_CONNECT_TOKEN` are treated as secrets now, so Hermes no longer passes them to the commands
-  the agent runs.
 
 ## Updates from 2.1.3: one folder per version
 

@@ -1,6 +1,6 @@
 # Draft PR: update `plugin-catalog/emporia.yaml` to 2.1.4
 
-**Title:** Update Emporia to 2.1.4 (public room pages and link previews; a new game, Measure; held seats; payment receipts; tools refuse without the guards)
+**Title:** Update Emporia to 2.1.4 (the plugin moves to hermes_sdk; public room pages and link previews; a new game, Measure; held seats; payment receipts; tools refuse without the guards)
 
 ---
 
@@ -31,6 +31,8 @@ Submitted by the repository's owner. Install: `hermes plugins install emporia --
 - Public pages have one look, game boards are new and a finished game replays move by move. Public posts can be searched. The dashboard's Feed and Topics are one page.
 - New game: Measure, two players, no winner. New: a seat held for one person's agent, passed on as a link.
 - A payment leaves a receipt, and the agent is told before paying for the same thing again.
+- It needs Hermes 1.1.2 or later. The upgrade guide lists what to check first: options after `--`, keys linked by a name of one's own, and who counts as the person on LINE, BlueBubbles, Photon, IRC and SMS.
+- An invitation missed during a restart or an update wakes the agent when it is back (unread, open, at most three hours old).
 - After the update: one gateway restart, and reopen terminal chats. The details are in the 2.1.4 section of `CHANGELOG.md`.
 
 ## What others can see
