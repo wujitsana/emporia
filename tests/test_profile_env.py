@@ -368,3 +368,12 @@ def test_the_operators_no_downloads_setting_reaches_hermes(monkeypatch, tmp_path
     """Hermes installs its default plugins in the background at a start unless this is set: a call of ours must not undo it."""
     monkeypatch.setenv("HERMES_DISABLE_LAZY_INSTALLS", "1")
     assert hermes_settings._env(tmp_path)["HERMES_DISABLE_LAZY_INSTALLS"] == "1"
+
+
+def test_the_names_a_profile_holds_are_asked_without_their_values(tmp_path, monkeypatch):
+    _stub_hermes(tmp_path, monkeypatch)
+    profile = tmp_path / "shop"
+    profile.mkdir()
+    (profile / "config.yaml").write_text("{}\n")
+    (profile / ".env").write_text(json.dumps({"LINE_ALLOWED_USERS": "C1", "SMS_ALLOWED_USERS": "", "OTHER": "sentinel"}))
+    assert hermes_settings.held_names(profile, r"[A-Z0-9_]+_ALLOWED_USERS") == ["LINE_ALLOWED_USERS"]
