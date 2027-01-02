@@ -112,11 +112,13 @@ def _gateway_strict(profile: Path, dry_run: bool) -> str:
 
 def _admitted_sender(profile: Path, dry_run: bool) -> str:
     """The line Hermes's own allowlist needs for relay notices to be taken, in a profile that holds the plugin."""
-    from emporia import profile_env
+    from emporia import limits, profile_env
     from emporia.cli.common import installer
     wanted = installer().ADMITTED
+    if not limits.holds_plugin(profile):
+        return ""
     held = installer().harvest_env(profile)
-    if not (profile / "plugins" / "emporia" / "plugin.yaml").is_file() or all(held.get(k) == v for k, v in wanted.items()):
+    if all(held.get(k) == v for k, v in wanted.items()):
         return ""
     if not dry_run:
         profile_env.update(profile / ".env", wanted)

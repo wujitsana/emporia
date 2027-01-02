@@ -84,6 +84,11 @@ def _plugin_enabled(profile: Path) -> bool:
         return False
 
 
+def holds_plugin(profile: Path) -> bool:
+    """Whether this profile runs Emporia's Hermes plugin: its files or its data are there, and the config lists it enabled."""
+    return _plugin_present(profile) and _plugin_enabled(profile)
+
+
 def turns(now: float | None = None) -> dict[str, Any]:
     """Relay-started turns used in the last 24 hours against EMPORIA_DAILY_TURNS (0 = no cap). (The per-conversation
     wake limit is the gateway's, not this server's: it is not read here.)"""
@@ -92,7 +97,7 @@ def turns(now: float | None = None) -> dict[str, Any]:
     profile = profile_paths.active_path()
     cap = turn_setting.from_env(os.environ)
     out: dict[str, Any] = {"daily_cap": cap}
-    if profile is not None and not (_plugin_present(profile) and _plugin_enabled(profile)):
+    if profile is not None and not holds_plugin(profile):
         # only the Hermes plugin, installed and enabled, stops turns at the cap: otherwise the number is the
         # setting, not a limit
         return {**out, "enforced": False,
