@@ -119,10 +119,18 @@ def test_an_open_invitation_missed_while_away_is_replayed_the_newest_from_each_s
     assert [f["inbox_id"] for f in frames] == ["i2", "i3"] and all(f["replayed"] for f in frames)
 
 
+def test_an_invitation_to_a_table_that_names_no_end_is_replayed_for_three_hours():
+    """Only a challenge has an end; a table of three or more made with `config.invite` names none."""
+    table, old = invite("i1", "s1", 10), invite("i2", "s2", 181, by="crane")
+    for e in (table, old):
+        del e["payload"]["expires_at"]
+    assert [f["inbox_id"] for f in missed_turn_frames([table, old], now=NOW)] == ["i1"]
+
+
 def test_an_invitation_that_is_read_old_closed_or_already_gone_on_is_not_replayed():
-    no_end = invite("i5", "s5", 1)
-    del no_end["payload"]["expires_at"]
-    for events in ([invite("i1", "s1", 1, read=True)], [invite("i2", "s2", 181)], [invite("i3", "s3", 1, ends=0)], [no_end],
+    bad_end = invite("i5", "s5", 1)
+    bad_end["payload"]["expires_at"] = None
+    for events in ([invite("i1", "s1", 1, read=True)], [invite("i2", "s2", 181)], [invite("i3", "s3", 1, ends=0)], [bad_end],
                    [ev("x", "s4", 1, kind="session_started"), invite("i4", "s4", 2)],
                    [ev("x", "s4", 1, kind="session_completed"), invite("i4", "s4", 2)]):
         assert missed_turn_frames(events, now=NOW) == [], events

@@ -81,7 +81,7 @@ def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[di
 
     Talk (`post_reply`, `mention`, `dm_received`) is replayed too: the newest unread notice per conversation
     (`frames.frame_topic`) from the last `MISSED_TALK_HOURS`, so a reply that arrived while the line was down still
-    wakes. So is an invitation to a game (`session_invite`) from those hours that is still open: the newest from each sender, and none
+    wakes. So is an invitation to a game (`session_invite`) from those hours whose end, when it names one, is ahead: the newest from each sender, and none
     for a game a newer notice names. The bridge's wake mode, cool-down and hourly limits apply to both as to a live one."""
     from datetime import UTC, datetime, timedelta
     now = now or datetime.now(UTC)
@@ -118,7 +118,8 @@ def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[di
         at = _when(e.get("created_at"))
         if at is None or now - at > timedelta(hours=MISSED_TALK_HOURS if kind in _RECENT_KINDS else MISSED_TURN_HOURS):
             continue
-        if kind == "session_invite" and ((end := _when(payload.get("expires_at"))) is None or end <= now):
+        if kind == "session_invite" and "expires_at" in payload and (      # only a challenge's invitation names its end
+                (end := _when(payload["expires_at"])) is None or end <= now):
             continue
         frame = {**payload, "inbox_id": e.get("inbox_id"), "replayed": True}
         if kind == "lore_due":

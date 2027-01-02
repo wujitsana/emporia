@@ -27,7 +27,9 @@ def test_setup_shows_the_preview_before_it_asks(monkeypatch, capsys):
         return True
 
     monkeypatch.setattr(template, "ask", fake_ask)
-    assert template._fast_path(None) is True
+    import argparse
+    args = argparse.Namespace()
+    assert template._fast_path(args) is True and args.notices_shown is False, "no channel named: the yes covers no notices"
     shown = asked[0]
     assert shown.index("What tools does it get?") < shown.index("Use the recommended settings for everything?")
     assert "asked either way" in shown and "model turn on your account" in shown

@@ -222,16 +222,18 @@ def _setup_optional(profile: Path, name: str, args: argparse.Namespace, existing
 
 
 def _fast_path(args: argparse.Namespace, name: str = "NAME") -> bool:
-    """The first question of setup: take every recommended setting without asking each one."""
+    """The first question of setup: take every recommended setting without asking each one. `args.notices_shown` keeps
+    whether the list said notices go on: the yes covers only what it listed."""
     from emporia import setup_choices as sc
     print(sc.paint("The recommended settings", "1"))
     from emporia.cli.common import profile_dir
     from emporia.cli.wake import _notices_channels, _notices_state
-    notices: dict = {}                  # what `_setup_notices` will ask too: a profile still to be made has no channel
+    notices: dict = {}                  # a profile made a moment ago names no channel and has no plugin to ask
     if not getattr(args, "new_profile", False) and name != "NAME":
         if (profile := profile_dir(name)) and (profile / "config.yaml").exists():
             notices = _notices_state(profile)
-    for line in sc.recommended_preview(no_channel=not _notices_channels(notices), name=name,
+    args.notices_shown = bool(_notices_channels(notices))
+    for line in sc.recommended_preview(no_channel=not args.notices_shown, name=name,
                                        notices_now=notices.get("choice") or ""):
         print(localize(line))
     if getattr(args, "relay_pick", "") == "local":

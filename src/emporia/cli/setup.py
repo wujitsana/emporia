@@ -527,7 +527,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
         _setup_busy_input(profile, existing, fast, mode=busy_pick)
         _setup_media_delivery(profile)
         _setup_self_review(profile)
-    _setup_notices(profile, existing, fast)
+    _setup_notices(profile, existing, fast and args.notices_shown)
     template_key = _setup_template(profile, name, args, existing)
     rounds_every = _setup_optional(profile, name, args, existing, wallet=bool(wallet))
     if template_key:
