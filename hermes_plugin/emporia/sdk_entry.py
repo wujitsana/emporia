@@ -62,9 +62,17 @@ def setup(ctx):
     return _mark[0].withdraw
 
 
+def _refused(chat: str, text: str) -> None:
+    """Tell the link a turn of this relay chat was refused, so its notice can start one when it comes again."""
+    with contextlib.suppress(Exception):         # the refusal stands whatever becomes of the record
+        if link := relay_link.link_for(_common.home()):
+            link.held(chat, text)
+
+
 def _real_sender(body):
     """`body` with Hermes's one id for every admitted sender replaced by who wrote the message of this chat; "" when that
-    is not known, an unnamed stranger. The alias is never read as the person."""
+    is not known, an unnamed stranger. The alias is never read as the person. A relay turn that `body` refuses (any
+    answer, or none for what it raised) is told to the link."""
     def hook(**kwargs):
         platform = str(kwargs.get("platform") or "").lower()
         origin = CALLS.session().origin
@@ -72,7 +80,14 @@ def _real_sender(body):
         if platform == PLATFORM or kwargs.get("sender_id") == ADMITTED_ALIAS or here and not platform:
             chat = origin.chat_id if here else ""
             kwargs.update(platform=PLATFORM, sender_id=wake_scope.sender_of(chat) if chat else "")
-        return body(**kwargs)
+        refused = True
+        try:
+            answer = body(**kwargs)
+            refused = answer is not None
+            return answer
+        finally:
+            if refused and here:
+                _refused(origin.chat_id, str(kwargs.get("user_message") or ""))
     return hook
 
 

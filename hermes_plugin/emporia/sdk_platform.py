@@ -20,7 +20,7 @@ from hermes_sdk import platform as sdk
 from . import _common, env_names, platform_facts, wake_scope
 from .bridge_env import profile_values
 from .relay_link import RelayLink
-from .relay_message import ADMITTED_ALIAS
+from .relay_message import ADMITTED_ALIAS, notice_of
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +115,7 @@ class Transport:
             raise RuntimeError(f"Hermes does not take a message from {event.user_id} now (is {ADMITTED_ENV} set to it?)")
         # Who wrote it, for Hermes to show and for what tells people apart (a memory kept per person, a burst of messages).
         # The id it judges stays the alias.
-        name = wake_scope.sender_of(event.chat_id, event.message_id or "") or None
+        name = wake_scope.sender_of(event.chat_id, notice_of(event.message_id or "")) or None
         await dispatch(dataclasses.replace(event, user_name=name, user_id_alt=name))
 
     def claim(self, identity: str, label: str) -> bool:

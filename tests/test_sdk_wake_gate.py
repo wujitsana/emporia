@@ -267,3 +267,89 @@ def test_the_record_keeps_512_rows_and_lets_the_done_ones_go_first(world):
         record.finished("c", f"m{i}")
     rows = json.loads(_file(world).read_text())["rows"]
     assert len(rows) == 512 and "open" in [row[1] for row in rows]
+
+
+# -- a refused turn's notice starts one when it comes again --
+
+def _say(world, chat, text):
+    """The turn Hermes runs in `chat` with `text`; whether it was refused."""
+    world.sessions += 1
+    session = f"s{world.sessions}"
+    world.sdk.origins[session] = SimpleNamespace(platform="emporia", chat_id=chat, user_id=ALIAS, chat_type="dm",
+                                                 thread_id="", user_name="")
+    out = world.sdk._run("before_start", world.sdk.ctx(session, "emporia"), SimpleNamespace(
+        session_id=session, task_id=session, platform="emporia", sender_id=ALIAS, user_message=text, model="m",
+        conversation_history=[], is_first_turn=True, parent_session_id=""))
+    return any(type(v).__name__ == "BlockTurn" for v in out)
+
+
+def _arrives(link, mid="m1"):
+    """The notice comes from the relay (again); the message the host was given for it."""
+    asyncio.run(link._dispatch({"id": mid, "sender": "friend", "frame_type": "room_message", "topic": "room:r1",
+                                "text": f"words {mid}", "receipt": f"r-{mid}", "judged": True}))
+    return link.host.got[-1]
+
+
+def _ran(link, message):
+    asyncio.run(link.processing_started(message.chat_id, message.message_id))
+
+
+def _done(link, message):
+    asyncio.run(link.processing_finished(message.chat_id, message.message_id))
+
+
+def test_a_refused_turns_notice_comes_again_under_a_new_id(world):
+    link = world.link()
+    first = _arrives(link)
+    assert first.message_id == "m1"
+    _ran(link, first)
+    link.wake_mode = "closed"
+    assert _say(world, first.chat_id, first.text)
+    _done(link, first)
+    link.wake_mode = "open"
+    second = _arrives(link)
+    assert second.message_id == "m1~again1"
+    _ran(link, second)
+    assert not _say(world, second.chat_id, second.text)                  # the same notice to the wake gate
+    assert world.part("wake_scope").sender_of(second.chat_id) == "friend"
+    _done(link, second)
+    assert link._unstarted == {} and link.handed.times_refused("m1") == 1
+
+
+def test_the_new_id_is_kept_across_a_restart(world):
+    link = world.link()
+    first = _arrives(link)
+    link.wake_mode = "closed"
+    assert _say(world, first.chat_id, first.text)
+    _done(link, first)
+    assert _arrives(world.link()).message_id == "m1~again1"
+
+
+def test_a_turn_replayed_after_a_restart_and_refused_counts_too(world):
+    first = _arrives(world.link())
+    link = world.link("closed")                                          # the replay comes with no processing signal
+    assert _say(world, first.chat_id, first.text)
+    link.wake_mode = "open"
+    assert _arrives(link).message_id == "m1~again1"
+
+
+def test_a_message_hermes_never_ran_keeps_its_id(world):
+    link = world.link()
+    first = _arrives(link)
+    _done(link, first)                                  # a paused conversation: finished, no turn asked about it
+    assert _arrives(link).message_id == "m1"
+
+
+def test_an_id_only_the_plugin_writes_is_not_taken_from_the_relay(world):
+    link = world.link()
+    asyncio.run(link._dispatch({"id": "m1~again1", "sender": "friend", "frame_type": "room_message", "topic": "room:r1",
+                                "text": "words", "judged": True}))
+    assert link.host.got == []
+
+
+def test_a_record_from_before_reads_as_never_refused(world):
+    path = _file(world)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"v": 2, "rows": [["c", "m1", "friend", "room_message", time.time(), False]]}))
+    handed = world.link().handed
+    assert handed.times_refused("m1") == 0 and handed.open_in("c") == {"m1"}

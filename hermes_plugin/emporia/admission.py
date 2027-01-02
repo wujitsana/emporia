@@ -157,13 +157,15 @@ class HourlyLimits:
 
 class HandedNotices:
     """The notices handed to the host lately, by chat and message id, kept across restarts in `ADMITTED_FILE`: who wrote
-    each and what kind it was, so the wake setting of the moment a turn begins can be asked about what started it."""
+    each and what kind it was, so the wake setting of the moment a turn begins can be asked about what started it. Also
+    how often a turn for each was refused (`relay_message.host_id`)."""
 
     def __init__(self, path: Callable[[], Path | None]) -> None:
         self._path = path
         self._lock = threading.RLock()
         self._rows: dict[tuple[str, str], list[Any]] = {}     # (chat, message id) -> [sender, kind, when, done]
         self._working: set[tuple[str, str]] = set()           # what the host says it is working on
+        self._refused: dict[str, int] = {}                    # message id -> turns of it refused
         self.load()
 
     def load(self, now: float | None = None) -> None:
@@ -180,7 +182,10 @@ class HandedNotices:
             if (isinstance(row, list) and len(row) == 6 and all(isinstance(v, str) for v in row[:4])
                     and type(row[4]) in (int, float) and type(row[5]) is bool and _fresh(row[4], now)):
                 out[row[0], row[1]] = row[2:]
+        refused = data.get("refused") if rows is not None else None
         with self._lock:
+            self._refused = {k: n for k, n in refused.items() if type(n) is int and n > 0} \
+                if isinstance(refused, dict) else {}
             self._rows = out
             self._trim()
 
@@ -203,7 +208,7 @@ class HandedNotices:
             _common.make_folder(path.parent)
             tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
             rows = [[*key, *row] for key, row in self._rows.items()]
-            tmp.write_text(json.dumps({"v": _SHAPE, "rows": rows}), encoding="utf-8")
+            tmp.write_text(json.dumps({"v": _SHAPE, "rows": rows, "refused": self._refused}), encoding="utf-8")
             os.replace(tmp, path)
         except Exception:       # never a notice lost over the record: the rows in memory still count while this process lives
             logger.warning("Emporia: the record of handed notices could not be kept", exc_info=True)
@@ -218,6 +223,24 @@ class HandedNotices:
             self._rows[chat_id, message_id] = [sender, frame_type, now, False]
             self._trim()
             self._save()
+
+    def refused(self, message_id: str) -> None:
+        """The host ran a turn for this notice and it was refused. Kept while there is room, longer than its row: the host
+        keeps its own record of a finished id far longer."""
+        with self._lock:
+            self._refused[message_id] = self._refused.pop(message_id, 0) + 1
+            while len(self._refused) > _MAX_ADMITTED:
+                del self._refused[next(iter(self._refused))]
+            self._save()
+
+    def times_refused(self, message_id: str) -> int:
+        with self._lock:
+            return self._refused.get(message_id, 0)
+
+    def open_in(self, chat_id: str) -> set[str]:
+        """The notices of this chat the host has not said it is done with."""
+        with self._lock:
+            return {mid for (chat, mid), row in self._rows.items() if chat == chat_id and not row[3]}
 
     def drop(self, chat_id: str, message_id: str) -> None:
         """The host did not take it."""

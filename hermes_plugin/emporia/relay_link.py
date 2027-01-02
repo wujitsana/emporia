@@ -34,7 +34,8 @@ from .admission import ADMITTED_FILE, HandedNotices, HourlyLimits, wake_admits
 from .bridge_env import child_env
 from .bridge_feed import Feed, cancel
 from .held_notices import HELD_FILE
-from .relay_message import ADMITTED_ALIAS, LINE_PROTOCOL_VERSION, Chat, Dedup, Message, Sent, inert_references, parse_line
+from .relay_message import (ADMITTED_ALIAS, LINE_PROTOCOL_VERSION, Chat, Dedup, Message, Sent, host_id, inert_references,
+                            notice_of, parse_line)
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,12 @@ _LINKS: dict[str, RelayLink] = {}
 
 def link_for(profile_home: Any) -> RelayLink | None:
     return _LINKS.get(os.path.realpath(profile_home))
+
+
+def _stands_in(item: dict[str, Any], text: str) -> bool:
+    """Whether the turn's `text` holds this handed notice (the host can merge two into one turn)."""
+    said = str(getattr(item["event"], "text", "") or "").strip()
+    return bool(said) and said in text
 
 
 class RelayLink:
@@ -105,6 +112,16 @@ class RelayLink:
         narrow it while a notice waits in the host's queue)."""
         return self.handed.may_run(
             chat_id, lambda kind, sender: wake_admits(self.wake_mode, kind, sender, self.wake_listed))
+
+    def held(self, chat_id: str, text: str) -> None:
+        """A turn in `chat_id` with `text` was refused before its model was called (called from the hook, any thread). The
+        host is done with the ids it ran, so the notices it stood for go under new ones when they come again; one it
+        replayed after a restart is any of the chat's it never finished. A notice the host has not run (queued in a paused
+        conversation) is asked about by no turn and keeps its id: a second one would run twice."""
+        waiting = {mid: item for mid, item in list(self._unstarted.items()) if item["chat_id"] == chat_id}
+        ran = [mid for mid, item in waiting.items() if _stands_in(item, text)]
+        for mid in ran or self.handed.open_in(chat_id) - waiting.keys():
+            self.handed.refused(mid)
 
     @property
     def chat_id(self) -> str:
@@ -269,8 +286,7 @@ class RelayLink:
     def _model_started(self, text: str) -> None:
         """A turn's model is about to be called with `text`: every notice in it (Hermes can merge two) is the agent's."""
         for notice_id, item in list(self._unstarted.items()):
-            said = str(getattr(item["event"], "text", "") or "").strip()
-            if said and said in text:
+            if _stands_in(item, text):
                 del self._unstarted[notice_id]
                 self._receipts.handed(notice_id)
 
@@ -284,6 +300,9 @@ class RelayLink:
 
     async def _dispatch(self, notice: dict[str, Any]) -> None:
         message_id = str(notice.get("id") or "")
+        if notice_of(message_id) != message_id:
+            logger.warning("Emporia: a notice with an id only this plugin writes stays unread at the relay")
+            return
         if self._receipts.came(message_id, str(notice.get("receipt") or ""),
                                bool(message_id) and self._dedup.is_duplicate(message_id)):
             return
@@ -304,7 +323,8 @@ class RelayLink:
         chat_id, chat_name = self.chat_for(notice, chars=len(text))
         # The ids this notice's frame named, kept for the turn's hook: a turn a stranger started reads only these (autonomy_reads).
         wake_scope.remember(text, wake_scope.scope_of(notice))
-        event = self.host.prepare(Message(chat_id=chat_id, chat_name=chat_name, text=text, message_id=message_id or None,
+        as_host = host_id(message_id, self.handed.times_refused(message_id))
+        event = self.host.prepare(Message(chat_id=chat_id, chat_name=chat_name, text=text, message_id=as_host or None,
                                           sender=ADMITTED_ALIAS if self.alias_senders else sender))
         item = {"id": message_id, "frame_type": str(notice.get("frame_type") or ""),
                 "topic": str(notice.get("topic") or ""), "event": event, "notice": notice,
@@ -358,13 +378,14 @@ class RelayLink:
 
     async def processing_started(self, chat_id: str, message_id: str, token: Any = None) -> None:
         """The host begins to work on a notice. `token` names this one run where the host can (else the two ids)."""
+        message_id = notice_of(str(message_id or ""))
         self._in_hermes[(chat_id, message_id) if token is None else token] = time.monotonic()
-        wake_scope.working(chat_id, str(message_id or ""))
-        self.handed.started(chat_id, str(message_id or ""))
+        wake_scope.working(chat_id, message_id)
+        self.handed.started(chat_id, message_id)
 
     async def processing_finished(self, chat_id: str, message_id: str, outcome: Any = None, token: Any = None) -> None:
         """The host is done with it, but for its last cleaning up (`FINISH_S`): what waits goes on after that."""
-        message_id = str(message_id or "")
+        message_id = notice_of(str(message_id or ""))
         if item := self._unstarted.pop(message_id, None):
             self._let_go(item)          # Hermes is done with it and no model turn began: unread still
         wake_scope.finished(chat_id, message_id)
